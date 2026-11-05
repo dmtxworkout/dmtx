@@ -1,12 +1,24 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { admin, emailOTP } from 'better-auth/plugins';
 import { expo } from '@better-auth/expo';
 import { createDb } from '@dmtx/db';
+import { WEAK_PASSWORD_MESSAGE, passwordIsStrong } from '@dmtx/schemas';
 import { Resend } from 'resend';
 import { ac, roles } from './permissions';
 
 const DEFAULT_FROM = 'DMTX <no-reply@dmtxworkout.com>';
+
+/** The routes that set a password, and the body field that carries it. */
+const PASSWORD_FIELD: Record<string, 'password' | 'newPassword'> = {
+  '/sign-up/email': 'password',
+  '/reset-password': 'newPassword',
+  '/change-password': 'newPassword',
+  '/set-password': 'newPassword',
+  '/admin/create-user': 'password',
+  '/admin/set-user-password': 'newPassword',
+};
 
 export interface AuthEnv {
   DATABASE_URL: string;
@@ -72,6 +84,18 @@ export function createAuth(env: AuthEnv) {
           html: `<p>Hola ${user.name ?? ''},</p><p>Para restablecer tu contraseña, haz clic <a href="${url}">aquí</a>. Si no lo solicitaste, ignora este correo.</p>`,
         });
       },
+    },
+    hooks: {
+      // A password set over HTTP must meet PASSWORD_RULES. Server-side calls (the
+      // seed scripts) have no request and keep their own.
+      before: createAuthMiddleware(async (ctx) => {
+        const field = PASSWORD_FIELD[ctx.path];
+        if (!field || !ctx.request) return;
+        const password: unknown = (ctx.body as Record<string, unknown> | undefined)?.[field];
+        if (typeof password === 'string' && !passwordIsStrong(password)) {
+          throw new APIError('BAD_REQUEST', { code: 'WEAK_PASSWORD', message: WEAK_PASSWORD_MESSAGE });
+        }
+      }),
     },
     emailVerification: {
       sendVerificationEmail: async ({ user, url }) => {

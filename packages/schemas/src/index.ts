@@ -13,3 +13,4 @@ export * from './dto/progress';
 export * from './dto/reusable-block';
 export * from './dto/taxonomy';
 export * from './dto/profile';
+export * from './dto/password';

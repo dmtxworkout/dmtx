@@ -1,30 +1,25 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { PASSWORD_RULES, passwordIsStrong } from '@dmtx/schemas';
 import { BackTitle, Button, Field } from '../../components/ui';
 import { signUp } from '../../lib/auth';
 
-function passwordScore(pw: string): number {
-  let s = 0;
-  if (pw.length >= 8) s += 1;
-  if (/\d/.test(pw)) s += 1;
-  if (/[A-Z]/.test(pw) || /[^A-Za-z0-9]/.test(pw)) s += 1;
-  return s; // 0..3
-}
-
 export default function Register() {
   const router = useRouter();
-  const [name, setName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [terms, setTerms] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const score = useMemo(() => passwordScore(password), [password]);
+  // One name on the account, as it's written: "Jorge Francisco".
+  const name = `${firstName.trim()} ${lastName.trim()}`;
   const valid =
-    name.trim().length > 0 && email.includes('@') && password.length >= 8 && /\d/.test(password) && terms;
+    firstName.trim().length > 0 && lastName.trim().length > 0 && email.includes('@') && passwordIsStrong(password) && terms;
 
   const onSubmit = async () => {
     if (!valid) {
@@ -33,13 +28,15 @@ export default function Register() {
     }
     setError(null);
     setLoading(true);
-    const res = await signUp.email({ email: email.trim(), password, name: name.trim() });
+    const res = await signUp.email({ email: email.trim(), password, name });
     setLoading(false);
     if (res.error) {
       setError(
         res.error.code?.startsWith('USER_ALREADY_EXISTS')
           ? 'Ese correo ya tiene una cuenta. Entra con tu contraseña.'
-          : 'No se pudo crear la cuenta',
+          : res.error.code === 'WEAK_PASSWORD'
+            ? (res.error.message ?? 'La contraseña no cumple los requisitos.')
+            : 'No se pudo crear la cuenta',
       );
     }
     // On success, the root AuthGate redirects into the app.
@@ -58,7 +55,8 @@ export default function Register() {
           <BackTitle title="Crea tu cuenta" onBack={() => router.back()} className="mb-7" />
 
           <View className="gap-4">
-            <Field label="Nombre" value={name} onChangeText={setName} placeholder="Tu nombre" autoCapitalize="words" />
+            <Field label="Nombre" value={firstName} onChangeText={setFirstName} placeholder="Tu nombre" autoCapitalize="words" autoComplete="given-name" />
+            <Field label="Apellido" value={lastName} onChangeText={setLastName} placeholder="Tu apellido" autoCapitalize="words" autoComplete="family-name" />
             <Field
               label="Correo"
               value={email}
@@ -75,19 +73,19 @@ export default function Register() {
                 placeholder="••••••••"
                 toggleSecure
               />
-              <View className="flex-row gap-1.5">
-                {[0, 1, 2].map((i) => (
-                  <View
-                    key={i}
-                    className={`h-1 flex-1 rounded-full ${
-                      i < score ? (score >= 3 ? 'bg-success' : 'bg-accent') : 'bg-surface-2'
-                    }`}
-                  />
-                ))}
+              <View className="gap-1.5">
+                {PASSWORD_RULES.map((rule) => {
+                  const met = rule.test(password);
+                  return (
+                    <View key={rule.key} className="flex-row items-center gap-2">
+                      <View className={`h-4 w-4 items-center justify-center rounded-full ${met ? 'bg-success' : 'border border-line'}`}>
+                        {met ? <Text className="font-bold text-[10px] leading-none text-white">✓</Text> : null}
+                      </View>
+                      <Text className={`font-sans text-[12.5px] ${met ? 'text-ink-2' : 'text-ink-4'}`}>{rule.label}</Text>
+                    </View>
+                  );
+                })}
               </View>
-              <Text className="font-mono text-[11px] text-ink-4">
-                Mínimo 8 caracteres y un número
-              </Text>
             </View>
 
             <Pressable onPress={() => setTerms((t) => !t)} className="mt-1 flex-row items-center gap-3">
