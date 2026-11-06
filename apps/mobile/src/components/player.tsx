@@ -8,6 +8,7 @@ import { mmss, tempoCompact } from '../lib/format';
 import type { ExerciseStep, RestStep, Session } from '../lib/session';
 import { useUnits } from '../lib/units-context';
 import { fmtNum, formatWeight, weightPrefill, weightStep, weightToKg } from '../lib/units';
+import { CloseIcon } from './icons';
 
 /** Countdown that ticks while `running`, fires `onDone` once at zero. */
 function useCountdown(total: number, running: boolean, onDone: () => void) {
@@ -83,7 +84,7 @@ function Header({
     <View className="gap-3 px-5">
       <View className="flex-row items-center gap-3">
         <Pressable onPress={onExit} hitSlop={12} className="h-10 w-10 items-center justify-center">
-          <Text className="text-[18px] text-ink-3">✕</Text>
+          <CloseIcon color={colors.ink3} />
         </Pressable>
         <View className="min-w-0 flex-1">
           <Text numberOfLines={1} className="text-center font-semibold text-[13px] text-ink">
@@ -672,7 +673,7 @@ export function RestScreen({
     <View className="flex-1 bg-bg pt-14">
       <View className="flex-row items-center gap-3 px-5">
         <Pressable onPress={onExit} hitSlop={12} className="h-10 w-10 items-center justify-center">
-          <Text className="text-[18px] text-ink-3">✕</Text>
+          <CloseIcon color={colors.ink3} />
         </Pressable>
         <Text className="flex-1 text-center font-mono text-[11px] text-ink-3">Descanso</Text>
         <View className="h-10 w-10" />

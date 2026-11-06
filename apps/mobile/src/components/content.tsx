@@ -2,6 +2,8 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { Thumb } from './ui';
 import type { ContentCard, ContentRow } from '../lib/types';
+import { ChevronRightIcon } from './icons';
+import { colors } from '../theme';
 
 export function hrefForCard(item: ContentCard): Href {
   switch (item.kind) {
@@ -61,7 +63,9 @@ export function Row({ row }: { row: ContentRow }) {
     <View className="gap-2.5">
       <View className="flex-row items-baseline gap-2 px-5">
         <Text className="font-bold text-[16px] tracking-tight text-ink">{row.title}</Text>
-        <Text className="ml-auto text-[19px] text-ink-4">›</Text>
+        <View className="ml-auto self-center">
+          <ChevronRightIcon color={colors.ink4} />
+        </View>
       </View>
       <ScrollView
         horizontal

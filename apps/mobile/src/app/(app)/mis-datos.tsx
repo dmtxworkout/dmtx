@@ -8,6 +8,8 @@ import { QUESTIONS, allAnswers, useDraft } from '../../components/profile-questi
 import { api } from '../../lib/api';
 import type { Profile } from '../../lib/types';
 import { useUnits } from '../../lib/units-context';
+import { BackIcon } from '../../components/icons';
+import { colors } from '../../theme';
 
 export default function MisDatos() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
@@ -41,7 +43,7 @@ function Form({ profile }: { profile: Profile }) {
         <ScrollView contentContainerClassName="px-6 pb-6" keyboardShouldPersistTaps="handled">
           <View className="mt-2 flex-row items-center gap-3">
             <Pressable onPress={() => router.back()} hitSlop={12} className="h-10 w-10 items-center justify-center">
-              <Text className="text-[22px] text-ink">←</Text>
+              <BackIcon color={colors.ink} />
             </Pressable>
             <Text className="font-extrabold text-[22px] tracking-tight text-ink">Tus datos</Text>
           </View>

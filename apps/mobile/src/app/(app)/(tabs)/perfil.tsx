@@ -18,6 +18,8 @@ import {
 import { figureOf } from '../../../lib/profile';
 import { formatHeight, formatWeight } from '../../../lib/units';
 import { useUnits } from '../../../lib/units-context';
+import { ChevronRightIcon } from '../../../components/icons';
+import { colors } from '../../../theme';
 
 function accessLine(entitlement: NonNullable<Awaited<ReturnType<typeof api.me>>>['entitlement']): string {
   if (!entitlement.active) return 'Sin suscripción activa';
@@ -207,7 +209,7 @@ export default function Perfil() {
                     .join(' · ')}
             </Text>
           </View>
-          <Text className="text-[17px] text-ink-3">›</Text>
+          <ChevronRightIcon color={colors.ink3} />
         </Pressable>
       </View>
 

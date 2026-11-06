@@ -6,6 +6,8 @@ import { Loading, Thumb } from '../../../components/ui';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
 import { difficultyLabel, es } from '../../../i18n';
+import { BackIcon , ChevronRightIcon } from '../../../components/icons';
+import { colors } from '../../../theme';
 
 export default function ProgramaDetalle() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -41,7 +43,7 @@ export default function ProgramaDetalle() {
             className="absolute left-5 h-10 w-10 items-center justify-center rounded-full bg-black/60"
             style={{ top: insets.top + 6 }}
           >
-            <Text className="text-[17px] text-ink">←</Text>
+            <BackIcon size={22} color={colors.ink} />
           </Pressable>
           <View className="absolute inset-x-0 bottom-0 gap-2 px-5 pb-4">
             <Text className="font-extrabold text-[28px] leading-tight tracking-tight text-ink">
@@ -87,7 +89,7 @@ export default function ProgramaDetalle() {
                       {d.isRestDay ? 'Recuperación' : (w?.meta ?? '')}
                     </Text>
                   </View>
-                  {w ? <Text className="text-[15px] text-ink-4">›</Text> : null}
+                  {w ? <ChevronRightIcon size={18} color={colors.ink4} /> : null}
                 </Pressable>
               </View>
             );

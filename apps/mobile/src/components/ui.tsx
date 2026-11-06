@@ -42,7 +42,7 @@ export function Button({
   variant?: ButtonVariant;
   loading?: boolean;
   disabled?: boolean;
-  icon?: string;
+  icon?: React.ReactNode;
   className?: string;
 }) {
   const bg = {
@@ -70,7 +70,7 @@ export function Button({
         <ActivityIndicator color={spinnerColor} size="small" />
       ) : (
         <>
-          {icon ? <Text className={`text-[16px] ${fg}`}>{icon}</Text> : null}
+          {icon}
           <Text className={`font-bold text-[16px] ${fg}`}>{label}</Text>
         </>
       )}

@@ -2,6 +2,8 @@ import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Logo } from '../../components/ui';
+import { CheckIcon } from '../../components/icons';
+import { colors } from '../../theme';
 
 const POINTS = [
   'Programas de 2 a 12 semanas',
@@ -28,7 +30,7 @@ export default function Intro() {
                 {POINTS.map((p) => (
                   <View key={p} className="flex-row items-center gap-3">
                     <View className="h-6 w-6 items-center justify-center rounded-full bg-surface-2">
-                      <Text className="font-bold text-[12px] text-accent">✓</Text>
+                      <CheckIcon size={14} color={colors.accent} />
                     </View>
                     <Text className="flex-1 font-medium text-[15px] text-ink-2">{p}</Text>
                   </View>

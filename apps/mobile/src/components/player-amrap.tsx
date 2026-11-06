@@ -12,6 +12,8 @@ import { formatDistance, formatWeight, weightToKg } from '../lib/units';
 import type { DistanceUnit } from '../lib/units';
 import type { WorkoutDetail, WorkoutItem } from '../lib/types';
 import type { PartResult } from '../app/(app)/entrenar/[id]';
+import { CloseIcon } from './icons';
+import { colors } from '../theme';
 
 const loadKgOf = (it: WorkoutItem): number | null => {
   const l = it.loadPrescription;
@@ -186,7 +188,7 @@ export function AmrapPlayer({
       <View className="flex-1 bg-bg" style={{ paddingTop: insets.top + 8 }}>
         <View className="flex-row items-center px-5">
           <Pressable onPress={() => router.back()} hitSlop={12} className="h-10 w-10 items-center justify-center">
-            <Text className="text-[18px] text-ink-3">✕</Text>
+            <CloseIcon color={colors.ink3} />
           </Pressable>
           <Text numberOfLines={1} className="flex-1 text-center font-semibold text-[14px] text-ink">
             {workout.name} · AMRAP{partCount && partCount > 1 ? ` · parte ${partIndex}/${partCount}` : ''}

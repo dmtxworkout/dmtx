@@ -8,6 +8,8 @@ import { useTrackActivity } from '../../../lib/activity';
 import { difficultyLabel, es } from '../../../i18n';
 import type { SkillGoal } from '@dmtx/schemas';
 import { pluralName } from '../../../lib/format';
+import { BackIcon } from '../../../components/icons';
+import { colors } from '../../../theme';
 
 const seconds = (s: number) => (s % 60 === 0 ? `${s / 60} min` : s > 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s} s`);
 const meters = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(m % 1000 === 0 ? 0 : 1)} km` : `${m} m`);
@@ -58,7 +60,7 @@ export default function HabilidadDetalle() {
             className="absolute left-5 h-10 w-10 items-center justify-center rounded-full bg-black/60"
             style={{ top: insets.top + 6 }}
           >
-            <Text className="text-[17px] text-ink">←</Text>
+            <BackIcon size={22} color={colors.ink} />
           </Pressable>
           <View className="absolute inset-x-0 bottom-0 gap-2 px-5 pb-4">
             <Text className="font-extrabold text-[28px] leading-tight tracking-tight text-ink">

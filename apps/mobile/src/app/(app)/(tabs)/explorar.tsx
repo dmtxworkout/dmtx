@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Loading } from '../../../components/ui';
 import { Row } from '../../../components/content';
 import { api } from '../../../lib/api';
+import { SearchIcon } from '../../../components/icons';
 import { colors } from '../../../theme';
 
 const CHIPS = [
@@ -129,7 +130,7 @@ export default function Explorar() {
       <View className="gap-3.5 px-5 pb-3 pt-2">
         <Text className="font-extrabold text-[26px] tracking-tight text-ink">Explorar</Text>
         <View className="h-11 flex-row items-center gap-2.5 rounded-xl bg-surface-2 px-3.5">
-          <Text className="text-[15px] text-ink-3">⌕</Text>
+          <SearchIcon size={18} color={colors.ink3} />
           <TextInput
             className="h-full flex-1 font-sans text-[15px] text-ink"
             placeholder="Rutinas, programas, habilidades"

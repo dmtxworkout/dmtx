@@ -15,6 +15,8 @@ import { durationLabel, loadLabel, mmss, pluralName, targetLabel, tempoDash } fr
 import { useUnits } from '../../../lib/units-context';
 import type { Units } from '../../../lib/units';
 import type { WorkoutBlock, WorkoutItem } from '../../../lib/types';
+import { BackIcon , PlayIcon } from '../../../components/icons';
+import { colors } from '../../../theme';
 
 function itemSub(item: WorkoutItem, units: Units): string {
   const tempo = item.tempoOverride ?? item.exercise?.defaultTempo ?? null;
@@ -174,10 +176,10 @@ export default function RutinaDetalle() {
             className="absolute left-5 h-10 w-10 items-center justify-center rounded-full bg-black/60"
             style={{ top: insets.top + 6 }}
           >
-            <Text className="text-[17px] text-ink">←</Text>
+            <BackIcon size={22} color={colors.ink} />
           </Pressable>
           <View className="absolute left-1/2 top-1/2 h-14 w-14 -translate-x-7 -translate-y-7 items-center justify-center rounded-full bg-ink/90">
-            <Text className="text-[20px] text-bg">▶</Text>
+            <PlayIcon size={24} color={colors.bg} />
           </View>
           {w.isGuided && (w.format || w.estimatedDurationSeconds) ? (
             <View className="absolute bottom-3.5 left-5 self-start rounded bg-accent px-2 py-1">
@@ -248,7 +250,7 @@ export default function RutinaDetalle() {
                 {sec.video ? (
                   <View className="flex-row items-center gap-3">
                     <View className="h-9 w-[58px] items-center justify-center rounded-[7px] bg-surface-2">
-                      <Text className="text-[13px] text-ink">▶</Text>
+                      <PlayIcon size={16} color={colors.ink} />
                     </View>
                     <View className="min-w-0 flex-1">
                       <Text className="font-semibold text-[14px] text-ink">Clase en video</Text>

@@ -4,6 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
 import type { TrainingMode } from '@dmtx/schemas';
 import { durationLabel } from '../lib/format';
+import { CloseIcon } from './icons';
+import { colors } from '../theme';
 
 const STORAGE_KEY = 'dmtx.trainingMode';
 
@@ -61,7 +63,7 @@ export function ModeChoice({
   return (
     <View className="flex-1 bg-bg px-5" style={{ paddingTop: insets.top + 6, paddingBottom: insets.bottom + 16 }}>
       <Pressable onPress={onExit} hitSlop={12} className="h-10 w-10 items-center justify-center rounded-full bg-surface-2">
-        <Text className="text-[18px] text-ink">✕</Text>
+        <CloseIcon color={colors.ink} />
       </Pressable>
       <View className="flex-1 justify-center gap-3">
         <Text className="font-mono text-[11px] uppercase tracking-widest text-ink-3">{name}</Text>

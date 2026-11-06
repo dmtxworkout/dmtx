@@ -4,6 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Button } from './ui';
 import { durationLabel } from '../lib/format';
+import { CloseIcon } from './icons';
+import { colors } from '../theme';
 
 /**
  * One section of a rutina played as a video (the warm-up, the class itself or
@@ -44,7 +46,7 @@ export function VideoPhase({
     <View className="flex-1 bg-black">
       <View className="flex-row items-center gap-3 px-4" style={{ paddingTop: insets.top + 6 }}>
         <Pressable onPress={onExit} hitSlop={12} className="h-10 w-10 items-center justify-center rounded-full bg-white/10">
-          <Text className="text-[18px] text-ink">✕</Text>
+          <CloseIcon color={colors.ink} />
         </Pressable>
         <View className="min-w-0 flex-1">
           <Text numberOfLines={1} className="font-semibold text-[14px] text-ink">

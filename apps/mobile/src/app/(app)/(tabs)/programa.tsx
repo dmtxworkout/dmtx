@@ -2,6 +2,8 @@ import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../../../components/ui';
+import { CalendarIcon } from '../../../components/icons';
+import { colors } from '../../../theme';
 
 export default function ProgramaTab() {
   const insets = useSafeAreaInsets();
@@ -11,7 +13,7 @@ export default function ProgramaTab() {
       <Text className="pt-2 font-extrabold text-[26px] tracking-tight text-ink">Tu programa</Text>
       <View className="flex-1 items-center justify-center gap-4">
         <View className="h-16 w-16 items-center justify-center rounded-2xl bg-surface-2">
-          <Text className="text-[26px] text-ink-3">▦</Text>
+          <CalendarIcon size={30} color={colors.ink3} />
         </View>
         <Text className="text-center font-bold text-[18px] text-ink">
           Aún no sigues un programa

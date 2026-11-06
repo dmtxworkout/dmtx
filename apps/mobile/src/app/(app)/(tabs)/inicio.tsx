@@ -6,6 +6,7 @@ import { Button, Center, Loading, Logo, Thumb } from '../../../components/ui';
 import { Row, hrefForCard } from '../../../components/content';
 import { api } from '../../../lib/api';
 import { difficultyLabel, es } from '../../../i18n';
+import { SearchIcon , PlayIcon, PlusIcon } from '../../../components/icons';
 import { colors } from '../../../theme';
 
 function initials(name: string): string {
@@ -68,7 +69,15 @@ export default function Inicio() {
           >
             <Logo height={26} />
             <View className="ml-auto flex-row items-center gap-2">
-              <Text className="text-[18px] text-ink">⌕</Text>
+              <Pressable
+                onPress={() => router.push('/(app)/(tabs)/explorar')}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Buscar"
+                className="h-10 w-10 items-center justify-center"
+              >
+                <SearchIcon size={24} color={colors.ink} />
+              </Pressable>
               <View className="h-10 w-10 items-center justify-center rounded-full bg-accent">
                 <Text className="font-bold text-[13px] text-white">
                   {me.data ? initials(me.data.user.name) : ''}
@@ -90,13 +99,13 @@ export default function Inicio() {
               <View className="flex-row gap-2.5 pt-1">
                 <Button
                   label="Empezar"
-                  icon="▶"
+                  icon={<PlayIcon size={18} color={colors.bg} />}
                   variant="light"
                   className="flex-1"
                   onPress={() => router.push(hrefForCard(hero))}
                 />
                 <Pressable className="h-[54px] w-[54px] items-center justify-center rounded-xl bg-surface-3">
-                  <Text className="text-[22px] text-ink">+</Text>
+                  <PlusIcon color={colors.ink} />
                 </Pressable>
               </View>
             </View>

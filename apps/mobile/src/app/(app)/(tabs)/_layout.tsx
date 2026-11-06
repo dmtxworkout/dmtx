@@ -1,12 +1,12 @@
-import { Text } from 'react-native';
 import { Tabs } from 'expo-router';
+import { CalendarIcon, HomeIcon, ProfileIcon, SearchIcon } from '../../../components/icons';
 import { colors } from '../../../theme';
 
 const TABS = [
-  { name: 'inicio', label: 'Inicio', icon: '⌂' },
-  { name: 'explorar', label: 'Explorar', icon: '⌕' },
-  { name: 'programa', label: 'Programa', icon: '▦' },
-  { name: 'perfil', label: 'Perfil', icon: '◐' },
+  { name: 'inicio', label: 'Inicio', Icon: HomeIcon },
+  { name: 'explorar', label: 'Explorar', Icon: SearchIcon },
+  { name: 'programa', label: 'Programa', Icon: CalendarIcon },
+  { name: 'perfil', label: 'Perfil', Icon: ProfileIcon },
 ] as const;
 
 export default function TabsLayout() {
@@ -31,7 +31,7 @@ export default function TabsLayout() {
           name={t.name}
           options={{
             title: t.label,
-            tabBarIcon: ({ color }) => <Text style={{ color, fontSize: 17 }}>{t.icon}</Text>,
+            tabBarIcon: ({ color }) => <t.Icon color={color} />,
           }}
         />
       ))}

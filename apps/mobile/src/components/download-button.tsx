@@ -1,6 +1,8 @@
 import { Alert, Pressable, Text, View } from 'react-native';
 import { enqueueDownload, formatBytes, removeDownloadEntry, retryDownload, sectionVideos, useDownload } from '../lib/downloads';
 import type { WorkoutDetail } from '../lib/types';
+import { CheckIcon, DownloadIcon } from './icons';
+import { colors } from '../theme';
 
 /**
  * Square control next to «Empezar rutina» for a video rutina: an arrow to
@@ -61,8 +63,12 @@ export function DownloadButton({ workout }: { workout: WorkoutDetail }) {
             <View className="h-full rounded-full bg-accent" style={{ width: `${Math.round(d.fraction * 100)}%` }} />
           </View>
         </View>
+      ) : !d ? (
+        <DownloadIcon color={colors.ink} />
+      ) : d.status === 'done' ? (
+        <CheckIcon size={22} color={colors.success} />
       ) : (
-        <Text className={`text-[19px] ${d?.status === 'done' ? 'text-success' : d?.status === 'error' ? 'text-accent' : 'text-ink'}`}>{label}</Text>
+        <Text className={`text-[19px] ${d.status === 'error' ? 'text-accent' : 'text-ink'}`}>{label}</Text>
       )}
     </Pressable>
   );

@@ -9,6 +9,8 @@ import { mmss } from '../lib/format';
 import { CircuitView } from './circuit-view';
 import type { WorkoutDetail, WorkoutItem } from '../lib/types';
 import type { PartResult } from '../app/(app)/entrenar/[id]';
+import { CloseIcon } from './icons';
+import { colors } from '../theme';
 
 /**
  * EMOM player: a per-interval countdown that resets each interval and auto-
@@ -188,7 +190,7 @@ export function EmomPlayer({
     <View className="flex-1 bg-bg" style={{ paddingTop: insets.top + 8 }}>
       <View className="flex-row items-center px-5">
         <Pressable onPress={() => router.back()} hitSlop={12} className="h-10 w-10 items-center justify-center">
-          <Text className="text-[18px] text-ink-3">✕</Text>
+          <CloseIcon color={colors.ink3} />
         </Pressable>
         <Text numberOfLines={1} className="flex-1 text-center font-semibold text-[14px] text-ink">
           {workout.name} · EMOM{partCount && partCount > 1 ? ` · parte ${partIndex}/${partCount}` : ''}

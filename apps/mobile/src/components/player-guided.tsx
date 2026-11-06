@@ -6,6 +6,8 @@ import { CircuitView } from './circuit-view';
 import { buildSession, type ExerciseStep, type Step } from '../lib/session';
 import { mmss } from '../lib/format';
 import type { WorkoutDetail } from '../lib/types';
+import { CloseIcon } from './icons';
+import { colors } from '../theme';
 
 /**
  * Intro / prompt for an optional section (warmup or cooldown): shows the work
@@ -37,7 +39,7 @@ export function SectionIntro({
     <View className="flex-1 bg-bg" style={{ paddingTop: insets.top + 8 }}>
       <View className="flex-row items-center px-5">
         <Pressable onPress={onExit} hitSlop={12} className="h-10 w-10 items-center justify-center">
-          <Text className="text-[18px] text-ink-3">✕</Text>
+          <CloseIcon color={colors.ink3} />
         </Pressable>
         <Text numberOfLines={1} className="flex-1 text-center font-semibold text-[14px] text-ink">
           {workout.name}
@@ -181,7 +183,7 @@ export function GuidedAmrap({
     <View className="flex-1 bg-bg" style={{ paddingTop: insets.top + 8 }}>
       <View className="flex-row items-center px-5">
         <Pressable onPress={onExit} hitSlop={12} className="h-10 w-10 items-center justify-center">
-          <Text className="text-[18px] text-ink-3">✕</Text>
+          <CloseIcon color={colors.ink3} />
         </Pressable>
         <Text numberOfLines={1} className="flex-1 text-center font-semibold text-[14px] text-ink">
           {workout.name} · AMRAP

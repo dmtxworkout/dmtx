@@ -11,6 +11,8 @@ import {
   type Download,
 } from '../../lib/downloads';
 import { durationLabel } from '../../lib/format';
+import { BackIcon } from '../../components/icons';
+import { colors } from '../../theme';
 
 function statusLine(d: Download): string {
   switch (d.status) {
@@ -51,7 +53,7 @@ export default function Descargas() {
     <View className="flex-1 bg-bg" style={{ paddingTop: insets.top }}>
       <View className="flex-row items-center gap-3 px-5 pb-3 pt-2">
         <Pressable onPress={() => router.back()} hitSlop={10} className="h-10 w-10 items-center justify-center rounded-full bg-surface-2">
-          <Text className="text-[17px] text-ink">←</Text>
+          <BackIcon size={22} color={colors.ink} />
         </Pressable>
         <View className="flex-1">
           <Text className="font-extrabold text-[22px] tracking-tight text-ink">Descargas</Text>

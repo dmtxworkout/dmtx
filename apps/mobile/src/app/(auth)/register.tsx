@@ -5,6 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PASSWORD_RULES, passwordIsStrong } from '@dmtx/schemas';
 import { BackTitle, Button, Field } from '../../components/ui';
 import { signUp } from '../../lib/auth';
+import { CheckIcon } from '../../components/icons';
+import { colors } from '../../theme';
 
 export default function Register() {
   const router = useRouter();
@@ -79,7 +81,7 @@ export default function Register() {
                   return (
                     <View key={rule.key} className="flex-row items-center gap-2">
                       <View className={`h-4 w-4 items-center justify-center rounded-full ${met ? 'bg-success' : 'border border-line'}`}>
-                        {met ? <Text className="font-bold text-[10px] leading-none text-white">✓</Text> : null}
+                        {met ? <CheckIcon size={11} color={colors.white} /> : null}
                       </View>
                       <Text className={`font-sans text-[12.5px] ${met ? 'text-ink-2' : 'text-ink-4'}`}>{rule.label}</Text>
                     </View>
@@ -94,7 +96,7 @@ export default function Register() {
                   terms ? 'border-accent bg-accent' : 'border-line bg-surface'
                 }`}
               >
-                {terms ? <Text className="font-bold text-[13px] text-white">✓</Text> : null}
+                {terms ? <CheckIcon size={15} color={colors.white} /> : null}
               </View>
               <Text className="flex-1 font-sans text-[13px] text-ink-3">
                 Acepto los términos y la política de privacidad.
