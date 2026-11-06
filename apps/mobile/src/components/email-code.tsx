@@ -6,8 +6,6 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
-import { StepHeader } from './ui';
-import { SIGN_UP_STEPS } from './onboarding';
 import { ApiError, api } from '../lib/api';
 import { signOut, verifyEmailCode } from '../lib/auth';
 import { colors } from '../theme';
@@ -127,9 +125,7 @@ export function EmailCode({ email }: { email: string }) {
     <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-bg">
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerClassName="flex-grow px-6 pb-6" keyboardShouldPersistTaps="handled">
-          <StepHeader step={1} total={SIGN_UP_STEPS} />
-
-          <Text className="mt-4 font-extrabold text-[30px] tracking-tight text-ink">
+          <Text className="mt-12 font-extrabold text-[30px] tracking-tight text-ink">
             {delivery === 'failed' ? 'No se envió el código' : 'Revisa tu correo'}
           </Text>
           <Text className="mb-7 mt-2 font-sans text-[14px] leading-5 text-ink-3">

@@ -11,8 +11,6 @@ import { api } from '../lib/api';
 import type { Me, Profile } from '../lib/types';
 import { useUnits } from '../lib/units-context';
 
-export const SIGN_UP_STEPS = QUESTIONS.length + 1;
-
 export function Onboarding({ profile }: { profile: Profile }) {
   const qc = useQueryClient();
   const { units } = useUnits();
@@ -45,9 +43,9 @@ export function Onboarding({ profile }: { profile: Profile }) {
     <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-bg">
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerClassName="flex-grow px-6 pb-6" keyboardShouldPersistTaps="handled">
-          <StepHeader step={index + 2} total={SIGN_UP_STEPS} onBack={index > 0 ? back : undefined} />
+          <StepHeader step={index + 1} total={QUESTIONS.length} onBack={index > 0 ? back : undefined} />
 
-          <Text className="mt-4 font-extrabold text-[30px] tracking-tight text-ink">{question.title}</Text>
+          <Text className="mt-2 font-extrabold text-[30px] tracking-tight text-ink">{question.title}</Text>
           <Text className="mb-7 mt-2 font-sans text-[14px] leading-5 text-ink-3">{question.hint}</Text>
 
           <question.Fields

@@ -172,24 +172,38 @@ export function BackTitle({ title, onBack, className = '' }: { title: string; on
   );
 }
 
-/** Sign-up progress, from the step after the account: back arrow, bar, "2 / 6". */
+/**
+ * Sign-up progress over the questions: one segment per step, filled up to this one,
+ * then the back arrow (from the second step on) and "2 de 5".
+ */
 export function StepHeader({ step, total, onBack }: { step: number; total: number; onBack?: () => void }) {
   return (
-    <View className="mt-2 flex-row items-center gap-3">
-      <Pressable
-        onPress={onBack}
-        disabled={!onBack}
-        hitSlop={12}
-        className={`h-10 w-10 items-center justify-center ${onBack ? '' : 'opacity-0'}`}
-      >
-        <Text className="text-[22px] text-ink">←</Text>
-      </Pressable>
-      <View className="h-1 flex-1 overflow-hidden rounded-full bg-surface-2">
-        <View className="h-full rounded-full bg-accent" style={{ width: `${(step / total) * 100}%` }} />
+    <View className="mt-2">
+      <View className="flex-row gap-1.5">
+        {Array.from({ length: total }, (_, i) => (
+          <View key={i} className={`h-1 flex-1 rounded-full ${i < step ? 'bg-accent' : 'bg-surface-2'}`} />
+        ))}
       </View>
-      <Text className="font-mono text-[12px] text-ink-3">
-        {step} / {total}
-      </Text>
+      <View className="mt-3 h-10 flex-row items-center justify-between">
+        {onBack ? (
+          <Pressable
+            onPress={onBack}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
+            className="-ml-2 h-10 w-10 items-center justify-center"
+          >
+            <Svg width={24} height={24} viewBox="0 0 24 24" fill="none">
+              <Path d="M15 5l-7 7 7 7" stroke={colors.ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
+            </Svg>
+          </Pressable>
+        ) : (
+          <View />
+        )}
+        <Text className="font-mono text-[12px] text-ink-3">
+          {step} de {total}
+        </Text>
+      </View>
     </View>
   );
 }
