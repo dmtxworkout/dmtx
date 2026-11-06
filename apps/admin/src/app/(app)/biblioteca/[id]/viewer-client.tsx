@@ -22,6 +22,7 @@ import { fileType } from '@/components/media-library';
 import { useImageEditor } from '@/components/image-editor';
 import { USAGE_LABEL, USAGE_PATH, usageFieldLabel } from '@/lib/media-usage';
 import { formatBytes, isUploadDeclined, startUpload, uploadPct, useUploads } from '@/lib/uploads';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
@@ -140,7 +141,7 @@ export function MediaViewer({ id }: { id: string }) {
     }
   }
 
-  if (asset.isLoading) return <p className="p-8 text-sm text-muted">{es.app.loading}</p>;
+  if (asset.isLoading) return <Loader className="flex-1" />;
   if (!a) return <p className="p-8 text-sm text-muted">{es.app.error}</p>;
 
   const used = usage.data?.items ?? [];

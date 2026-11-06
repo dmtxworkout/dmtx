@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/page-header';
 import { Thumb } from '@/components/ui/thumb';
 import { MediaThumb } from '@/components/media-thumb';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 const COLS = 'grid-cols-[74px_minmax(0,2fr)_110px_120px_104px_150px] gap-3.5 px-[18px]';
 
@@ -62,7 +63,7 @@ export default function ProgramasPage() {
           </div>
 
           {isLoading ? (
-            <div className="p-8 text-center text-sm text-muted">{es.app.loading}</div>
+            <Loader onSurface />
           ) : isError ? (
             <div className="p-8 text-center text-sm text-accent-dark">{es.app.error}</div>
           ) : rows.length === 0 ? (

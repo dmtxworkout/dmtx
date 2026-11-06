@@ -16,6 +16,7 @@ import { toast } from '@/components/ui/toast';
 import { ACTIVITY_LEVEL_LABEL, ageOn } from '@dmtx/schemas';
 import { metabolicRates } from '@dmtx/core';
 import { UserActivity, useUserActivity } from './user-activity';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
@@ -118,7 +119,7 @@ export function UserDetail({ id }: { id: string }) {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
         {q.isLoading ? (
-          <div className="p-10 text-center text-sm text-muted">Cargando…</div>
+          <Loader />
         ) : q.isError || !q.data ? (
           <div className="p-10 text-center text-sm text-accent-dark">Usuario no encontrado.</div>
         ) : (

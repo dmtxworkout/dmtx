@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { formatMoney, historyLabel } from '@/lib/user-access';
 import { formatDateEs } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 export function SubscriptionHistory({ userId }: { userId: string }) {
   const q = useQuery({ queryKey: ['admin-user', userId], queryFn: () => api.subscriptions.user(userId) });
@@ -30,7 +31,7 @@ export function SubscriptionHistory({ userId }: { userId: string }) {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
         {q.isLoading ? (
-          <div className="p-10 text-center text-sm text-muted">Cargando…</div>
+          <Loader />
         ) : q.isError || !q.data ? (
           <div className="p-10 text-center text-sm text-accent-dark">No encontrado.</div>
         ) : history.length === 0 ? (

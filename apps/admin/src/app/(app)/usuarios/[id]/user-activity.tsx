@@ -11,6 +11,7 @@ import { cn, formatDateEs } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { MonoLabel } from '@/components/ui/mono-label';
 import { StatCard } from '@/components/ui/stat-card';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 const CONTENT = {
   workout: { label: 'Rutina', href: '/rutinas' },
@@ -145,7 +146,7 @@ function useHistory(userId: string, type: UserHistoryType, limit: number) {
 /** Loading, empty and error states, the rows, and «Ver más» while there's more. */
 function Paged({ query, empty, children }: { query: ReturnType<typeof useHistory>; empty: string; children: (items: UserHistoryPage['items']) => ReactNode }) {
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
-  if (query.isLoading) return <Empty>Cargando…</Empty>;
+  if (query.isLoading) return <Loader onSurface className="p-6" />;
   if (query.isError) return <p className="text-[13px] text-accent-dark">No se pudo cargar.</p>;
   if (items.length === 0) return <Empty>{empty}</Empty>;
   return (
@@ -219,7 +220,7 @@ function Timeline({ userId }: { userId: string }) {
 }
 
 export function UserActivity({ userId, data, isLoading, isError }: { userId: string; data?: Activity; isLoading: boolean; isError: boolean }) {
-  if (isLoading) return <div className="p-10 text-center text-sm text-muted">Cargando…</div>;
+  if (isLoading) return <Loader />;
   if (isError || !data) return <div className="p-10 text-center text-sm text-accent-dark">No se pudo cargar la actividad.</div>;
   const { summary } = data;
   return (

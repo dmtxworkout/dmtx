@@ -41,6 +41,7 @@ import { Tour, type TourStep } from '@/components/ui/tour';
 import { RutinaGuide } from '@/components/rutina-guide';
 import { SkillGoals, goalProblem, rutinaExercises } from '@/components/skill-goals';
 import { WorkoutMuscles } from '@/components/workout-muscles';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 const FORMAT_LABEL: Record<WorkoutFormat, string> = {
   amrap: 'AMRAP',
@@ -1607,7 +1608,7 @@ export function RutinaForm({
             )}
             <div ref={editorHost} data-tour="editor" className="min-h-0 flex-1">
               {!editorReady ? (
-                <div className="px-4 py-10 text-center font-mono text-[12px] text-muted">{es.app.loading}</div>
+                <Loader onSurface />
               ) : (
                 <RutinaTextEditor
                   key={`${programMode ? `day-${activeDay}` : activeTab === 0 ? 'base' : (activeVariant?.id ?? `new-${activeTab}`)}-${activeSection}`}
@@ -1869,7 +1870,7 @@ export function RutinaForm({
             )}
             <div ref={editorHost} data-tour="editor" className="min-h-0 flex-1">
               {!editorReady ? (
-                <div className="px-4 py-10 text-center font-mono text-[12px] text-muted">{es.app.loading}</div>
+                <Loader onSurface />
               ) : skillMode && activeSection === 'goal' ? (
                 // A level's goal is picked from the exercises its rutina uses, not written.
                 <SkillGoals
@@ -2154,7 +2155,7 @@ export function RutinaForm({
       </Dialog>
 
       <Dialog open={editExerciseId !== null} onClose={() => setEditExerciseId(null)} title="Editar ejercicio" className="max-w-3xl">
-        {editExerciseId && !editExerciseQ.data && <div className="p-8 text-center text-sm text-muted">{es.app.loading}</div>}
+        {editExerciseId && !editExerciseQ.data && <Loader onSurface />}
         {editExerciseId && editExerciseQ.data && (
           <ExerciseForm
             key={editExerciseQ.data.id}

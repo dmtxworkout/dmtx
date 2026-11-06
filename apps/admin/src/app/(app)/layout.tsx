@@ -5,6 +5,7 @@ import { type ReactNode, useEffect } from 'react';
 import { isAdmin, useSession } from '@/lib/auth-client';
 import { Sidebar } from '@/components/sidebar';
 import { es } from '@/i18n/es';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 export default function AppLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -16,9 +17,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   if (isPending) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-zinc-500">
-        {es.app.loading}
-      </div>
+<Loader className="min-h-screen" />
     );
   }
   if (!session) return null;

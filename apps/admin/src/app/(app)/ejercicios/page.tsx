@@ -19,6 +19,7 @@ import { ActionsMenu } from '@/components/ui/actions-menu';
 import { toast } from '@/components/ui/toast';
 import { MediaThumb } from '@/components/media-thumb';
 import { EquipmentPicker, MusclePicker, useTaxonomy } from '@/components/tag-pickers';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 const COLS = 'grid-cols-[36px_74px_minmax(0,1.6fr)_minmax(0,1.4fr)_120px_104px_150px] gap-3.5 px-[18px]';
 
@@ -204,7 +205,7 @@ export default function ExercisesPage() {
           </div>
 
           {isLoading ? (
-            <div className="p-8 text-center text-sm text-muted">{es.app.loading}</div>
+            <Loader onSurface />
           ) : isError ? (
             <div className="p-8 text-center text-sm text-accent-dark">{es.app.error}</div>
           ) : rows.length === 0 ? (

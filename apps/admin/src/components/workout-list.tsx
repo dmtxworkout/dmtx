@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select } from '@/components/ui/select';
 import { MediaThumb } from '@/components/media-thumb';
 import { KindIcon } from '@/components/kind-icon';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 const FORMAT_LABEL: Record<string, string> = {
   amrap: 'AMRAP',
@@ -144,7 +145,7 @@ export function WorkoutList({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-[22px]">
         {isLoading ? (
-          <div className="p-10 text-center text-sm text-muted">{es.app.loading}</div>
+          <Loader onSurface />
         ) : isError ? (
           <div className="p-10 text-center text-sm text-accent-dark">{es.app.error}</div>
         ) : items.length === 0 ? (

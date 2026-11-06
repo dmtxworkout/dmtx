@@ -7,6 +7,7 @@ import { formatMoney, historyLabel, planLabel } from '@/lib/user-access';
 import { formatDateEs } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { MonoLabel } from '@/components/ui/mono-label';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
@@ -50,7 +51,7 @@ export function EpisodeDetail({ userId, subId }: { userId: string; subId: string
 
       <div className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
         {q.isLoading ? (
-          <div className="p-10 text-center text-sm text-muted">Cargando…</div>
+          <Loader />
         ) : !ep ? (
           <div className="p-10 text-center text-sm text-accent-dark">Episodio no encontrado.</div>
         ) : (

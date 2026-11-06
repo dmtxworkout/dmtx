@@ -12,6 +12,7 @@ import { es } from '@/i18n/es';
 import { formatDateEs } from '@/lib/utils';
 import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 const COLS = 'grid-cols-[minmax(0,1fr)_minmax(0,2fr)_130px_34px] items-center gap-3 px-4';
 
@@ -54,7 +55,7 @@ export function ReusableBlockList() {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-[22px]">
         {isLoading ? (
-          <div className="p-10 text-center text-sm text-muted">{es.app.loading}</div>
+          <Loader onSurface />
         ) : isError ? (
           <div className="p-10 text-center text-sm text-accent-dark">{es.app.error}</div>
         ) : items.length === 0 ? (

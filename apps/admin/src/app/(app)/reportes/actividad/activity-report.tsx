@@ -13,6 +13,7 @@ import { MonoLabel } from '@/components/ui/mono-label';
 import { PageHeader } from '@/components/ui/page-header';
 import { ReportTabs } from '@/components/report-tabs';
 import { toast } from '@/components/ui/toast';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 const RANGES = [7, 30, 90];
 const CONTENT = {
@@ -104,7 +105,7 @@ export function ActivityReportPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-[22px]">
         {q.isLoading ? (
-          <div className="p-10 text-center text-sm text-muted">Cargando…</div>
+          <Loader />
         ) : q.isError || !q.data ? (
           <div className="p-10 text-center text-sm text-accent-dark">No se pudo cargar el reporte.</div>
         ) : (

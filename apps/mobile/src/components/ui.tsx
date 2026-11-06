@@ -11,6 +11,7 @@ import {
 import { Image } from 'expo-image';
 import Svg, { Path } from 'react-native-svg';
 import { colors } from '../theme';
+import { GorillaWalk } from './gorilla-walk';
 
 const whiteLogo = require('../../assets/images/logo-white.png');
 
@@ -249,10 +250,11 @@ export function Center({ children }: { children: React.ReactNode }) {
   return <View className="flex-1 items-center justify-center gap-3 px-8">{children}</View>;
 }
 
+/** Something still loading: the walking gorilla, the size and place of the splash screen's. */
 export function Loading() {
   return (
     <Center>
-      <ActivityIndicator color={colors.accent} />
+      <GorillaWalk />
     </Center>
   );
 }

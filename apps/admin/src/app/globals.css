@@ -113,3 +113,72 @@ summary {
     cursor: default;
   }
 }
+
+/* The walking gorilla (components/ui/gorilla-loader.tsx). The stride matches
+   limbPose/bodyPose in @dmtx/core: each foot pushes back for half the stride, then
+   lifts and swings forward. */
+.gorilla-walk {
+  display: block;
+  overflow: visible;
+}
+.gorilla-walk path {
+  fill: currentColor;
+  stroke: var(--gorilla-bg, var(--color-paper));
+  stroke-width: 9px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.gorilla-walk g {
+  transform-box: view-box;
+}
+.gorilla-body {
+  animation: gorilla-bob calc(var(--gorilla-period) / 2) infinite;
+}
+.gorilla-head {
+  animation: gorilla-tilt calc(var(--gorilla-period) / 2) cubic-bezier(0.42, 0, 0.58, 1) infinite;
+}
+.gorilla-limb {
+  animation: gorilla-stride var(--gorilla-period) infinite;
+}
+@keyframes gorilla-stride {
+  0% {
+    transform: skewX(var(--swing)) scaleY(1);
+    animation-timing-function: cubic-bezier(0.35, 0, 0.65, 1);
+  }
+  50% {
+    transform: skewX(calc(var(--swing) * -1)) scaleY(1);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1);
+  }
+  75% {
+    transform: skewX(0deg) scaleY(var(--lift));
+    animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1);
+  }
+  100% {
+    transform: skewX(var(--swing)) scaleY(1);
+  }
+}
+@keyframes gorilla-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+    animation-timing-function: cubic-bezier(0.3, 0, 0.7, 1);
+  }
+  45% {
+    transform: translateY(var(--gorilla-bob));
+    animation-timing-function: cubic-bezier(0.3, 0, 0.7, 1);
+  }
+}
+@keyframes gorilla-tilt {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(1.2deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gorilla-walk * {
+    animation: none !important;
+  }
+}

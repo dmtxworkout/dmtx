@@ -8,6 +8,7 @@ import { formatDateEs } from '@/lib/utils';
 import { access } from '@/lib/user-access';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 const COLS = 'grid-cols-[minmax(0,2fr)_90px_130px_minmax(0,1fr)_20px] items-center gap-3 px-4';
 
@@ -51,7 +52,7 @@ export default function UsuariosPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-[22px]">
         {isLoading ? (
-          <div className="p-10 text-center text-sm text-muted">Cargando…</div>
+          <Loader />
         ) : isError ? (
           <div className="p-10 text-center text-sm text-accent-dark">Ocurrió un error.</div>
         ) : users.length === 0 ? (

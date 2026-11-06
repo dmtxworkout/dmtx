@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/toast';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 type Row = { id: string; name: string; exerciseCount: number };
 
@@ -214,7 +215,7 @@ export function TagTable({ kind }: { kind: Kind }) {
           ))}
 
           {isLoading ? (
-            <div className="p-8 text-center text-sm text-muted">{es.app.loading}</div>
+            <Loader onSurface />
           ) : isError ? (
             <div className="p-8 text-center text-sm text-accent-dark">{es.app.error}</div>
           ) : rows.length === 0 && adding.length === 0 ? (

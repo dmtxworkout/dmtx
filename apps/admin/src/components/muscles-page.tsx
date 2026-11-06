@@ -14,6 +14,7 @@ import { MuscleEditor } from '@/components/muscle-editor';
 import { useTaxonomy } from '@/components/tag-pickers';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -132,7 +133,7 @@ export function MusclesPage() {
               }}
             />
           ) : isLoading ? (
-            <div className="p-8 text-center text-sm text-muted">{es.app.loading}</div>
+            <Loader onSurface />
           ) : isError ? (
             <div className="p-8 text-center text-sm text-accent-dark">{es.app.error}</div>
           ) : q || open ? (

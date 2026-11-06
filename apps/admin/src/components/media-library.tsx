@@ -30,6 +30,7 @@ import { IconButton } from '@/components/ui/icon-button';
 import { Popover } from '@/components/ui/popover';
 import { toast } from '@/components/ui/toast';
 import { EyeIcon, MediaPreview } from '@/components/media-preview';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 export type MediaKindFilter = 'all' | 'image' | 'video';
 
@@ -503,7 +504,7 @@ export function MediaBrowser({
           </div>
         )}
         {isLoading ? (
-          <p className="py-10 text-center text-sm text-muted">{es.app.loading}</p>
+          <Loader />
         ) : items.length === 0 && subfolders.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
             <SearchIcon className="h-10 w-10 text-faint-2" />

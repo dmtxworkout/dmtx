@@ -15,6 +15,7 @@ import { MediaBrowser } from '@/components/media-library';
 import { FolderPicker, folderPath } from '@/components/folder-picker';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
+import { Loader } from '@/components/ui/gorilla-loader';
 
 // useSearchParams needs a Suspense boundary above it for the build's static pass.
 export default function BibliotecaPage() {
@@ -418,7 +419,7 @@ function Biblioteca() {
       >
         <div className="flex flex-col gap-4 p-5">
           {usage === null ? (
-            <p className="text-[14px] text-muted">{es.app.loading}</p>
+            <Loader onSurface className="p-4" />
           ) : (
             <>
               {selectedFolders.length > 0 && (
