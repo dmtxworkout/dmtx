@@ -44,17 +44,7 @@ export function Onboarding({ profile }: { profile: Profile }) {
     <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-bg">
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerClassName="flex-grow px-6 pb-6" keyboardShouldPersistTaps="handled">
-          <StepHeader
-            step={index + 1}
-            total={QUESTIONS.length}
-            onBack={index > 0 ? back : undefined}
-            end={
-              // The account exists by now: leaving keeps what's answered for next time.
-              <Pressable onPress={() => void signOut()} hitSlop={8}>
-                <Text className="font-semibold text-[14px] text-ink-3">Cerrar sesión</Text>
-              </Pressable>
-            }
-          />
+          <StepHeader step={index + 1} total={QUESTIONS.length} onBack={index > 0 ? back : undefined} />
 
           <Text className="mt-2 font-extrabold text-[30px] tracking-tight text-ink">{question.title}</Text>
           <Text className="mb-7 mt-2 font-sans text-[14px] leading-5 text-ink-3">{question.hint}</Text>
@@ -71,6 +61,10 @@ export function Onboarding({ profile }: { profile: Profile }) {
 
           <View className="mt-auto pt-8">
             <Button label={index === QUESTIONS.length - 1 ? 'Terminar' : 'Continuar'} onPress={next} loading={save.isPending} />
+            {/* The account exists by now: leaving keeps what's answered for next time. */}
+            <Pressable onPress={() => void signOut()} hitSlop={8} className="mt-5 self-center">
+              <Text className="font-semibold text-[14px] text-ink-3">Cerrar sesión</Text>
+            </Pressable>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

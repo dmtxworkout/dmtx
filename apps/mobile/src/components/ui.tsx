@@ -175,9 +175,9 @@ export function BackTitle({ title, onBack, className = '' }: { title: string; on
 /**
  * Sign-up progress over the questions: one segment per step, filled up to this one,
  * and under it the back arrow from the second step on (its row stays on the first,
- * so the title doesn't jump) and, at the right, whatever `end` is.
+ * so the title doesn't jump).
  */
-export function StepHeader({ step, total, onBack, end }: { step: number; total: number; onBack?: () => void; end?: React.ReactNode }) {
+export function StepHeader({ step, total, onBack }: { step: number; total: number; onBack?: () => void }) {
   return (
     <View className="mt-2">
       <View className="flex-row gap-1.5">
@@ -185,7 +185,7 @@ export function StepHeader({ step, total, onBack, end }: { step: number; total: 
           <View key={i} className={`h-1 flex-1 rounded-full ${i < step ? 'bg-accent' : 'bg-surface-2'}`} />
         ))}
       </View>
-      <View className="mt-3 h-10 flex-row items-center justify-between">
+      <View className="mt-3 h-10 flex-row items-center">
         {onBack ? (
           <Pressable
             onPress={onBack}
@@ -198,10 +198,7 @@ export function StepHeader({ step, total, onBack, end }: { step: number; total: 
               <Path d="M15 5l-7 7 7 7" stroke={colors.ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
             </Svg>
           </Pressable>
-        ) : (
-          <View />
-        )}
-        {end}
+        ) : null}
       </View>
     </View>
   );
