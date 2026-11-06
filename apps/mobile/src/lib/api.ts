@@ -7,6 +7,8 @@ export class ApiError extends Error {
     public status: number,
     message: string,
     public code?: string,
+    /** Seconds the server asks to wait before trying again (Retry-After). */
+    public retryAfter?: number,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -34,14 +36,15 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // non-JSON error body
     }
-    throw new ApiError(res.status, message, code);
+    const retryAfter = Number(res.headers.get('Retry-After')) || undefined;
+    throw new ApiError(res.status, message, code, retryAfter);
   }
   return res.json() as Promise<T>;
 }
 
 export const api = {
   me: () => req<Me>('/app/me'),
-  sendEmailCode: () => req<{ sent: true }>('/app/me/email-code', { method: 'POST' }),
+  sendEmailCode: () => req<{ sent: true; resendIn: number }>('/app/me/email-code', { method: 'POST' }),
   updateProfile: (input: UpdateProfileInput) =>
     req<Profile>('/app/me/profile', { method: 'PATCH', body: JSON.stringify(input) }),
   home: () => req<Home>('/app/home'),

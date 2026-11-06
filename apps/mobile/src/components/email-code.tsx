@@ -3,16 +3,21 @@
 // the sixth digit checks it with no button to press. It only says a code was sent
 // once the API confirms it went out.
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import { StepHeader } from './ui';
 import { SIGN_UP_STEPS } from './onboarding';
 import { ApiError, api } from '../lib/api';
 import { signOut, verifyEmailCode } from '../lib/auth';
+import { colors } from '../theme';
 
 const LENGTH = 6;
-const RESEND_SECONDS = 30;
+// The API's wait between codes (it says the exact time left with each answer).
+const RESEND_SECONDS = 180;
+
+/** 125 → "2:05". */
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /**
  * One digit per box, but a single hidden input: that's what lets iOS offer the
@@ -75,16 +80,17 @@ export function EmailCode({ email }: { email: string }) {
     setDelivery('sending');
     setProblem(null);
     try {
-      await api.sendEmailCode();
+      const res = await api.sendEmailCode();
+      setSeconds(res.resendIn);
     } catch (e) {
-      // 429: one went out moments ago, and that one still works.
+      // 429: one went out a little while ago, and that one still works.
       if (!(e instanceof ApiError && e.status === 429)) {
         setDelivery('failed');
         return;
       }
+      setSeconds(e.retryAfter ?? RESEND_SECONDS);
     }
     setDelivery('sent');
-    setSeconds(RESEND_SECONDS);
   };
 
   useEffect(() => {
@@ -115,6 +121,8 @@ export function EmailCode({ email }: { email: string }) {
     await qc.invalidateQueries({ queryKey: ['me'] });
   };
 
+  const canResend = delivery !== 'sending' && seconds === 0 && !checking;
+
   return (
     <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-bg">
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -132,21 +140,23 @@ export function EmailCode({ email }: { email: string }) {
 
           <CodeField value={code} onChange={(next) => void change(next)} invalid={Boolean(problem)} disabled={checking} />
 
-          {problem ? <Text className="mt-4 font-medium text-[13px] text-accent">{problem}</Text> : null}
+          {checking ? (
+            <View className="mt-4 flex-row items-center gap-2">
+              <ActivityIndicator size="small" color={colors.ink3} />
+              <Text className="font-medium text-[13px] text-ink-3">Verificando el código…</Text>
+            </View>
+          ) : problem ? (
+            <Text className="mt-4 font-medium text-[13px] text-accent">{problem}</Text>
+          ) : null}
 
-          <Pressable
-            onPress={() => void send()}
-            disabled={delivery === 'sending' || seconds > 0 || checking}
-            hitSlop={8}
-            className="mt-6 self-start"
-          >
-            <Text className={`font-semibold text-[14px] ${delivery === 'sending' || seconds > 0 ? 'text-ink-3' : 'text-accent'}`}>
+          <Pressable onPress={() => void send()} disabled={!canResend} hitSlop={8} className="mt-6 self-start">
+            <Text className={`font-semibold text-[14px] ${canResend ? 'text-accent' : 'text-ink-4'}`}>
               {delivery === 'sending'
                 ? 'Enviando…'
                 : delivery === 'failed'
                   ? 'Intentar de nuevo'
                   : seconds > 0
-                    ? `Reenviar código en ${seconds} s`
+                    ? `Reenviar código en ${clock(seconds)}`
                     : 'Reenviar código'}
             </Text>
           </Pressable>

@@ -559,7 +559,8 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
   };
 }
 
-const EMAIL_CODE_GAP_MS = 25_000;
+// How long before another email code can be sent: keeps an inbox from being flooded.
+const EMAIL_CODE_GAP_MS = 3 * 60_000;
 // Reopening the same content soon after is one visit, not two.
 const VISIT_GAP_MS = 30 * 60_000;
 // Typing «abd», «abdo», «abdomen» in a row is one search: the last text stands.
@@ -636,6 +637,7 @@ appRoute.get('/me', async (c) => {
 // POST /api/app/me/email-code — emails the signed-in member the code that proves
 // their address, and says so when it couldn't go out. A code just sent is left
 // alone, so reopening the app can't flood an inbox: 429, and that one still works.
+// Both answers say how many seconds until another can go (`resendIn`, Retry-After).
 appRoute.post('/me/email-code', async (c) => {
   const user = c.get('user')!;
   if (user.emailVerified) return c.json({ error: 'Tu correo ya está verificado' }, 409);
@@ -647,8 +649,11 @@ appRoute.post('/me/email-code', async (c) => {
     .from(verification)
     .where(eq(verification.identifier, identifier))
     .limit(1);
-  if (last && Date.now() - last.updatedAt.getTime() < EMAIL_CODE_GAP_MS) {
-    return c.json({ error: 'Ya te enviamos un código hace un momento', code: 'email_code_recent' }, 429);
+  const wait = last ? EMAIL_CODE_GAP_MS - (Date.now() - last.updatedAt.getTime()) : 0;
+  if (wait > 0) {
+    const resendIn = Math.ceil(wait / 1000);
+    c.header('Retry-After', String(resendIn));
+    return c.json({ error: 'Ya te enviamos un código hace un momento', code: 'email_code_recent', resendIn }, 429);
   }
   try {
     await sendEmailCode(c.env, email);
@@ -658,7 +663,7 @@ appRoute.post('/me/email-code', async (c) => {
     await db.delete(verification).where(eq(verification.identifier, identifier));
     return c.json({ error: 'No pudimos enviar el código', code: 'email_not_sent' }, 502);
   }
-  return c.json({ sent: true });
+  return c.json({ sent: true, resendIn: EMAIL_CODE_GAP_MS / 1000 });
 });
 
 // PATCH /api/app/me/profile — what the member told us about themselves. The
