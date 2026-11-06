@@ -175,9 +175,9 @@ export function BackTitle({ title, onBack, className = '' }: { title: string; on
 /**
  * Sign-up progress over the questions: one segment per step, filled up to this one,
  * and under it the back arrow from the second step on (its row stays on the first,
- * so the title doesn't jump).
+ * so the title doesn't jump) and, at the right, whatever `end` is.
  */
-export function StepHeader({ step, total, onBack }: { step: number; total: number; onBack?: () => void }) {
+export function StepHeader({ step, total, onBack, end }: { step: number; total: number; onBack?: () => void; end?: React.ReactNode }) {
   return (
     <View className="mt-2">
       <View className="flex-row gap-1.5">
@@ -185,7 +185,7 @@ export function StepHeader({ step, total, onBack }: { step: number; total: numbe
           <View key={i} className={`h-1 flex-1 rounded-full ${i < step ? 'bg-accent' : 'bg-surface-2'}`} />
         ))}
       </View>
-      <View className="mt-3 h-10 flex-row items-center">
+      <View className="mt-3 h-10 flex-row items-center justify-between">
         {onBack ? (
           <Pressable
             onPress={onBack}
@@ -198,7 +198,10 @@ export function StepHeader({ step, total, onBack }: { step: number; total: numbe
               <Path d="M15 5l-7 7 7 7" stroke={colors.ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
             </Svg>
           </Pressable>
-        ) : null}
+        ) : (
+          <View />
+        )}
+        {end}
       </View>
     </View>
   );
@@ -260,11 +263,15 @@ export function Center({ children }: { children: React.ReactNode }) {
   return <View className="flex-1 items-center justify-center gap-3 px-8">{children}</View>;
 }
 
-/** Something still loading: the walking gorilla, the size and place of the splash screen's. */
-export function Loading() {
+/**
+ * Something still loading: the walking gorilla. `boot` is the app opening: the size
+ * and place of the splash screen's gorilla (app.json, imageWidth 196: the figure is
+ * 460 of the image's 1024 px, 88 pt), so the one picks up where the other stood.
+ */
+export function Loading({ boot = false }: { boot?: boolean }) {
   return (
     <Center>
-      <GorillaWalk />
+      <GorillaWalk size={boot ? 97 : 55} />
     </Center>
   );
 }

@@ -2,12 +2,13 @@
 // Each answer saves as it's given, so whoever leaves comes back to the first one
 // missing. Until they're all answered the app stays here.
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, StepHeader } from './ui';
 import { QUESTIONS, useDraft } from './profile-questions';
 import { api } from '../lib/api';
+import { signOut } from '../lib/auth';
 import type { Me, Profile } from '../lib/types';
 import { useUnits } from '../lib/units-context';
 
@@ -43,7 +44,17 @@ export function Onboarding({ profile }: { profile: Profile }) {
     <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-bg">
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerClassName="flex-grow px-6 pb-6" keyboardShouldPersistTaps="handled">
-          <StepHeader step={index + 1} total={QUESTIONS.length} onBack={index > 0 ? back : undefined} />
+          <StepHeader
+            step={index + 1}
+            total={QUESTIONS.length}
+            onBack={index > 0 ? back : undefined}
+            end={
+              // The account exists by now: leaving keeps what's answered for next time.
+              <Pressable onPress={() => void signOut()} hitSlop={8}>
+                <Text className="font-semibold text-[14px] text-ink-3">Cerrar sesión</Text>
+              </Pressable>
+            }
+          />
 
           <Text className="mt-2 font-extrabold text-[30px] tracking-tight text-ink">{question.title}</Text>
           <Text className="mb-7 mt-2 font-sans text-[14px] leading-5 text-ink-3">{question.hint}</Text>

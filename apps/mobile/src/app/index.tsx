@@ -5,7 +5,7 @@ import { Loading } from '../components/ui';
 export default function Index() {
   return (
     <View className="flex-1 bg-bg">
-      <Loading />
+      <Loading boot />
     </View>
   );
 }

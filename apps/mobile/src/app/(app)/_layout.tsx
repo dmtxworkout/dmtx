@@ -16,7 +16,7 @@ export default function AppLayout() {
   if (me.isLoading) {
     return (
       <View className="flex-1 bg-bg">
-        <Loading />
+        <Loading boot />
       </View>
     );
   }

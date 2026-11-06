@@ -31,7 +31,7 @@
         {
           "backgroundColor": "#0d0d0f",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 110
+          "imageWidth": 196
         }
       ],
       "expo-font",
