@@ -174,7 +174,8 @@ export function BackTitle({ title, onBack, className = '' }: { title: string; on
 
 /**
  * Sign-up progress over the questions: one segment per step, filled up to this one,
- * then the back arrow (from the second step on) and "2 de 5".
+ * and under it the back arrow from the second step on (its row stays on the first,
+ * so the title doesn't jump).
  */
 export function StepHeader({ step, total, onBack }: { step: number; total: number; onBack?: () => void }) {
   return (
@@ -184,7 +185,7 @@ export function StepHeader({ step, total, onBack }: { step: number; total: numbe
           <View key={i} className={`h-1 flex-1 rounded-full ${i < step ? 'bg-accent' : 'bg-surface-2'}`} />
         ))}
       </View>
-      <View className="mt-3 h-10 flex-row items-center justify-between">
+      <View className="mt-3 h-10 flex-row items-center">
         {onBack ? (
           <Pressable
             onPress={onBack}
@@ -197,12 +198,7 @@ export function StepHeader({ step, total, onBack }: { step: number; total: numbe
               <Path d="M15 5l-7 7 7 7" stroke={colors.ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
             </Svg>
           </Pressable>
-        ) : (
-          <View />
-        )}
-        <Text className="font-mono text-[12px] text-ink-3">
-          {step} de {total}
-        </Text>
+        ) : null}
       </View>
     </View>
   );
