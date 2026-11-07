@@ -79,6 +79,8 @@ export interface ResolvedMedia {
   url: string;
   /** Video: its length as Stream measured it. */
   durationSeconds: number | null;
+  /** Width over height (16:9 ≈ 1.78, 9:16 ≈ 0.56), when known: the app frames a vertical video as vertical. */
+  aspect: number | null;
 }
 
 /**
@@ -95,13 +97,21 @@ export async function resolveMediaUrls(
   const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))];
   if (unique.length === 0) return new Map();
   const rows = await db
-    .select({ id: mediaAssets.id, kind: mediaAssets.kind, externalId: mediaAssets.externalId, durationSeconds: mediaAssets.durationSeconds })
+    .select({
+      id: mediaAssets.id,
+      kind: mediaAssets.kind,
+      externalId: mediaAssets.externalId,
+      durationSeconds: mediaAssets.durationSeconds,
+      width: mediaAssets.width,
+      height: mediaAssets.height,
+    })
     .from(mediaAssets)
     .where(and(inArray(mediaAssets.id, unique), isNull(mediaAssets.deletedAt), eq(mediaAssets.processingStatus, 'ready')));
   const entries = await Promise.all(
     rows.map(async (r): Promise<[string, ResolvedMedia]> => {
-      if (r.kind === 'image') return [r.id, { url: imageUrl(env, r.externalId, { w: 1200, fit: 'scale-down' }), durationSeconds: null }];
-      return [r.id, { url: streamUrls(env, await streamToken(env, r.externalId)).hls, durationSeconds: r.durationSeconds }];
+      const aspect = r.width && r.height ? Math.round((r.width / r.height) * 1000) / 1000 : null;
+      if (r.kind === 'image') return [r.id, { url: imageUrl(env, r.externalId, { w: 1200, fit: 'scale-down' }), durationSeconds: null, aspect }];
+      return [r.id, { url: streamUrls(env, await streamToken(env, r.externalId)).hls, durationSeconds: r.durationSeconds, aspect }];
     }),
   );
   return new Map(entries);

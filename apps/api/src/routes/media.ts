@@ -126,6 +126,7 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
         warmupVideo: workouts.warmupVideoAssetId,
         cooldownVideo: workouts.cooldownVideoAssetId,
         thumb: workouts.thumbnailAssetId,
+        poster: workouts.posterAssetId,
         ownerProgramId: workouts.ownerProgramId,
         ownerSkillId: workouts.ownerSkillId,
         variantLabel: workouts.variantLabel,
@@ -140,11 +141,18 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
             inArray(workouts.warmupVideoAssetId, ids),
             inArray(workouts.cooldownVideoAssetId, ids),
             inArray(workouts.thumbnailAssetId, ids),
+            inArray(workouts.posterAssetId, ids),
           ),
         ),
       ),
-    db.select({ id: programs.id, name: programs.name, thumb: programs.thumbnailAssetId }).from(programs).where(and(isNull(programs.deletedAt), inArray(programs.thumbnailAssetId, ids))),
-    db.select({ id: skills.id, name: skills.name, thumb: skills.thumbnailAssetId }).from(skills).where(and(isNull(skills.deletedAt), inArray(skills.thumbnailAssetId, ids))),
+    db
+      .select({ id: programs.id, name: programs.name, thumb: programs.thumbnailAssetId, poster: programs.posterAssetId })
+      .from(programs)
+      .where(and(isNull(programs.deletedAt), or(inArray(programs.thumbnailAssetId, ids), inArray(programs.posterAssetId, ids)))),
+    db
+      .select({ id: skills.id, name: skills.name, thumb: skills.thumbnailAssetId, poster: skills.posterAssetId })
+      .from(skills)
+      .where(and(isNull(skills.deletedAt), or(inArray(skills.thumbnailAssetId, ids), inArray(skills.posterAssetId, ids)))),
     db.select({ id: skillLevels.skillId, name: skillLevels.name, thumb: skillLevels.thumbnailAssetId }).from(skillLevels).where(inArray(skillLevels.thumbnailAssetId, ids)),
   ]);
   for (const r of ex) {
@@ -158,10 +166,11 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
     const id = r.ownerProgramId ?? r.ownerSkillId ?? r.variantOfId ?? r.id;
     const name = r.variantOfId && r.variantLabel ? `${r.name} · ${r.variantLabel}` : r.name;
     for (const v of [r.video, r.warmupVideo, r.cooldownVideo]) add(v, { type, id, name, field: 'video' });
-    add(r.thumb, { type, id, name, field: 'thumbnail' });
+    // Both covers (horizontal and vertical) count as the cover.
+    for (const t of [r.thumb, r.poster]) add(t, { type, id, name, field: 'thumbnail' });
   }
-  for (const r of pr) add(r.thumb, { type: 'program', id: r.id, name: r.name, field: 'thumbnail' });
-  for (const r of sk) add(r.thumb, { type: 'skill', id: r.id, name: r.name, field: 'thumbnail' });
+  for (const r of pr) for (const t of [r.thumb, r.poster]) add(t, { type: 'program', id: r.id, name: r.name, field: 'thumbnail' });
+  for (const r of sk) for (const t of [r.thumb, r.poster]) add(t, { type: 'skill', id: r.id, name: r.name, field: 'thumbnail' });
   for (const r of lv) add(r.thumb, { type: 'skillLevel', id: r.id, name: r.name, field: 'thumbnail' });
   return map;
 }

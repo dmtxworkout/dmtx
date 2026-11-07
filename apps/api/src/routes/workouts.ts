@@ -1,5 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
-import { and, count, desc, eq, ilike, inArray, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import { workoutBlocks, workoutItems, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import {
@@ -57,6 +58,8 @@ function base(w: WorkoutRow) {
     estimatedDurationSeconds: w.estimatedDurationSeconds,
     status: w.status,
     thumbnailAssetId: w.thumbnailAssetId,
+    posterAssetId: w.posterAssetId,
+    featured: w.featuredAt !== null,
     videoAssetId: w.videoAssetId,
     warmupVideoAssetId: w.warmupVideoAssetId,
     cooldownVideoAssetId: w.cooldownVideoAssetId,
@@ -307,6 +310,8 @@ workoutsRoute.openapi(
         estimatedDurationSeconds: sections.estimatedDurationSeconds,
         status: input.status,
         thumbnailAssetId: input.thumbnailAssetId ?? null,
+        posterAssetId: input.posterAssetId ?? null,
+        featuredAt: input.featured ? new Date() : null,
         videoAssetId: sections.videoAssetId,
         warmupVideoAssetId: sections.warmupVideoAssetId,
         cooldownVideoAssetId: sections.cooldownVideoAssetId,
@@ -358,13 +363,16 @@ workoutsRoute.openapi(
         if (missing) return c.json({ error: missing }, 400);
       }
     }
-    const set: Partial<typeof workouts.$inferInsert> = {};
+    const set: PgUpdateSetSource<typeof workouts> = {};
     if (input.name !== undefined) set.name = input.name;
     if (input.slug !== undefined) set.slug = input.slug;
     if (input.description !== undefined) set.description = input.description ?? null;
     if (input.difficulty !== undefined) set.difficulty = input.difficulty;
     if (input.status !== undefined) set.status = input.status;
     if (input.thumbnailAssetId !== undefined) set.thumbnailAssetId = input.thumbnailAssetId ?? null;
+    if (input.posterAssetId !== undefined) set.posterAssetId = input.posterAssetId ?? null;
+    // Featuring keeps the date it was first featured: saving it again doesn't put it back on top.
+    if (input.featured !== undefined) set.featuredAt = input.featured ? sql`coalesce(${workouts.featuredAt}, now())` : null;
     // The sections travel together: blocks plus the three videos (the editor always sends them all).
     let blocks: WorkoutBlockInput[] | undefined;
     if (input.blocks !== undefined || input.videoAssetId !== undefined || input.warmupVideoAssetId !== undefined || input.cooldownVideoAssetId !== undefined) {

@@ -1,7 +1,7 @@
 'use client';
 
 // Edits an image the way Shopify's file page does, with the parts we need:
-// crop (aspect presets, orientation, free), flip, rotate and resize. Every
+// crop (the app's two shapes, 16:9 and 9:16, or free), flip, rotate and resize. Every
 // step bakes a new bitmap (undo/redo keep the previous ones); Guardar encodes
 // the result and replaces the asset's file, so its id and references stay.
 import {
@@ -26,11 +26,10 @@ type Rect = { x: number; y: number; w: number; h: number };
 type Aspect = { id: string; label: string; ratio: number | null };
 const ASPECTS: Aspect[] = [
   { id: 'original', label: 'Original', ratio: null },
+  // The two shapes the app shows covers and videos in.
+  { id: '16:9', label: 'Horizontal · 16:9', ratio: 16 / 9 },
+  { id: '9:16', label: 'Vertical · 9:16', ratio: 9 / 16 },
   { id: 'square', label: 'Cuadrado', ratio: 1 },
-  { id: '3:2', label: '3:2', ratio: 3 / 2 },
-  { id: '5:4', label: '5:4', ratio: 5 / 4 },
-  { id: '7:5', label: '7:5', ratio: 7 / 5 },
-  { id: '16:9', label: '16:9', ratio: 16 / 9 },
   { id: 'free', label: 'Libre', ratio: 0 },
 ];
 type Handle = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw' | 'move';
@@ -80,13 +79,18 @@ function fitRect(w: number, h: number, ratio: number | null): Rect {
   return { x: (w - rw) / 2, y: (h - rh) / 2, w: rw, h: rh };
 }
 
-/** A hook: the viewer composes its pieces (toolbar, stage, tools). `asset` null = nothing to edit yet. */
+/**
+ * A hook: the viewer composes its pieces (toolbar, stage, tools). `asset` null = nothing to edit yet.
+ * `lockedRatio` opens straight on the crop box held to that shape (a cover field's crop dialog).
+ */
 export function useImageEditor({
   asset,
   onSaved,
+  lockedRatio,
 }: {
   asset: MediaAsset | null;
   onSaved: () => void;
+  lockedRatio?: number;
 }) {
   const assetId = asset?.id ?? null;
   // The delivery URL changes with the file (a replace swaps the external id): the signal to reload the pixels.
@@ -95,10 +99,9 @@ export function useImageEditor({
   const [future, setFuture] = useState<ImageBitmap[]>([]);
   const [current, setCurrent] = useState<ImageBitmap | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [tool, setTool] = useState<'info' | 'usage' | 'crop' | 'resize'>('info');
-  // Crop tool state (in image pixels), aspect and orientation.
+  const [tool, setTool] = useState<'info' | 'usage' | 'crop' | 'resize'>(lockedRatio ? 'crop' : 'info');
+  // Crop tool state (in image pixels) and aspect.
   const [aspectId, setAspectId] = useState('original');
-  const [portrait, setPortrait] = useState(false);
   const [crop, setCrop] = useState<Rect | null>(null);
   // Resize tool state.
   const [size, setSize] = useState<{ w: string; h: string }>({ w: '', h: '' });
@@ -169,15 +172,12 @@ export function useImageEditor({
   };
 
   // The crop box follows the preset while the tool is open.
-  // Orientation turns a preset on its side (Original included; Cuadrado and Libre have none to turn).
   const ratio = useMemo(() => {
+    if (lockedRatio) return lockedRatio;
     const a = ASPECTS.find((x) => x.id === aspectId)!;
-    if (a.ratio === 0) return 0;
-    const base = a.ratio === null ? (current ? current.width / current.height : null) : a.ratio;
-    if (base === null) return null;
-    const landscape = Math.max(base, 1 / base);
-    return portrait ? 1 / landscape : landscape;
-  }, [aspectId, portrait, current]);
+    if (a.ratio === null) return current ? current.width / current.height : null;
+    return a.ratio;
+  }, [aspectId, current, lockedRatio]);
   useEffect(() => {
     if (tool === 'crop' && current) setCrop(fitRect(current.width, current.height, ratio || null));
   }, [tool, ratio, current]);
@@ -269,14 +269,14 @@ export function useImageEditor({
     drag.current = null;
   };
 
-  /** The current bitmap as a file: PNG and WebP stay what they were, anything else becomes a JPEG. */
-  async function encode(name: string): Promise<File> {
-    if (!current || !asset) throw new Error('No hay imagen');
+  /** The current bitmap (or `src`) as a file: PNG and WebP stay what they were, anything else becomes a JPEG. */
+  async function encode(name: string, src: ImageBitmap | HTMLCanvasElement | null = current): Promise<File> {
+    if (!src || !asset) throw new Error('No hay imagen');
     const mime =
       asset.mimeType === 'image/png' || asset.mimeType === 'image/webp'
         ? asset.mimeType
         : 'image/jpeg';
-    const c = draw(current.width, current.height, (ctx) => ctx.drawImage(current, 0, 0));
+    const c = src instanceof HTMLCanvasElement ? src : draw(src.width, src.height, (ctx) => ctx.drawImage(src, 0, 0));
     const blob = await new Promise<Blob | null>((r) => c.toBlob(r, mime, 0.92));
     if (!blob) throw new Error('No se pudo generar la imagen');
     return new File([blob], name, { type: mime });
@@ -299,12 +299,16 @@ export function useImageEditor({
     }
   }
 
-  /** Upload the edited image as a new file next to this one (same folder); the original stays as it was. Resolves with the new id. */
-  async function saveAsNew(name: string, altText: string | null): Promise<string> {
+  /**
+   * Upload the edited image as a new file next to this one (same folder); the original stays as it was.
+   * `cropped`: with the crop box applied first. Resolves with the new id.
+   */
+  async function saveAsNew(name: string, altText: string | null, { cropped = false } = {}): Promise<string> {
     if (!current || !asset) throw new Error('No hay imagen');
     setSaving(true);
     try {
-      const uploadId = await startUpload(await encode(name), 'image', { folderId: asset.folderId ?? null });
+      const src = cropped && crop ? cropBitmap(current, crop) : current;
+      const uploadId = await startUpload(await encode(name, src), 'image', { folderId: asset.folderId ?? null });
       const saved = await waitForUpload(uploadId);
       if (altText !== null) await api.media.update(saved.id, { altText });
       setHistory([]);
@@ -496,35 +500,6 @@ export function useImageEditor({
           )}
           {tool === 'crop' && current && (
             <div className="flex flex-col gap-3 p-4">
-              <div>
-                <p className="mb-1.5 text-[12px] font-semibold text-ink-2">Orientación</p>
-                <div className="flex rounded-md border border-line-2 bg-surface-2 p-0.5">
-                  {(['landscape', 'portrait'] as const).map((o) => {
-                    const on = (o === 'portrait') === portrait;
-                    return (
-                      <button
-                        key={o}
-                        type="button"
-                        onClick={() => setPortrait(o === 'portrait')}
-                        className={cn(
-                          'flex flex-1 items-center justify-center gap-2 rounded py-1.5 text-[12.5px] font-medium transition-colors',
-                          on ? 'bg-surface text-ink shadow-sm' : 'text-ink-3 hover:text-ink',
-                        )}
-                        aria-pressed={on}
-                      >
-                        <span
-                          className={cn(
-                            'block rounded-[3px] border-2',
-                            on ? 'border-ink' : 'border-ink-3',
-                            o === 'landscape' ? 'h-3 w-[18px]' : 'h-[18px] w-3',
-                          )}
-                        />
-                        {o === 'landscape' ? 'Horizontal' : 'Vertical'}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
               <ul className="flex flex-col">
                 {ASPECTS.map((a) => (
                   <li key={a.id}>

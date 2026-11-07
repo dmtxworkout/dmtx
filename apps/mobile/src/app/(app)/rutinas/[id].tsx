@@ -4,7 +4,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Loading, Thumb } from '../../../components/ui';
+import { Button, Loading, Fade, Thumb } from '../../../components/ui';
 import { BodyMap } from '../../../components/body-map';
 import { useTrackActivity } from '../../../lib/activity';
 import { DownloadButton } from '../../../components/download-button';
@@ -166,10 +166,11 @@ export default function RutinaDetalle() {
     <View className="flex-1 bg-bg">
       <ScrollView showsVerticalScrollIndicator={false} contentContainerClassName="pb-32">
         {/* Hero */}
-        <View className="relative" style={{ height: 300 }}>
+        {/* The cover at its own shape (16:9), never cropped. */}
+        <View className="relative aspect-video w-full">
           <Thumb uri={w.thumbnailUrl} className="absolute inset-0 h-full w-full" radius={0} />
           <View className="absolute inset-0 bg-black/40" />
-          <View className="absolute inset-x-0 bottom-0 h-32 bg-bg/80" />
+          <Fade className="absolute inset-x-0 bottom-0 h-32" />
           <Pressable
             onPress={() => router.back()}
             hitSlop={10}
@@ -270,7 +271,7 @@ export default function RutinaDetalle() {
                     {u.items.map((it) =>
                       it.kind === 'rest' ? (
                         <View key={it.id} className="flex-row items-center gap-3">
-                          <View className="h-9 w-[58px]" />
+                          <View className="h-9 w-16" />
                           <Text className="flex-1 font-mono-semibold text-[11px] uppercase tracking-wider text-ink-3">
                             Descanso
                           </Text>
@@ -284,7 +285,7 @@ export default function RutinaDetalle() {
                         </View>
                       ) : (
                         <View key={it.id} className="flex-row items-center gap-3">
-                          <Thumb uri={it.exercise?.thumbnailUrl} className="h-9 w-[58px]" radius={7} />
+                          <Thumb uri={it.exercise?.thumbnailUrl} className="h-9 w-16" radius={7} />
                           <View className="min-w-0 flex-1">
                             <Text numberOfLines={1} className="font-semibold text-[14px] text-ink">
                               {pluralName(it.exercise?.name ?? 'Ejercicio', it.measure === 'reps' ? it.reps : null)}

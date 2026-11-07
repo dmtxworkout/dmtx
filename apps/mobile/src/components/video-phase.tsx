@@ -9,8 +9,8 @@ import { colors } from '../theme';
 
 /**
  * One section of a rutina played as a video (the warm-up, the class itself or
- * the stretch): expo-video with native controls, fullscreen in landscape and
- * picture in picture, playing the offline copy when there is one. «Continuar»
+ * the stretch): expo-video with native controls, fullscreen (upright for a
+ * vertical video, sideways for a horizontal one) and picture in picture, playing the offline copy when there is one. «Continuar»
  * moves on; it lights up once the video has played to the end.
  */
 export function VideoPhase({
@@ -19,6 +19,7 @@ export function VideoPhase({
   uri,
   offline,
   durationSeconds,
+  aspect,
   doneLabel = 'Continuar',
   onDone,
   onExit,
@@ -28,6 +29,8 @@ export function VideoPhase({
   uri: string;
   offline: boolean;
   durationSeconds: number | null;
+  /** Width over height, when known. */
+  aspect: number | null;
   doneLabel?: string;
   onDone: () => void;
   onExit: () => void;
@@ -65,7 +68,7 @@ export function VideoPhase({
         contentFit="contain"
         nativeControls
         allowsPictureInPicture
-        fullscreenOptions={{ enable: true, orientation: 'landscape', autoExitOnRotate: true }}
+        fullscreenOptions={{ enable: true, orientation: aspect !== null && aspect < 1 ? 'portrait' : 'landscape', autoExitOnRotate: true }}
       />
       <View className="px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
         <Button label={doneLabel} variant={ended ? 'primary' : 'surface'} onPress={onDone} />

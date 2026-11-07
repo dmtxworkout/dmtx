@@ -47,6 +47,10 @@ export const createSkillSchema = z.object({
   difficulty: difficultySchema.nullish(),
   status: contentStatusSchema.default('draft'),
   thumbnailAssetId: uuidSchema.nullish(),
+  /** The vertical (9:16) cover; optional. `thumbnailAssetId` is the horizontal (16:9) one. */
+  posterAssetId: uuidSchema.nullish(),
+  /** Featured: leads the app's home (the newest featured piece wins). */
+  featured: z.boolean().optional(),
   levels: z.array(skillLevelInputSchema).default([]),
 });
 export type CreateSkillInput = z.infer<typeof createSkillSchema>;
@@ -74,6 +78,8 @@ export const skillSchema = z.object({
   difficulty: difficultySchema.nullable(),
   status: contentStatusSchema,
   thumbnailAssetId: uuidSchema.nullable(),
+  posterAssetId: uuidSchema.nullable(),
+  featured: z.boolean(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   levels: z.array(skillLevelSchema),

@@ -10,6 +10,7 @@ import { MediaPicker } from '@/components/media-picker';
 import { EyeIcon, MediaPreview } from '@/components/media-preview';
 import { Dialog } from '@/components/ui/dialog';
 import { FadeImg } from '@/components/ui/fade-img';
+import { CoverCropDialog, fitsAspect, type CoverAspect } from '@/components/cover-crop';
 import { IconButton } from '@/components/ui/icon-button';
 import { cancelUpload, formatBytes, isUploadDeclined, startUpload, uploadPct, useUpload } from '@/lib/uploads';
 
@@ -28,6 +29,7 @@ export function MediaField({
   onChange,
   onDuration,
   variant = 'card',
+  aspect,
 }: {
   kind: 'image' | 'video';
   label: string;
@@ -37,6 +39,8 @@ export function MediaField({
   onDuration?: (seconds: number | null) => void;
   /** `card`: the 16:9 box (forms). `bar`: one slim row (thumbnail, name, length) that sits above the rutina editor. */
   variant?: 'card' | 'bar';
+  /** Image only: the cover's shape. The box takes it, and an image of another shape is offered a crop. */
+  aspect?: CoverAspect;
 }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   // The field's asset while its bytes are still travelling (from the global queue).
@@ -46,6 +50,9 @@ export function MediaField({
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [cropOpen, setCropOpen] = useState(false);
+  // Set when the admin picks or drops an image here: once it's ready, a wrong shape opens the crop by itself.
+  const justPicked = useRef(false);
 
   // Read through the shared cache (the preview reads the same key), so a day or section seen before
   // shows at once; re-read when its upload finishes, and every few seconds while Stream encodes.
@@ -96,6 +103,7 @@ export function MediaField({
     try {
       // The record exists as soon as this resolves; the bytes follow in the background.
       onChange(await startUpload(file, kind));
+      justPicked.current = true;
       onDuration?.(null);
     } catch (err) {
       if (!isUploadDeclined(err)) setError(err instanceof Error ? err.message : es.app.error);
@@ -110,6 +118,13 @@ export function MediaField({
   const ready = !inFlight && info?.status === 'ready' ? info : null;
   // A video shows its poster frame here (it plays in the preview); an image itself.
   const poster = ready ? (kind === 'video' ? ready.thumbnailUrl : ready.viewUrl) : null;
+  // An image of another shape than the cover's: the app would crop it on its own.
+  const misfit = !!aspect && kind === 'image' && !!ready && !fitsAspect(ready, aspect);
+  useEffect(() => {
+    if (!ready) return;
+    if (justPicked.current && misfit) setCropOpen(true);
+    justPicked.current = false;
+  }, [ready, misfit]);
   const remove = () => {
     onChange(null);
     onDuration?.(null);
@@ -137,9 +152,13 @@ export function MediaField({
         onClose={() => setPickerOpen(false)}
         onPick={(id) => {
           if (id !== value) onDuration?.(null);
+          justPicked.current = id !== value;
           onChange(id);
         }}
       />
+      {misfit && ready && (
+        <CoverCropDialog asset={ready} aspect={aspect!} open={cropOpen} onClose={() => setCropOpen(false)} onCropped={(id) => onChange(id)} />
+      )}
       <Dialog open={previewOpen && !!ready} onClose={() => setPreviewOpen(false)} title="Vista previa" className="max-w-4xl md:h-[min(85vh,44rem)]">
         {ready && <MediaPreview asset={ready} className="min-h-0 flex-1 px-5 pb-5 pt-4" />}
       </Dialog>
@@ -351,7 +370,8 @@ export function MediaField({
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
         className={cn(
-          'group/field relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg border text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30',
+          'group/field relative flex w-full items-center justify-center overflow-hidden rounded-lg border text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30',
+          aspect === '9:16' ? 'aspect-[9/16]' : 'aspect-video',
           !inFlight && 'cursor-pointer',
           dragging
             ? 'border-accent bg-accent-tint/40'
@@ -361,6 +381,18 @@ export function MediaField({
         )}
       >
         {poster && <FadeImg src={poster} className={kind === 'video' ? 'opacity-90' : undefined} />}
+        {misfit && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setCropOpen(true);
+            }}
+            className="absolute bottom-2 left-2 right-2 z-10 rounded-md bg-black/75 px-2 py-1.5 text-[11.5px] font-semibold leading-tight text-white hover:bg-black/85"
+          >
+            No es {aspect} · Recortar
+          </button>
+        )}
         {ready && kind === 'video' && (
           <span className="relative flex h-12 w-12 items-center justify-center rounded-full bg-white/90 shadow-md">
             <svg viewBox="0 0 24 24" className="ml-0.5 h-5 w-5 text-ink" fill="currentColor" aria-hidden="true">

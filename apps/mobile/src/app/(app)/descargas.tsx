@@ -89,7 +89,7 @@ export default function Descargas() {
         }
         renderItem={({ item: d }) => (
           <Pressable onPress={() => router.push(`/(app)/rutinas/${d.id}`)} className="flex-row items-center gap-3 py-3 active:opacity-80">
-            <Thumb uri={d.thumbnailUrl} className="h-14 w-[92px]" radius={8} />
+            <Thumb uri={d.thumbnailUrl} className="h-[54px] w-24" radius={8} />
             <View className="min-w-0 flex-1 gap-0.5">
               <Text numberOfLines={1} className="font-semibold text-[15px] text-ink">
                 {d.name}

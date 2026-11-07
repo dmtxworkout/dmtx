@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { colors } from '../theme';
 import { NumPad } from './num-pad';
@@ -46,15 +46,24 @@ function useCountdown(total: number, running: boolean, onDone: () => void) {
   return { remaining, adjust };
 }
 
-/** Looping, muted demo video with a placeholder fallback. */
-function Demo({ uri, aspect }: { uri: string | null; aspect: string }) {
+/**
+ * Looping, muted demo video with a placeholder fallback. A horizontal one fills
+ * the width at 16:9; a vertical one stands upright at 9:16, centered and no
+ * taller than the screen can spare, so neither is cropped.
+ */
+function Demo({ uri, aspect }: { uri: string | null; aspect: number | null }) {
   const player = useVideoPlayer(uri, (p) => {
     p.loop = true;
     p.muted = true;
     p.play();
   });
+  const { height } = useWindowDimensions();
+  const vertical = aspect !== null && aspect < 1;
   return (
-    <View className={`w-full overflow-hidden rounded-2xl bg-[#1c1c21] ${aspect}`}>
+    <View
+      className={`overflow-hidden rounded-2xl bg-[#1c1c21] ${vertical ? 'self-center' : 'w-full aspect-video'}`}
+      style={vertical ? { height: Math.round(height * 0.42), aspectRatio: aspect } : undefined}
+    >
       {uri ? (
         <VideoView player={player} style={{ flex: 1 }} contentFit="cover" nativeControls={false} />
       ) : null}
@@ -147,7 +156,7 @@ export function RepsScreen({
       ) : null}
 
       <ScrollView contentContainerClassName="gap-4 px-5 pt-4 pb-4">
-        <Demo uri={step.demoVideoUrl} aspect="aspect-[16/10]" />
+        <Demo uri={step.demoVideoUrl} aspect={step.demoVideoAspect} />
 
         <View>
           <Text className="font-extrabold text-[25px] leading-tight tracking-tight text-ink">
@@ -292,7 +301,7 @@ export function DistanceScreen({
         onExit={onExit}
       />
       <ScrollView contentContainerClassName="gap-4 px-5 pt-4 pb-4">
-        <Demo uri={step.demoVideoUrl} aspect="aspect-[16/10]" />
+        <Demo uri={step.demoVideoUrl} aspect={step.demoVideoAspect} />
 
         <View>
           <Text className="font-extrabold text-[25px] leading-tight tracking-tight text-ink">
@@ -468,7 +477,7 @@ export function StrengthSetScreen({
         onExit={onExit}
       />
       <ScrollView contentContainerClassName="gap-4 px-5 pt-4 pb-4">
-        <Demo uri={step.demoVideoUrl} aspect="aspect-[16/10]" />
+        <Demo uri={step.demoVideoUrl} aspect={step.demoVideoAspect} />
 
         <View>
           <Text className="font-extrabold text-[25px] leading-tight tracking-tight text-ink">
@@ -585,7 +594,7 @@ export function TimeScreen({
         onExit={onExit}
       />
       <View className="flex-1 items-center gap-5 px-5 pt-5">
-        <Demo uri={step.demoVideoUrl} aspect="aspect-[16/9]" />
+        <Demo uri={step.demoVideoUrl} aspect={step.demoVideoAspect} />
         <View className="items-center gap-1.5">
           <Text className="text-center font-extrabold text-[24px] tracking-tight text-ink">
             {step.name}

@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, inArray, isNull, or, sql, type AnyColumn } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, or, sql, type AnyColumn } from 'drizzle-orm';
 import {
   activityEvents,
   equipment,
@@ -22,7 +22,7 @@ import {
 import type { Database } from '@dmtx/db';
 import { sendEmailCode } from '@dmtx/auth';
 import { MUSCLE_ZONE, MUSCLE_ZONE_ALIASES, MUSCLE_ZONE_LABEL, createWorkoutLogSchema, trackActivitySchema, updateProfileSchema } from '@dmtx/schemas';
-import type { MuscleZone, SkillGoal } from '@dmtx/schemas';
+import type { ActivityLevel, Difficulty, MuscleZone, SkillGoal } from '@dmtx/schemas';
 import { FULL_BODY_ZONES } from '@dmtx/core';
 import { createApp } from '../lib/openapi';
 import { nestBlocks, type Nested } from './workouts';
@@ -42,6 +42,15 @@ const url = (m: Map<string, ResolvedMedia>, id: string | null): string | null =>
   id ? (m.get(id)?.url ?? null) : null;
 const duration = (m: Map<string, ResolvedMedia>, id: string | null): number | null =>
   id ? (m.get(id)?.durationSeconds ?? null) : null;
+const aspect = (m: Map<string, ResolvedMedia>, id: string | null): number | null =>
+  id ? (m.get(id)?.aspect ?? null) : null;
+
+/** A piece's two covers: the horizontal (16:9) one and the optional vertical (9:16) one. */
+type Covers = { thumbnailUrl: string | null; posterUrl: string | null };
+const coversOf = (m: Map<string, ResolvedMedia>, r: { thumbnailAssetId: string | null; posterAssetId: string | null }): Covers => ({
+  thumbnailUrl: url(m, r.thumbnailAssetId),
+  posterUrl: url(m, r.posterAssetId),
+});
 
 const mins = (seconds: number | null): number | null =>
   seconds ? Math.max(1, Math.round(seconds / 60)) : null;
@@ -56,7 +65,7 @@ function workoutMeta(w: WorkoutRow): string {
   return parts.join(' · ');
 }
 
-function workoutCard(w: WorkoutRow, thumb: string | null) {
+function workoutCard(w: WorkoutRow, covers: Covers) {
   return {
     id: w.id,
     kind: 'workout' as const,
@@ -65,15 +74,14 @@ function workoutCard(w: WorkoutRow, thumb: string | null) {
     format: w.format,
     difficulty: w.difficulty,
     durationSeconds: w.estimatedDurationSeconds,
-    thumbnailUrl: thumb,
+    ...covers,
     tag: 'RUTINA',
-    ratio: '16/9',
     meta: workoutMeta(w),
     progressPct: 0,
   };
 }
 
-function programCard(p: ProgramRow, thumb: string | null, dayCount: number) {
+function programCard(p: ProgramRow, covers: Covers, dayCount: number) {
   const weeks = Math.ceil(dayCount / 7);
   return {
     id: p.id,
@@ -83,15 +91,14 @@ function programCard(p: ProgramRow, thumb: string | null, dayCount: number) {
     difficulty: p.difficulty,
     durationDays: dayCount,
     weeks,
-    thumbnailUrl: thumb,
+    ...covers,
     tag: 'PROGRAMA',
-    ratio: '2/3',
     meta: weeks ? `${weeks} sem` : '',
     progressPct: 0,
   };
 }
 
-function skillCard(s: SkillRow, thumb: string | null, levels: number, unlocked = 1) {
+function skillCard(s: SkillRow, covers: Covers, levels: number, unlocked = 1) {
   return {
     id: s.id,
     kind: 'skill' as const,
@@ -99,9 +106,8 @@ function skillCard(s: SkillRow, thumb: string | null, levels: number, unlocked =
     name: s.name,
     difficulty: s.difficulty,
     levelCount: levels,
-    thumbnailUrl: thumb,
+    ...covers,
     tag: 'HABILIDAD',
-    ratio: '1/1',
     meta: levels ? `${levels} nivel${levels === 1 ? '' : 'es'}` : '',
     // Levels passed (the current one is in progress): 2 of 5 unlocked → 1 done.
     progressPct: levels > 1 ? Math.round(((unlocked - 1) / levels) * 100) : 0,
@@ -544,18 +550,16 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
   const dayCountBy = new Map(dayCounts.map((r) => [r.programId, r.value]));
 
   const media = await resolveMediaUrls(db, env, [
-    ...wRows.map((w) => w.thumbnailAssetId),
-    ...pRows.map((p) => p.thumbnailAssetId),
-    ...sRows.map((s) => s.thumbnailAssetId),
+    ...[...wRows, ...pRows, ...sRows].flatMap((r) => [r.thumbnailAssetId, r.posterAssetId]),
   ]);
 
   return {
     workouts: inRank(wRows, rank?.workout).map((w) => ({
-      ...workoutCard(w, url(media, w.thumbnailAssetId)),
+      ...workoutCard(w, coversOf(media, w)),
       ...(wTags.get(w.id) ?? { muscles: [], equipment: [] }),
     })),
-    programs: inRank(pRows, rank?.program).map((p) => programCard(p, url(media, p.thumbnailAssetId), dayCountBy.get(p.id) ?? 0)),
-    skills: inRank(sRows, rank?.skill).map((s) => skillCard(s, url(media, s.thumbnailAssetId), levelCountBy.get(s.id) ?? 0, unlockedBy.get(s.id) ?? 1)),
+    programs: inRank(pRows, rank?.program).map((p) => programCard(p, coversOf(media, p), dayCountBy.get(p.id) ?? 0)),
+    skills: inRank(sRows, rank?.skill).map((s) => skillCard(s, coversOf(media, s), levelCountBy.get(s.id) ?? 0, unlockedBy.get(s.id) ?? 1)),
   };
 }
 
@@ -687,6 +691,183 @@ appRoute.patch('/me/profile', async (c) => {
 
 // Everything below requires an active entitlement.
 appRoute.use('/home', requireAccess);
+type ContentType = 'workout' | 'program' | 'skill';
+type Catalog = Awaited<ReturnType<typeof loadCatalog>>;
+
+/**
+ * The rows of the home or a search. Rutinas go as horizontal cards; programs and
+ * skills as tall posters when every one in the row has its vertical cover (a row
+ * mixing shapes looks broken), otherwise horizontal too.
+ */
+function rowsOf(cat: Catalog) {
+  const shape = (items: Covers[]) => (items.length > 0 && items.every((i) => i.posterUrl) ? 'poster' : 'row');
+  return [
+    { title: 'Rutinas', layout: 'row', items: cat.workouts },
+    { title: 'Programas', layout: shape(cat.programs), items: cat.programs },
+    { title: 'Habilidades', layout: shape(cat.skills), items: cat.skills },
+  ].filter((r) => r.items.length > 0);
+}
+
+/** The piece an admin featured last, if any is published. */
+async function featuredPiece(db: Database): Promise<{ type: ContentType; id: string } | null> {
+  const [w, p, s] = await Promise.all([
+    db
+      .select({ id: workouts.id, at: workouts.featuredAt })
+      .from(workouts)
+      .where(and(liveWorkout, isNotNull(workouts.featuredAt), isNull(workouts.ownerSkillId), isNull(workouts.ownerProgramId)))
+      .orderBy(desc(workouts.featuredAt))
+      .limit(1),
+    db
+      .select({ id: programs.id, at: programs.featuredAt })
+      .from(programs)
+      .where(and(eq(programs.status, 'published'), isNull(programs.deletedAt), isNotNull(programs.featuredAt)))
+      .orderBy(desc(programs.featuredAt))
+      .limit(1),
+    db
+      .select({ id: skills.id, at: skills.featuredAt })
+      .from(skills)
+      .where(and(eq(skills.status, 'published'), isNull(skills.deletedAt), isNotNull(skills.featuredAt)))
+      .orderBy(desc(skills.featuredAt))
+      .limit(1),
+  ]);
+  const all = [
+    ...w.map((r) => ({ type: 'workout' as const, ...r })),
+    ...p.map((r) => ({ type: 'program' as const, ...r })),
+    ...s.map((r) => ({ type: 'skill' as const, ...r })),
+  ].sort((a, b) => b.at!.getTime() - a.at!.getTime());
+  return all[0] ? { type: all[0].type, id: all[0].id } : null;
+}
+
+const yearsSince = (isoDate: string | null) =>
+  isoDate ? (Date.now() - new Date(`${isoDate}T00:00:00Z`).getTime()) / (365.25 * 86_400_000) : null;
+const ACTIVITY_STEP: Record<ActivityLevel, number> = { sedentary: 0, light: 1, moderate: 2, active: 3, very_active: 4 };
+/** The difficulty that suits each activity level. */
+const DIFFICULTY_STEP: Record<Difficulty, number> = { beginner: 0, intermediate: 1, advanced: 2 };
+const fitFor = (a: ActivityLevel) => (ACTIVITY_STEP[a] <= 1 ? 0 : ACTIVITY_STEP[a] === 2 ? 1 : 2);
+
+/**
+ * What to put on top of the home for a member when nothing is featured: what
+ * people like them (same gender, a similar age and activity level) trained
+ * most in the last weeks, leaning to what works the zones the member trains
+ * and to the difficulty their activity level suits. Something they did in the
+ * last two weeks is left for something new. A new member with no history gets
+ * the most popular among people like them; with no one to learn from, the
+ * difficulty and recency decide.
+ */
+async function recommendedPiece(db: Database, userId: string): Promise<{ type: ContentType; id: string } | null> {
+  const since = (days: number) => new Date(Date.now() - days * 86_400_000);
+  const [[me], logs, mine, pieces, zones] = await Promise.all([
+    db
+      .select({ gender: profiles.gender, dateOfBirth: profiles.dateOfBirth, activityLevel: profiles.activityLevel })
+      .from(profiles)
+      .where(eq(profiles.userId, userId))
+      .limit(1),
+    // Everyone's finished sessions of live content, with who trained.
+    db
+      .select({
+        id: workouts.id,
+        ownerProgramId: workouts.ownerProgramId,
+        ownerSkillId: workouts.ownerSkillId,
+        gender: profiles.gender,
+        dateOfBirth: profiles.dateOfBirth,
+        activityLevel: profiles.activityLevel,
+        n: count(),
+      })
+      .from(workoutLogs)
+      .innerJoin(workouts, eq(workouts.id, workoutLogs.workoutId))
+      .leftJoin(profiles, eq(profiles.userId, workoutLogs.userId))
+      .where(and(gte(workoutLogs.createdAt, since(60)), isNotNull(workoutLogs.completedAt), sql`${workoutLogs.userId} <> ${userId}`, liveWorkout))
+      .groupBy(workouts.id, workouts.ownerProgramId, workouts.ownerSkillId, profiles.gender, profiles.dateOfBirth, profiles.activityLevel),
+    // The member's own sessions: what they like, and what they did lately.
+    db
+      .select({ id: workouts.id, ownerProgramId: workouts.ownerProgramId, ownerSkillId: workouts.ownerSkillId, at: workoutLogs.createdAt })
+      .from(workoutLogs)
+      .innerJoin(workouts, eq(workouts.id, workoutLogs.workoutId))
+      .where(and(eq(workoutLogs.userId, userId), gte(workoutLogs.createdAt, since(90)))),
+    // Every published piece someone could be shown, with its difficulty and age.
+    Promise.all([
+      db
+        .select({ id: workouts.id, difficulty: workouts.difficulty, createdAt: workouts.createdAt })
+        .from(workouts)
+        .where(and(liveWorkout, isNull(workouts.ownerSkillId), isNull(workouts.ownerProgramId))),
+      db
+        .select({ id: programs.id, difficulty: programs.difficulty, createdAt: programs.createdAt })
+        .from(programs)
+        .where(and(eq(programs.status, 'published'), isNull(programs.deletedAt))),
+      db
+        .select({ id: skills.id, difficulty: skills.difficulty, createdAt: skills.createdAt })
+        .from(skills)
+        .where(and(eq(skills.status, 'published'), isNull(skills.deletedAt))),
+    ]),
+    // The zones each piece works as primary.
+    db
+      .selectDistinct({ id: workouts.id, ownerProgramId: workouts.ownerProgramId, ownerSkillId: workouts.ownerSkillId, zone: muscles.zone })
+      .from(workoutMuscles)
+      .innerJoin(workouts, eq(workouts.id, workoutMuscles.workoutId))
+      .innerJoin(muscles, eq(muscles.id, workoutMuscles.muscleId))
+      .where(and(eq(workoutMuscles.role, 'primary'), liveWorkout)),
+  ]);
+
+  const zonesOf = new Map<string, Set<string>>();
+  for (const r of zones) if (r.zone) zonesOf.set(targetOf(r), (zonesOf.get(targetOf(r)) ?? new Set()).add(r.zone));
+
+  // How much each zone shows up in what the member trains.
+  const taste = new Map<string, number>();
+  const recent = new Set<string>();
+  for (const r of mine) {
+    const key = targetOf(r);
+    if (r.at >= since(14)) recent.add(key);
+    for (const z of zonesOf.get(key) ?? []) taste.set(z, (taste.get(z) ?? 0) + 1);
+  }
+  const tasteTotal = [...taste.values()].reduce((a, b) => a + b, 0);
+
+  // Each session counts more the more its member is like this one.
+  const myAge = yearsSince(me?.dateOfBirth ?? null);
+  const popularity = new Map<string, number>();
+  for (const r of logs) {
+    let weight = 1;
+    if (me?.gender && r.gender === me.gender) weight *= 3;
+    const age = yearsSince(r.dateOfBirth);
+    if (myAge !== null && age !== null && Math.abs(age - myAge) <= 7) weight *= 2;
+    if (me?.activityLevel && r.activityLevel && Math.abs(ACTIVITY_STEP[r.activityLevel] - ACTIVITY_STEP[me.activityLevel]) <= 1) weight *= 2;
+    const key = targetOf(r);
+    popularity.set(key, (popularity.get(key) ?? 0) + weight * Number(r.n));
+  }
+
+  const [wp, pp, sp] = pieces;
+  const candidates = [
+    ...wp.map((r) => ({ type: 'workout' as const, ...r })),
+    ...pp.map((r) => ({ type: 'program' as const, ...r })),
+    ...sp.map((r) => ({ type: 'skill' as const, ...r })),
+  ];
+  const suits = me?.activityLevel ? fitFor(me.activityLevel) : null;
+  const scored = candidates
+    .filter((c) => !recent.has(`${c.type}:${c.id}`))
+    .map((c) => {
+      const key = `${c.type}:${c.id}`;
+      let score = 1 + (popularity.get(key) ?? 0);
+      if (suits !== null && c.difficulty) score *= [1.5, 0.8, 0.4][Math.abs(DIFFICULTY_STEP[c.difficulty] - suits)]!;
+      if (tasteTotal) {
+        const share = [...(zonesOf.get(key) ?? [])].reduce((a, z) => a + (taste.get(z) ?? 0), 0) / tasteTotal;
+        score *= 1 + share;
+      }
+      return { ...c, score };
+    })
+    .sort((a, b) => b.score - a.score || b.createdAt.getTime() - a.createdAt.getTime());
+  return scored[0] ? { type: scored[0].type, id: scored[0].id } : null;
+}
+
+/** The home's top spot: the featured piece, or one picked for this member. */
+async function heroFor(db: Database, env: Env, userId: string) {
+  const featured = await featuredPiece(db);
+  const piece = featured ?? (await recommendedPiece(db, userId));
+  if (!piece) return null;
+  const ranked: Ranked = { workout: [], program: [], skill: [], [piece.type]: [piece.id] };
+  const cat = await loadCatalog(db, env, { userId, types: [piece.type], limit: 1, ranked });
+  const card = cat.workouts[0] ?? cat.programs[0] ?? cat.skills[0];
+  return card ? { ...card, label: featured ? 'Destacado' : 'Para ti' } : null;
+}
+
 appRoute.use('/browse', requireAccess);
 appRoute.use('/workouts/*', requireAccess);
 appRoute.use('/programs/*', requireAccess);
@@ -703,14 +884,8 @@ appRoute.get('/home', async (c) => {
     limit: 12,
   });
 
-  const rows = [
-    { title: 'Rutinas', layout: 'row', items: cat.workouts },
-    { title: 'Programas', layout: 'poster', items: cat.programs },
-    { title: 'Habilidades', layout: 'square', items: cat.skills },
-  ].filter((r) => r.items.length > 0);
-
-  const hero = cat.workouts[0] ?? cat.programs[0] ?? cat.skills[0] ?? null;
-  return c.json({ hero, rows });
+  const hero = await heroFor(db, c.env, c.get('user')!.id);
+  return c.json({ hero, rows: rowsOf(cat) });
 });
 
 // GET /api/app/filters — what the app can browse by: the body zones with their
@@ -776,12 +951,7 @@ appRoute.get('/browse', async (c) => {
     );
   }
 
-  const rows = [
-    { title: 'Rutinas', layout: 'row', items: cat.workouts },
-    { title: 'Programas', layout: 'poster', items: cat.programs },
-    { title: 'Habilidades', layout: 'square', items: cat.skills },
-  ].filter((r) => r.items.length > 0);
-  return c.json({ rows });
+  return c.json({ rows: rowsOf(cat) });
 });
 
 // GET /api/app/workouts/:id — full rutina for the player.
@@ -904,6 +1074,10 @@ appRoute.get('/workouts/:id', async (c) => {
     videoDurationSeconds: duration(media, w.videoAssetId),
     warmupVideoDurationSeconds: duration(media, w.warmupVideoAssetId),
     cooldownVideoDurationSeconds: duration(media, w.cooldownVideoAssetId),
+    // Width over height of each video: a vertical one is framed (and goes fullscreen) upright.
+    videoAspect: aspect(media, w.videoAssetId),
+    warmupVideoAspect: aspect(media, w.warmupVideoAssetId),
+    cooldownVideoAspect: aspect(media, w.cooldownVideoAssetId),
     // The player builds each part's timing from its block; nothing at this level.
     formatConfig: null,
     scoringGoal: w.scoringGoal ?? null,
@@ -965,6 +1139,7 @@ appRoute.get('/workouts/:id', async (c) => {
                 cues: ex.cues,
                 defaultTempo: ex.defaultTempo ?? null,
                 demoVideoUrl: url(media, ex.demoVideoAssetId),
+                demoVideoAspect: aspect(media, ex.demoVideoAssetId),
                 thumbnailUrl: url(media, ex.thumbnailAssetId),
                 lastResult: lastBy.get(ex.id) ?? null,
               }

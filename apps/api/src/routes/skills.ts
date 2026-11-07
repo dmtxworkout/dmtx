@@ -1,5 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
-import { and, count, desc, eq, ilike, inArray, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import { skillLevels, skills, workoutBlocks, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import { estimateDurationSeconds } from '@dmtx/core';
@@ -31,6 +32,8 @@ function base(s: SkillRow) {
     difficulty: s.difficulty,
     status: s.status,
     thumbnailAssetId: s.thumbnailAssetId,
+    posterAssetId: s.posterAssetId,
+    featured: s.featuredAt !== null,
     createdAt: s.createdAt.toISOString(),
     updatedAt: s.updatedAt.toISOString(),
   };
@@ -215,6 +218,8 @@ skillsRoute.openapi(
         difficulty: input.difficulty ?? null,
         status: input.status,
         thumbnailAssetId: input.thumbnailAssetId ?? null,
+        posterAssetId: input.posterAssetId ?? null,
+        featuredAt: input.featured ? new Date() : null,
       })
       .returning();
     if (!row) throw new Error('No se pudo crear la habilidad');
@@ -241,13 +246,16 @@ skillsRoute.openapi(
     const db = c.get('db');
     const { id } = c.req.valid('param');
     const input = c.req.valid('json');
-    const set: Partial<typeof skills.$inferInsert> = {};
+    const set: PgUpdateSetSource<typeof skills> = {};
     if (input.name !== undefined) set.name = input.name;
     if (input.slug !== undefined) set.slug = input.slug;
     if (input.description !== undefined) set.description = input.description ?? null;
     if (input.difficulty !== undefined) set.difficulty = input.difficulty ?? null;
     if (input.status !== undefined) set.status = input.status;
     if (input.thumbnailAssetId !== undefined) set.thumbnailAssetId = input.thumbnailAssetId ?? null;
+    if (input.posterAssetId !== undefined) set.posterAssetId = input.posterAssetId ?? null;
+    // Featuring keeps the date it was first featured: saving it again doesn't put it back on top.
+    if (input.featured !== undefined) set.featuredAt = input.featured ? sql`coalesce(${skills.featuredAt}, now())` : null;
 
     const [row] = await db
       .update(skills)

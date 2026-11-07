@@ -28,6 +28,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
+import { Checkbox } from '@/components/ui/checkbox';
 import { MonoLabel } from '@/components/ui/mono-label';
 import { MediaField } from '@/components/media-field';
 import { ExerciseForm } from '@/components/exercise-form';
@@ -456,6 +457,11 @@ export function RutinaForm({
   const [thumbnailAssetId, setThumbnailAssetId] = useState<string | null>(
     workout?.thumbnailAssetId ?? skill?.thumbnailAssetId ?? program?.thumbnailAssetId ?? null,
   );
+  // The optional vertical cover, and whether it leads the app's home.
+  const [posterAssetId, setPosterAssetId] = useState<string | null>(
+    workout?.posterAssetId ?? skill?.posterAssetId ?? program?.posterAssetId ?? null,
+  );
+  const [featured, setFeatured] = useState(workout?.featured ?? skill?.featured ?? program?.featured ?? false);
   // Program days: a new program starts with one empty week.
   const [days, setDays] = useState<DayState[]>(() =>
     programMode
@@ -975,6 +981,8 @@ export function RutinaForm({
       difficulty,
       status,
       thumbnailAssetId,
+      posterAssetId,
+      featured,
       ...videosOf(videos),
       variantOfId: variant?.ofId ?? null,
       variantLabel: variant ? variant.label : baseLabel.trim() || null,
@@ -1017,7 +1025,7 @@ export function RutinaForm({
         levelPayload(baseLevelId, baseLabel, sections ?? EMPTY_SECTIONS, 0),
         ...tabs.map((t, i) => levelPayload(t.id, t.label, t.sections, i + 1)),
       ];
-      const input = { name: name.trim(), description: description || null, difficulty, status, thumbnailAssetId, levels };
+      const input = { name: name.trim(), description: description || null, difficulty, status, thumbnailAssetId, posterAssetId, featured, levels };
       return skill ? api.skills.update(skill.id, input) : api.skills.create(input);
     },
     onSuccess: (saved) => {
@@ -1053,7 +1061,7 @@ export function RutinaForm({
   };
   const saveProgram = useMutation({
     mutationFn: async () => {
-      const input = { name: name.trim(), description: description || null, difficulty, status, thumbnailAssetId, days: days.map(dayPayload) };
+      const input = { name: name.trim(), description: description || null, difficulty, status, thumbnailAssetId, posterAssetId, featured, days: days.map(dayPayload) };
       return program ? api.programs.update(program.id, input) : api.programs.create(input);
     },
     onSuccess: (saved) => {
@@ -1105,6 +1113,8 @@ export function RutinaForm({
     difficulty: typeof difficulty;
     status: typeof status;
     thumbnailAssetId: string | null;
+    posterAssetId: string | null;
+    featured: boolean;
     extraMuscles: string[];
     videos: SectionVideos;
       baseLabel: string;
@@ -1118,6 +1128,8 @@ export function RutinaForm({
     difficulty,
     status,
     thumbnailAssetId,
+    posterAssetId,
+    featured,
     extraMuscles,
     videos: videosState,
     baseLabel,
@@ -1144,6 +1156,8 @@ export function RutinaForm({
     setDifficulty(baseline.difficulty);
     setStatus(baseline.status);
     setThumbnailAssetId(baseline.thumbnailAssetId);
+    setPosterAssetId(baseline.posterAssetId);
+    setFeatured(baseline.featured);
     setExtraMuscles(baseline.extraMuscles);
     setVideosState(baseline.videos);
     setBaseLabel(baseline.baseLabel);
@@ -2060,6 +2074,15 @@ export function RutinaForm({
                     ))}
                   </Select>
                 </div>
+                {!blockMode && (
+                  <div className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-line-2 bg-surface px-3 py-2.5">
+                    <Checkbox checked={featured} onChange={setFeatured} label={es.fields.featured} className="mt-0.5" />
+                    <span className="flex flex-col gap-0.5" onClick={() => setFeatured(!featured)}>
+                      <span className="text-[13px] font-semibold text-ink">{es.fields.featured}</span>
+                      <span className="text-[11.5px] leading-4 text-ink-3">{es.fields.featuredHint}</span>
+                    </span>
+                  </div>
+                )}
                 <div>
                   <div className="mb-1.5 text-[13px] font-semibold text-ink-2">{es.fields.description}</div>
                   <textarea
@@ -2102,7 +2125,15 @@ export function RutinaForm({
 
               <div className="flex flex-col gap-2.5">
                 <MonoLabel>{es.fields.thumbnail}</MonoLabel>
-                <MediaField kind="image" label={es.fields.thumbnail} value={thumbnailAssetId} onChange={setThumbnailAssetId} />
+                <MediaField kind="image" aspect="16:9" label={es.fields.thumbnailWide} value={thumbnailAssetId} onChange={setThumbnailAssetId} />
+                {!blockMode && (
+                  <div className="flex items-end gap-3">
+                    <div className="w-[44%] shrink-0">
+                      <MediaField kind="image" aspect="9:16" label={es.fields.thumbnailTall} value={posterAssetId} onChange={setPosterAssetId} />
+                    </div>
+                    <p className="pb-1 text-[11.5px] leading-4 text-ink-3">{es.fields.thumbnailTallHint}</p>
+                  </div>
+                )}
               </div>
             </div>
           </aside>

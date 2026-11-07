@@ -62,6 +62,10 @@ export const createWorkoutSchema = z.object({
   difficulty: difficultySchema,
   status: contentStatusSchema.default('draft'),
   thumbnailAssetId: uuidSchema.nullish(),
+  /** The vertical (9:16) cover; optional. `thumbnailAssetId` is the horizontal (16:9) one. */
+  posterAssetId: uuidSchema.nullish(),
+  /** Featured: leads the app's home (the newest featured piece wins). */
+  featured: z.boolean().optional(),
   // Each section is written (its blocks), a video, or both: the main
   // section's video, and the warm-up's and the stretch's. Durations come from
   // the media assets.
@@ -118,6 +122,8 @@ export const workoutSchema = z.object({
   estimatedDurationSeconds: z.number().nullable(),
   status: contentStatusSchema,
   thumbnailAssetId: uuidSchema.nullable(),
+  posterAssetId: uuidSchema.nullable(),
+  featured: z.boolean(),
   videoAssetId: uuidSchema.nullable(),
   warmupVideoAssetId: uuidSchema.nullable(),
   cooldownVideoAssetId: uuidSchema.nullable(),

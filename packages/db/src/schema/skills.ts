@@ -1,4 +1,4 @@
-import { integer, jsonb, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import type { SkillGoal } from '@dmtx/schemas';
 import {
   contentStatusEnum,
@@ -19,6 +19,10 @@ export const skills = pgTable('skills', {
   description: text(),
   difficulty: difficultyEnum(),
   thumbnailAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
+  /** The vertical (9:16) cover, optional: the home's featured spot and poster rows use it; without it, the horizontal one. */
+  posterAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
+  /** Set when an admin features it: the newest featured piece leads the app's home. */
+  featuredAt: timestamp({ withTimezone: true }),
   status: contentStatusEnum().notNull().default('draft'),
   ...publishable,
   ...timestamps,

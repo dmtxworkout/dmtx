@@ -37,9 +37,11 @@ export interface ContentCard {
   slug: string;
   name: string;
   difficulty: Difficulty | null;
+  /** The horizontal (16:9) cover. */
   thumbnailUrl: string | null;
+  /** The vertical (9:16) cover, when the admin added one. */
+  posterUrl: string | null;
   tag: string;
-  ratio: string;
   meta: string;
   progressPct: number;
   /** Rutinas only: muscle groups worked and equipment needed, for search and filters. */
@@ -54,12 +56,14 @@ export interface ContentCard {
 
 export interface ContentRow {
   title: string;
-  layout: 'row' | 'poster' | 'square';
+  /** `row`: horizontal 16:9 cards; `poster`: vertical 9:16 ones (every card in the row has its vertical cover). */
+  layout: 'row' | 'poster';
   items: ContentCard[];
 }
 
 export interface Home {
-  hero: ContentCard | null;
+  /** The top spot: what an admin featured («Destacado») or one picked for this member («Para ti»). */
+  hero: (ContentCard & { label: string }) | null;
   rows: ContentRow[];
 }
 
@@ -102,6 +106,8 @@ export interface PlayerExercise {
   cues: string[];
   defaultTempo: Tempo | null;
   demoVideoUrl: string | null;
+  /** Width over height of the demo video, when known. */
+  demoVideoAspect?: number | null;
   thumbnailUrl: string | null;
   lastResult: LastResult | null;
 }
@@ -161,6 +167,10 @@ export interface WorkoutDetail {
   videoDurationSeconds: number | null;
   warmupVideoDurationSeconds: number | null;
   cooldownVideoDurationSeconds: number | null;
+  /** Width over height of each video, when known (absent on a rutina downloaded before it existed). */
+  videoAspect?: number | null;
+  warmupVideoAspect?: number | null;
+  cooldownVideoAspect?: number | null;
   /** Tags derived from the exercises: muscle groups worked (primary) and equipment needed. */
   muscles: string[];
   /** What lights up on the drawn body. Absent on a rutina downloaded before it existed. */

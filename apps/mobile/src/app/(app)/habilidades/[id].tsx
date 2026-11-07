@@ -2,7 +2,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import { Loading, Thumb } from '../../../components/ui';
+import { Loading, Fade, Thumb } from '../../../components/ui';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
 import { difficultyLabel, es } from '../../../i18n';
@@ -50,10 +50,11 @@ export default function HabilidadDetalle() {
   return (
     <View className="flex-1 bg-bg">
       <ScrollView showsVerticalScrollIndicator={false} contentContainerClassName="pb-10">
-        <View className="relative" style={{ height: 260 }}>
+        {/* The cover at its own shape (16:9), never cropped. */}
+        <View className="relative aspect-video w-full">
           <Thumb uri={s.thumbnailUrl} className="absolute inset-0 h-full w-full" radius={0} />
           <View className="absolute inset-0 bg-black/45" />
-          <View className="absolute inset-x-0 bottom-0 h-28 bg-bg/80" />
+          <Fade className="absolute inset-x-0 bottom-0 h-28" />
           <Pressable
             onPress={() => router.back()}
             hitSlop={10}

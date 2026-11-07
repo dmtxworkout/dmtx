@@ -25,6 +25,7 @@ export interface ExerciseStep {
   name: string;
   cue: string | null;
   demoVideoUrl: string | null;
+  demoVideoAspect: number | null;
   thumbnailUrl: string | null;
   tempo: Tempo | null;
   measure: StepMeasure;
@@ -97,6 +98,7 @@ function exerciseStep(
     name: item.exercise?.name ?? 'Ejercicio',
     cue: item.exercise?.cues?.[0] ?? item.exercise?.description ?? null,
     demoVideoUrl: item.exercise?.demoVideoUrl ?? null,
+    demoVideoAspect: item.exercise?.demoVideoAspect ?? null,
     thumbnailUrl: item.exercise?.thumbnailUrl ?? null,
     tempo: item.tempoOverride ?? item.exercise?.defaultTempo ?? null,
     measure,

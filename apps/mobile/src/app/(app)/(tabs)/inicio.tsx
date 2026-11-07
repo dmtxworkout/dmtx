@@ -1,8 +1,8 @@
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Center, Loading, Logo, Thumb } from '../../../components/ui';
+import { Button, Center, Loading, Logo, Fade, Thumb } from '../../../components/ui';
 import { Row, hrefForCard } from '../../../components/content';
 import { api } from '../../../lib/api';
 import { difficultyLabel, es } from '../../../i18n';
@@ -22,6 +22,7 @@ function initials(name: string): string {
 export default function Inicio() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const home = useQuery({ queryKey: ['home'], queryFn: api.home });
 
@@ -39,6 +40,11 @@ export default function Inicio() {
   const heroMeta = hero
     ? [hero.meta, difficultyLabel(hero.difficulty, true)].filter(Boolean).join(' · ')
     : '';
+  // With its vertical cover the hero stands tall over most of the screen, the
+  // text over the picture; with only the horizontal one, the picture keeps its
+  // 16:9 under the top bar and the text goes below it. Neither is cropped badly.
+  const tall = !!hero?.posterUrl;
+  const pictureHeight = tall ? Math.min(Math.round((width * 16) / 9), Math.round(height * 0.72)) : Math.round((width * 9) / 16);
 
   return (
     <View className="flex-1 bg-bg">
@@ -57,10 +63,14 @@ export default function Inicio() {
         }
       >
         {/* Hero */}
-        <View className="relative" style={{ height: 380 }}>
-          <Thumb uri={hero?.thumbnailUrl} className="absolute inset-0 h-full w-full" radius={0} />
-          <View className="absolute inset-0 bg-black/45" />
-          <View className="absolute inset-x-0 bottom-0 h-40 bg-bg/80" />
+        <View className="relative" style={tall || !hero ? { height: hero ? pictureHeight : insets.top + 60 } : { paddingTop: pictureHeight - 24 }}>
+          {hero ? (
+            <View className="absolute inset-x-0 top-0" style={{ height: pictureHeight }}>
+              <Thumb uri={tall ? hero.posterUrl : hero.thumbnailUrl} className="h-full w-full" radius={0} />
+              <View className={`absolute inset-0 ${tall ? 'bg-black/35' : 'bg-black/20'}`} />
+              <Fade className={`absolute inset-x-0 bottom-0 ${tall ? 'h-72' : 'h-16'}`} />
+            </View>
+          ) : null}
 
           {/* Top bar */}
           <View
@@ -88,10 +98,10 @@ export default function Inicio() {
 
           {/* Hero content */}
           {hero ? (
-            <View className="absolute inset-x-0 bottom-0 gap-3 px-5 pb-5">
+            <View className={`${tall ? 'absolute inset-x-0 bottom-0' : ''} gap-3 px-5 pb-5`}>
               <View className="self-start rounded bg-accent px-2 py-1">
                 <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-white">
-                  Nuevo esta semana
+                  {hero.label}
                 </Text>
               </View>
               <Text className="font-extrabold text-[30px] leading-[1.05] text-ink">{hero.name}</Text>

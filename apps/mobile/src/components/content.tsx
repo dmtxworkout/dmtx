@@ -16,10 +16,10 @@ export function hrefForCard(item: ContentCard): Href {
   }
 }
 
+// The app's two shapes: horizontal cards (16:9) and tall posters (9:16).
 const LAYOUT: Record<ContentRow['layout'], { w: number; aspect: string }> = {
   row: { w: 176, aspect: 'aspect-[16/9]' },
-  poster: { w: 134, aspect: 'aspect-[2/3]' },
-  square: { w: 116, aspect: 'aspect-square' },
+  poster: { w: 124, aspect: 'aspect-[9/16]' },
 };
 
 export function Card({
@@ -34,7 +34,7 @@ export function Card({
   return (
     <Pressable style={{ width: w }} className="gap-1.5" onPress={() => router.push(hrefForCard(item))}>
       <View className={`relative overflow-hidden rounded-[10px] ${aspect}`}>
-        <Thumb uri={item.thumbnailUrl} className="h-full w-full" radius={10} />
+        <Thumb uri={layout === 'poster' ? (item.posterUrl ?? item.thumbnailUrl) : item.thumbnailUrl} className="h-full w-full" radius={10} />
         <View className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-[3px]">
           <Text className="font-mono-semibold text-[9px] uppercase tracking-wide text-ink-2">
             {item.tag}

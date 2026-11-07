@@ -1,4 +1,4 @@
-import { boolean, index, integer, jsonb, pgTable, primaryKey, text, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { FormatConfig, Goal, LoadPrescription, Tempo } from '@dmtx/schemas';
 import {
   blockKindEnum,
@@ -44,6 +44,10 @@ export const workouts = pgTable('workouts', {
   difficulty: difficultyEnum().notNull(),
   estimatedDurationSeconds: integer(),
   thumbnailAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
+  /** The vertical (9:16) cover, optional: the home's featured spot and poster rows use it; without it, the horizontal one. */
+  posterAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
+  /** Set when an admin features it: the newest featured piece leads the app's home. */
+  featuredAt: timestamp({ withTimezone: true }),
   scoringGoal: jsonb().$type<Goal>(),
   // The text the admin wrote in the editor; blocks are derived from it on save.
   sourceText: text(),

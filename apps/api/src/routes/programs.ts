@@ -1,5 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
-import { and, count, desc, eq, ilike, inArray, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import { programDays, programs, workoutBlocks, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import { missingVideosMessage, sectionValues } from '../lib/workout-sections';
@@ -34,6 +35,8 @@ function base(p: ProgramRow) {
     difficulty: p.difficulty,
     status: p.status,
     thumbnailAssetId: p.thumbnailAssetId,
+    posterAssetId: p.posterAssetId,
+    featured: p.featuredAt !== null,
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
   };
@@ -238,6 +241,8 @@ programsRoute.openapi(
         difficulty: input.difficulty,
         status: input.status,
         thumbnailAssetId: input.thumbnailAssetId ?? null,
+        posterAssetId: input.posterAssetId ?? null,
+        featuredAt: input.featured ? new Date() : null,
       })
       .returning();
     if (!row) throw new Error('No se pudo crear el programa');
@@ -285,13 +290,16 @@ programsRoute.openapi(
         if (missing) return c.json({ error: missing }, 400);
       }
     }
-    const set: Partial<typeof programs.$inferInsert> = { updatedAt: new Date() };
+    const set: PgUpdateSetSource<typeof programs> = { updatedAt: new Date() };
     if (input.name !== undefined) set.name = input.name;
     if (input.slug !== undefined) set.slug = input.slug;
     if (input.description !== undefined) set.description = input.description ?? null;
     if (input.difficulty !== undefined) set.difficulty = input.difficulty;
     if (input.status !== undefined) set.status = input.status;
     if (input.thumbnailAssetId !== undefined) set.thumbnailAssetId = input.thumbnailAssetId ?? null;
+    if (input.posterAssetId !== undefined) set.posterAssetId = input.posterAssetId ?? null;
+    // Featuring keeps the date it was first featured: saving it again doesn't put it back on top.
+    if (input.featured !== undefined) set.featuredAt = input.featured ? sql`coalesce(${programs.featuredAt}, now())` : null;
 
     const [row] = await db
       .update(programs)

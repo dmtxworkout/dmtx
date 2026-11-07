@@ -5,11 +5,12 @@ import {
   Pressable,
   Text,
   TextInput,
+  StyleSheet,
   View,
   type TextInputProps,
 } from 'react-native';
 import { Image } from 'expo-image';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { colors } from '../theme';
 import { GorillaWalk } from './gorilla-walk';
 
@@ -207,6 +208,24 @@ export function StepHeader({ step, total, onBack, end }: { step: number; total: 
   );
 }
 
+/** A picture's bottom melting into the page: transparent at the top, the background at the bottom. */
+export function Fade({ className = '' }: { className?: string }) {
+  return (
+    <View pointerEvents="none" className={className}>
+      <Svg style={StyleSheet.absoluteFill} viewBox="0 0 1 1" preserveAspectRatio="none">
+        <Defs>
+          <LinearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={colors.bg} stopOpacity={0} />
+            <Stop offset="0.85" stopColor={colors.bg} stopOpacity={1} />
+            <Stop offset="1" stopColor={colors.bg} stopOpacity={1} />
+          </LinearGradient>
+        </Defs>
+        <Rect width={1} height={1} fill="url(#fade)" />
+      </Svg>
+    </View>
+  );
+}
+
 /** Placeholder for media that hasn't loaded (approximates the comp's hatch). */
 export function Placeholder({ className = '' }: { className?: string }) {
   return <View className={`bg-[#1c1c21] ${className}`} />;
@@ -223,7 +242,11 @@ export function sizedImageUrl(uri: string, layoutWidth: number): string {
   return uri.replace(/\bw=\d+/, `w=${w}`);
 }
 
-/** Thumbnail with graceful fallback to a placeholder. */
+/**
+ * Thumbnail with graceful fallback to a placeholder. The size comes from the
+ * wrapper (expo-image doesn't read className); the image fills it once its
+ * width is known, so it asks Cloudflare for that width.
+ */
 export function Thumb({
   uri,
   className = '',
@@ -236,14 +259,15 @@ export function Thumb({
   const [width, setWidth] = useState(0);
   if (!uri) return <Placeholder className={className} />;
   return (
-    <Image
-      source={{ uri: width ? sizedImageUrl(uri, width) : undefined }}
+    <View
       onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}
+      className={`overflow-hidden bg-[#1c1c21] ${className}`}
       style={{ borderRadius: radius }}
-      className={className}
-      contentFit="cover"
-      transition={150}
-    />
+    >
+      {width ? (
+        <Image source={{ uri: sizedImageUrl(uri, width) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+      ) : null}
+    </View>
   );
 }
 
