@@ -44,7 +44,7 @@ export const workouts = pgTable('workouts', {
   difficulty: difficultyEnum().notNull(),
   estimatedDurationSeconds: integer(),
   thumbnailAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
-  /** The vertical (9:16) cover, optional: the home's featured spot and poster rows use it; without it, the horizontal one. */
+  /** The vertical (9:16) cover, optional: poster rows use it; without it, the horizontal one. */
   posterAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   /** Set when an admin features it: the newest featured piece leads the app's home. */
   featuredAt: timestamp({ withTimezone: true }),

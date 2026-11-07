@@ -123,7 +123,7 @@ export const es = {
     thumbnail: 'Portada',
     thumbnailWide: 'Horizontal · 16:9',
     thumbnailTall: 'Vertical · 9:16',
-    thumbnailTallHint: 'Opcional. Se usa en el destacado de Inicio y en las filas de pósters; si falta, la app usa la horizontal.',
+    thumbnailTallHint: 'Opcional. Se usa en las filas de pósters de la app; si falta, la app usa la horizontal.',
     featured: 'Destacar en Inicio',
     featuredHint: 'Aparece arriba en la app. Si hay varios destacados, se muestra el último que destacaste.',
   },

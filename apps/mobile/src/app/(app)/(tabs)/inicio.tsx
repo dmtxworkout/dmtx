@@ -22,7 +22,7 @@ function initials(name: string): string {
 export default function Inicio() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const { width } = useWindowDimensions();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const home = useQuery({ queryKey: ['home'], queryFn: api.home });
 
@@ -40,11 +40,9 @@ export default function Inicio() {
   const heroMeta = hero
     ? [hero.meta, difficultyLabel(hero.difficulty, true)].filter(Boolean).join(' · ')
     : '';
-  // With its vertical cover the hero stands tall over most of the screen, the
-  // text over the picture; with only the horizontal one, the picture keeps its
-  // 16:9 under the top bar and the text goes below it. Neither is cropped badly.
-  const tall = !!hero?.posterUrl;
-  const pictureHeight = tall ? Math.min(Math.round((width * 16) / 9), Math.round(height * 0.72)) : Math.round((width * 9) / 16);
+  // The hero shows the horizontal cover at its 16:9 under the top bar, the text
+  // below it: never cropped, and the rows start within the first screen.
+  const pictureHeight = Math.round((width * 9) / 16);
 
   return (
     <View className="flex-1 bg-bg">
@@ -63,12 +61,12 @@ export default function Inicio() {
         }
       >
         {/* Hero */}
-        <View className="relative" style={tall || !hero ? { height: hero ? pictureHeight : insets.top + 60 } : { paddingTop: pictureHeight - 24 }}>
+        <View className="relative" style={hero ? { paddingTop: pictureHeight - 24 } : { height: insets.top + 60 }}>
           {hero ? (
             <View className="absolute inset-x-0 top-0" style={{ height: pictureHeight }}>
-              <Thumb uri={tall ? hero.posterUrl : hero.thumbnailUrl} className="h-full w-full" radius={0} />
-              <View className={`absolute inset-0 ${tall ? 'bg-black/35' : 'bg-black/20'}`} />
-              <Fade className={`absolute inset-x-0 bottom-0 ${tall ? 'h-72' : 'h-16'}`} />
+              <Thumb uri={hero.thumbnailUrl} className="h-full w-full" radius={0} />
+              <View className="absolute inset-0 bg-black/20" />
+              <Fade className="absolute inset-x-0 bottom-0 h-16" />
             </View>
           ) : null}
 
@@ -98,7 +96,7 @@ export default function Inicio() {
 
           {/* Hero content */}
           {hero ? (
-            <View className={`${tall ? 'absolute inset-x-0 bottom-0' : ''} gap-3 px-5 pb-5`}>
+            <View className="gap-3 px-5 pb-5">
               <View className="self-start rounded bg-accent px-2 py-1">
                 <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-white">
                   {hero.label}
