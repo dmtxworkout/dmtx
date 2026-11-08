@@ -60,6 +60,21 @@ export interface MediaUsageItem {
   field: 'video' | 'thumbnail';
 }
 
+/** A subtitle: from `start` to `end` (seconds), what is said. */
+export interface CaptionCue {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** A video's Spanish subtitles: none yet, being written by Stream, ready (generated or corrected), or failed; `enabled`: the app shows them. */
+export interface MediaCaptions {
+  status: 'none' | 'inprogress' | 'ready' | 'error';
+  generated: boolean;
+  enabled: boolean;
+  cues: CaptionCue[];
+}
+
 export interface MediaListQuery {
   page?: number;
   pageSize?: number;
@@ -239,6 +254,21 @@ export function mediaApi(http: Http) {
     },
     usage(id: string): Promise<{ items: MediaUsageItem[] }> {
       return http.request(`/api/media/${id}/usage`);
+    },
+    captions(id: string): Promise<MediaCaptions> {
+      return http.request(`/api/media/${id}/captions`);
+    },
+    /** Replaces the video's subtitles with these (Stream's own are overwritten). */
+    saveCaptions(id: string, cues: CaptionCue[]): Promise<MediaCaptions> {
+      return http.request(`/api/media/${id}/captions`, { method: 'PUT', body: JSON.stringify({ cues }) });
+    },
+    /** Shows the subtitles in the app, or stops showing them (they are kept). */
+    setCaptionsEnabled(id: string, enabled: boolean): Promise<MediaCaptions> {
+      return http.request(`/api/media/${id}/captions`, { method: 'PATCH', body: JSON.stringify({ enabled }) });
+    },
+    /** Has Stream write the subtitles from the speech (throwing away any there were) and turns them on. */
+    generateCaptions(id: string): Promise<MediaCaptions> {
+      return http.request(`/api/media/${id}/captions/generate`, { method: 'POST' });
     },
     /** The image at full size (through the API, so a canvas can read it), for the editor. */
     /** The public, permanent link to a file (view only): an image as itself, a video on a bare player page. */

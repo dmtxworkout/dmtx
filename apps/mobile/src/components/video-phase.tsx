@@ -40,6 +40,7 @@ export function VideoPhase({
   offline,
   durationSeconds,
   aspect,
+  captions = false,
   resumeKey,
   preview = false,
   doneLabel = 'Continuar',
@@ -52,6 +53,8 @@ export function VideoPhase({
   durationSeconds: number | null;
   /** Width over height, when known. */
   aspect: number | null;
+  /** The video's subtitles are turned on (in the library): the player offers them. */
+  captions?: boolean;
   /** Where «Terminar después» keeps the position (`<rutina id>#<section>`). */
   resumeKey?: string;
   preview?: boolean;
@@ -69,7 +72,7 @@ export function VideoPhase({
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
   const { muted } = useEvent(player, 'mutedChange', { muted: player.muted, oldMuted: undefined });
   const time = useEvent(player, 'timeUpdate', { currentTime: 0, currentLiveTimestamp: null, currentOffsetFromLive: null, bufferedPosition: 0 });
-  const cues = useCaptions(uri);
+  const cues = useCaptions(uri, captions);
 
   const [count, setCount] = useState(preview ? 0 : COUNTDOWN);
   const [ended, setEnded] = useState(false);

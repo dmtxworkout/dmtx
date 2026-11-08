@@ -52,6 +52,8 @@ export type {
   MediaStatus,
   MediaListQuery,
   MediaUsageItem,
+  MediaCaptions,
+  CaptionCue,
   UploadHooks,
 } from './media';
 export { isUploadCancelled } from './media';

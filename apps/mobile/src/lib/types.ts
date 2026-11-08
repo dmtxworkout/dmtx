@@ -173,6 +173,10 @@ export interface WorkoutDetail {
   videoAspect?: number | null;
   warmupVideoAspect?: number | null;
   cooldownVideoAspect?: number | null;
+  /** The app shows each video's subtitles (turned on in the library). */
+  videoCaptions?: boolean;
+  warmupVideoCaptions?: boolean;
+  cooldownVideoCaptions?: boolean;
   /** Tags derived from the exercises: muscle groups worked (primary) and equipment needed. */
   muscles: string[];
   /** What lights up on the drawn body. Absent on a rutina downloaded before it existed. */
@@ -228,6 +232,7 @@ export interface ProgramDetail {
   /** Stream's poster frame, the trailer's picture when there is no cover. */
   trailerPosterUrl: string | null;
   trailerAspect: number | null;
+  trailerCaptions: boolean;
   /** The member may pick the day to start from (otherwise day 1). */
   startAnyDay: boolean;
   workoutsPerWeek: Range | null;

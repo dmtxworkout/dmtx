@@ -99,7 +99,7 @@ export function useImageEditor({
   const [future, setFuture] = useState<ImageBitmap[]>([]);
   const [current, setCurrent] = useState<ImageBitmap | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [tool, setTool] = useState<'info' | 'usage' | 'crop' | 'resize'>(lockedRatio ? 'crop' : 'info');
+  const [tool, setTool] = useState<'info' | 'usage' | 'subtitles' | 'crop' | 'resize'>(lockedRatio ? 'crop' : 'info');
   // Crop tool state (in image pixels) and aspect.
   const [aspectId, setAspectId] = useState('original');
   const [crop, setCrop] = useState<Rect | null>(null);
@@ -324,7 +324,7 @@ export function useImageEditor({
 
   const px = (n: number) => Math.round(n * scale);
   const sideClass = 'rounded-xl border border-line-2 bg-surface';
-  const sectionBtn = (id: 'info' | 'usage' | 'crop' | 'resize', label: string, icon: ReactNode, extra?: ReactNode) => (
+  const sectionBtn = (id: 'info' | 'usage' | 'subtitles' | 'crop' | 'resize', label: string, icon: ReactNode, extra?: ReactNode) => (
     <button
       type="button"
       onClick={() => setTool(id)}
@@ -341,7 +341,7 @@ export function useImageEditor({
   );
 
   return {
-    /** Which side section is open (one at a time: Información, Usado en, crop or resize). */
+    /** Which side section is open (one at a time: Información, Usado en, Subtítulos, crop or resize). */
     section: tool,
     /** The header of a side section: click opens it and closes the one that was open. */
     sectionBtn,

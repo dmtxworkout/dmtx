@@ -113,6 +113,31 @@ export const streamGet = (env: Env, uid: string) => cfRequest<StreamVideo>(env, 
  */
 export const streamGenerateCaptions = (env: Env, uid: string, lang = 'es') =>
   cfRequest(env, `/stream/${uid}/captions/${lang}/generate`, { method: 'POST' });
+export interface StreamCaption {
+  language: string;
+  label: string;
+  generated?: boolean;
+  status?: 'ready' | 'inprogress' | 'error';
+}
+export const streamCaptions = (env: Env, uid: string) => cfRequest<StreamCaption[]>(env, `/stream/${uid}/captions`);
+
+/** A caption track as WebVTT text (this endpoint answers the file, not JSON). */
+export async function streamCaptionsVtt(env: Env, uid: string, lang = 'es'): Promise<string> {
+  const res = await fetch(accountUrl(env, `/stream/${uid}/captions/${lang}/vtt`), { headers: { authorization: `Bearer ${env.CF_API_TOKEN}` } });
+  if (!res.ok) throw new Error(`Cloudflare: HTTP ${res.status}`);
+  return res.text();
+}
+
+/** Replace a caption track with our own WebVTT (an edited one). */
+export function streamUploadCaptions(env: Env, uid: string, vtt: string, lang = 'es') {
+  const form = new FormData();
+  form.append('file', new Blob([vtt], { type: 'text/vtt' }), `${lang}.vtt`);
+  return cfRequest(env, `/stream/${uid}/captions/${lang}`, { method: 'PUT', body: form });
+}
+
+export const streamDeleteCaptions = (env: Env, uid: string, lang = 'es') =>
+  cfRequest(env, `/stream/${uid}/captions/${lang}`, { method: 'DELETE' }).catch(() => undefined);
+
 export const streamDelete = (env: Env, uid: string) => cfRequest(env, `/stream/${uid}`, { method: 'DELETE' }).catch(() => undefined);
 
 const keyCache = new Map<string, Promise<CryptoKey>>();

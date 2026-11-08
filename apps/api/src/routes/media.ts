@@ -5,8 +5,22 @@ import { MEDIA_PROCESSING_STATUS, paginated, paginationQuerySchema } from '@dmtx
 import type { Database } from '@dmtx/db';
 import type { Env } from '../env';
 import { createApp } from '../lib/openapi';
-import { imageUrl, imagesDelete, mediaEnvironment, imagesDirectUpload, imagesGet, streamCreateUpload, streamDelete } from '../lib/cloudflare';
-import { refreshVideo, serializeAsset } from '../lib/media';
+import {
+  imageUrl,
+  imagesDelete,
+  mediaEnvironment,
+  imagesDirectUpload,
+  imagesGet,
+  streamCaptions,
+  streamCaptionsVtt,
+  streamCreateUpload,
+  streamDelete,
+  streamDeleteCaptions,
+  streamGenerateCaptions,
+  streamUploadCaptions,
+} from '../lib/cloudflare';
+import { parseVtt, toVtt } from '../lib/vtt';
+import { refreshVideo, serializeAsset, type MediaRow } from '../lib/media';
 import { requireAdmin } from '../middleware/auth';
 
 const kindEnum = z.enum(['video', 'image']);
@@ -522,6 +536,126 @@ mediaRoute.openapi(
   async (c) => {
     const { id } = c.req.valid('param');
     return c.json({ items: await usageOf(c.get('db'), id) }, 200);
+  },
+);
+
+// --- A video's subtitles (Spanish), to generate, correct and turn on or off ----
+// Asked for by the admin (a video may have them burnt in already): Stream
+// writes them from the speech and they are turned on; the admin fixes what it
+// misheard (the corrected file replaces Stream's) and may turn them off again.
+const cueSchema = z.object({ start: z.number().min(0), end: z.number().min(0), text: z.string().max(1000) });
+const captionsSchema = z.object({
+  /** none: never asked for; inprogress: Stream is writing them. */
+  status: z.enum(['none', 'inprogress', 'ready', 'error']),
+  /** Written by Stream (true) or saved from the editor (false). */
+  generated: z.boolean(),
+  /** The app shows them. */
+  enabled: z.boolean(),
+  cues: z.array(cueSchema),
+});
+
+async function videoOf(db: Database, id: string) {
+  const [row] = await db
+    .select()
+    .from(mediaAssets)
+    .where(and(eq(mediaAssets.id, id), eq(mediaAssets.kind, 'video'), isNull(mediaAssets.deletedAt)))
+    .limit(1);
+  return row ?? null;
+}
+
+async function captionsOf(env: Env, row: MediaRow): Promise<z.infer<typeof captionsSchema>> {
+  const es = (await streamCaptions(env, row.externalId)).find((t) => t.language === 'es');
+  if (!es) return { status: 'none', generated: false, enabled: row.captionsEnabled, cues: [] };
+  const status = es.status ?? 'ready';
+  const cues = status === 'ready' ? parseVtt(await streamCaptionsVtt(env, row.externalId)) : [];
+  return { status, generated: !!es.generated, enabled: row.captionsEnabled, cues };
+}
+
+mediaRoute.openapi(
+  createRoute({
+    method: 'get',
+    path: '/{id}/captions',
+    tags: ['media'],
+    request: { params: idParam },
+    responses: {
+      200: { description: 'Subtítulos del video', content: { 'application/json': { schema: captionsSchema } } },
+      404: { description: 'No es un video', content: { 'application/json': { schema: z.object({ error: z.string() }) } } },
+    },
+  }),
+  async (c) => {
+    const row = await videoOf(c.get('db'), c.req.valid('param').id);
+    if (!row || row.processingStatus !== 'ready') return c.json({ error: 'No encontrado' }, 404);
+    return c.json(await captionsOf(c.env, row), 200);
+  },
+);
+
+mediaRoute.openapi(
+  createRoute({
+    method: 'put',
+    path: '/{id}/captions',
+    tags: ['media'],
+    request: {
+      params: idParam,
+      body: { content: { 'application/json': { schema: z.object({ cues: z.array(cueSchema).max(5000) }) } } },
+    },
+    responses: {
+      200: { description: 'Subtítulos guardados', content: { 'application/json': { schema: captionsSchema } } },
+      404: { description: 'No es un video', content: { 'application/json': { schema: z.object({ error: z.string() }) } } },
+    },
+  }),
+  async (c) => {
+    const row = await videoOf(c.get('db'), c.req.valid('param').id);
+    if (!row || row.processingStatus !== 'ready') return c.json({ error: 'No encontrado' }, 404);
+    const cues = [...c.req.valid('json').cues].sort((a, b) => a.start - b.start);
+    await streamUploadCaptions(c.env, row.externalId, toVtt(cues));
+    return c.json(await captionsOf(c.env, row), 200);
+  },
+);
+
+// Start over from the speech (what was corrected is lost).
+mediaRoute.openapi(
+  createRoute({
+    method: 'post',
+    path: '/{id}/captions/generate',
+    tags: ['media'],
+    request: { params: idParam },
+    responses: {
+      200: { description: 'Generándose', content: { 'application/json': { schema: captionsSchema } } },
+      404: { description: 'No es un video', content: { 'application/json': { schema: z.object({ error: z.string() }) } } },
+    },
+  }),
+  async (c) => {
+    const row = await videoOf(c.get('db'), c.req.valid('param').id);
+    if (!row || row.processingStatus !== 'ready') return c.json({ error: 'No encontrado' }, 404);
+    await streamDeleteCaptions(c.env, row.externalId);
+    await streamGenerateCaptions(c.env, row.externalId);
+    await c.get('db').update(mediaAssets).set({ captionsEnabled: true, updatedAt: new Date() }).where(eq(mediaAssets.id, row.id));
+    return c.json({ status: 'inprogress' as const, generated: true, enabled: true, cues: [] }, 200);
+  },
+);
+
+// Show them in the app or not (they stay at Stream, so turning them back on is instant).
+mediaRoute.openapi(
+  createRoute({
+    method: 'patch',
+    path: '/{id}/captions',
+    tags: ['media'],
+    request: { params: idParam, body: { content: { 'application/json': { schema: z.object({ enabled: z.boolean() }) } } } },
+    responses: {
+      200: { description: 'Subtítulos activados o desactivados', content: { 'application/json': { schema: captionsSchema } } },
+      404: { description: 'No es un video', content: { 'application/json': { schema: z.object({ error: z.string() }) } } },
+    },
+  }),
+  async (c) => {
+    const db = c.get('db');
+    const row = await videoOf(db, c.req.valid('param').id);
+    if (!row || row.processingStatus !== 'ready') return c.json({ error: 'No encontrado' }, 404);
+    const [updated] = await db
+      .update(mediaAssets)
+      .set({ captionsEnabled: c.req.valid('json').enabled, updatedAt: new Date() })
+      .where(eq(mediaAssets.id, row.id))
+      .returning();
+    return c.json(await captionsOf(c.env, updated!), 200);
   },
 );
 

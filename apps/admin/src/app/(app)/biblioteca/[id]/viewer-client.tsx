@@ -2,7 +2,8 @@
 
 // One file of the library, the way Shopify opens a file: the image or the
 // video big on the left, and on the right its information (name and alt text
-// editable), the details and where it is used, with Eliminar at the top.
+// editable), the details, where it is used and, for a video, its subtitles
+// (to correct), with Eliminar at the top.
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -20,6 +21,7 @@ import { Label } from '@/components/ui/label';
 import { toast } from '@/components/ui/toast';
 import { fileType } from '@/components/media-library';
 import { useImageEditor } from '@/components/image-editor';
+import { useCaptionsEditor } from '@/components/captions-editor';
 import { USAGE_LABEL, USAGE_PATH, usageFieldLabel } from '@/lib/media-usage';
 import { formatBytes, isUploadDeclined, startUpload, uploadPct, useUploads } from '@/lib/uploads';
 import { Loader } from '@/components/ui/gorilla-loader';
@@ -104,12 +106,17 @@ export function MediaViewer({ id }: { id: string }) {
     },
   });
 
-  const anyDirty = dirty || editor.dirty;
-  const savingAll = save.isPending || editor.savingLabel !== null;
-  // Guardar takes everything that changed: the image first (a replace), then the name / alt text.
+  // A video's subtitles, corrected in the side column against the player.
+  const iframe = useRef<HTMLIFrameElement>(null);
+  const captions = useCaptionsEditor({ asset: a ?? null, iframe, open: editor.section === 'subtitles' });
+
+  const anyDirty = dirty || editor.dirty || captions.dirty;
+  const savingAll = save.isPending || editor.savingLabel !== null || captions.saving;
+  // Guardar takes everything that changed: the image first (a replace), the subtitles, then the name / alt text.
   async function saveAll() {
     try {
       if (editor.dirty) await editor.save();
+      if (captions.dirty) await captions.save();
     } catch {
       return;
     }
@@ -135,6 +142,7 @@ export function MediaViewer({ id }: { id: string }) {
   }
   function discardAll() {
     if (editor.dirty) editor.discard();
+    captions.discard();
     if (a) {
       setName(a.name);
       setAltText(a.altText ?? '');
@@ -253,6 +261,7 @@ export function MediaViewer({ id }: { id: string }) {
           <div className="flex min-h-[420px] min-w-0 flex-1 items-center justify-center rounded-xl bg-[#1c1c21] p-4">
             {a.status === 'ready' && a.embedUrl ? (
               <iframe
+                ref={iframe}
                 src={a.embedUrl}
                 title={a.name}
                 allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;"
@@ -271,7 +280,12 @@ export function MediaViewer({ id }: { id: string }) {
           </div>
         )}
 
-        <aside className="flex min-h-0 w-[340px] flex-none flex-col gap-4 overflow-y-auto">
+        <aside
+          className={cn(
+            'flex min-h-0 flex-none flex-col gap-4 overflow-y-auto',
+            editor.section === 'subtitles' ? 'w-[420px]' : 'w-[340px]',
+          )}
+        >
           <section className="rounded-xl border border-line-2 bg-surface">
             {editor.sectionBtn(
               'info',
@@ -371,6 +385,33 @@ export function MediaViewer({ id }: { id: string }) {
               )}
             </div>
           </section>
+          {captions.enabled && (
+            <section className="rounded-xl border border-line-2 bg-surface">
+              {editor.sectionBtn(
+                'subtitles',
+                'Subtítulos',
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.75}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-4 w-4 text-ink-3"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="5" width="18" height="14" rx="2.5" />
+                  <path d="M7 12h3M12 12h5M7 15.5h6M15 15.5h2" />
+                </svg>,
+                captions.count !== null && (
+                  <span className="ml-auto rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-medium text-ink-3">
+                    {captions.count}
+                  </span>
+                ),
+              )}
+              <div className={cn(editor.section !== 'subtitles' && 'hidden')}>{captions.section}</div>
+            </section>
+          )}
           {a.kind === 'image' && a.status === 'ready' && editor.tools}
         </aside>
       </div>

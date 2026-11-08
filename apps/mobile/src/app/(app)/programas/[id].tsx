@@ -175,6 +175,7 @@ function Trailer({ program: p }: { program: ProgramDetail }) {
             offline={false}
             durationSeconds={null}
             aspect={p.trailerAspect}
+            captions={p.trailerCaptions}
             onExit={() => setPlaying(false)}
           />
         </Modal>

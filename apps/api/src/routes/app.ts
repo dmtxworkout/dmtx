@@ -48,6 +48,8 @@ const duration = (m: Map<string, ResolvedMedia>, id: string | null): number | nu
   id ? (m.get(id)?.durationSeconds ?? null) : null;
 const aspect = (m: Map<string, ResolvedMedia>, id: string | null): number | null =>
   id ? (m.get(id)?.aspect ?? null) : null;
+/** The app shows the video's subtitles (they are turned on in the library). */
+const captions = (m: Map<string, ResolvedMedia>, id: string | null): boolean => (id ? (m.get(id)?.captions ?? false) : false);
 
 /** A piece's two covers: the horizontal (16:9) one and the optional vertical (9:16) one. */
 type Covers = { thumbnailUrl: string | null; posterUrl: string | null };
@@ -1104,6 +1106,9 @@ appRoute.get('/workouts/:id', async (c) => {
     videoAspect: aspect(media, w.videoAssetId),
     warmupVideoAspect: aspect(media, w.warmupVideoAssetId),
     cooldownVideoAspect: aspect(media, w.cooldownVideoAssetId),
+    videoCaptions: captions(media, w.videoAssetId),
+    warmupVideoCaptions: captions(media, w.warmupVideoAssetId),
+    cooldownVideoCaptions: captions(media, w.cooldownVideoAssetId),
     // The player builds each part's timing from its block; nothing at this level.
     formatConfig: null,
     scoringGoal: w.scoringGoal ?? null,
@@ -1252,6 +1257,7 @@ appRoute.get('/programs/:id', async (c) => {
     trailerUrl: url(media, p.trailerAssetId),
     trailerPosterUrl: p.trailerAssetId ? (media.get(p.trailerAssetId)?.poster ?? null) : null,
     trailerAspect: aspect(media, p.trailerAssetId),
+    trailerCaptions: captions(media, p.trailerAssetId),
     startAnyDay: p.startAnyDay,
     workoutsPerWeek: range(perWeek.filter((n) => n > 0)),
     minutesPerWorkout: range(minutes),

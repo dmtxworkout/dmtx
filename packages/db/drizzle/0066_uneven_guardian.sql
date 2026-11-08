@@ -1,0 +1,1 @@
+ALTER TABLE "media_assets" ADD COLUMN "captions_enabled" boolean DEFAULT false NOT NULL;

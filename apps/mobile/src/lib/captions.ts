@@ -116,15 +116,15 @@ async function loadCaptions(manifestUrl: string): Promise<Cue[]> {
   return texts.flatMap(parseVtt);
 }
 
-/** A video's captions (none for an offline copy, or a video without them). */
-export function useCaptions(uri: string): Cue[] {
+/** A video's captions, when they are turned on (none for an offline copy, or a video without them). */
+export function useCaptions(uri: string, on: boolean): Cue[] {
   const q = useQuery({
     queryKey: ['captions', uri],
     queryFn: () => loadCaptions(uri),
-    enabled: uri.startsWith('http'),
+    enabled: on && uri.startsWith('http'),
     staleTime: Infinity,
   });
-  return q.data ?? [];
+  return on ? (q.data ?? []) : [];
 }
 
 export const cueAt = (cues: Cue[], t: number) => cues.find((c) => t >= c.start && t < c.end) ?? null;
