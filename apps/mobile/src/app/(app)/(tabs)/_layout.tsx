@@ -5,7 +5,7 @@ import { colors } from '../../../theme';
 const TABS = [
   { name: 'inicio', label: 'Inicio', Icon: HomeIcon },
   { name: 'explorar', label: 'Explorar', Icon: SearchIcon },
-  { name: 'programa', label: 'Programa', Icon: CalendarIcon },
+  { name: 'calendario', label: 'Calendario', Icon: CalendarIcon },
   { name: 'perfil', label: 'Perfil', Icon: ProfileIcon },
 ] as const;
 

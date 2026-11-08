@@ -1,6 +1,7 @@
 import type { CreateWorkoutLogInput, TrackActivityInput, UpdateProfileInput } from '@dmtx/schemas';
 import { API_URL, getSessionCookie } from './auth';
-import type { Browse, BrowseFilters, Home, Me, Profile, ProgramDetail, SkillDetail, WorkoutDetail } from './types';
+import type { Browse, BrowseFilters, Home, Me, Profile, ProgramDetail, MyProgram,
+  SkillDetail, WorkoutDetail } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -73,6 +74,10 @@ export const api = {
   },
   workout: (id: string) => req<WorkoutDetail>(`/app/workouts/${id}`),
   program: (id: string) => req<ProgramDetail>(`/app/programs/${id}`),
+  startProgram: (id: string, body: { startDate: string; startPosition: number }) =>
+    req<{ ok: true }>(`/app/programs/${id}/start`, { method: 'POST', body: JSON.stringify(body) }),
+  leaveProgram: (id: string) => req<{ ok: true }>(`/app/programs/${id}/leave`, { method: 'POST' }),
+  myProgram: () => req<{ program: MyProgram | null }>('/app/my-program'),
   skill: (id: string) => req<SkillDetail>(`/app/skills/${id}`),
   track: (payload: TrackActivityInput) =>
     req<{ ok: true }>('/app/activity', { method: 'POST', body: JSON.stringify(payload) }),

@@ -1,9 +1,11 @@
+import { sql } from 'drizzle-orm';
 import { date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { activityKindEnum, measurementTypeEnum, primaryId, timestamps, trainingModeEnum, workoutFormatEnum } from './_shared';
 import { user } from './auth';
 import { workouts } from './workouts';
 import { exercises } from './exercises';
 import { skills } from './skills';
+import { programs } from './programs';
 
 /**
  * One workout session performed by a user. Names are snapshotted so history
@@ -75,6 +77,30 @@ export const skillProgress = pgTable(
     ...timestamps,
   },
   (t) => [uniqueIndex('skill_progress_user_skill_idx').on(t.userId, t.skillId)],
+);
+
+/**
+ * A member following a program: day `startPosition` of the program falls on
+ * `startDate` and each next day on the next calendar day. One running program
+ * per member; starting another ends it (`endedAt`). A day is done when the
+ * member logged its rutina on or after the start.
+ */
+export const programEnrollments = pgTable(
+  'program_enrollments',
+  {
+    id: primaryId(),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    programId: uuid()
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    startDate: date().notNull(),
+    startPosition: integer().notNull().default(0),
+    endedAt: timestamp({ withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('program_enrollments_running_idx').on(t.userId).where(sql`${t.endedAt} is null`)],
 );
 
 /**

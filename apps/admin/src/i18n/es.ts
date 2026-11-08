@@ -126,6 +126,10 @@ export const es = {
     thumbnailTallHint: 'Opcional. Se usa arriba en Inicio cuando está destacado y en las filas de pósters de la app; si falta, la app usa la horizontal.',
     featured: 'Destacar en Inicio',
     featuredHint: 'Aparece arriba en la app. Si hay varios destacados, se muestra el último que destacaste.',
+    trailer: 'Tráiler',
+    trailerHint: 'Opcional. Se ve arriba en la pantalla del programa: la portada horizontal hace de imagen del video y al tocar «play» se reproduce.',
+    startAnyDay: 'Se puede empezar desde cualquier día',
+    startAnyDayHint: 'Al empezar el programa, el usuario elige desde qué semana y día. Si no, siempre empieza en el día 1.',
   },
   workouts: {
     title: 'Rutinas',

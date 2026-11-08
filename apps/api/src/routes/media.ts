@@ -146,9 +146,14 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
         ),
       ),
     db
-      .select({ id: programs.id, name: programs.name, thumb: programs.thumbnailAssetId, poster: programs.posterAssetId })
+      .select({ id: programs.id, name: programs.name, thumb: programs.thumbnailAssetId, poster: programs.posterAssetId, trailer: programs.trailerAssetId })
       .from(programs)
-      .where(and(isNull(programs.deletedAt), or(inArray(programs.thumbnailAssetId, ids), inArray(programs.posterAssetId, ids)))),
+      .where(
+        and(
+          isNull(programs.deletedAt),
+          or(inArray(programs.thumbnailAssetId, ids), inArray(programs.posterAssetId, ids), inArray(programs.trailerAssetId, ids)),
+        ),
+      ),
     db
       .select({ id: skills.id, name: skills.name, thumb: skills.thumbnailAssetId, poster: skills.posterAssetId })
       .from(skills)
@@ -169,7 +174,10 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
     // Both covers (horizontal and vertical) count as the cover.
     for (const t of [r.thumb, r.poster]) add(t, { type, id, name, field: 'thumbnail' });
   }
-  for (const r of pr) for (const t of [r.thumb, r.poster]) add(t, { type: 'program', id: r.id, name: r.name, field: 'thumbnail' });
+  for (const r of pr) {
+    for (const t of [r.thumb, r.poster]) add(t, { type: 'program', id: r.id, name: r.name, field: 'thumbnail' });
+    add(r.trailer, { type: 'program', id: r.id, name: r.name, field: 'video' });
+  }
   for (const r of sk) for (const t of [r.thumb, r.poster]) add(t, { type: 'skill', id: r.id, name: r.name, field: 'thumbnail' });
   for (const r of lv) add(r.thumb, { type: 'skillLevel', id: r.id, name: r.name, field: 'thumbnail' });
   return map;

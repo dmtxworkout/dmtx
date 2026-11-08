@@ -59,6 +59,14 @@ export function ChevronRightIcon({ size = 20, color }: IconProps) {
   );
 }
 
+export function ChevronLeftIcon({ size = 20, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M15 5l-7 7 7 7" {...line(color)} />
+    </Svg>
+  );
+}
+
 export function CloseIcon({ size = 24, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">

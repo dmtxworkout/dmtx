@@ -37,6 +37,8 @@ function base(p: ProgramRow) {
     thumbnailAssetId: p.thumbnailAssetId,
     posterAssetId: p.posterAssetId,
     featured: p.featuredAt !== null,
+    trailerAssetId: p.trailerAssetId,
+    startAnyDay: p.startAnyDay,
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
   };
@@ -243,6 +245,8 @@ programsRoute.openapi(
         thumbnailAssetId: input.thumbnailAssetId ?? null,
         posterAssetId: input.posterAssetId ?? null,
         featuredAt: input.featured ? new Date() : null,
+        trailerAssetId: input.trailerAssetId ?? null,
+        startAnyDay: input.startAnyDay ?? true,
       })
       .returning();
     if (!row) throw new Error('No se pudo crear el programa');
@@ -298,6 +302,8 @@ programsRoute.openapi(
     if (input.status !== undefined) set.status = input.status;
     if (input.thumbnailAssetId !== undefined) set.thumbnailAssetId = input.thumbnailAssetId ?? null;
     if (input.posterAssetId !== undefined) set.posterAssetId = input.posterAssetId ?? null;
+    if (input.trailerAssetId !== undefined) set.trailerAssetId = input.trailerAssetId ?? null;
+    if (input.startAnyDay !== undefined) set.startAnyDay = input.startAnyDay;
     // Featuring keeps the date it was first featured: saving it again doesn't put it back on top.
     if (input.featured !== undefined) set.featuredAt = input.featured ? sql`coalesce(${programs.featuredAt}, now())` : null;
 

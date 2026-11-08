@@ -1,20 +1,35 @@
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useQuery } from '@tanstack/react-query';
-import { Loading, Fade, Thumb } from '../../../components/ui';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { Button, Loading, Fade, Thumb } from '../../../components/ui';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
+import { addDays, isoDay, relativeDay, today } from '../../../lib/program';
 import { difficultyLabel, es } from '../../../i18n';
-import { BackIcon , ChevronRightIcon } from '../../../components/icons';
+import { BackIcon, ChevronRightIcon, PlayIcon } from '../../../components/icons';
 import { colors } from '../../../theme';
+import type { ProgramDetail, Range } from '../../../lib/types';
+
+const rangeLabel = (r: Range | null) => (r ? (r.min === r.max ? `${r.min}` : `${r.min}–${r.max}`) : '—');
 
 export default function ProgramaDetalle() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const qc = useQueryClient();
   const q = useQuery({ queryKey: ['program', id], queryFn: () => api.program(id) });
   useTrackActivity('view_program', id);
+  const [starting, setStarting] = useState(false);
+  const leave = useMutation({
+    mutationFn: () => api.leaveProgram(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['my-program'] });
+      qc.invalidateQueries({ queryKey: ['program', id] });
+    },
+  });
 
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) {
@@ -26,77 +41,242 @@ export default function ProgramaDetalle() {
   }
 
   const p = q.data;
-  const meta = [p.weeks ? `${p.weeks} semana${p.weeks === 1 ? '' : 's'}` : '', difficultyLabel(p.difficulty, true)]
-    .filter(Boolean)
-    .join(' · ');
+  const meta = difficultyLabel(p.difficulty, true);
 
   return (
     <View className="flex-1 bg-bg">
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerClassName="pb-10">
-        {/* The cover at its own shape (16:9), never cropped. */}
-        <View className="relative aspect-video w-full">
-          <Thumb uri={p.thumbnailUrl} className="absolute inset-0 h-full w-full" radius={0} />
-          <View className="absolute inset-0 bg-black/45" />
-          <Fade className="absolute inset-x-0 bottom-0 h-32" />
-          <Pressable
-            onPress={() => router.back()}
-            hitSlop={10}
-            className="absolute left-5 h-10 w-10 items-center justify-center rounded-full bg-black/60"
-            style={{ top: insets.top + 6 }}
-          >
-            <BackIcon size={22} color={colors.ink} />
-          </Pressable>
-          <View className="absolute inset-x-0 bottom-0 gap-2 px-5 pb-4">
-            <Text className="font-extrabold text-[28px] leading-tight tracking-tight text-ink">
-              {p.name}
-            </Text>
-            {meta ? <Text className="font-mono text-[12px] text-ink-2">{meta}</Text> : null}
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}>
+        <Trailer program={p} />
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={10}
+          className="absolute left-5 h-10 w-10 items-center justify-center rounded-full bg-black/60"
+          style={{ top: insets.top + 6 }}
+        >
+          <BackIcon size={22} color={colors.ink} />
+        </Pressable>
+
+        <View className="gap-5 px-5 pt-4">
+          <View className="gap-1.5">
+            <Text className="font-extrabold text-[28px] leading-tight tracking-tight text-ink">{p.name}</Text>
+            {meta ? <Text className="font-mono text-[12px] text-ink-3">{meta}</Text> : null}
           </View>
-        </View>
 
-        <View className="gap-3 px-5 pt-4">
-          {p.description ? (
-            <Text className="font-sans text-[14px] leading-6 text-ink-2">{p.description}</Text>
-          ) : null}
+          {/* What it asks */}
+          <View className="flex-row gap-2.5">
+            <Stat value={String(p.weeks)} label={p.weeks === 1 ? 'semana' : 'semanas'} />
+            <Stat value={rangeLabel(p.workoutsPerWeek)} label="rutinas por semana" />
+            <Stat value={rangeLabel(p.minutesPerWorkout)} label="min por rutina" />
+          </View>
 
-          {p.days.map((d, i) => {
-            const w = d.workout;
-            const dayName = d.isRestDay ? 'Descanso' : `Día ${d.position + 1}`;
-            return (
-              <View key={d.id}>
-                {d.position % 7 === 0 ? (
-                  <Text className={`${i === 0 ? 'pt-2' : 'pt-5'} pb-1 font-mono-medium text-[11px] uppercase tracking-wider text-ink-3`}>
-                    Semana {d.week}
-                  </Text>
-                ) : null}
-                <Pressable
-                  disabled={!w}
-                  onPress={() => w && router.push(`/(app)/rutinas/${w.id}`)}
-                  className="flex-row items-center gap-3 border-b border-line-2 py-2.5"
-                >
-                  <Text className="w-9 font-mono-semibold text-[11px] text-ink-3">D{d.position + 1}</Text>
+          {p.description ? <Text className="font-sans text-[14px] leading-6 text-ink-2">{p.description}</Text> : null}
+
+          {/* Every week, day by day */}
+          <View>
+            {p.days.map((d) => {
+              const w = d.workout;
+              return (
+                <View key={d.id}>
+                  {d.position % 7 === 0 ? (
+                    <Text className="border-b border-line-2 pb-2 pt-5 font-bold text-[17px] text-ink">Semana {d.week}</Text>
+                  ) : null}
                   {d.isRestDay || !w ? (
-                    <View className="h-[38px] w-[62px] items-center justify-center rounded-[7px] bg-surface">
-                      <Text className="text-[14px] text-ink-4">·</Text>
+                    <View className="flex-row items-center gap-3 py-2.5">
+                      <View className="h-14 w-14 items-center justify-center rounded-full bg-surface">
+                        <Text className="font-mono text-[10px] text-ink-4">—</Text>
+                      </View>
+                      <View>
+                        <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-ink-4">Día {d.position + 1}</Text>
+                        <Text className="font-sans text-[14px] text-ink-3">Descanso</Text>
+                      </View>
                     </View>
                   ) : (
-                    <Thumb uri={w.thumbnailUrl} className="h-9 w-16" radius={7} />
+                    <Pressable onPress={() => router.push(`/(app)/rutinas/${w.id}`)} className="flex-row items-center gap-3 py-2.5">
+                      <Thumb uri={w.thumbnailUrl} className="h-14 w-14" radius={28} />
+                      <View className="min-w-0 flex-1 gap-0.5">
+                        <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-accent">Día {d.position + 1}</Text>
+                        <Text numberOfLines={2} className="font-semibold text-[15px] text-ink">
+                          {w.name}
+                        </Text>
+                        {w.meta ? <Text className="font-mono text-[11px] text-ink-3">{w.meta}</Text> : null}
+                      </View>
+                      <ChevronRightIcon size={18} color={colors.ink4} />
+                    </Pressable>
                   )}
-                  <View className="min-w-0 flex-1">
-                    <Text numberOfLines={1} className="font-semibold text-[14px] text-ink">
-                      {dayName}
-                    </Text>
-                    <Text numberOfLines={1} className="font-mono text-[10px] text-ink-3">
-                      {d.isRestDay ? 'Recuperación' : (w?.meta ?? '')}
-                    </Text>
-                  </View>
-                  {w ? <ChevronRightIcon size={18} color={colors.ink4} /> : null}
-                </Pressable>
-              </View>
-            );
-          })}
+                </View>
+              );
+            })}
+          </View>
         </View>
       </ScrollView>
+
+      {/* Start it, or see it in the calendar once followed */}
+      <View className="absolute inset-x-0 bottom-0 gap-2 border-t border-line-2 bg-bg px-5 pt-3" style={{ paddingBottom: insets.bottom + 10 }}>
+        {p.enrollment ? (
+          <>
+            <Button label="Ver en mi calendario" variant="light" onPress={() => router.push('/(app)/(tabs)/calendario')} />
+            <Pressable onPress={() => leave.mutate()} disabled={leave.isPending} className="items-center py-1">
+              <Text className="font-semibold text-[13px] text-ink-3">{leave.isPending ? 'Dejando…' : 'Dejar este programa'}</Text>
+            </Pressable>
+          </>
+        ) : (
+          <Button label="Empezar programa" variant="primary" onPress={() => setStarting(true)} disabled={p.days.length === 0} />
+        )}
+      </View>
+
+      {starting ? <StartSheet program={p} onClose={() => setStarting(false)} /> : null}
     </View>
+  );
+}
+
+function Stat({ value, label }: { value: string; label: string }) {
+  return (
+    <View className="flex-1 items-center gap-0.5 rounded-2xl border border-line bg-surface px-2 py-3">
+      <Text className="font-extrabold text-[20px] text-ink">{value}</Text>
+      <Text className="text-center font-sans text-[11px] leading-4 text-ink-3">{label}</Text>
+    </View>
+  );
+}
+
+/**
+ * The top of the screen: the horizontal cover and, with a trailer, a play
+ * button over it that plays the trailer in place (native controls, fullscreen
+ * from there). Without a cover the trailer's own poster frame stands in.
+ */
+function Trailer({ program: p }: { program: ProgramDetail }) {
+  const [playing, setPlaying] = useState(false);
+  const player = useVideoPlayer(p.trailerUrl ? { uri: p.trailerUrl, contentType: 'hls' } : null);
+  const picture = p.thumbnailUrl ?? p.trailerPosterUrl;
+  return (
+    <View className="relative aspect-video w-full bg-black">
+      {p.trailerUrl && playing ? (
+        <VideoView
+          player={player}
+          style={{ flex: 1 }}
+          contentFit="contain"
+          nativeControls
+          fullscreenOptions={{ enable: true, orientation: p.trailerAspect !== null && p.trailerAspect < 1 ? 'portrait' : 'landscape', autoExitOnRotate: true }}
+        />
+      ) : (
+        <>
+          <Thumb uri={picture} className="absolute inset-0 h-full w-full" radius={0} />
+          <Fade className="absolute inset-x-0 bottom-0 h-16" />
+          {p.trailerUrl ? (
+            <Pressable
+              onPress={() => {
+                setPlaying(true);
+                player.play();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Ver el tráiler"
+              className="absolute inset-0 items-center justify-center"
+            >
+              <View className="h-16 w-16 items-center justify-center rounded-full bg-white/90">
+                <PlayIcon size={26} color={colors.bg} />
+              </View>
+            </Pressable>
+          ) : null}
+        </>
+      )}
+    </View>
+  );
+}
+
+const START_DAYS = 14;
+
+/**
+ * «Empezar programa»: the day it starts on (today or one of the next two
+ * weeks) and, when the program allows it, the day of the program to start
+ * from. Its rutinas then fill the member's calendar from that date.
+ */
+function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: () => void }) {
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const qc = useQueryClient();
+  const [date, setDate] = useState(() => today());
+  const [position, setPosition] = useState(0);
+  const [pickDay, setPickDay] = useState(false);
+  const week = Math.floor(position / 7);
+  const start = useMutation({
+    mutationFn: () => api.startProgram(p.id, { startDate: isoDay(date), startPosition: position }),
+    onSuccess: async () => {
+      await Promise.all([qc.invalidateQueries({ queryKey: ['my-program'] }), qc.invalidateQueries({ queryKey: ['program', p.id] })]);
+      onClose();
+      router.push({ pathname: '/(app)/(tabs)/calendario', params: { date: isoDay(date) } });
+    },
+  });
+  const days = Array.from({ length: START_DAYS }, (_, i) => addDays(today(), i));
+  const weekDays = p.days.filter((d) => Math.floor(d.position / 7) === week);
+
+  return (
+    <Modal transparent visible animationType="slide" onRequestClose={onClose}>
+      <Pressable className="flex-1 bg-black/60" onPress={onClose} />
+      <View className="gap-5 rounded-t-3xl bg-surface px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
+        <View className="h-1 w-10 self-center rounded-full bg-line" />
+        <View className="gap-1.5">
+          <Text className="font-extrabold text-[22px] text-ink">¿Cuándo empiezas?</Text>
+          <Text className="font-sans text-[13px] leading-5 text-ink-3">
+            Las rutinas del programa se agregan a tu calendario desde el día que elijas.
+          </Text>
+        </View>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2">
+          {days.map((d) => {
+            const on = isoDay(d) === isoDay(date);
+            return (
+              <Chip key={isoDay(d)} on={on} onPress={() => setDate(d)}>
+                {relativeDay(d)}
+              </Chip>
+            );
+          })}
+        </ScrollView>
+
+        {p.startAnyDay ? (
+          <View className="gap-3">
+            <Pressable onPress={() => setPickDay(!pickDay)} className="flex-row items-center">
+              <Text className="flex-1 font-sans text-[14px] text-ink-2">
+                Empiezas en el <Text className="font-bold text-ink">Día {position + 1}</Text> del programa
+              </Text>
+              <Text className="font-semibold text-[13px] text-accent">{pickDay ? 'Listo' : 'Cambiar'}</Text>
+            </Pressable>
+            {pickDay ? (
+              <>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2">
+                  {Array.from({ length: p.weeks }, (_, i) => (
+                    <Chip key={i} on={week === i} onPress={() => setPosition(i * 7)}>
+                      Semana {i + 1}
+                    </Chip>
+                  ))}
+                </ScrollView>
+                <View className="flex-row flex-wrap gap-2">
+                  {weekDays.map((d) => (
+                    <Chip key={d.id} on={position === d.position} onPress={() => setPosition(d.position)} muted={d.isRestDay || !d.workout}>
+                      Día {d.position + 1}
+                    </Chip>
+                  ))}
+                </View>
+              </>
+            ) : null}
+          </View>
+        ) : null}
+
+        {p.otherProgram ? (
+          <Text className="font-sans text-[13px] leading-5 text-ink-3">
+            Ahora sigues «{p.otherProgram}». Al empezar este, ese sale de tu calendario.
+          </Text>
+        ) : null}
+        {start.isError ? <Text className="font-sans text-[13px] text-accent">{es.common.error}</Text> : null}
+
+        <Button label="Agregar a mi calendario" variant="primary" loading={start.isPending} onPress={() => start.mutate()} />
+      </View>
+    </Modal>
+  );
+}
+
+function Chip({ on, muted = false, onPress, children }: { on: boolean; muted?: boolean; onPress: () => void; children: React.ReactNode }) {
+  return (
+    <Pressable onPress={onPress} className={`rounded-full border px-3.5 py-2 ${on ? 'border-ink bg-ink' : 'border-line bg-surface-2'}`}>
+      <Text className={`font-semibold text-[13px] ${on ? 'text-bg' : muted ? 'text-ink-4' : 'text-ink'}`}>{children}</Text>
+    </Pressable>
   );
 }

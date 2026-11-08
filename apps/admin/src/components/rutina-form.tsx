@@ -462,6 +462,9 @@ export function RutinaForm({
     workout?.posterAssetId ?? skill?.posterAssetId ?? program?.posterAssetId ?? null,
   );
   const [featured, setFeatured] = useState(workout?.featured ?? skill?.featured ?? program?.featured ?? false);
+  // A program's optional trailer, and whether members may start it from any day.
+  const [trailerAssetId, setTrailerAssetId] = useState<string | null>(program?.trailerAssetId ?? null);
+  const [startAnyDay, setStartAnyDay] = useState(program?.startAnyDay ?? true);
   // Program days: a new program starts with one empty week.
   const [days, setDays] = useState<DayState[]>(() =>
     programMode
@@ -1061,7 +1064,7 @@ export function RutinaForm({
   };
   const saveProgram = useMutation({
     mutationFn: async () => {
-      const input = { name: name.trim(), description: description || null, difficulty, status, thumbnailAssetId, posterAssetId, featured, days: days.map(dayPayload) };
+      const input = { name: name.trim(), description: description || null, difficulty, status, thumbnailAssetId, posterAssetId, featured, trailerAssetId, startAnyDay, days: days.map(dayPayload) };
       return program ? api.programs.update(program.id, input) : api.programs.create(input);
     },
     onSuccess: (saved) => {
@@ -1115,6 +1118,8 @@ export function RutinaForm({
     thumbnailAssetId: string | null;
     posterAssetId: string | null;
     featured: boolean;
+    trailerAssetId: string | null;
+    startAnyDay: boolean;
     extraMuscles: string[];
     videos: SectionVideos;
       baseLabel: string;
@@ -1130,6 +1135,8 @@ export function RutinaForm({
     thumbnailAssetId,
     posterAssetId,
     featured,
+    trailerAssetId,
+    startAnyDay,
     extraMuscles,
     videos: videosState,
     baseLabel,
@@ -1158,6 +1165,8 @@ export function RutinaForm({
     setThumbnailAssetId(baseline.thumbnailAssetId);
     setPosterAssetId(baseline.posterAssetId);
     setFeatured(baseline.featured);
+    setTrailerAssetId(baseline.trailerAssetId);
+    setStartAnyDay(baseline.startAnyDay);
     setExtraMuscles(baseline.extraMuscles);
     setVideosState(baseline.videos);
     setBaseLabel(baseline.baseLabel);
@@ -2135,6 +2144,24 @@ export function RutinaForm({
                   </div>
                 )}
               </div>
+
+              {programMode && (
+                <div className="flex flex-col gap-2.5">
+                  <MonoLabel>{es.fields.trailer}</MonoLabel>
+                  <MediaField kind="video" label={es.fields.trailer} value={trailerAssetId} onChange={setTrailerAssetId} />
+                  <p className="text-[11.5px] leading-4 text-ink-3">{es.fields.trailerHint}</p>
+                </div>
+              )}
+
+              {programMode && (
+                <div className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-line-2 bg-surface px-3 py-2.5">
+                  <Checkbox checked={startAnyDay} onChange={setStartAnyDay} label={es.fields.startAnyDay} className="mt-0.5" />
+                  <span className="flex flex-col gap-0.5" onClick={() => setStartAnyDay(!startAnyDay)}>
+                    <span className="text-[13px] font-semibold text-ink">{es.fields.startAnyDay}</span>
+                    <span className="text-[11.5px] leading-4 text-ink-3">{es.fields.startAnyDayHint}</span>
+                  </span>
+                </div>
+              )}
             </div>
           </aside>
         </>

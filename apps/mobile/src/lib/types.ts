@@ -200,6 +200,13 @@ export interface ProgramDay {
   isRestDay: boolean;
   /** The day's own rutina (structured or a video); null on a rest day. */
   workout: WorkoutSummary | null;
+  /** Only in «my program»: its rutina was logged since the start. */
+  done?: boolean;
+}
+
+export interface Range {
+  min: number;
+  max: number;
 }
 
 export interface ProgramDetail {
@@ -211,6 +218,30 @@ export interface ProgramDetail {
   durationDays: number;
   weeks: number;
   thumbnailUrl: string | null;
+  /** An optional trailer (HLS), played over the cover. */
+  trailerUrl: string | null;
+  /** Stream's poster frame, the trailer's picture when there is no cover. */
+  trailerPosterUrl: string | null;
+  trailerAspect: number | null;
+  /** The member may pick the day to start from (otherwise day 1). */
+  startAnyDay: boolean;
+  workoutsPerWeek: Range | null;
+  minutesPerWorkout: Range | null;
+  /** Set when the member follows this program. */
+  enrollment: { startDate: string; startPosition: number } | null;
+  /** The name of another program the member follows (starting this one ends it). */
+  otherProgram: string | null;
+  days: ProgramDay[];
+}
+
+/** The program the member follows: day `startPosition` falls on `startDate` (YYYY-MM-DD). */
+export interface MyProgram {
+  id: string;
+  name: string;
+  thumbnailUrl: string | null;
+  weeks: number;
+  startDate: string;
+  startPosition: number;
   days: ProgramDay[];
 }
 

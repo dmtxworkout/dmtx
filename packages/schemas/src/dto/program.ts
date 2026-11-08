@@ -33,6 +33,10 @@ export const createProgramSchema = z.object({
   posterAssetId: uuidSchema.nullish(),
   /** Featured: leads the app's home (the newest featured piece wins). */
   featured: z.boolean().optional(),
+  /** A trailer video, played over the horizontal cover in the app; optional. */
+  trailerAssetId: uuidSchema.nullish(),
+  /** Whether a member may start it from any day instead of day 1. */
+  startAnyDay: z.boolean().optional(),
   days: z.array(programDayInputSchema).default([]),
 });
 export type CreateProgramInput = z.infer<typeof createProgramSchema>;
@@ -65,6 +69,8 @@ export const programSchema = z.object({
   thumbnailAssetId: uuidSchema.nullable(),
   posterAssetId: uuidSchema.nullable(),
   featured: z.boolean(),
+  trailerAssetId: uuidSchema.nullable(),
+  startAnyDay: z.boolean(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   days: z.array(programDaySchema),

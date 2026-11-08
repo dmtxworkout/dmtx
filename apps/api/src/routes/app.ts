@@ -1,3 +1,4 @@
+import { z } from '@hono/zod-openapi';
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, or, sql, type AnyColumn } from 'drizzle-orm';
 import {
   activityEvents,
@@ -7,6 +8,7 @@ import {
   muscles,
   profiles,
   programDays,
+  programEnrollments,
   programs,
   setResults,
   skillLevels,
@@ -30,6 +32,7 @@ import { tagsForExercises } from './taxonomy';
 import { resolveMediaUrls } from '../lib/media';
 import type { ResolvedMedia } from '../lib/media';
 import { resolveEntitlement } from '../lib/entitlement';
+import { REPORT_TIME_ZONE } from '../lib/activity-rollup';
 import { requireAccess, requireUser } from '../middleware/auth';
 import type { Env } from '../env';
 
@@ -874,6 +877,7 @@ appRoute.use('/programs/*', requireAccess);
 appRoute.use('/skills/*', requireAccess);
 appRoute.use('/logs', requireAccess);
 appRoute.use('/activity', requireAccess);
+appRoute.use('/my-program', requireAccess);
 
 // GET /api/app/home — hero + curated rows.
 appRoute.get('/home', async (c) => {
@@ -1150,8 +1154,47 @@ appRoute.get('/workouts/:id', async (c) => {
   }
 });
 
-// GET /api/app/programs/:id — full program: its days in order, each with its
-// rutina (opened with the rutina screen) or marked as rest.
+/** A program's days in order, each with its rutina (null on a rest day). */
+async function programDaysOf(db: Database, programId: string) {
+  return db
+    .select({ day: programDays, workout: workouts })
+    .from(programDays)
+    .leftJoin(workouts, eq(workouts.id, programDays.workoutId))
+    .where(eq(programDays.programId, programId))
+    .orderBy(programDays.position);
+}
+type ProgramDayRows = Awaited<ReturnType<typeof programDaysOf>>;
+
+/** The member's running program, if any. */
+async function runningEnrollment(db: Database, userId: string) {
+  const [e] = await db
+    .select()
+    .from(programEnrollments)
+    .where(and(eq(programEnrollments.userId, userId), isNull(programEnrollments.endedAt)))
+    .limit(1);
+  return e ?? null;
+}
+
+/** The smallest and largest of some numbers (null when there are none). */
+function range(values: number[]): { min: number; max: number } | null {
+  return values.length ? { min: Math.min(...values), max: Math.max(...values) } : null;
+}
+
+function programDaysJson(days: ProgramDayRows, media: Map<string, ResolvedMedia>, done?: Set<string>) {
+  return days.map(({ day: d, workout: w }) => ({
+    id: d.id,
+    position: d.position,
+    week: Math.floor(d.position / 7) + 1,
+    isRestDay: d.isRestDay,
+    workout: w ? workoutSummary(w, url(media, w.thumbnailAssetId)) : null,
+    ...(done ? { done: w ? done.has(w.id) : false } : {}),
+  }));
+}
+
+// GET /api/app/programs/:id — full program: its trailer, what a week asks
+// (rutinas per week, minutes per rutina), its days in order, each with its
+// rutina (opened with the rutina screen) or marked as rest, and whether the
+// member is following it (or another one).
 appRoute.get('/programs/:id', async (c) => {
   const db = c.get('db');
   const id = c.req.param('id');
@@ -1162,15 +1205,21 @@ appRoute.get('/programs/:id', async (c) => {
     .limit(1);
   if (!p) return c.json({ error: 'No encontrado' }, 404);
 
-  const days = await db
-    .select({ day: programDays, workout: workouts })
-    .from(programDays)
-    .leftJoin(workouts, eq(workouts.id, programDays.workoutId))
-    .where(eq(programDays.programId, p.id))
-    .orderBy(programDays.position);
-
-  const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, ...days.map((d) => d.workout?.thumbnailAssetId ?? null)]);
+  const days = await programDaysOf(db, p.id);
+  const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, p.trailerAssetId, ...days.map((d) => d.workout?.thumbnailAssetId ?? null)]);
   const weeks = Math.ceil(days.length / 7);
+  const perWeek = Array.from({ length: weeks }, (_, wk) => days.filter((d) => Math.floor(d.day.position / 7) === wk && d.workout && !d.day.isRestDay).length);
+  const minutes = days.map((d) => mins(d.workout?.estimatedDurationSeconds ?? null)).filter((m): m is number => m !== null);
+
+  const running = await runningEnrollment(db, c.get('user')!.id);
+  let enrollment: { startDate: string; startPosition: number } | null = null;
+  let otherProgram: string | null = null;
+  if (running?.programId === p.id) enrollment = { startDate: running.startDate, startPosition: running.startPosition };
+  else if (running) {
+    const [other] = await db.select({ name: programs.name }).from(programs).where(eq(programs.id, running.programId)).limit(1);
+    otherProgram = other?.name ?? null;
+  }
+
   return c.json({
     id: p.id,
     slug: p.slug,
@@ -1180,13 +1229,103 @@ appRoute.get('/programs/:id', async (c) => {
     durationDays: days.length,
     weeks,
     thumbnailUrl: url(media, p.thumbnailAssetId),
-    days: days.map(({ day: d, workout: w }) => ({
-      id: d.id,
-      position: d.position,
-      week: Math.floor(d.position / 7) + 1,
-      isRestDay: d.isRestDay,
-      workout: w ? workoutSummary(w, url(media, w.thumbnailAssetId)) : null,
-    })),
+    trailerUrl: url(media, p.trailerAssetId),
+    trailerPosterUrl: p.trailerAssetId ? (media.get(p.trailerAssetId)?.poster ?? null) : null,
+    trailerAspect: aspect(media, p.trailerAssetId),
+    startAnyDay: p.startAnyDay,
+    workoutsPerWeek: range(perWeek.filter((n) => n > 0)),
+    minutesPerWorkout: range(minutes),
+    enrollment,
+    otherProgram,
+    days: programDaysJson(days, media),
+  });
+});
+
+const startProgramSchema = z.object({
+  /** The member's calendar day the program starts on. */
+  startDate: z.iso.date(),
+  /** The program day that falls on it (0 = day 1). */
+  startPosition: z.number().int().min(0).default(0),
+});
+
+// POST /api/app/programs/:id/start — follow a program from a date, from day 1
+// or (when the program allows it) from another day. Ends the running one.
+appRoute.post('/programs/:id/start', async (c) => {
+  const db = c.get('db');
+  const userId = c.get('user')!.id;
+  const parsed = startProgramSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'Datos inválidos' }, 400);
+  const [p] = await db
+    .select({ id: programs.id, startAnyDay: programs.startAnyDay })
+    .from(programs)
+    .where(and(eq(programs.id, c.req.param('id')), eq(programs.status, 'published'), isNull(programs.deletedAt)))
+    .limit(1);
+  if (!p) return c.json({ error: 'No encontrado' }, 404);
+  const [{ value: dayCount } = { value: 0 }] = await db.select({ value: count() }).from(programDays).where(eq(programDays.programId, p.id));
+  const startPosition = p.startAnyDay ? Math.min(parsed.data.startPosition, Math.max(0, dayCount - 1)) : 0;
+
+  await db
+    .update(programEnrollments)
+    .set({ endedAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(programEnrollments.userId, userId), isNull(programEnrollments.endedAt)));
+  await db.insert(programEnrollments).values({ userId, programId: p.id, startDate: parsed.data.startDate, startPosition });
+  return c.json({ ok: true }, 201);
+});
+
+// POST /api/app/programs/:id/leave — stop following it.
+appRoute.post('/programs/:id/leave', async (c) => {
+  const db = c.get('db');
+  await db
+    .update(programEnrollments)
+    .set({ endedAt: new Date(), updatedAt: new Date() })
+    .where(
+      and(
+        eq(programEnrollments.userId, c.get('user')!.id),
+        eq(programEnrollments.programId, c.req.param('id')),
+        isNull(programEnrollments.endedAt),
+      ),
+    );
+  return c.json({ ok: true });
+});
+
+// GET /api/app/my-program — the program the member is following: when it
+// started, from which day, and each day with whether its rutina was done
+// (logged on or after the start date, Ecuador time). The app places the days
+// on its calendar from the start date. `null` when following none.
+appRoute.get('/my-program', async (c) => {
+  const db = c.get('db');
+  const userId = c.get('user')!.id;
+  const running = await runningEnrollment(db, userId);
+  if (!running) return c.json({ program: null });
+  const [p] = await db.select().from(programs).where(and(eq(programs.id, running.programId), isNull(programs.deletedAt))).limit(1);
+  if (!p) return c.json({ program: null });
+
+  const days = await programDaysOf(db, p.id);
+  const workoutIds = days.map((d) => d.workout?.id).filter((x): x is string => Boolean(x));
+  const logged = workoutIds.length
+    ? await db
+        .selectDistinct({ workoutId: workoutLogs.workoutId })
+        .from(workoutLogs)
+        .where(
+          and(
+            eq(workoutLogs.userId, userId),
+            inArray(workoutLogs.workoutId, workoutIds),
+            sql`(coalesce(${workoutLogs.completedAt}, ${workoutLogs.createdAt}) at time zone ${REPORT_TIME_ZONE})::date >= ${running.startDate}::date`,
+          ),
+        )
+    : [];
+  const done = new Set(logged.map((l) => l.workoutId).filter((x): x is string => Boolean(x)));
+  const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, ...days.map((d) => d.workout?.thumbnailAssetId ?? null)]);
+  return c.json({
+    program: {
+      id: p.id,
+      name: p.name,
+      thumbnailUrl: url(media, p.thumbnailAssetId),
+      weeks: Math.ceil(days.length / 7),
+      startDate: running.startDate,
+      startPosition: running.startPosition,
+      days: programDaysJson(days, media, done),
+    },
   });
 });
 

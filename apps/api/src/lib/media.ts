@@ -81,6 +81,8 @@ export interface ResolvedMedia {
   durationSeconds: number | null;
   /** Width over height (16:9 ≈ 1.78, 9:16 ≈ 0.56), when known: the app frames a vertical video as vertical. */
   aspect: number | null;
+  /** Video: Stream's poster frame, to show before it plays. */
+  poster: string | null;
 }
 
 /**
@@ -110,8 +112,9 @@ export async function resolveMediaUrls(
   const entries = await Promise.all(
     rows.map(async (r): Promise<[string, ResolvedMedia]> => {
       const aspect = r.width && r.height ? Math.round((r.width / r.height) * 1000) / 1000 : null;
-      if (r.kind === 'image') return [r.id, { url: imageUrl(env, r.externalId, { w: 1200, fit: 'scale-down' }), durationSeconds: null, aspect }];
-      return [r.id, { url: streamUrls(env, await streamToken(env, r.externalId)).hls, durationSeconds: r.durationSeconds, aspect }];
+      if (r.kind === 'image') return [r.id, { url: imageUrl(env, r.externalId, { w: 1200, fit: 'scale-down' }), durationSeconds: null, aspect, poster: null }];
+      const s = streamUrls(env, await streamToken(env, r.externalId));
+      return [r.id, { url: s.hls, durationSeconds: r.durationSeconds, aspect, poster: s.thumbnail }];
     }),
   );
   return new Map(entries);

@@ -19,6 +19,10 @@ export const programs = pgTable('programs', {
   posterAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   /** Set when an admin features it: the newest featured piece leads the app's home. */
   featuredAt: timestamp({ withTimezone: true }),
+  /** An optional trailer video, played over the horizontal cover at the top of the program's screen. */
+  trailerAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
+  /** Whether a member may start it from any day instead of day 1. */
+  startAnyDay: boolean().notNull().default(true),
   status: contentStatusEnum().notNull().default('draft'),
   ...publishable,
   ...timestamps,

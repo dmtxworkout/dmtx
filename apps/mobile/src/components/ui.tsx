@@ -257,7 +257,7 @@ export function Thumb({
   radius?: number;
 }) {
   const [width, setWidth] = useState(0);
-  if (!uri) return <Placeholder className={className} />;
+  if (!uri) return <View className={`bg-[#1c1c21] ${className}`} style={{ borderRadius: radius }} />;
   return (
     <View
       onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}

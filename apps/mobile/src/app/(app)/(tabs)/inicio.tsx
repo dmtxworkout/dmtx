@@ -4,6 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Center, Loading, Logo, Fade, Thumb } from '../../../components/ui';
 import { Row, hrefForCard } from '../../../components/content';
+import { TodaySection } from '../../../components/calendar';
+import { useMyProgram } from '../../../lib/program';
 import { api } from '../../../lib/api';
 import { difficultyLabel, es } from '../../../i18n';
 import { SearchIcon , PlayIcon, PlusIcon } from '../../../components/icons';
@@ -25,6 +27,7 @@ export default function Inicio() {
   const { width } = useWindowDimensions();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const home = useQuery({ queryKey: ['home'], queryFn: api.home });
+  const myProgram = useMyProgram();
 
   if (home.isLoading) return <Loading />;
   if (home.isError || !home.data) {
@@ -82,6 +85,7 @@ export default function Inicio() {
             onRefresh={() => {
               home.refetch();
               me.refetch();
+              myProgram.refetch();
             }}
             tintColor={colors.ink3}
           />
@@ -138,8 +142,15 @@ export default function Inicio() {
           ) : null}
         </View>
 
+        {/* Today, for a member following a program */}
+        {myProgram.data ? (
+          <View className="pt-4">
+            <TodaySection program={myProgram.data} />
+          </View>
+        ) : null}
+
         {/* Rows */}
-        <View className="gap-5 pt-4">
+        <View className="gap-5 pt-6">
           {rows.length === 0 ? (
             <View className="items-center gap-2 px-8 py-16">
               <Text className="text-center font-sans text-[15px] text-ink-3">
