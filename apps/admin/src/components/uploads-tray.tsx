@@ -5,11 +5,16 @@
 // its own cancel. The list scrolls when the queue is long. Finished and
 // cancelled ones fade out on their own, failed ones stay until dismissed.
 // While anything is uploading, reloading or closing the tab asks first (that
-// is the only way to lose an upload).
+// is the only way to lose an upload). Subtitles Stream is writing show here
+// too, followed until they are ready (they need no tab open: Stream does it).
 import { useEffect } from 'react';
+import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { cancelAllUploads, cancelUpload, dismissUpload, formatBytes, isActiveUpload, uploadPct, useUploads } from '@/lib/uploads';
+import { dismissCaptionJob, finishCaptionJob, useCaptionJobs } from '@/lib/caption-jobs';
+import { api } from '@/lib/api';
+import { toast } from '@/components/ui/toast';
 
 export function UploadsTray() {
   const uploads = useUploads();
@@ -35,14 +40,45 @@ export function UploadsTray() {
     qc.invalidateQueries({ queryKey: ['media-view'] });
     qc.invalidateQueries({ queryKey: ['media-usage'] });
   }, [settledKey, qc]);
-  if (!uploads.length) return null;
+  // Subtitles being written: ask how they are doing every few seconds.
+  const jobs = useCaptionJobs();
+  const working = jobs.filter((j) => j.status === 'working');
+  const workingKey = working.map((j) => j.assetId).join(',');
+  const names = Object.fromEntries(jobs.map((j) => [j.assetId, j.name]));
+  useEffect(() => {
+    if (!workingKey) return;
+    const ids = workingKey.split(',');
+    const check = async () => {
+      for (const id of ids) {
+        try {
+          const c = await api.media.captions(id);
+          if (c.status === 'inprogress') continue;
+          const name = names[id] ?? 'el video';
+          finishCaptionJob(id, c.status === 'ready' ? 'done' : 'error');
+          qc.setQueryData(['media-captions', id], c);
+          if (c.status === 'ready') toast(`Subtítulos listos · ${name}`);
+        } catch {
+          // A blip: asked again on the next round.
+        }
+      }
+    };
+    const t = setInterval(() => void check(), 8000);
+    void check();
+    return () => clearInterval(t);
+    // The names are only for the toast; the rows to follow are workingKey.
+  }, [workingKey, qc]);
+  if (!uploads.length && !jobs.length) return null;
   // Overall progress of what is still being sent, for the header.
   const sending = active.filter((u) => u.status === 'uploading');
   const loaded = sending.reduce((n, u) => n + u.loaded, 0);
   const total = sending.reduce((n, u) => n + u.total, 0);
   const title = active.length
     ? `${active.length === 1 ? 'Una subida' : `${active.length} subidas`} en curso${sending.length ? ` · ${Math.round((loaded / Math.max(1, total)) * 100)}%` : ''}`
-    : 'Subidas';
+    : working.length
+      ? 'Generando subtítulos'
+      : uploads.length
+        ? 'Subidas'
+        : 'Subtítulos';
   return (
     <div
       role="status"
@@ -55,10 +91,13 @@ export function UploadsTray() {
             Cancelar todo
           </button>
         )}
-        {!active.length && (
+        {!active.length && !working.length && (
           <button
             type="button"
-            onClick={() => uploads.forEach((u) => dismissUpload(u.assetId))}
+            onClick={() => {
+              uploads.forEach((u) => dismissUpload(u.assetId));
+              jobs.forEach((j) => dismissCaptionJob(j.assetId));
+            }}
             className="rounded px-1 text-[12px] text-faint-2 hover:text-ink"
             aria-label="Cerrar"
           >
@@ -137,6 +176,39 @@ export function UploadsTray() {
             </li>
           );
         })}
+        {jobs.map((j) => (
+          <li key={`captions-${j.assetId}`} className="px-3 py-2.5">
+            <div className="flex items-center gap-2">
+              {j.status === 'working' && (
+                <span className="inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-line-2 border-t-accent" aria-hidden />
+              )}
+              {j.status === 'done' && <span className="shrink-0 text-[13px] font-bold text-green-600">✓</span>}
+              {j.status === 'error' && <span className="shrink-0 text-[13px] font-bold text-red-600">!</span>}
+              <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-ink" title={j.name}>
+                {j.name}
+              </span>
+              {j.status !== 'working' && (
+                <button type="button" onClick={() => dismissCaptionJob(j.assetId)} className="rounded px-1 text-[12px] text-faint-2 hover:text-ink" aria-label="Cerrar">
+                  ✕
+                </button>
+              )}
+            </div>
+            <p className={cn('mt-1 text-[11.5px] leading-snug', j.status === 'error' ? 'text-red-600' : 'font-mono text-[11px] text-muted')}>
+              {j.status === 'working' ? (
+                'Subtítulos · Cloudflare los está escribiendo…'
+              ) : j.status === 'error' ? (
+                'Cloudflare no pudo escribir los subtítulos. Vuelve a intentarlo desde el video.'
+              ) : (
+                <>
+                  Subtítulos listos ·{' '}
+                  <Link href={`/biblioteca/${j.assetId}`} className="font-sans font-medium text-accent hover:text-accent-dark">
+                    Revisarlos
+                  </Link>
+                </>
+              )}
+            </p>
+          </li>
+        ))}
       </ul>
     </div>
   );

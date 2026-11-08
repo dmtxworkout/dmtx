@@ -18,6 +18,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
+import { addCaptionJob } from '@/lib/caption-jobs';
 
 const stamp = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -116,7 +117,11 @@ export function useCaptionsEditor({ asset, iframe, open }: { asset: MediaAsset |
   });
   const regenerate = useMutation({
     mutationFn: () => api.media.generateCaptions(id),
-    onSuccess: (data) => done(data, 'Generando subtítulos…'),
+    onSuccess: (data) => {
+      // Followed from the uploads tray, so the admin can carry on elsewhere.
+      addCaptionJob(id, asset?.name ?? 'Video');
+      done(data, 'Generando subtítulos… te avisamos cuando estén listos');
+    },
     onError: () => toast(es.app.error, 'error'),
   });
 
