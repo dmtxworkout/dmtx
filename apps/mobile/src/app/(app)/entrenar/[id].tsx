@@ -124,7 +124,6 @@ function CooldownSequence({
   if (step === 'video' && videoUri) {
     return (
       <VideoPhase
-        title="Estiramiento"
         name={workout.name}
         uri={videoUri}
         offline={offline}
@@ -247,7 +246,6 @@ function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode
   if (phase === 'warmup-video' && warmupVideo) {
     return (
       <VideoPhase
-        title="Calentamiento"
         name={workout.name}
         uri={warmupVideo}
         offline={!!localVideoUri(download, 'warmup')}
@@ -331,7 +329,6 @@ function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode
     }
     return (
       <VideoPhase
-        title="Rutina"
         name={workout.name}
         uri={mainVideo}
         offline={!!localVideoUri(download, 'main')}

@@ -170,7 +170,6 @@ function Trailer({ program: p }: { program: ProgramDetail }) {
         <Modal visible animationType="fade" presentationStyle="fullScreen" supportedOrientations={['portrait', 'landscape']} onRequestClose={() => setPlaying(false)}>
           <VideoPhase
             preview
-            title="Tráiler"
             name={p.name}
             uri={p.trailerUrl}
             offline={false}

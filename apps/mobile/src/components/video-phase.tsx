@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEvent } from 'expo';
-import { useVideoPlayer, VideoAirPlayButton, VideoView, type SubtitleTrack, type VideoPlayer } from 'expo-video';
+import { useVideoPlayer, VideoAirPlayButton, VideoView, type VideoPlayer } from 'expo-video';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Button } from './ui';
 import { mmss } from '../lib/format';
 import { resumePosition, setResumePosition } from '../lib/resume';
+import { cueAt, useCaptions } from '../lib/captions';
 import { CloseIcon, PauseIcon, PlayIcon, Skip10Icon, SubtitlesIcon, VolumeIcon } from './icons';
 import { colors } from '../theme';
 
@@ -18,9 +19,6 @@ const setTime = (p: VideoPlayer, s: number) => {
 const setMuted = (p: VideoPlayer, m: boolean) => {
   p.muted = m;
 };
-const setSubtitles = (p: VideoPlayer, t: SubtitleTrack | null) => {
-  p.subtitleTrack = t;
-};
 
 const COUNTDOWN = 3;
 const HIDE_AFTER_MS = 3500;
@@ -29,7 +27,7 @@ const HIDE_AFTER_MS = 3500;
  * One section of a rutina played as a video (the warm-up, the class itself or
  * the stretch), in our own player: a 3-2-1 countdown, then the video with
  * controls that hide while it plays (tap to bring them back) — close, time,
- * AirPlay, subtitles (on by default when the video has them), sound, ±10 s,
+ * AirPlay, subtitles (ours, drawn line by line: on by default when the video has them), sound, ±10 s,
  * play/pause and a seek bar. The phone may turn sideways while it plays. The
  * close button pauses and asks: resume, finish later (it picks up there next
  * time), mark it done, or quit. Plays the offline copy when there is one.
@@ -37,7 +35,6 @@ const HIDE_AFTER_MS = 3500;
  * and at the end it offers to watch it again.
  */
 export function VideoPhase({
-  title,
   name,
   uri,
   offline,
@@ -49,7 +46,6 @@ export function VideoPhase({
   onDone,
   onExit,
 }: {
-  title: string;
   name: string;
   uri: string;
   offline: boolean;
@@ -67,14 +63,13 @@ export function VideoPhase({
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
   const player = useVideoPlayer({ uri, contentType: 'hls' }, (p) => {
-    p.timeUpdateEventInterval = 0.5;
+    p.timeUpdateEventInterval = 0.25;
     if (preview) p.play();
   });
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
   const { muted } = useEvent(player, 'mutedChange', { muted: player.muted, oldMuted: undefined });
   const time = useEvent(player, 'timeUpdate', { currentTime: 0, currentLiveTimestamp: null, currentOffsetFromLive: null, bufferedPosition: 0 });
-  const tracks = useEvent(player, 'availableSubtitleTracksChange', { availableSubtitleTracks: [], oldAvailableSubtitleTracks: [] });
-  const { subtitleTrack } = useEvent(player, 'subtitleTrackChange', { subtitleTrack: null, oldSubtitleTrack: null });
+  const cues = useCaptions(uri);
 
   const [count, setCount] = useState(preview ? 0 : COUNTDOWN);
   const [ended, setEnded] = useState(false);
@@ -87,7 +82,7 @@ export function VideoPhase({
   };
   const [menu, setMenu] = useState<null | 'paused' | 'quit'>(null);
   const [hint, setHint] = useState(false);
-  const subtitlesWanted = useRef(true);
+  const [subtitles, setSubtitlesOn] = useState(true);
   const duration = player.duration || durationSeconds || 0;
   const current = time.currentTime;
 
@@ -129,12 +124,6 @@ export function VideoPhase({
     return () => sub.remove();
   }, [player, resumeKey]);
 
-  // Subtitles on by default, once the video says it has some.
-  useEffect(() => {
-    const list = tracks.availableSubtitleTracks;
-    if (list.length && subtitlesWanted.current && !player.subtitleTrack) setSubtitles(player, list[0]!);
-  }, [tracks, player]);
-
   // The controls step aside while it plays.
   useEffect(() => {
     if (!controls || !isPlaying || menu) return;
@@ -147,11 +136,13 @@ export function VideoPhase({
     poke();
   };
   const toggleSubtitles = () => {
-    const list = tracks.availableSubtitleTracks;
-    subtitlesWanted.current = !subtitleTrack;
-    setSubtitles(player, subtitleTrack ? null : (list[0] ?? null));
+    setSubtitlesOn(!subtitles);
     poke();
   };
+  const cue = subtitles && count === 0 ? cueAt(cues, current) : null;
+  // The captions sit at the bottom of the picture (it is letterboxed to fit the screen).
+  const pictureHeight = aspect ? Math.min(height, width / aspect) : height;
+  const captionBottom = (height - pictureHeight) / 2 + (landscape ? 18 : 12);
   const openMenu = () => {
     if (preview) return onExit();
     player.pause();
@@ -171,6 +162,16 @@ export function VideoPhase({
           <VideoView player={player} style={{ flex: 1 }} contentFit="contain" nativeControls={false} allowsPictureInPicture />
         </View>
       </GestureDetector>
+
+      {cue ? (
+        <View pointerEvents="none" className="absolute inset-x-0 items-center gap-1 px-6" style={{ bottom: captionBottom }}>
+          {cue.lines.map((l, i) => (
+            <View key={i} className="rounded-md bg-black/75 px-2 py-0.5">
+              <Text className="text-center font-semibold text-[15px] leading-[21px] text-white">{l}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
 
       {count > 0 ? (
         <View className="absolute inset-0 items-center justify-center bg-black/70">
@@ -203,19 +204,16 @@ export function VideoPhase({
             </IconButton>
             <View className="flex-1 items-center">
               <Text className="font-mono-semibold text-[16px] text-white">{mmss(current)}</Text>
-              <Text numberOfLines={1} className="font-mono text-[10px] uppercase tracking-wider text-white/60">
-                {title}
-                {offline ? ' · Sin conexión' : ''}
-              </Text>
+              {offline ? <Text className="font-mono text-[10px] uppercase tracking-wider text-white/60">Sin conexión</Text> : null}
             </View>
             {Platform.OS === 'ios' ? (
               <View className="h-11 w-11 items-center justify-center">
                 <VideoAirPlayButton tint={colors.white} activeTint={colors.accent} style={{ width: 30, height: 30 }} />
               </View>
             ) : null}
-            {tracks.availableSubtitleTracks.length ? (
-              <IconButton label={subtitleTrack ? 'Quitar subtítulos' : 'Poner subtítulos'} onPress={toggleSubtitles}>
-                <SubtitlesIcon color={colors.white} off={!subtitleTrack} />
+            {cues.length ? (
+              <IconButton label={subtitles ? 'Quitar subtítulos' : 'Poner subtítulos'} onPress={toggleSubtitles}>
+                <SubtitlesIcon color={colors.white} off={!subtitles} />
               </IconButton>
             ) : null}
             <IconButton label={muted ? 'Activar sonido' : 'Silenciar'} onPress={() => {
