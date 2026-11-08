@@ -1,4 +1,4 @@
-import { index, jsonb, pgTable, primaryKey, text, uuid, timestamp } from 'drizzle-orm/pg-core';
+import { index, integer, jsonb, pgTable, primaryKey, text, uuid, timestamp } from 'drizzle-orm/pg-core';
 import type { Tempo } from '@dmtx/schemas';
 import {
   difficultyEnum,
@@ -28,6 +28,25 @@ export const exercises = pgTable('exercises', {
   ...timestamps,
   ...softDelete,
 });
+
+/**
+ * Exercises a member may do instead of another one (another tool, a lighter
+ * version), in the order the admin set. The app offers them on every rutina
+ * that uses the exercise.
+ */
+export const exerciseAlternatives = pgTable(
+  'exercise_alternatives',
+  {
+    exerciseId: uuid()
+      .notNull()
+      .references(() => exercises.id, { onDelete: 'cascade' }),
+    alternativeId: uuid()
+      .notNull()
+      .references(() => exercises.id, { onDelete: 'cascade' }),
+    position: integer().notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.exerciseId, t.alternativeId] })],
+);
 
 export const exerciseMuscles = pgTable(
   'exercise_muscles',

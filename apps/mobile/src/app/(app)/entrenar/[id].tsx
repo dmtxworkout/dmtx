@@ -24,6 +24,7 @@ import { localVideoUri, useDownload } from '../../../lib/downloads';
 import type { WorkoutDetail } from '../../../lib/types';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
+import { applySwaps, useSwaps } from '../../../lib/swaps';
 import { buildSession, type ExerciseStep, type Step, type StepMeasure } from '../../../lib/session';
 import { mmss } from '../../../lib/format';
 import { useUnits } from '../../../lib/units-context';
@@ -48,19 +49,23 @@ interface Mark {
 }
 
 export default function Entrenar() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `mode`: picked on the rutina screen (its «Clase en video» or a guided tab), so no choice here.
+  const { id, mode } = useLocalSearchParams<{ id: string; mode?: TrainingMode }>();
   const q = useQuery({ queryKey: ['workout', id], queryFn: () => api.workout(id) });
   useTrackActivity('start_workout', id);
+  // The exercises the member swapped for an alternative on the rutina screen.
+  const swaps = useSwaps(id);
+  const workout = useMemo(() => (q.data ? applySwaps(q.data, swaps) : null), [q.data, swaps]);
 
   if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) {
+  if (q.isError || !workout) {
     return (
       <View className="flex-1 items-center justify-center bg-bg px-8">
         <Text className="text-center font-sans text-[15px] text-ink-3">{es.common.error}</Text>
       </View>
     );
   }
-  return <Session workout={q.data} />;
+  return <Session workout={workout} initialMode={mode === 'class' || mode === 'guided' ? mode : null} />;
 }
 
 /**
@@ -138,7 +143,7 @@ function CooldownSequence({
  * Sequences the optional warmup and cooldown around the tracked main workout.
  * Warmup/cooldown are guided but not recorded and never appear in the results.
  */
-function Session({ workout }: { workout: WorkoutDetail }) {
+function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode: TrainingMode | null }) {
   const router = useRouter();
   const { units } = useUnits();
   const warmupParts = useMemo(() => sectionParts(workout, 'warmup').filter(hasExercises), [workout]);
@@ -168,7 +173,7 @@ function Session({ workout }: { workout: WorkoutDetail }) {
   const mainGuided = workout.isGuided && mainParts.length > 0;
   const canChoose =
     (!!warmupUrl && warmupParts.length > 0) || (workout.hasVideo && mainGuided) || (!!cooldownUrl && cooldownParts.length > 0);
-  const [mode, setMode] = useState<TrainingMode | null>(null);
+  const [mode, setMode] = useState<TrainingMode | null>(initialMode);
   const classMode = mode === 'class';
   const warmupVideo = warmupUrl && (classMode || warmupParts.length === 0) ? warmupUrl : null;
   const warmupGuidedParts = warmupVideo ? [] : warmupParts;
@@ -184,7 +189,7 @@ function Session({ workout }: { workout: WorkoutDetail }) {
   type Phase = 'choose' | 'warmup-video' | 'warmup-intro' | 'warmup' | 'warmup-done' | 'main-video' | 'main' | 'cooldown' | 'summary' | 'finished';
   const firstPhase = (wv: boolean, hw: boolean, mv: boolean): Phase => (wv ? 'warmup-video' : hw ? 'warmup-intro' : mv ? 'main-video' : 'main');
   const [phase, setPhase] = useState<Phase>(() =>
-    canChoose ? 'choose' : firstPhase(!!warmupVideo, hasWarmup, mainIsVideo),
+    canChoose && !initialMode ? 'choose' : firstPhase(!!warmupVideo, hasWarmup, mainIsVideo),
   );
   const goMain = () => setPhase(mainIsVideo ? 'main-video' : 'main');
   const [warmupIdx, setWarmupIdx] = useState(0);

@@ -18,6 +18,8 @@ export const createExerciseSchema = z.object({
   thumbnailAssetId: uuidSchema.nullish(),
   muscleIds: z.array(uuidSchema).default([]),
   equipmentIds: z.array(uuidSchema).default([]),
+  /** Exercises a member may do instead (another tool, a lighter version), in order. */
+  alternativeIds: z.array(uuidSchema).max(10).default([]),
 });
 export type CreateExerciseInput = z.infer<typeof createExerciseSchema>;
 
@@ -62,5 +64,6 @@ export const exerciseSchema = z.object({
   updatedAt: z.iso.datetime(),
   muscleIds: z.array(uuidSchema),
   equipmentIds: z.array(uuidSchema),
+  alternativeIds: z.array(uuidSchema),
 });
 export type Exercise = z.infer<typeof exerciseSchema>;

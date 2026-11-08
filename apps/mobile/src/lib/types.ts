@@ -110,6 +110,8 @@ export interface PlayerExercise {
   demoVideoAspect?: number | null;
   thumbnailUrl: string | null;
   lastResult: LastResult | null;
+  /** What the member may do instead (set by the admin on the exercise). */
+  alternatives?: PlayerExercise[];
 }
 
 export interface WorkoutItem {
@@ -182,7 +184,8 @@ export interface WorkoutDetail {
   /** Variants (RX / Escalada / …) of a base rutina; a variant points back via variantOfId. */
   variantOfId: string | null;
   variantLabel: string | null;
-  variants: { id: string; label: string }[];
+  /** The other versions of a base rutina (Gym / Casa / …): each may be a video class, guided, or both. */
+  variants: { id: string; label: string; hasVideo: boolean; isGuided: boolean }[];
   lastLog: {
     roundsCompleted: number | null;
     totalVolume: number | null;

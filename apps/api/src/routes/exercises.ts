@@ -1,6 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, count, desc, eq, ilike, inArray, isNull, or, sql, isNotNull } from 'drizzle-orm';
-import { exerciseEquipment, exerciseMuscles, exercises, reusableBlocks, setResults, workoutItems } from '@dmtx/db';
+import { exerciseAlternatives, exerciseEquipment, exerciseMuscles, exercises, reusableBlocks, setResults, workoutItems } from '@dmtx/db';
 import { Catalog, parseRutina } from '@dmtx/core';
 import type { Database } from '@dmtx/db';
 import {
@@ -42,7 +42,7 @@ function serializeBase(row: ExerciseRow) {
 }
 
 async function loadRelations(db: Database, id: string) {
-  const [ms, eq_] = await Promise.all([
+  const [ms, eq_, alts] = await Promise.all([
     db
       .select({ muscleId: exerciseMuscles.muscleId })
       .from(exerciseMuscles)
@@ -51,11 +51,24 @@ async function loadRelations(db: Database, id: string) {
       .select({ equipmentId: exerciseEquipment.equipmentId })
       .from(exerciseEquipment)
       .where(eq(exerciseEquipment.exerciseId, id)),
+    db
+      .select({ alternativeId: exerciseAlternatives.alternativeId })
+      .from(exerciseAlternatives)
+      .where(eq(exerciseAlternatives.exerciseId, id))
+      .orderBy(exerciseAlternatives.position),
   ]);
   return {
     muscleIds: ms.map((m) => m.muscleId),
     equipmentIds: eq_.map((e) => e.equipmentId),
+    alternativeIds: alts.map((a) => a.alternativeId),
   };
+}
+
+/** Replace an exercise's alternatives (never itself), keeping the given order. */
+async function setAlternatives(db: Database, id: string, alternativeIds: string[]) {
+  await db.delete(exerciseAlternatives).where(eq(exerciseAlternatives.exerciseId, id));
+  const ids = [...new Set(alternativeIds)].filter((a) => a !== id);
+  if (ids.length) await db.insert(exerciseAlternatives).values(ids.map((alternativeId, position) => ({ exerciseId: id, alternativeId, position })));
 }
 
 /**
@@ -133,7 +146,7 @@ exercisesRoute.openapi(
     ]);
     // Relations for the page in two queries, not two per row.
     const ids = rows.map((r) => r.id);
-    const [ms, eqs] = ids.length
+    const [ms, eqs, alts] = ids.length
       ? await Promise.all([
           db
             .select({ exerciseId: exerciseMuscles.exerciseId, muscleId: exerciseMuscles.muscleId })
@@ -143,12 +156,18 @@ exercisesRoute.openapi(
             .select({ exerciseId: exerciseEquipment.exerciseId, equipmentId: exerciseEquipment.equipmentId })
             .from(exerciseEquipment)
             .where(inArray(exerciseEquipment.exerciseId, ids)),
+          db
+            .select({ exerciseId: exerciseAlternatives.exerciseId, alternativeId: exerciseAlternatives.alternativeId })
+            .from(exerciseAlternatives)
+            .where(inArray(exerciseAlternatives.exerciseId, ids))
+            .orderBy(exerciseAlternatives.position),
         ])
-      : [[], []];
+      : [[], [], []];
     const data = rows.map((r) => ({
       ...serializeBase(r),
       muscleIds: ms.filter((m) => m.exerciseId === r.id).map((m) => m.muscleId),
       equipmentIds: eqs.filter((e) => e.exerciseId === r.id).map((e) => e.equipmentId),
+      alternativeIds: alts.filter((a) => a.exerciseId === r.id).map((a) => a.alternativeId),
     }));
     return c.json({ data, total: totals?.value ?? 0, page, pageSize }, 200);
   },
@@ -343,10 +362,8 @@ exercisesRoute.openapi(
         .insert(exerciseEquipment)
         .values(input.equipmentIds.map((equipmentId) => ({ exerciseId: row.id, equipmentId })));
     }
-    return c.json(
-      { ...serializeBase(row), muscleIds: input.muscleIds, equipmentIds: input.equipmentIds },
-      201,
-    );
+    await setAlternatives(db, row.id, input.alternativeIds);
+    return c.json({ ...serializeBase(row), ...(await loadRelations(db, row.id)) }, 201);
   },
 );
 
@@ -414,6 +431,7 @@ exercisesRoute.openapi(
           .values(input.equipmentIds.map((equipmentId) => ({ exerciseId: id, equipmentId })));
       }
     }
+    if (input.alternativeIds !== undefined) await setAlternatives(db, id, input.alternativeIds);
 
     const rel = await loadRelations(db, id);
     return c.json({ ...serializeBase(row), ...rel }, 200);

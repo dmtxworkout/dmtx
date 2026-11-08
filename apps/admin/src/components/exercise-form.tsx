@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { DIFFICULTY, difficultySchema } from '@dmtx/schemas';
 import type { CreateExerciseInput, Exercise } from '@dmtx/schemas';
@@ -22,7 +22,7 @@ import { toast } from '@/components/ui/toast';
 import { useUnsavedChanges } from '@/components/unsaved-changes';
 import { ActionsMenu } from '@/components/ui/actions-menu';
 import { BodyFigure } from '@/components/body-figure';
-import { EquipmentPicker, MusclePicker, useTaxonomy } from '@/components/tag-pickers';
+import { Chip, EquipmentPicker, MusclePicker, TagPopover, useTaxonomy } from '@/components/tag-pickers';
 import { Dialog } from '@/components/ui/dialog';
 
 const formSchema = z.object({
@@ -152,6 +152,7 @@ export function ExerciseForm({
   // What the chosen muscles light up on the body, as the app will show it.
   const bodyParts = [...new Set((taxonomy?.muscles ?? []).filter((m) => muscleIds.includes(m.id)).flatMap((m) => (m.bodyPart ? [m.bodyPart] : [])))];
   const [equipmentIds, setEquipmentIds] = useState<string[]>(exercise?.equipmentIds ?? []);
+  const [alternativeIds, setAlternativeIds] = useState<string[]>(exercise?.alternativeIds ?? []);
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -168,17 +169,19 @@ export function ExerciseForm({
     aliases: string[];
     muscleIds: string[];
     equipmentIds: string[];
+    alternativeIds: string[];
     thumbnailAssetId: string | null;
     demoVideoAssetId: string | null;
   };
   const watched = form.watch();
-  const current: Snapshot = { values: watched, cues, aliases, muscleIds, equipmentIds, thumbnailAssetId, demoVideoAssetId };
+  const current: Snapshot = { values: watched, cues, aliases, muscleIds, equipmentIds, alternativeIds, thumbnailAssetId, demoVideoAssetId };
   const [baseline, setBaseline] = useState<Snapshot>(() => ({
     values: exercise ? toDefaults(exercise) : { ...emptyValues, name: initialName ?? '' },
     cues: exercise?.cues ?? [],
     aliases: exercise?.aliases ?? [],
     muscleIds: exercise?.muscleIds ?? [],
     equipmentIds: exercise?.equipmentIds ?? [],
+    alternativeIds: exercise?.alternativeIds ?? [],
     thumbnailAssetId: exercise?.thumbnailAssetId ?? null,
     demoVideoAssetId: exercise?.demoVideoAssetId ?? null,
   }));
@@ -193,6 +196,7 @@ export function ExerciseForm({
     setAliases(baseline.aliases);
     setMuscleIds(baseline.muscleIds);
     setEquipmentIds(baseline.equipmentIds);
+    setAlternativeIds(baseline.alternativeIds);
     setThumbnailAssetId(baseline.thumbnailAssetId);
     setDemoVideoAssetId(baseline.demoVideoAssetId);
     setServerError(null);
@@ -210,6 +214,7 @@ export function ExerciseForm({
         demoVideoAssetId,
         muscleIds,
         equipmentIds,
+        alternativeIds,
       };
       if (exercise) return api.exercises.update(exercise.id, base);
       const payload: CreateExerciseInput = base;
@@ -229,6 +234,7 @@ export function ExerciseForm({
         aliases: saved.aliases,
         muscleIds: saved.muscleIds,
         equipmentIds: saved.equipmentIds,
+        alternativeIds: saved.alternativeIds,
         thumbnailAssetId: saved.thumbnailAssetId,
         demoVideoAssetId: saved.demoVideoAssetId,
       });
@@ -428,6 +434,17 @@ export function ExerciseForm({
                 <EquipmentPicker value={equipmentIds} onChange={setEquipmentIds} />
               </CardContent>
             </Card>
+            <Card className="overflow-visible">
+              <CardHeader className="rounded-t-[11px]">
+                <CardTitle>Alternativas</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2 py-4">
+                <AlternativesPicker selfId={exercise?.id ?? null} value={alternativeIds} onChange={setAlternativeIds} />
+                <p className="text-[11.5px] leading-4 text-ink-3">
+                  Ejercicios que el usuario puede hacer en su lugar (otro equipo, una versión más fácil). La app los ofrece en cada rutina que use este ejercicio.
+                </p>
+              </CardContent>
+            </Card>
           </div>
         </div>
       </div>
@@ -460,5 +477,37 @@ export function ExerciseForm({
         </div>
       </Dialog>
     </form>
+  );
+}
+
+/** The exercises a member may swap this one for, picked from the catalog (in the order added). */
+function AlternativesPicker({ selfId, value, onChange }: { selfId: string | null; value: string[]; onChange: (v: string[]) => void }) {
+  const { data } = useQuery({
+    queryKey: ['exercises', 'all-for-alternatives'],
+    queryFn: () => api.exercises.list({ pageSize: 500 }),
+  });
+  const items = (data?.data ?? []).filter((e) => e.id !== selfId).map((e) => ({ id: e.id, name: e.name, aliases: e.aliases }));
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  return (
+    <TagPopover
+      addLabel="Agregar alternativa"
+      placeholder="Buscar ejercicio"
+      sections={[{ items }]}
+      selected={new Set(value)}
+      onToggle={toggle}
+      onCreate={async () => {}}
+      refuse={() => 'Elige un ejercicio de la lista'}
+      chips={value.map((id) => {
+        const e = items.find((x) => x.id === id);
+        return (
+          <Chip key={id} className="border-line-2 bg-surface-2 text-ink-2">
+            <span className="font-semibold">{e?.name ?? '…'}</span>
+            <button type="button" onClick={() => toggle(id)} className="rounded-full px-1 text-faint-2 hover:text-accent-dark" aria-label={`Quitar ${e?.name ?? ''}`}>
+              ✕
+            </button>
+          </Chip>
+        );
+      })}
+    />
   );
 }

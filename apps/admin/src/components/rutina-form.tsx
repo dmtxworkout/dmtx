@@ -167,15 +167,13 @@ const dayKindLabel = (d: DayState) => {
   return video && text ? 'video y rutina' : video ? 'video' : 'rutina';
 };
 const dayLabel = (i: number) => `${es.programs.day} ${i + 1}`;
-// Programs are written in whole weeks that start on Monday.
+// Programs are written in whole weeks of seven days, numbered from the first (week 2 starts at día 8).
 /** The class video's name per section: «+ Agregar calentamiento en video», «Estiramiento en video · 6:41». */
 const SECTION_VIDEO_LABEL: Record<VideoSection, string> = {
   main: 'Rutina en video',
   warmup: 'Calentamiento en video',
   cooldown: 'Estiramiento en video',
 };
-const WEEKDAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
-const WEEKDAY_SHORT = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const HATCH = 'repeating-linear-gradient(135deg,#f0ece4 0 5px,#e6e1d7 5px 10px)';
 
 /**
@@ -374,10 +372,10 @@ function WeekStrip({
               dragFrom.current = null;
               setOver(null);
             }}
-            title={`${WEEKDAYS[j]} · ${dayLabel(i)} · ${d.isRestDay ? es.programs.restDay.toLowerCase() : !has ? 'vacío' : uploadingVideo(d) ? 'video subiendo…' : dayKindLabel(d)}`}
+            title={`${dayLabel(i)} · ${d.isRestDay ? es.programs.restDay.toLowerCase() : !has ? 'vacío' : uploadingVideo(d) ? 'video subiendo…' : dayKindLabel(d)}`}
             className={cn(
               'flex h-9 w-12 shrink-0 flex-col items-center justify-center overflow-hidden rounded-md border font-mono text-[11px] leading-none',
-              // The cell names its weekday; dashed = empty, hatched = rest, filled = has content.
+              // The cell names its day (counted from the program's first); dashed = empty, hatched = rest, filled = has content.
               d.isRestDay ? 'border-line-2 text-muted' : has ? 'border-line-3 bg-surface-3 text-ink' : 'border-dashed border-line-2 bg-surface text-faint-2',
               // Selected: the same accent border and ring on any kind of day, which keeps its own fill.
               isActive ? 'border-solid border-accent font-semibold text-ink ring-2 ring-accent/25' : 'hover:border-line-3 hover:text-ink',
@@ -386,7 +384,7 @@ function WeekStrip({
             )}
             style={d.isRestDay ? { background: HATCH } : undefined}
           >
-            <span>{WEEKDAY_SHORT[j]}</span>
+            <span>{dayLabel(i)}</span>
           </button>
         );
       })}
@@ -1937,7 +1935,7 @@ export function RutinaForm({
             </ExerciseMediaContext.Provider>
             {programMode && (
               <p className="font-mono text-[11px] text-muted">
-                {es.programs.week} {Math.floor(activeDay / 7) + 1} · {WEEKDAYS[activeDay % 7]} · {es.programs.day} {activeDay + 1} de <strong className="font-semibold text-ink-2">{name || newLabel}</strong>.
+                {es.programs.week} {Math.floor(activeDay / 7) + 1} · {es.programs.day} {activeDay + 1} de <strong className="font-semibold text-ink-2">{name || newLabel}</strong>.
               </p>
             )}
             {activeTab > 0 && activeVariant && (

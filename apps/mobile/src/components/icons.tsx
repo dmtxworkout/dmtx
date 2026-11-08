@@ -67,6 +67,15 @@ export function ChevronLeftIcon({ size = 20, color }: IconProps) {
   );
 }
 
+/** Two arrows chasing each other: swap for an alternative. */
+export function SwapIcon({ size = 20, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M4 9h14l-3.5-3.5M20 15H6l3.5 3.5" {...line(color)} />
+    </Svg>
+  );
+}
+
 export function CloseIcon({ size = 24, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">

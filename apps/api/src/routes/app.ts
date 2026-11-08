@@ -3,6 +3,7 @@ import { and, count, desc, eq, gte, inArray, isNotNull, isNull, or, sql, type An
 import {
   activityEvents,
   equipment,
+  exerciseAlternatives,
   exerciseEquipment,
   exercises,
   muscles,
@@ -973,7 +974,7 @@ appRoute.get('/workouts/:id', async (c) => {
   const variantRows = w.variantOfId
     ? []
     : await db
-        .select({ id: workouts.id, label: workouts.variantLabel })
+        .select({ id: workouts.id, label: workouts.variantLabel, hasVideo: workouts.hasVideo, isGuided: workouts.isGuided })
         .from(workouts)
         .where(
           and(eq(workouts.variantOfId, w.id), eq(workouts.status, 'published'), isNull(workouts.deletedAt)),
@@ -994,8 +995,17 @@ appRoute.get('/workouts/:id', async (c) => {
         .orderBy(workoutItems.position)
     : [];
 
-  const exIds = [...new Set(items.map((it) => it.exerciseId).filter((id): id is string => Boolean(id)))];
-  const [tags, worked] = await Promise.all([tagsForExercises(db, exIds), workoutTags(db, [w.id])]);
+  const usedIds = [...new Set(items.map((it) => it.exerciseId).filter((id): id is string => Boolean(id)))];
+  const [tags, worked] = await Promise.all([tagsForExercises(db, usedIds), workoutTags(db, [w.id])]);
+  // What a member may do instead of each exercise (the admin's alternatives, in order).
+  const altLinks = usedIds.length
+    ? await db
+        .select({ exerciseId: exerciseAlternatives.exerciseId, alternativeId: exerciseAlternatives.alternativeId })
+        .from(exerciseAlternatives)
+        .where(inArray(exerciseAlternatives.exerciseId, usedIds))
+        .orderBy(exerciseAlternatives.position)
+    : [];
+  const exIds = [...new Set([...usedIds, ...altLinks.map((a) => a.alternativeId)])];
   const exRows = exIds.length
     ? await db.select().from(exercises).where(inArray(exercises.id, exIds))
     : [];
@@ -1051,6 +1061,18 @@ appRoute.get('/workouts/:id', async (c) => {
     ...exRows.map((e) => e.thumbnailAssetId),
   ]);
 
+  const playerExercise = (e: ExerciseRow) => ({
+    id: e.id,
+    name: e.name,
+    description: e.description,
+    cues: e.cues,
+    defaultTempo: e.defaultTempo ?? null,
+    demoVideoUrl: url(media, e.demoVideoAssetId),
+    demoVideoAspect: aspect(media, e.demoVideoAssetId),
+    thumbnailUrl: url(media, e.thumbnailAssetId),
+    lastResult: lastBy.get(e.id) ?? null,
+  });
+
   const itemsByBlock = new Map<string, typeof items>();
   for (const it of items) {
     const arr = itemsByBlock.get(it.blockId) ?? [];
@@ -1087,7 +1109,7 @@ appRoute.get('/workouts/:id', async (c) => {
     scoringGoal: w.scoringGoal ?? null,
     variantOfId: w.variantOfId,
     variantLabel: w.variantLabel,
-    variants: variantRows.map((v) => ({ id: v.id, label: v.label ?? '' })),
+    variants: variantRows.map((v) => ({ id: v.id, label: v.label ?? '', hasVideo: v.hasVideo, isGuided: v.isGuided })),
     // What it works (primary first), stored on save: also set by hand on a rutina that is only a video.
     muscles: worked.get(w.id)?.muscles ?? [],
     bodyParts: await bodyPartsOf(db, w.id),
@@ -1137,15 +1159,12 @@ appRoute.get('/workouts/:id', async (c) => {
           notes: it.notes,
           exercise: ex
             ? {
-                id: ex.id,
-                name: ex.name,
-                description: ex.description,
-                cues: ex.cues,
-                defaultTempo: ex.defaultTempo ?? null,
-                demoVideoUrl: url(media, ex.demoVideoAssetId),
-                demoVideoAspect: aspect(media, ex.demoVideoAssetId),
-                thumbnailUrl: url(media, ex.thumbnailAssetId),
-                lastResult: lastBy.get(ex.id) ?? null,
+                ...playerExercise(ex),
+                alternatives: altLinks
+                  .filter((a) => a.exerciseId === ex.id)
+                  .map((a) => exBy.get(a.alternativeId))
+                  .filter((e): e is ExerciseRow => !!e && !e.deletedAt && !e.archivedAt)
+                  .map(playerExercise),
               }
             : null,
         };
