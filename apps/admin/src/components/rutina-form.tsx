@@ -29,8 +29,8 @@ import { Input } from '@/components/ui/input';
 import { Dialog } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
-import { MonoLabel } from '@/components/ui/mono-label';
 import { MediaField } from '@/components/media-field';
+import { VideoCaptionsList } from '@/components/captions-editor';
 import { ExerciseForm } from '@/components/exercise-form';
 import { useUnsavedChanges } from '@/components/unsaved-changes';
 import { useUploads } from '@/lib/uploads';
@@ -1304,6 +1304,126 @@ export function RutinaForm({
   };
   doSaveRef.current = doSave;
 
+  // ---- Ajustes: a page in the editor's place, its settings in cards ---------
+  const card = 'flex flex-col gap-4 rounded-xl border border-line-2 bg-surface p-5';
+  const cardTitle = (title: string, hint?: string) => (
+    <div>
+      <h3 className="text-[14px] font-bold text-ink">{title}</h3>
+      {hint && <p className="mt-0.5 text-[12px] leading-4 text-ink-3">{hint}</p>}
+    </div>
+  );
+  const fieldLabel = (text: string) => <div className="mb-1.5 text-[13px] font-semibold text-ink-2">{text}</div>;
+  const toggleRow = (checked: boolean, onChange: (v: boolean) => void, label: string, hint: string) => (
+    <div className="flex items-start gap-2.5 rounded-lg border border-line-2 bg-surface px-3 py-2.5">
+      <Checkbox checked={checked} onChange={onChange} label={label} className="mt-0.5" />
+      <span className="flex cursor-pointer flex-col gap-0.5" onClick={() => onChange(!checked)}>
+        <span className="text-[13px] font-semibold text-ink">{label}</span>
+        <span className="text-[11.5px] leading-4 text-ink-3">{hint}</span>
+      </span>
+    </div>
+  );
+  // The videos whose subtitles can be set here: the rutina's sections, or each day's and the trailer.
+  const captionVideos: { id: string; label: string }[] = programMode
+    ? [
+        ...(trailerAssetId ? [{ id: trailerAssetId, label: es.fields.trailer }] : []),
+        ...days.flatMap((d, i) =>
+          d.isRestDay ? [] : VIDEO_SECTIONS.flatMap((sec) => (d.videos[sec] ? [{ id: d.videos[sec]!, label: `${dayLabel(i)} · ${SECTION_VIDEO_LABEL[sec]}` }] : [])),
+        ),
+      ]
+    : skillMode
+      ? []
+      : VIDEO_SECTIONS.flatMap((sec) => (videosState[sec] ? [{ id: videosState[sec]!, label: SECTION_VIDEO_LABEL[sec] }] : []));
+  const settingsPage = (
+    <div className="min-h-0 flex-1 overflow-y-auto bg-surface-3">
+      <div className="mx-auto grid max-w-[1100px] grid-cols-1 gap-5 p-6 lg:grid-cols-2">
+        <section className={card}>
+          {cardTitle('Publicación')}
+          <div>
+            {fieldLabel(es.fields.status)}
+            <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+              {CONTENT_STATUS.map((st) => (
+                <option key={st} value={st}>
+                  {es.status[st]}
+                </option>
+              ))}
+            </Select>
+          </div>
+          {toggleRow(featured, setFeatured, es.fields.featured, es.fields.featuredHint)}
+          {programMode && toggleRow(startAnyDay, setStartAnyDay, es.fields.startAnyDay, es.fields.startAnyDayHint)}
+        </section>
+
+        <section className={card}>
+          {cardTitle('Información')}
+          <div>
+            {fieldLabel(es.fields.description)}
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="min-h-24 w-full rounded-lg border border-line-2 bg-surface px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              {fieldLabel(es.fields.difficulty)}
+              <Select value={difficulty} onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}>
+                {DIFFICULTY.map((d) => (
+                  <option key={d} value={d}>
+                    {es.difficulty[d]}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              {fieldLabel(es.workouts.duration)}
+              <div className="flex h-10 items-center rounded-lg border border-line bg-surface-2 px-3 font-mono text-[13px] text-ink-2">{durationLabel ?? '—'}</div>
+              <p className="mt-1 text-[11px] leading-4 text-ink-3">Se calcula sola a partir del texto.</p>
+            </div>
+          </div>
+        </section>
+
+        <section className={cn(card, 'lg:col-span-2')}>
+          {cardTitle(es.fields.thumbnail, 'La horizontal es la principal: tarjetas, encabezados y listas. La vertical es opcional.')}
+          <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-[minmax(0,1fr)_220px]">
+            <MediaField kind="image" aspect="16:9" label={es.fields.thumbnailWide} value={thumbnailAssetId} onChange={setThumbnailAssetId} />
+            <div className="flex flex-col gap-2">
+              <MediaField kind="image" aspect="9:16" label={es.fields.thumbnailTall} value={posterAssetId} onChange={setPosterAssetId} />
+              <p className="text-[11.5px] leading-4 text-ink-3">{es.fields.thumbnailTallHint}</p>
+            </div>
+          </div>
+        </section>
+
+        {programMode && (
+          <section className={card}>
+            {cardTitle(es.fields.trailer, es.fields.trailerHint)}
+            <MediaField kind="video" label={es.fields.trailer} value={trailerAssetId} onChange={setTrailerAssetId} />
+          </section>
+        )}
+
+        {!skillMode && (
+          <section className={cn(card, !programMode && 'lg:col-span-2')}>
+            {cardTitle(
+              'Subtítulos',
+              'Por video. Genéralos solo si el video no los trae ya grabados; luego puedes ocultarlos o corregirlos. Valen en todo lo que use ese video.',
+            )}
+            <VideoCaptionsList videos={captionVideos} />
+          </section>
+        )}
+
+        {!programMode && !skillMode && (
+          <section className={cn(card, 'lg:col-span-2')}>
+            <WorkoutMuscles
+              mainText={(sections ?? EMPTY_SECTIONS).main}
+              catalog={catalog}
+              exerciseMuscles={exerciseMuscles}
+              extra={extraMuscles}
+              onExtraChange={setExtraMuscles}
+            />
+          </section>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {unsavedBar}
@@ -1355,14 +1475,33 @@ export function RutinaForm({
             Guía
           </Button>
           {!blockMode && (
-            <Button type="button" variant="outline" onClick={() => setSettingsOpen(true)}>
-              Ajustes
-            </Button>
+            <div className="flex rounded-lg border border-line-2 bg-surface-2 p-0.5" role="tablist">
+              {(['Editor', 'Ajustes'] as const).map((v) => {
+                const on = (v === 'Ajustes') === settingsOpen;
+                return (
+                  <button
+                    key={v}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => setSettingsOpen(v === 'Ajustes')}
+                    className={cn(
+                      'rounded-md px-3 py-1.5 text-[13px] font-semibold',
+                      on ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-ink-3 hover:text-ink',
+                    )}
+                  >
+                    {v}
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+      {/* Ajustes take the editor's place; the editor stays mounted (its history) underneath. */}
+      {settingsOpen && settingsPage}
+      <div className={cn('flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row', settingsOpen && 'hidden')}>
         {/* Left: the editor, VS Code style (tab bar · editor · problems) */}
         {programMode && activeDayState ? (
           <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
@@ -2053,117 +2192,6 @@ export function RutinaForm({
       />
       <Tour open={tourOpen} steps={tourSteps} onClose={closeTour} />
 
-      {/* Settings drawer */}
-      {settingsOpen && (
-        <>
-          <div className="fixed inset-0 z-40 bg-black/20" onClick={() => setSettingsOpen(false)} />
-          <aside className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[380px] flex-col overflow-y-auto border-l border-line bg-surface shadow-[0_0_40px_-10px_rgba(0,0,0,0.35)]">
-            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-surface px-5 py-4">
-              <h3 className="text-[15px] font-bold">Ajustes</h3>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(false)}
-                aria-label="Cerrar"
-                className="rounded p-1 text-ink-3 hover:bg-surface-3 hover:text-ink"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="flex flex-col gap-[22px] p-5">
-              <div className="flex flex-col gap-3">
-                <div>
-                  <div className="mb-1.5 text-[13px] font-semibold text-ink-2">{es.fields.status}</div>
-                  <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
-                    {CONTENT_STATUS.map((s) => (
-                      <option key={s} value={s}>
-                        {es.status[s]}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                {!blockMode && (
-                  <div className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-line-2 bg-surface px-3 py-2.5">
-                    <Checkbox checked={featured} onChange={setFeatured} label={es.fields.featured} className="mt-0.5" />
-                    <span className="flex flex-col gap-0.5" onClick={() => setFeatured(!featured)}>
-                      <span className="text-[13px] font-semibold text-ink">{es.fields.featured}</span>
-                      <span className="text-[11.5px] leading-4 text-ink-3">{es.fields.featuredHint}</span>
-                    </span>
-                  </div>
-                )}
-                <div>
-                  <div className="mb-1.5 text-[13px] font-semibold text-ink-2">{es.fields.description}</div>
-                  <textarea
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    className="min-h-16 w-full rounded-lg border border-line-2 bg-surface px-3 py-2 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <div className="mb-1.5 text-[13px] font-semibold text-ink-2">{es.fields.difficulty}</div>
-                  <Select value={difficulty} onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}>
-                    {DIFFICULTY.map((d) => (
-                      <option key={d} value={d}>
-                        {es.difficulty[d]}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div>
-                  <div className="mb-1.5 text-[13px] font-semibold text-ink-2">{es.workouts.duration}</div>
-                  <div className="flex h-10 items-center rounded-lg border border-line bg-surface-2 px-3 font-mono text-[13px] text-ink-2">
-                    {durationLabel ?? '—'}
-                  </div>
-                  <p className="mt-1 text-[11px] leading-4 text-ink-3">Se calcula sola a partir del texto.</p>
-                </div>
-              </div>
-
-              {!programMode && !skillMode && !blockMode && (
-                <WorkoutMuscles
-                  mainText={(sections ?? EMPTY_SECTIONS).main}
-                  catalog={catalog}
-                  exerciseMuscles={exerciseMuscles}
-                  extra={extraMuscles}
-                  onExtraChange={setExtraMuscles}
-                />
-              )}
-
-              <div className="flex flex-col gap-2.5">
-                <MonoLabel>{es.fields.thumbnail}</MonoLabel>
-                <MediaField kind="image" aspect="16:9" label={es.fields.thumbnailWide} value={thumbnailAssetId} onChange={setThumbnailAssetId} />
-                {!blockMode && (
-                  <div className="flex items-end gap-3">
-                    <div className="w-[44%] shrink-0">
-                      <MediaField kind="image" aspect="9:16" label={es.fields.thumbnailTall} value={posterAssetId} onChange={setPosterAssetId} />
-                    </div>
-                    <p className="pb-1 text-[11.5px] leading-4 text-ink-3">{es.fields.thumbnailTallHint}</p>
-                  </div>
-                )}
-              </div>
-
-              {programMode && (
-                <div className="flex flex-col gap-2.5">
-                  <MonoLabel>{es.fields.trailer}</MonoLabel>
-                  <MediaField kind="video" label={es.fields.trailer} value={trailerAssetId} onChange={setTrailerAssetId} />
-                  <p className="text-[11.5px] leading-4 text-ink-3">{es.fields.trailerHint}</p>
-                </div>
-              )}
-
-              {programMode && (
-                <div className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-line-2 bg-surface px-3 py-2.5">
-                  <Checkbox checked={startAnyDay} onChange={setStartAnyDay} label={es.fields.startAnyDay} className="mt-0.5" />
-                  <span className="flex flex-col gap-0.5" onClick={() => setStartAnyDay(!startAnyDay)}>
-                    <span className="text-[13px] font-semibold text-ink">{es.fields.startAnyDay}</span>
-                    <span className="text-[11.5px] leading-4 text-ink-3">{es.fields.startAnyDayHint}</span>
-                  </span>
-                </div>
-              )}
-            </div>
-          </aside>
-        </>
-      )}
 
       <Dialog
         open={blockModal !== null}
