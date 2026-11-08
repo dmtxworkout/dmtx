@@ -1,7 +1,7 @@
 // Line icons drawn as SVG: text glyphs (⌕, ⌂, ▦) render at whatever size the font
 // gives them, and ⌕ comes out tiny.
 import type { ColorValue } from 'react-native';
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 type IconProps = { size?: number; color: ColorValue };
 
@@ -113,6 +113,52 @@ export function PlayIcon({ size = 20, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="M8 4.8v14.4a1 1 0 0 0 1.5.86l11.3-7.2a1 1 0 0 0 0-1.72L9.5 3.94A1 1 0 0 0 8 4.8z" fill={color} />
+    </Svg>
+  );
+}
+
+export function PauseIcon({ size = 20, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Rect x={6} y={4.5} width={4} height={15} rx={1.2} fill={color} />
+      <Rect x={14} y={4.5} width={4} height={15} rx={1.2} fill={color} />
+    </Svg>
+  );
+}
+
+/** A circular arrow around «10»: back (or, `forward`, ahead) ten seconds. */
+export function Skip10Icon({ size = 34, color, forward = false }: IconProps & { forward?: boolean }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 32 32">
+      <Path
+        d={forward ? 'M16 5.5a10.5 10.5 0 1 1-9.6 6.2' : 'M16 5.5a10.5 10.5 0 1 0 9.6 6.2'}
+        {...line(color)}
+        strokeWidth={1.8}
+      />
+      <Path d={forward ? 'M13 2.5l3 3-3 3' : 'M19 2.5l-3 3 3 3'} {...line(color)} strokeWidth={1.8} />
+      <SvgText x={16} y={20.5} fontSize={10} fontWeight="700" fill={color} textAnchor="middle">
+        10
+      </SvgText>
+    </Svg>
+  );
+}
+
+export function VolumeIcon({ size = 24, color, muted = false }: IconProps & { muted?: boolean }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" {...line(color)} />
+      {muted ? <Path d="M16 9.5l5 5M21 9.5l-5 5" {...line(color)} /> : <Path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" {...line(color)} />}
+    </Svg>
+  );
+}
+
+/** Subtitles: a box with two lines, crossed through when off. */
+export function SubtitlesIcon({ size = 24, color, off = false }: IconProps & { off?: boolean }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Rect x={3} y={5} width={18} height={14} rx={2.5} {...line(color)} />
+      <Path d="M7 12h3M12 12h5M7 15.5h6M15 15.5h2" {...line(color)} />
+      {off ? <Path d="M4 4l16 16" {...line(color)} /> : null}
     </Svg>
   );
 }

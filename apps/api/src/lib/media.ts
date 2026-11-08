@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { mediaAssets } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import type { Env } from '../env';
-import { imageUrl, streamGet, streamToken, streamUrls } from './cloudflare';
+import { imageUrl, streamGenerateCaptions, streamGet, streamToken, streamUrls } from './cloudflare';
 
 export type MediaRow = typeof mediaAssets.$inferSelect;
 
@@ -45,6 +45,8 @@ export async function serializeAsset(env: Env, r: MediaRow) {
  * size and dimensions, `failed` with the reason, or
  * still `processing`. Returns the row as it is afterwards.
  */
+const CAPTION_MIN_SECONDS = 60;
+
 export async function refreshVideo(db: Database, env: Env, row: MediaRow): Promise<MediaRow> {
   if (row.kind !== 'video' || row.processingStatus !== 'processing') return row;
   const v = await streamGet(env, row.externalId);
@@ -61,6 +63,9 @@ export async function refreshVideo(db: Database, env: Env, row: MediaRow): Promi
       })
       .where(eq(mediaAssets.id, row.id))
       .returning();
+    // A class or a trailer speaks: subtitles from its speech. Short clips (exercise demos) are
+    // silent, and speech-to-text invents words over silence, so they get none.
+    if (v.duration >= CAPTION_MIN_SECONDS) await streamGenerateCaptions(env, row.externalId).catch(() => undefined);
     return done ?? row;
   }
   if (v.status.state === 'error') {

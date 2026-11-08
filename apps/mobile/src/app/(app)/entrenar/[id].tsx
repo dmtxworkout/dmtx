@@ -130,6 +130,7 @@ function CooldownSequence({
         offline={offline}
         durationSeconds={workout.cooldownVideoDurationSeconds}
         aspect={workout.cooldownVideoAspect ?? null}
+        resumeKey={`${workout.id}#cooldown`}
         doneLabel={parts.length ? 'Continuar' : 'Terminar'}
         onDone={() => (parts.length ? setStep('parts') : onDone())}
         onExit={onDone}
@@ -252,6 +253,7 @@ function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode
         offline={!!localVideoUri(download, 'warmup')}
         durationSeconds={workout.warmupVideoDurationSeconds}
         aspect={workout.warmupVideoAspect ?? null}
+        resumeKey={`${workout.id}#warmup`}
         doneLabel={hasWarmup ? 'Continuar' : 'Empezar rutina'}
         onDone={() => (hasWarmup ? setPhase('warmup-intro') : goMain())}
         onExit={exit}
@@ -335,6 +337,7 @@ function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode
         offline={!!localVideoUri(download, 'main')}
         durationSeconds={workout.videoDurationSeconds}
         aspect={workout.videoAspect ?? null}
+        resumeKey={`${workout.id}#main`}
         doneLabel={hasCooldown ? 'Continuar' : 'Terminar'}
         onDone={() => setPhase(hasCooldown ? 'cooldown' : 'finished')}
         onExit={exit}

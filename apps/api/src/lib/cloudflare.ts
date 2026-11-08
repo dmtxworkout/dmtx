@@ -107,6 +107,12 @@ export interface StreamVideo {
 }
 
 export const streamGet = (env: Env, uid: string) => cfRequest<StreamVideo>(env, `/stream/${uid}`);
+/**
+ * Ask Stream to write subtitles for a video from its speech (AI, Spanish). They
+ * show up as a subtitle track in the HLS manifest once ready (a few minutes).
+ */
+export const streamGenerateCaptions = (env: Env, uid: string, lang = 'es') =>
+  cfRequest(env, `/stream/${uid}/captions/${lang}/generate`, { method: 'POST' });
 export const streamDelete = (env: Env, uid: string) => cfRequest(env, `/stream/${uid}`, { method: 'DELETE' }).catch(() => undefined);
 
 const keyCache = new Map<string, Promise<CryptoKey>>();

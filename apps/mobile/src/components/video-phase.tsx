@@ -1,17 +1,38 @@
-import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Modal, Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { useEvent } from 'expo';
+import { useVideoPlayer, VideoAirPlayButton, VideoView, type SubtitleTrack, type VideoPlayer } from 'expo-video';
+import * as ScreenOrientation from 'expo-screen-orientation';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Button } from './ui';
-import { durationLabel } from '../lib/format';
-import { CloseIcon } from './icons';
+import { mmss } from '../lib/format';
+import { resumePosition, setResumePosition } from '../lib/resume';
+import { CloseIcon, PauseIcon, PlayIcon, Skip10Icon, SubtitlesIcon, VolumeIcon } from './icons';
 import { colors } from '../theme';
+
+// The player is a native object: its settings are set through these, outside render.
+const setTime = (p: VideoPlayer, s: number) => {
+  p.currentTime = s;
+};
+const setMuted = (p: VideoPlayer, m: boolean) => {
+  p.muted = m;
+};
+const setSubtitles = (p: VideoPlayer, t: SubtitleTrack | null) => {
+  p.subtitleTrack = t;
+};
+
+const COUNTDOWN = 3;
+const HIDE_AFTER_MS = 3500;
 
 /**
  * One section of a rutina played as a video (the warm-up, the class itself or
- * the stretch): expo-video with native controls, fullscreen (upright for a
- * vertical video, sideways for a horizontal one) and picture in picture, playing the offline copy when there is one. «Continuar»
- * moves on; it lights up once the video has played to the end.
+ * the stretch), in our own player: a 3-2-1 countdown, then the video with
+ * controls that hide while it plays (tap to bring them back) — close, time,
+ * AirPlay, subtitles (on by default when the video has them), sound, ±10 s,
+ * play/pause and a seek bar. The phone may turn sideways while it plays. The
+ * close button pauses and asks: resume, finish later (it picks up there next
+ * time), mark it done, or quit. Plays the offline copy when there is one.
  */
 export function VideoPhase({
   title,
@@ -20,6 +41,7 @@ export function VideoPhase({
   offline,
   durationSeconds,
   aspect,
+  resumeKey,
   doneLabel = 'Continuar',
   onDone,
   onExit,
@@ -31,48 +53,299 @@ export function VideoPhase({
   durationSeconds: number | null;
   /** Width over height, when known. */
   aspect: number | null;
+  /** Where «Terminar después» keeps the position (`<rutina id>#<section>`). */
+  resumeKey?: string;
   doneLabel?: string;
   onDone: () => void;
   onExit: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const landscape = width > height;
   const player = useVideoPlayer({ uri, contentType: 'hls' }, (p) => {
-    p.play();
+    p.timeUpdateEventInterval = 0.5;
   });
+  const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
+  const { muted } = useEvent(player, 'mutedChange', { muted: player.muted, oldMuted: undefined });
+  const time = useEvent(player, 'timeUpdate', { currentTime: 0, currentLiveTimestamp: null, currentOffsetFromLive: null, bufferedPosition: 0 });
+  const tracks = useEvent(player, 'availableSubtitleTracksChange', { availableSubtitleTracks: [], oldAvailableSubtitleTracks: [] });
+  const { subtitleTrack } = useEvent(player, 'subtitleTrackChange', { subtitleTrack: null, oldSubtitleTrack: null });
+
+  const [count, setCount] = useState(COUNTDOWN);
   const [ended, setEnded] = useState(false);
+  const [controls, setControls] = useState(true);
+  // Bumped on every touch of the controls, so they stay up a while after it.
+  const [touched, setTouched] = useState(0);
+  const poke = () => {
+    setControls(true);
+    setTouched((n) => n + 1);
+  };
+  const [menu, setMenu] = useState<null | 'paused' | 'quit'>(null);
+  const [hint, setHint] = useState(false);
+  const subtitlesWanted = useRef(true);
+  const duration = player.duration || durationSeconds || 0;
+  const current = time.currentTime;
+
+  // While it plays the phone may turn; the app goes back upright after.
   useEffect(() => {
-    const sub = player.addListener('playToEnd', () => setEnded(true));
+    void ScreenOrientation.unlockAsync().catch(() => undefined);
+    return () => {
+      void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => undefined);
+    };
+  }, []);
+
+  // 3, 2, 1… then play (from where «Terminar después» left it, if it did).
+  useEffect(() => {
+    if (count <= 0) return;
+    const t = setTimeout(() => {
+      if (count > 1) return setCount(count - 1);
+      setCount(0);
+      const at = resumeKey ? resumePosition(resumeKey) : null;
+      if (at) setTime(player, at);
+      player.play();
+      // A horizontal video reads better sideways: say so for a moment.
+      if (aspect !== null && aspect > 1.05) setHint(true);
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [count, player, resumeKey, aspect]);
+
+  useEffect(() => {
+    if (!hint) return;
+    const t = setTimeout(() => setHint(false), 3000);
+    return () => clearTimeout(t);
+  }, [hint]);
+
+  useEffect(() => {
+    const sub = player.addListener('playToEnd', () => {
+      setEnded(true);
+      setControls(true);
+      if (resumeKey) setResumePosition(resumeKey, null);
+    });
     return () => sub.remove();
-  }, [player]);
+  }, [player, resumeKey]);
+
+  // Subtitles on by default, once the video says it has some.
+  useEffect(() => {
+    const list = tracks.availableSubtitleTracks;
+    if (list.length && subtitlesWanted.current && !player.subtitleTrack) setSubtitles(player, list[0]!);
+  }, [tracks, player]);
+
+  // The controls step aside while it plays.
+  useEffect(() => {
+    if (!controls || !isPlaying || menu) return;
+    const t = setTimeout(() => setControls(false), HIDE_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [controls, isPlaying, menu, touched]);
+
+  const seekTo = (s: number) => {
+    setTime(player, Math.max(0, Math.min(duration || s, s)));
+    poke();
+  };
+  const toggleSubtitles = () => {
+    const list = tracks.availableSubtitleTracks;
+    subtitlesWanted.current = !subtitleTrack;
+    setSubtitles(player, subtitleTrack ? null : (list[0] ?? null));
+    poke();
+  };
+  const openMenu = () => {
+    player.pause();
+    setMenu('paused');
+  };
+  const resume = () => {
+    setMenu(null);
+    player.play();
+  };
+
+  const tap = Gesture.Tap().onEnd(() => setControls((c) => !c)).runOnJS(true);
 
   return (
     <View className="flex-1 bg-black">
-      <View className="flex-row items-center gap-3 px-4" style={{ paddingTop: insets.top + 6 }}>
-        <Pressable onPress={onExit} hitSlop={12} className="h-10 w-10 items-center justify-center rounded-full bg-white/10">
-          <CloseIcon color={colors.ink} />
-        </Pressable>
-        <View className="min-w-0 flex-1">
-          <Text numberOfLines={1} className="font-semibold text-[14px] text-ink">
-            {name}
-          </Text>
-          <Text className="font-mono text-[10px] uppercase tracking-wider text-ink-3">
-            {title}
-            {durationSeconds ? ` · ${durationLabel(durationSeconds)}` : ''}
-            {offline ? ' · Sin conexión' : ''}
-          </Text>
+      <GestureDetector gesture={tap}>
+        <View className="flex-1">
+          <VideoView player={player} style={{ flex: 1 }} contentFit="contain" nativeControls={false} allowsPictureInPicture />
         </View>
-      </View>
-      <VideoView
-        player={player}
-        style={{ flex: 1 }}
-        contentFit="contain"
-        nativeControls
-        allowsPictureInPicture
-        fullscreenOptions={{ enable: true, orientation: aspect !== null && aspect < 1 ? 'portrait' : 'landscape', autoExitOnRotate: true }}
-      />
-      <View className="px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
-        <Button label={doneLabel} variant={ended ? 'primary' : 'surface'} onPress={onDone} />
-      </View>
+      </GestureDetector>
+
+      {count > 0 ? (
+        <View className="absolute inset-0 items-center justify-center bg-black/70">
+          <View className="h-40 w-40 items-center justify-center rounded-full border-2 border-white/30">
+            <Text className="font-sans text-[72px] text-white">{count}</Text>
+          </View>
+          <Text className="mt-6 font-semibold text-[15px] text-ink-2">{name}</Text>
+        </View>
+      ) : null}
+
+      {hint && !landscape && !controls ? (
+        <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
+          <View className="items-center gap-2 rounded-2xl bg-black/70 px-5 py-4">
+            <View className="h-10 w-16 rotate-90 rounded-lg border-2 border-white/80" />
+            <Text className="font-semibold text-[14px] text-white">Gira tu celular</Text>
+            <Text className="font-sans text-[12px] text-ink-2">Para verlo mejor</Text>
+          </View>
+        </View>
+      ) : null}
+
+      {count === 0 && controls ? (
+        <View pointerEvents="box-none" className="absolute inset-0 bg-black/35">
+          {/* Top: close, time, AirPlay, subtitles, sound */}
+          <View
+            className="flex-row items-center gap-1"
+            style={{ paddingTop: landscape ? 14 : insets.top + 6, paddingLeft: Math.max(insets.left, 12), paddingRight: Math.max(insets.right, 12) }}
+          >
+            <IconButton label="Cerrar" onPress={openMenu}>
+              <CloseIcon size={26} color={colors.white} />
+            </IconButton>
+            <View className="flex-1 items-center">
+              <Text className="font-mono-semibold text-[16px] text-white">{mmss(current)}</Text>
+              <Text numberOfLines={1} className="font-mono text-[10px] uppercase tracking-wider text-white/60">
+                {title}
+                {offline ? ' · Sin conexión' : ''}
+              </Text>
+            </View>
+            {Platform.OS === 'ios' ? (
+              <View className="h-11 w-11 items-center justify-center">
+                <VideoAirPlayButton tint={colors.white} activeTint={colors.accent} style={{ width: 30, height: 30 }} />
+              </View>
+            ) : null}
+            {tracks.availableSubtitleTracks.length ? (
+              <IconButton label={subtitleTrack ? 'Quitar subtítulos' : 'Poner subtítulos'} onPress={toggleSubtitles}>
+                <SubtitlesIcon color={colors.white} off={!subtitleTrack} />
+              </IconButton>
+            ) : null}
+            <IconButton label={muted ? 'Activar sonido' : 'Silenciar'} onPress={() => {
+                setMuted(player, !muted);
+                poke();
+              }}>
+              <VolumeIcon color={colors.white} muted={muted} />
+            </IconButton>
+          </View>
+
+          {/* Middle: −10, play/pause, +10 — or, at the end, move on */}
+          <View pointerEvents="box-none" className="flex-1 flex-row items-center justify-center gap-12">
+            {ended ? (
+              <View className="w-64">
+                <Button label={doneLabel} onPress={onDone} />
+              </View>
+            ) : (
+              <>
+                <IconButton label="Atrás 10 segundos" onPress={() => seekTo(current - 10)}>
+                  <Skip10Icon color={colors.white} />
+                </IconButton>
+                <Pressable
+                  onPress={() => {
+                    if (isPlaying) player.pause();
+                    else player.play();
+                    poke();
+                  }}
+                  accessibilityLabel={isPlaying ? 'Pausa' : 'Reproducir'}
+                  className="h-20 w-20 items-center justify-center"
+                >
+                  {isPlaying ? <PauseIcon size={52} color={colors.white} /> : <PlayIcon size={52} color={colors.white} />}
+                </Pressable>
+                <IconButton label="Adelante 10 segundos" onPress={() => seekTo(current + 10)}>
+                  <Skip10Icon color={colors.white} forward />
+                </IconButton>
+              </>
+            )}
+          </View>
+
+          {/* Bottom: elapsed, seek bar, length */}
+          <View
+            className="flex-row items-center gap-3"
+            style={{ paddingBottom: landscape ? 16 : insets.bottom + 14, paddingLeft: Math.max(insets.left, 20), paddingRight: Math.max(insets.right, 20) }}
+          >
+            <Text className="w-12 font-mono text-[12px] text-white">{mmss(current)}</Text>
+            <SeekBar value={current} max={duration} onSeek={seekTo} />
+            <Text className="w-12 text-right font-mono text-[12px] text-white">{mmss(duration)}</Text>
+          </View>
+        </View>
+      ) : null}
+
+      {/* Paused: what next */}
+      <Modal visible={menu !== null} transparent animationType="slide" supportedOrientations={['portrait', 'landscape']} onRequestClose={resume}>
+        <Pressable className="flex-1" onPress={resume} />
+        <View className="gap-3 rounded-t-3xl bg-surface px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
+          <View className="h-1 w-10 self-center rounded-full bg-line" />
+          <Text className="pb-2 text-center font-bold text-[18px] text-ink">Sesión en pausa</Text>
+          <Button label="Reanudar" onPress={resume} />
+          {resumeKey ? (
+            <Button
+              label="Terminar después"
+              variant="surface"
+              onPress={() => {
+                setResumePosition(resumeKey, current);
+                setMenu(null);
+                onExit();
+              }}
+            />
+          ) : null}
+          <Button
+            label="Marcar como completada"
+            variant="surface"
+            onPress={() => {
+              if (resumeKey) setResumePosition(resumeKey, null);
+              setMenu(null);
+              onDone();
+            }}
+          />
+          <Button label="Salir" variant="surface" onPress={() => setMenu('quit')} />
+        </View>
+        {menu === 'quit' ? (
+          <View className="absolute inset-0 items-center justify-center bg-black/60 px-8">
+            <View className="w-full max-w-[360px] gap-4 rounded-3xl bg-surface-2 p-6">
+              <Text className="text-center font-bold text-[18px] text-ink">¿Salir de la sesión?</Text>
+              <Text className="text-center font-sans text-[14px] leading-6 text-ink-2">
+                Puedes tomar un descanso y seguir cuando quieras. ¿Igual quieres salir?
+              </Text>
+              <View className="flex-row gap-3">
+                <Button label="No" variant="surface" className="flex-1" onPress={() => setMenu('paused')} />
+                <Button
+                  label="Sí, salir"
+                  variant="light"
+                  className="flex-1"
+                  onPress={() => {
+                    setMenu(null);
+                    onExit();
+                  }}
+                />
+              </View>
+            </View>
+          </View>
+        ) : null}
+      </Modal>
     </View>
+  );
+}
+
+function IconButton({ label, onPress, children }: { label: string; onPress: () => void; children: React.ReactNode }) {
+  return (
+    <Pressable onPress={onPress} hitSlop={6} accessibilityRole="button" accessibilityLabel={label} className="h-11 w-11 items-center justify-center">
+      {children}
+    </Pressable>
+  );
+}
+
+/** A seek bar: tap or drag anywhere on it; it follows the finger and seeks on release. */
+function SeekBar({ value, max, onSeek }: { value: number; max: number; onSeek: (s: number) => void }) {
+  const [w, setW] = useState(0);
+  const [drag, setDrag] = useState<number | null>(null);
+  const at = (x: number) => (w > 0 && max > 0 ? Math.max(0, Math.min(1, x / w)) * max : 0);
+  const pan = Gesture.Pan()
+    .minDistance(0)
+    .onBegin((e) => setDrag(at(e.x)))
+    .onUpdate((e) => setDrag(at(e.x)))
+    .onEnd((e) => onSeek(at(e.x)))
+    .onFinalize(() => setDrag(null))
+    .runOnJS(true);
+  const pct = max > 0 ? Math.min(1, (drag ?? value) / max) : 0;
+  return (
+    <GestureDetector gesture={pan}>
+      <View className="h-8 flex-1 justify-center" onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+        <View className="h-1 rounded-full bg-white/25">
+          <View className="h-1 rounded-full bg-white" style={{ width: `${pct * 100}%` }} />
+        </View>
+        <View className="absolute h-5 w-5 rounded-full bg-white" style={{ left: Math.max(0, pct * w - 10) }} />
+      </View>
+    </GestureDetector>
   );
 }
