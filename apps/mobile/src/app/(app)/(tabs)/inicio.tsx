@@ -40,9 +40,36 @@ export default function Inicio() {
   const heroMeta = hero
     ? [hero.meta, difficultyLabel(hero.difficulty, true)].filter(Boolean).join(' · ')
     : '';
-  // The hero shows the horizontal cover at its 16:9 under the top bar, the text
-  // below it: never cropped, and the rows start within the first screen.
+  // With a vertical cover the hero is a card like Netflix's: the poster cut to
+  // 4:5 (so the rows still start on the first screen), the text over it.
+  // Without one, the horizontal cover at its 16:9 under the top bar, the text below.
+  const poster = hero?.posterUrl ?? null;
   const pictureHeight = Math.round((width * 9) / 16);
+  const cardHeight = Math.round(((width - 40) * 5) / 4);
+
+  const heroBody = hero ? (
+    <>
+      <View className="self-start rounded bg-accent px-2 py-1">
+        <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-white">
+          {hero.label}
+        </Text>
+      </View>
+      <Text className="font-extrabold text-[30px] leading-[1.05] text-ink">{hero.name}</Text>
+      {heroMeta ? <Text className="font-mono text-[12px] text-ink-2">{heroMeta}</Text> : null}
+      <View className="flex-row gap-2.5 pt-1">
+        <Button
+          label="Empezar"
+          icon={<PlayIcon size={18} color={colors.bg} />}
+          variant="light"
+          className="flex-1"
+          onPress={() => router.push(hrefForCard(hero))}
+        />
+        <Pressable className="h-[54px] w-[54px] items-center justify-center rounded-xl bg-surface-3">
+          <PlusIcon color={colors.ink} />
+        </Pressable>
+      </View>
+    </>
+  ) : null;
 
   return (
     <View className="flex-1 bg-bg">
@@ -61,8 +88,13 @@ export default function Inicio() {
         }
       >
         {/* Hero */}
-        <View className="relative" style={hero ? { paddingTop: pictureHeight - 24 } : { height: insets.top + 60 }}>
-          {hero ? (
+        <View
+          className="relative"
+          style={
+            hero && !poster ? { paddingTop: pictureHeight - 24 } : hero ? { paddingTop: insets.top + 60 } : { height: insets.top + 60 }
+          }
+        >
+          {hero && !poster ? (
             <View className="absolute inset-x-0 top-0" style={{ height: pictureHeight }}>
               <Thumb uri={hero.thumbnailUrl} className="h-full w-full" radius={0} />
               <View className="absolute inset-0 bg-black/20" />
@@ -95,28 +127,14 @@ export default function Inicio() {
           </View>
 
           {/* Hero content */}
-          {hero ? (
-            <View className="gap-3 px-5 pb-5">
-              <View className="self-start rounded bg-accent px-2 py-1">
-                <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-white">
-                  {hero.label}
-                </Text>
-              </View>
-              <Text className="font-extrabold text-[30px] leading-[1.05] text-ink">{hero.name}</Text>
-              {heroMeta ? <Text className="font-mono text-[12px] text-ink-2">{heroMeta}</Text> : null}
-              <View className="flex-row gap-2.5 pt-1">
-                <Button
-                  label="Empezar"
-                  icon={<PlayIcon size={18} color={colors.bg} />}
-                  variant="light"
-                  className="flex-1"
-                  onPress={() => router.push(hrefForCard(hero))}
-                />
-                <Pressable className="h-[54px] w-[54px] items-center justify-center rounded-xl bg-surface-3">
-                  <PlusIcon color={colors.ink} />
-                </Pressable>
-              </View>
+          {hero && poster ? (
+            <View className="mx-5 overflow-hidden rounded-2xl bg-surface" style={{ height: cardHeight }}>
+              <Thumb uri={poster} className="h-full w-full" radius={0} />
+              <Fade className="absolute inset-x-0 bottom-0 h-3/5" />
+              <View className="absolute inset-x-0 bottom-0 gap-3 px-5 pb-5">{heroBody}</View>
             </View>
+          ) : hero ? (
+            <View className="gap-3 px-5 pb-5">{heroBody}</View>
           ) : null}
         </View>
 
