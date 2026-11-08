@@ -33,6 +33,8 @@ const HIDE_AFTER_MS = 3500;
  * play/pause and a seek bar. The phone may turn sideways while it plays. The
  * close button pauses and asks: resume, finish later (it picks up there next
  * time), mark it done, or quit. Plays the offline copy when there is one.
+ * `preview` (a program's trailer): no countdown, the close button just closes,
+ * and at the end it offers to watch it again.
  */
 export function VideoPhase({
   title,
@@ -42,6 +44,7 @@ export function VideoPhase({
   durationSeconds,
   aspect,
   resumeKey,
+  preview = false,
   doneLabel = 'Continuar',
   onDone,
   onExit,
@@ -55,8 +58,9 @@ export function VideoPhase({
   aspect: number | null;
   /** Where «Terminar después» keeps the position (`<rutina id>#<section>`). */
   resumeKey?: string;
+  preview?: boolean;
   doneLabel?: string;
-  onDone: () => void;
+  onDone?: () => void;
   onExit: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -64,6 +68,7 @@ export function VideoPhase({
   const landscape = width > height;
   const player = useVideoPlayer({ uri, contentType: 'hls' }, (p) => {
     p.timeUpdateEventInterval = 0.5;
+    if (preview) p.play();
   });
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
   const { muted } = useEvent(player, 'mutedChange', { muted: player.muted, oldMuted: undefined });
@@ -71,7 +76,7 @@ export function VideoPhase({
   const tracks = useEvent(player, 'availableSubtitleTracksChange', { availableSubtitleTracks: [], oldAvailableSubtitleTracks: [] });
   const { subtitleTrack } = useEvent(player, 'subtitleTrackChange', { subtitleTrack: null, oldSubtitleTrack: null });
 
-  const [count, setCount] = useState(COUNTDOWN);
+  const [count, setCount] = useState(preview ? 0 : COUNTDOWN);
   const [ended, setEnded] = useState(false);
   const [controls, setControls] = useState(true);
   // Bumped on every touch of the controls, so they stay up a while after it.
@@ -148,6 +153,7 @@ export function VideoPhase({
     poke();
   };
   const openMenu = () => {
+    if (preview) return onExit();
     player.pause();
     setMenu('paused');
   };
@@ -224,7 +230,20 @@ export function VideoPhase({
           <View pointerEvents="box-none" className="flex-1 flex-row items-center justify-center gap-12">
             {ended ? (
               <View className="w-64">
-                <Button label={doneLabel} onPress={onDone} />
+                {preview ? (
+                  <Button
+                    label="Ver de nuevo"
+                    variant="surface"
+                    onPress={() => {
+                      setEnded(false);
+                      setTime(player, 0);
+                      player.play();
+                      poke();
+                    }}
+                  />
+                ) : (
+                  <Button label={doneLabel} onPress={() => onDone?.()} />
+                )}
               </View>
             ) : (
               <>
@@ -285,7 +304,7 @@ export function VideoPhase({
             onPress={() => {
               if (resumeKey) setResumePosition(resumeKey, null);
               setMenu(null);
-              onDone();
+              onDone?.();
             }}
           />
           <Button label="Salir" variant="surface" onPress={() => setMenu('quit')} />

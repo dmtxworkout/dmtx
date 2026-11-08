@@ -1225,7 +1225,7 @@ appRoute.get('/programs/:id', async (c) => {
   if (!p) return c.json({ error: 'No encontrado' }, 404);
 
   const days = await programDaysOf(db, p.id);
-  const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, p.trailerAssetId, ...days.map((d) => d.workout?.thumbnailAssetId ?? null)]);
+  const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, p.posterAssetId, p.trailerAssetId, ...days.map((d) => d.workout?.thumbnailAssetId ?? null)]);
   const weeks = Math.ceil(days.length / 7);
   const perWeek = Array.from({ length: weeks }, (_, wk) => days.filter((d) => Math.floor(d.day.position / 7) === wk && d.workout && !d.day.isRestDay).length);
   const minutes = days.map((d) => mins(d.workout?.estimatedDurationSeconds ?? null)).filter((m): m is number => m !== null);
@@ -1248,6 +1248,7 @@ appRoute.get('/programs/:id', async (c) => {
     durationDays: days.length,
     weeks,
     thumbnailUrl: url(media, p.thumbnailAssetId),
+    posterUrl: url(media, p.posterAssetId),
     trailerUrl: url(media, p.trailerAssetId),
     trailerPosterUrl: p.trailerAssetId ? (media.get(p.trailerAssetId)?.poster ?? null) : null,
     trailerAspect: aspect(media, p.trailerAssetId),

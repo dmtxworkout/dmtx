@@ -221,6 +221,8 @@ export interface ProgramDetail {
   durationDays: number;
   weeks: number;
   thumbnailUrl: string | null;
+  /** The vertical (9:16) cover, when there is one: the screen's top shows it cut square. */
+  posterUrl: string | null;
   /** An optional trailer (HLS), played over the cover. */
   trailerUrl: string | null;
   /** Stream's poster frame, the trailer's picture when there is no cover. */

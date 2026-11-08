@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { VideoPhase } from '../../../components/video-phase';
 import { Button, Loading, Fade, Thumb } from '../../../components/ui';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
@@ -139,45 +139,47 @@ function Stat({ value, label }: { value: string; label: string }) {
 }
 
 /**
- * The top of the screen: the horizontal cover and, with a trailer, a play
- * button over it that plays the trailer in place (native controls, fullscreen
- * from there). Without a cover the trailer's own poster frame stands in.
+ * The top of the screen, edge to edge under the status bar: the vertical cover
+ * cut square (like a poster on a program page) or, without one, the horizontal
+ * cover at its 16:9. With a trailer, a play button over it opens the trailer
+ * full screen in our player (upright or sideways, whatever its shape).
+ * Without a cover the trailer's own poster frame stands in.
  */
 function Trailer({ program: p }: { program: ProgramDetail }) {
+  const { width } = useWindowDimensions();
   const [playing, setPlaying] = useState(false);
-  const player = useVideoPlayer(p.trailerUrl ? { uri: p.trailerUrl, contentType: 'hls' } : null);
-  const picture = p.thumbnailUrl ?? p.trailerPosterUrl;
+  const picture = p.posterUrl ?? p.thumbnailUrl ?? p.trailerPosterUrl;
+  const height = p.posterUrl ? width : Math.round((width * 9) / 16);
   return (
-    <View className="relative aspect-video w-full bg-black">
-      {p.trailerUrl && playing ? (
-        <VideoView
-          player={player}
-          style={{ flex: 1 }}
-          contentFit="contain"
-          nativeControls
-          fullscreenOptions={{ enable: true, orientation: p.trailerAspect !== null && p.trailerAspect < 1 ? 'portrait' : 'landscape', autoExitOnRotate: true }}
-        />
-      ) : (
-        <>
-          <Thumb uri={picture} className="absolute inset-0 h-full w-full" radius={0} />
-          <Fade className="absolute inset-x-0 bottom-0 h-16" />
-          {p.trailerUrl ? (
-            <Pressable
-              onPress={() => {
-                setPlaying(true);
-                player.play();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Ver el tráiler"
-              className="absolute inset-0 items-center justify-center"
-            >
-              <View className="h-16 w-16 items-center justify-center rounded-full bg-white/90">
-                <PlayIcon size={26} color={colors.bg} />
-              </View>
-            </Pressable>
-          ) : null}
-        </>
-      )}
+    <View className="relative w-full bg-black" style={{ height }}>
+      <Thumb uri={picture} className="absolute inset-0 h-full w-full" radius={0} />
+      <Fade className="absolute inset-x-0 bottom-0 h-20" />
+      {p.trailerUrl ? (
+        <Pressable
+          onPress={() => setPlaying(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Ver el tráiler"
+          className="absolute inset-0 items-center justify-center"
+        >
+          <View className="h-16 w-16 items-center justify-center rounded-full bg-white/90">
+            <PlayIcon size={26} color={colors.bg} />
+          </View>
+        </Pressable>
+      ) : null}
+      {playing && p.trailerUrl ? (
+        <Modal visible animationType="fade" presentationStyle="fullScreen" supportedOrientations={['portrait', 'landscape']} onRequestClose={() => setPlaying(false)}>
+          <VideoPhase
+            preview
+            title="Tráiler"
+            name={p.name}
+            uri={p.trailerUrl}
+            offline={false}
+            durationSeconds={null}
+            aspect={p.trailerAspect}
+            onExit={() => setPlaying(false)}
+          />
+        </Modal>
+      ) : null}
     </View>
   );
 }
