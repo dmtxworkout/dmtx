@@ -282,8 +282,9 @@ export function MediaViewer({ id }: { id: string }) {
 
         <aside
           className={cn(
-            'flex min-h-0 flex-none flex-col gap-4 overflow-y-auto',
-            editor.section === 'subtitles' ? 'w-[420px]' : 'w-[340px]',
+            'flex min-h-0 flex-none flex-col gap-4',
+            // Subtitles open: the column stays put and only their list scrolls.
+            editor.section === 'subtitles' ? 'w-[420px] overflow-hidden' : 'w-[340px] overflow-y-auto',
           )}
         >
           <section className="rounded-xl border border-line-2 bg-surface">
@@ -386,7 +387,7 @@ export function MediaViewer({ id }: { id: string }) {
             </div>
           </section>
           {captions.enabled && (
-            <section className="rounded-xl border border-line-2 bg-surface">
+            <section className={cn('rounded-xl border border-line-2 bg-surface', editor.section === 'subtitles' && 'flex min-h-0 flex-1 flex-col')}>
               {editor.sectionBtn(
                 'subtitles',
                 'Subtítulos',
@@ -409,7 +410,7 @@ export function MediaViewer({ id }: { id: string }) {
                   </span>
                 ),
               )}
-              <div className={cn(editor.section !== 'subtitles' && 'hidden')}>{captions.section}</div>
+              <div className={cn('flex min-h-0 flex-1 flex-col', editor.section !== 'subtitles' && 'hidden')}>{captions.section}</div>
             </section>
           )}
           {a.kind === 'image' && a.status === 'ready' && editor.tools}

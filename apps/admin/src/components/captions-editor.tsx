@@ -81,20 +81,10 @@ function useStreamPlayer(iframe: RefObject<HTMLIFrameElement | null>, active: bo
 }
 
 /**
- * `fill`: the section fills the box it is given and only the list of lines scrolls
- * (a dialog); otherwise the list has its own height inside a column that scrolls (the library).
+ * The section fills the box it is given (a flex column): everything down to the
+ * search stays put and only the list of lines scrolls.
  */
-export function useCaptionsEditor({
-  asset,
-  iframe,
-  open,
-  fill = false,
-}: {
-  asset: MediaAsset | null;
-  iframe: RefObject<HTMLIFrameElement | null>;
-  open: boolean;
-  fill?: boolean;
-}) {
+export function useCaptionsEditor({ asset, iframe, open }: { asset: MediaAsset | null; iframe: RefObject<HTMLIFrameElement | null>; open: boolean }) {
   const qc = useQueryClient();
   const id = asset?.id ?? '';
   const enabled = !!asset && asset.kind === 'video' && asset.status === 'ready';
@@ -161,11 +151,12 @@ export function useCaptionsEditor({
         ? 'Stream no pudo escribir los subtítulos.'
         : data.status === 'none'
           ? 'Este video no tiene subtítulos. Si ya los trae grabados en la imagen, no hace falta generarlos.'
-          : `${cues.length} frases · ${data.generated ? 'generados por IA' : 'corregidos'}`;
+          : null;
 
   const section = (
-    <div className={cn('flex flex-col gap-3 p-4', fill && 'h-full min-h-0')}>
-      <p className="text-[12.5px] leading-5 text-ink-3">{summary}</p>
+    <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+      {/* Said only while there is something to say (none yet, being written, failed). */}
+      {summary && <p className="text-[12.5px] leading-5 text-ink-3">{summary}</p>}
       {data && data.status !== 'none' && (
         <div className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-line-2 bg-surface px-3 py-2.5">
           <Checkbox
@@ -185,7 +176,7 @@ export function useCaptionsEditor({
       {data?.status === 'ready' && cues.length > 0 && (
         <>
           <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Buscar en los subtítulos" />
-          <ol ref={list} className={cn('-mx-1 flex flex-col gap-1 overflow-y-auto px-1', fill ? 'min-h-0 flex-1' : 'max-h-[58vh]')}>
+          <ol ref={list} className="-mx-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-1">
             {shown.map(({ c, i }) => (
               <li
                 key={i}
@@ -267,14 +258,14 @@ export function useCaptionsEditor({
  */
 export function VideoPreviewWithCaptions({ asset, onClose }: { asset: MediaAsset; onClose: () => void }) {
   const iframe = useRef<HTMLIFrameElement>(null);
-  const captions = useCaptionsEditor({ asset, iframe, open: true, fill: true });
+  const captions = useCaptionsEditor({ asset, iframe, open: true });
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 px-5 pb-5 pt-4 md:flex-row">
       <MediaPreview asset={asset} iframeRef={iframe} className="min-h-[260px] min-w-0 flex-1" />
       {captions.enabled && (
         <div className="flex min-h-0 w-full flex-col overflow-hidden rounded-lg border border-line-2 md:w-[380px] md:flex-none">
           <p className="border-b border-line-3 px-4 py-2.5 text-[13.5px] font-semibold text-ink">Subtítulos</p>
-          <div className="min-h-0 flex-1">{captions.section}</div>
+          <div className="flex min-h-0 flex-1 flex-col">{captions.section}</div>
           {captions.dirty && (
             <div className="flex items-center justify-end gap-2 border-t border-line-3 px-4 py-2.5">
               <Button type="button" variant="outline" size="sm" onClick={captions.discard} disabled={captions.saving}>
