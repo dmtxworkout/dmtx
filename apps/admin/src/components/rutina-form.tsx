@@ -1335,23 +1335,18 @@ export function RutinaForm({
       : VIDEO_SECTIONS.flatMap((sec) => (videosState[sec] ? [{ id: videosState[sec]!, label: SECTION_VIDEO_LABEL[sec] }] : []));
   const settingsPage = (
     <div className="min-h-0 flex-1 overflow-y-auto bg-surface-3">
-      <div className="mx-auto grid max-w-[1100px] grid-cols-1 gap-5 p-6 lg:grid-cols-2">
-        <section className={card}>
-          {cardTitle('Publicación')}
-          <div>
-            {fieldLabel(es.fields.status)}
-            <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
-              {CONTENT_STATUS.map((st) => (
-                <option key={st} value={st}>
-                  {es.status[st]}
-                </option>
-              ))}
-            </Select>
-          </div>
-          {toggleRow(featured, setFeatured, es.fields.featured, es.fields.featuredHint)}
-          {programMode && toggleRow(startAnyDay, setStartAnyDay, es.fields.startAnyDay, es.fields.startAnyDayHint)}
-        </section>
-
+      <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-surface px-6 py-2.5">
+        <button
+          type="button"
+          onClick={() => setSettingsOpen(false)}
+          className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] font-semibold text-ink-2 hover:bg-surface-2 hover:text-ink"
+        >
+          <span aria-hidden>←</span> Volver al editor
+        </button>
+        <span className="text-[13px] text-faint-2">/</span>
+        <span className="text-[13px] font-semibold text-ink">Ajustes</span>
+      </div>
+      <div className="grid grid-cols-1 gap-5 p-6 lg:grid-cols-2">
         <section className={card}>
           {cardTitle('Información')}
           <div>
@@ -1381,9 +1376,26 @@ export function RutinaForm({
           </div>
         </section>
 
+        <section className={card}>
+          {cardTitle('Publicación')}
+          <div>
+            {fieldLabel(es.fields.status)}
+            <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+              {CONTENT_STATUS.map((st) => (
+                <option key={st} value={st}>
+                  {es.status[st]}
+                </option>
+              ))}
+            </Select>
+          </div>
+          {toggleRow(featured, setFeatured, es.fields.featured, es.fields.featuredHint)}
+          {programMode && toggleRow(startAnyDay, setStartAnyDay, es.fields.startAnyDay, es.fields.startAnyDayHint)}
+        </section>
+
+
         <section className={cn(card, 'lg:col-span-2')}>
           {cardTitle(es.fields.thumbnail, 'La horizontal es la principal: tarjetas, encabezados y listas. La vertical es opcional.')}
-          <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-[minmax(0,1fr)_220px]">
+          <div className="grid grid-cols-1 items-start justify-start gap-5 md:grid-cols-[minmax(0,560px)_220px]">
             <MediaField kind="image" aspect="16:9" label={es.fields.thumbnailWide} value={thumbnailAssetId} onChange={setThumbnailAssetId} />
             <div className="flex flex-col gap-2">
               <MediaField kind="image" aspect="9:16" label={es.fields.thumbnailTall} value={posterAssetId} onChange={setPosterAssetId} />
@@ -1475,26 +1487,9 @@ export function RutinaForm({
             Guía
           </Button>
           {!blockMode && (
-            <div className="flex rounded-lg border border-line-2 bg-surface-2 p-0.5" role="tablist">
-              {(['Editor', 'Ajustes'] as const).map((v) => {
-                const on = (v === 'Ajustes') === settingsOpen;
-                return (
-                  <button
-                    key={v}
-                    type="button"
-                    role="tab"
-                    aria-selected={on}
-                    onClick={() => setSettingsOpen(v === 'Ajustes')}
-                    className={cn(
-                      'rounded-md px-3 py-1.5 text-[13px] font-semibold',
-                      on ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-ink-3 hover:text-ink',
-                    )}
-                  >
-                    {v}
-                  </button>
-                );
-              })}
-            </div>
+            <Button type="button" variant="outline" onClick={() => setSettingsOpen(true)} aria-pressed={settingsOpen}>
+              Ajustes
+            </Button>
           )}
         </div>
       </header>
