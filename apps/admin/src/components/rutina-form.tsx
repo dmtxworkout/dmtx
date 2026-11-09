@@ -1335,6 +1335,64 @@ export function RutinaForm({
     : skillMode
       ? []
       : VIDEO_SECTIONS.flatMap((sec) => (videosState[sec] ? [{ id: videosState[sec]!, label: SECTION_VIDEO_LABEL[sec] }] : []));
+  // Multimedia: one tab per file, so each is seen big with what it is for.
+  type MediaTabKey = 'wide' | 'tall' | 'trailer';
+  const mediaTabs: {
+    key: MediaTabKey;
+    label: string;
+    optional: boolean;
+    kind: 'image' | 'video';
+    aspect?: '16:9' | '9:16';
+    value: string | null;
+    onChange: (id: string | null) => void;
+    title: string;
+    body: string;
+    spec: string;
+  }[] = [
+    {
+      key: 'wide',
+      label: es.fields.thumbnailWide,
+      optional: false,
+      kind: 'image',
+      aspect: '16:9',
+      value: thumbnailAssetId,
+      onChange: setThumbnailAssetId,
+      title: 'La portada principal',
+      body: 'Se ve en las tarjetas de las filas, en las listas y arriba en su pantalla. Si no hay portada vertical, también en el destacado de Inicio.',
+      spec: 'Horizontal, 16:9 (por ejemplo 1920 × 1080). Si la imagen tiene otra forma, se ofrece recortarla.',
+    },
+    {
+      key: 'tall',
+      label: es.fields.thumbnailTall,
+      optional: true,
+      kind: 'image',
+      aspect: '9:16',
+      value: posterAssetId,
+      onChange: setPosterAssetId,
+      title: 'Para pósters y el destacado',
+      body: programMode
+        ? 'Se ve en las filas de pósters, en el destacado de Inicio y, recortada en cuadrado, arriba en la pantalla del programa. Sin ella se usa la horizontal.'
+        : 'Se ve en las filas de pósters y en el destacado de Inicio. Sin ella se usa la horizontal.',
+      spec: 'Vertical, 9:16 (por ejemplo 1080 × 1920). Deja lo importante en el centro.',
+    },
+    ...(programMode
+      ? [
+          {
+            key: 'trailer' as const,
+            label: es.fields.trailer,
+            optional: true,
+            kind: 'video' as const,
+            value: trailerAssetId,
+            onChange: setTrailerAssetId,
+            title: 'Un adelanto del programa',
+            body: 'Arriba en la pantalla del programa aparece un «play» sobre la portada; al tocarlo se abre a pantalla completa.',
+            spec: 'Vertical u horizontal: el reproductor se adapta. Unos 30 a 60 segundos bastan.',
+          },
+        ]
+      : []),
+  ];
+  const [mediaTab, setMediaTab] = useState<MediaTabKey>('wide');
+
   const settingsPage = (
     <div className="min-h-0 flex-1 overflow-y-auto bg-surface-3">
       {/* Shopify's product page: the content in a wide column, the quick settings in a narrow one. */}
@@ -1346,36 +1404,38 @@ export function RutinaForm({
           </section>
 
           <section className={card}>
-            {cardTitle('Multimedia', 'Clic para cambiar, arrastra un archivo encima para subirlo. Al pasar el mouse: vista previa o quitar.')}
-            {/* Shopify's product media: the main cover big, the others smaller beside it. */}
-            <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-3">
-              <div className="aspect-video">
-                <MediaField variant="tile" kind="image" aspect="16:9" label={es.fields.thumbnailWide} value={thumbnailAssetId} onChange={setThumbnailAssetId} />
-              </div>
-              <div className="flex min-h-0 flex-col gap-3">
-                <div className="min-h-0 flex-1">
-                  <MediaField variant="tile" kind="image" aspect="9:16" label={es.fields.thumbnailTall} value={posterAssetId} onChange={setPosterAssetId} />
-                </div>
-                {programMode && (
-                  <div className="min-h-0 flex-1">
-                    <MediaField variant="tile" kind="video" label={es.fields.trailer} value={trailerAssetId} onChange={setTrailerAssetId} />
-                  </div>
-                )}
-              </div>
+            {cardTitle('Multimedia')}
+            <div className="-mt-1 flex gap-1 border-b border-line-3">
+              {mediaTabs.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setMediaTab(t.key)}
+                  className={cn(
+                    '-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-[13px] font-semibold',
+                    mediaTab === t.key ? 'border-accent text-ink' : 'border-transparent text-ink-3 hover:text-ink',
+                  )}
+                >
+                  <span className={cn('h-1.5 w-1.5 rounded-full', t.value ? 'bg-green-600' : 'bg-line-2')} aria-hidden />
+                  {t.label}
+                  {t.optional && <span className="font-normal text-muted">opcional</span>}
+                </button>
+              ))}
             </div>
-            <ul className="flex flex-col gap-1 text-[11.5px] leading-4 text-ink-3">
-              <li>
-                <span className="font-semibold text-ink-2">{es.fields.thumbnailWide}:</span> la portada principal (tarjetas, encabezados y listas).
-              </li>
-              <li>
-                <span className="font-semibold text-ink-2">{es.fields.thumbnailTall}</span> (opcional): filas de pósters y el destacado en Inicio; sin ella se usa la horizontal.
-              </li>
-              {programMode && (
-                <li>
-                  <span className="font-semibold text-ink-2">{es.fields.trailer}</span> (opcional): arriba en la pantalla del programa; «play» lo abre a pantalla completa.
-                </li>
-              )}
-            </ul>
+            {mediaTabs
+              .filter((t) => t.key === mediaTab)
+              .map((t) => (
+                <div key={t.key} className="flex flex-col gap-5 md:flex-row md:items-start">
+                  <div className={cn('flex-none', t.key === 'tall' ? 'w-[200px]' : 'w-full md:w-[440px]')}>
+                    <MediaField kind={t.kind} aspect={t.aspect} label={t.label} value={t.value} onChange={t.onChange} />
+                  </div>
+                  <div className="flex max-w-[360px] flex-col gap-2 pt-7">
+                    <p className="text-[13px] font-semibold text-ink">{t.title}</p>
+                    <p className="text-[12.5px] leading-5 text-ink-3">{t.body}</p>
+                    <p className="text-[11.5px] leading-4 text-muted">{t.spec}</p>
+                  </div>
+                </div>
+              ))}
           </section>
 
           {!skillMode && (

@@ -39,9 +39,8 @@ export function MediaField({
   onDuration?: (seconds: number | null) => void;
   /**
    * `card`: the 16:9 box (forms). `bar`: one slim row (thumbnail, name, length) that sits above the rutina editor.
-   * `tile`: a gallery tile (Shopify's product media) filling the box it is given, the file fitted inside and the label on it.
    */
-  variant?: 'card' | 'bar' | 'tile';
+  variant?: 'card' | 'bar';
   /** Image only: the cover's shape. The box takes it, and an image of another shape is offered a crop. */
   aspect?: CoverAspect;
 }) {
@@ -358,10 +357,9 @@ export function MediaField({
     );
   }
 
-  const isTile = variant === 'tile';
   return (
-    <div className={cn(isTile && 'h-full')}>
-      {!isTile && <div className="mb-1.5 text-[13px] font-semibold text-ink-2">{label}</div>}
+    <div>
+      <div className="mb-1.5 text-[13px] font-semibold text-ink-2">{label}</div>
       <div
         role="button"
         tabIndex={0}
@@ -376,21 +374,16 @@ export function MediaField({
         onDrop={onDrop}
         className={cn(
           'group/field relative flex w-full items-center justify-center overflow-hidden rounded-lg border text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30',
-          isTile ? 'h-full min-h-[120px] rounded-xl' : aspect === '9:16' ? 'aspect-[9/16]' : 'aspect-video',
+          aspect === '9:16' ? 'aspect-[9/16]' : 'aspect-video',
           !inFlight && 'cursor-pointer',
           dragging
             ? 'border-accent bg-accent-tint/40'
             : poster
-              ? isTile
-                ? 'border-line-2 bg-surface-3'
-                : 'border-line bg-black'
+              ? 'border-line bg-black'
               : 'border-dashed border-line-2 bg-surface-3 hover:bg-surface-2',
         )}
       >
-        {poster && <FadeImg src={poster} className={cn(kind === 'video' && 'opacity-90', isTile && 'object-contain p-2')} />}
-        {isTile && (value || inFlight) && (
-          <span className="absolute left-2 top-2 z-10 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold text-white">{label}</span>
-        )}
+        {poster && <FadeImg src={poster} className={kind === 'video' ? 'opacity-90' : undefined} />}
         {misfit && (
           <button
             type="button"
@@ -425,9 +418,8 @@ export function MediaField({
               <path d="M12 5v14" />
               <path d="M5 12h14" />
             </svg>
-            <span className="font-semibold text-ink-2">{isTile ? label : `Elegir ${kind === 'image' ? 'una imagen' : 'un video'}`}</span>
-            <br />
-            {isTile ? 'Elige o arrastra un archivo' : 'o arrastra el archivo aquí'}
+            <span className="font-semibold text-ink-2">Elegir {kind === 'image' ? 'una imagen' : 'un video'}</span>
+            <br />o arrastra el archivo aquí
           </div>
         )}
         {loading && <div className="absolute inset-0 animate-pulse bg-surface-2" />}
