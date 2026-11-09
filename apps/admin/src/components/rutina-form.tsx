@@ -793,7 +793,7 @@ export function RutinaForm({
   const hasText = !!activeSections[activeSection]?.trim();
   const editMode: 'text' | 'video' = !classVideoSlot ? 'text' : (sectionModes[activeSection] ?? (sectionVideo && !hasText ? 'video' : 'text'));
   const sectionToggle = classVideoSlot ? (
-    <div data-tour="class-video" className="flex w-full" role="tablist" aria-label="Configurar la sección">
+    <div data-tour="class-video" className="flex w-full rounded-lg border border-line-2 bg-surface-2 p-0.5" role="tablist" aria-label="Configurar la sección">
       {(
         [
           ['text', 'Escrita'],
@@ -807,8 +807,8 @@ export function RutinaForm({
           aria-selected={editMode === mode}
           onClick={() => setSectionModes((m) => ({ ...m, [activeSection]: mode }))}
           className={cn(
-            'h-9 flex-1 text-[12.5px] font-semibold transition-colors',
-            editMode === mode ? 'bg-surface text-ink shadow-[inset_0_-2px_0_var(--color-accent)]' : 'bg-surface-2/60 text-ink-3 hover:bg-surface-2 hover:text-ink',
+            'flex-1 rounded-md py-1.5 text-[13px] font-semibold',
+            editMode === mode ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-ink-3 hover:text-ink',
           )}
         >
           {label}
@@ -1875,7 +1875,7 @@ export function RutinaForm({
             </div>
             {/* Written or video: what the editor's space shows for this section. */}
             {editorReady && sectionToggle && (
-              <div className="flex flex-none border-b border-line">{sectionToggle}</div>
+              <div className="flex flex-none border-b border-line bg-surface px-3 py-2">{sectionToggle}</div>
             )}
             <div ref={editorHost} data-tour="editor" className="min-h-0 flex-1">
               {editorReady && editMode === 'video' && videoPanel}
@@ -2133,7 +2133,7 @@ export function RutinaForm({
             </div>
             {/* Written or video: what the editor's space shows for this section. */}
             {editorReady && sectionToggle && (
-              <div className="flex flex-none border-b border-line">{sectionToggle}</div>
+              <div className="flex flex-none border-b border-line bg-surface px-3 py-2">{sectionToggle}</div>
             )}
             <div ref={editorHost} data-tour="editor" className="min-h-0 flex-1">
               {editorReady && editMode === 'video' && videoPanel}
