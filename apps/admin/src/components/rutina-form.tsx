@@ -32,7 +32,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { MediaField } from '@/components/media-field';
 import { VideoCaptionsList } from '@/components/captions-editor';
 import { RichTextField } from '@/components/rich-text';
-import { AppPreview } from '@/components/app-preview';
 import { ExerciseForm } from '@/components/exercise-form';
 import { useUnsavedChanges } from '@/components/unsaved-changes';
 import { useUploads } from '@/lib/uploads';
@@ -1347,44 +1346,36 @@ export function RutinaForm({
           </section>
 
           <section className={card}>
-            {cardTitle('Multimedia', 'Así se ven en la app las portadas y el tráiler que elijas abajo.')}
-            <AppPreview
-              name={name}
-              kind={programMode ? 'program' : skillMode ? 'skill' : 'workout'}
-              thumbnailAssetId={thumbnailAssetId}
-              posterAssetId={posterAssetId}
-              trailerAssetId={programMode ? trailerAssetId : null}
-            />
-            <div className="-mb-3 flex flex-col divide-y divide-line-3 border-t border-line-3">
-              <MediaField
-                variant="row"
-                kind="image"
-                aspect="16:9"
-                label={es.fields.thumbnailWide}
-                hint="La portada principal: tarjetas, encabezados y listas."
-                value={thumbnailAssetId}
-                onChange={setThumbnailAssetId}
-              />
-              <MediaField
-                variant="row"
-                kind="image"
-                aspect="9:16"
-                label={`${es.fields.thumbnailTall} (opcional)`}
-                hint="Filas de pósters y el destacado en Inicio. Sin ella se usa la horizontal."
-                value={posterAssetId}
-                onChange={setPosterAssetId}
-              />
-              {programMode && (
-                <MediaField
-                  variant="row"
-                  kind="video"
-                  label={`${es.fields.trailer} (opcional)`}
-                  hint="Arriba en la pantalla del programa: la portada hace de imagen y «play» lo abre a pantalla completa."
-                  value={trailerAssetId}
-                  onChange={setTrailerAssetId}
-                />
-              )}
+            {cardTitle('Multimedia', 'Clic para cambiar, arrastra un archivo encima para subirlo. Al pasar el mouse: vista previa o quitar.')}
+            {/* Shopify's product media: the main cover big, the others smaller beside it. */}
+            <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-3">
+              <div className="aspect-video">
+                <MediaField variant="tile" kind="image" aspect="16:9" label={es.fields.thumbnailWide} value={thumbnailAssetId} onChange={setThumbnailAssetId} />
+              </div>
+              <div className="flex min-h-0 flex-col gap-3">
+                <div className="min-h-0 flex-1">
+                  <MediaField variant="tile" kind="image" aspect="9:16" label={es.fields.thumbnailTall} value={posterAssetId} onChange={setPosterAssetId} />
+                </div>
+                {programMode && (
+                  <div className="min-h-0 flex-1">
+                    <MediaField variant="tile" kind="video" label={es.fields.trailer} value={trailerAssetId} onChange={setTrailerAssetId} />
+                  </div>
+                )}
+              </div>
             </div>
+            <ul className="flex flex-col gap-1 text-[11.5px] leading-4 text-ink-3">
+              <li>
+                <span className="font-semibold text-ink-2">{es.fields.thumbnailWide}:</span> la portada principal (tarjetas, encabezados y listas).
+              </li>
+              <li>
+                <span className="font-semibold text-ink-2">{es.fields.thumbnailTall}</span> (opcional): filas de pósters y el destacado en Inicio; sin ella se usa la horizontal.
+              </li>
+              {programMode && (
+                <li>
+                  <span className="font-semibold text-ink-2">{es.fields.trailer}</span> (opcional): arriba en la pantalla del programa; «play» lo abre a pantalla completa.
+                </li>
+              )}
+            </ul>
           </section>
 
           {!skillMode && (
