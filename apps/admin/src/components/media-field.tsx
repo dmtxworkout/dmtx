@@ -30,6 +30,7 @@ export function MediaField({
   value,
   onChange,
   onDuration,
+  variant = 'card',
   aspect,
   crop = null,
   onCropChange,
@@ -42,6 +43,8 @@ export function MediaField({
   onChange: (assetId: string | null) => void;
   /** Video only: the duration in seconds once Stream has read it (null when the video is removed). */
   onDuration?: (seconds: number | null) => void;
+  /** `card`: the 16:9 box (forms). `bar`: one slim row (thumbnail, name, length, CC) that sits above the rutina editor. */
+  variant?: 'card' | 'bar';
   /** Image only: the cover's shape. The box takes it, and an image of another shape is offered a crop. */
   aspect?: CoverAspect;
   /** A cover's framing (the part shown) and its setter: with them the field frames instead of offering a cropped copy. */
@@ -231,6 +234,198 @@ export function MediaField({
     </span>
   );
 
+
+  const what = kind === 'image' ? 'imagen' : 'video';
+  const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+  const actions = value && !inFlight && (
+    <div className="flex flex-none gap-1">
+      <IconButton
+        label={`Reemplazar ${kind === 'image' ? 'la imagen' : 'el video'}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          openPicker();
+        }}
+        className="border-line-2 bg-surface text-ink shadow-sm hover:bg-surface"
+      >
+        {replaceIcon}
+      </IconButton>
+      <IconButton
+        label="Quitar"
+        onClick={(e) => {
+          e.stopPropagation();
+          remove();
+        }}
+        className="border-line-2 bg-surface text-ink shadow-sm hover:bg-surface hover:text-accent-dark"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+          <path d="M3 6h18" />
+          <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+          <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+        </svg>
+      </IconButton>
+    </div>
+  );
+
+  // What the file is right now, in words (the bar says it).
+  const title = inFlight
+    ? entry?.cancelling
+      ? 'Cancelando…'
+      : entry?.status === 'uploading'
+        ? `${es.app.uploading} ${uploadPct(entry)}%`
+        : kind === 'video'
+          ? 'Subido · Cloudflare está procesando el video…'
+          : 'Procesando…'
+    : missing
+      ? `El ${what} ya no está en la biblioteca`
+      : stalled === 'processing'
+        ? 'Cloudflare está procesando el video…'
+        : stalled === 'failed'
+          ? 'Cloudflare no pudo procesar el video'
+          : stalled
+            ? 'La subida se interrumpió'
+            : ready
+              ? ready.name
+              : value
+                ? ''
+                : `Agregar ${what}`;
+  const sub = inFlight
+    ? 'Puedes guardar y seguir trabajando mientras tanto.'
+    : missing || stalled === 'failed' || stalled === 'uploading'
+      ? `Haz clic para elegir ${kind === 'image' ? 'otra' : 'otro'} o quítalo.`
+      : stalled === 'processing'
+        ? 'Estará listo en unos minutos.'
+        : ready
+          ? [label, ready.durationSeconds ? mmss(ready.durationSeconds) : null, ready.sizeBytes ? formatBytes(ready.sizeBytes) : null].filter(Boolean).join(' · ')
+          : value
+            ? ''
+            : `${label} · o arrastra un archivo aquí`;
+
+  if (variant === 'bar' && !value && !inFlight) {
+    // Nothing yet: one quiet line, plainly optional (the written rutina is what most sections are); it still takes a drop.
+    return (
+      <div>
+        <button
+          type="button"
+          onClick={openPicker}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={onDrop}
+          title="Una clase completa que el usuario puede seguir en lugar de la versión guiada"
+          className={cn(
+            'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors',
+            dragging ? 'bg-accent-tint/40 text-accent-dark ring-1 ring-accent' : 'text-ink-3 hover:bg-surface-3 hover:text-ink',
+          )}
+        >
+          <span className="text-[15px] leading-none">+</span>
+          {dragging ? 'Suelta el video aquí' : `Agregar ${label.toLowerCase()}`}
+          <span className="text-muted">(opcional)</span>
+        </button>
+        {error && <p className="mt-1 px-2 text-xs text-accent-dark">{error}</p>}
+        {dialogs}
+      </div>
+    );
+  }
+
+  if (variant === 'bar') {
+    return (
+      <div>
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={ready ? `Ver el ${what}` : value ? `Cambiar el ${what}` : `Agregar ${what}`}
+          onClick={openField}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openField())}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={onDrop}
+          className={cn(
+            'group/field flex h-14 items-center gap-3 rounded-lg border px-2 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30',
+            !inFlight && 'cursor-pointer',
+            dragging
+              ? 'border-accent bg-accent-tint/40'
+              : missing || stalled === 'failed'
+                ? 'border-dashed border-accent/50 bg-accent-tint/30'
+                : value
+                  ? 'border-line-2 bg-surface hover:bg-surface-2'
+                  : 'border-dashed border-line-2 bg-surface hover:bg-surface-2',
+          )}
+        >
+          <div className="relative flex h-10 w-[72px] flex-none items-center justify-center overflow-hidden rounded-md bg-surface-2">
+            {loading ? (
+              <span aria-hidden className="absolute inset-0 animate-pulse bg-line-2/60" />
+            ) : poster ? (
+              <>
+                <FadeImg src={poster} />
+                {kind === 'video' && (
+                  <span className="relative flex h-5 w-5 items-center justify-center rounded-full bg-white/90">
+                    <svg viewBox="0 0 24 24" className="ml-px h-2.5 w-2.5 text-ink" fill="currentColor" aria-hidden="true">
+                      <path d="M8 5.5v13l11-6.5z" />
+                    </svg>
+                  </span>
+                )}
+              </>
+            ) : inFlight ? (
+              <span className="h-1 w-12 overflow-hidden rounded-full bg-line-2">
+                <span
+                  className={cn('block h-full rounded-full bg-accent', entry?.status !== 'uploading' && 'animate-pulse')}
+                  style={{ width: `${entry && entry.status === 'uploading' ? uploadPct(entry) : 100}%` }}
+                />
+              </span>
+            ) : (
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-muted" aria-hidden="true">
+                {value ? (
+                  <>
+                    <rect x="3" y="5" width="18" height="14" rx="3" />
+                    <path d="m10 9 5 3-5 3z" />
+                  </>
+                ) : (
+                  <>
+                    <path d="M12 5v14" />
+                    <path d="M5 12h14" />
+                  </>
+                )}
+              </svg>
+            )}
+          </div>
+          {loading ? (
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5" aria-label={es.app.loading}>
+              <span className="h-3 w-40 max-w-full animate-pulse rounded bg-line-2/60" />
+              <span className="h-2.5 w-28 max-w-full animate-pulse rounded bg-line-2/40" />
+            </div>
+          ) : (
+          <div className="min-w-0 flex-1">
+            <p className={cn('truncate text-[13px] font-semibold', missing || stalled === 'failed' ? 'text-accent-dark' : 'text-ink')} title={ready?.name}>
+              {title}
+            </p>
+            <p className="truncate text-[11.5px] text-muted">{sub}</p>
+          </div>
+          )}
+          {ready && ccBadge}
+          {inFlight && entry && !entry.cancelling && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                cancelUpload(entry.assetId);
+              }}
+              className="flex-none px-2 text-xs font-medium text-ink-3 hover:text-accent-dark"
+            >
+              {es.app.cancel}
+            </button>
+          )}
+          {actions}
+        </div>
+        {error && <p className="mt-1.5 text-xs text-accent-dark">{error}</p>}
+        {dialogs}
+      </div>
+    );
+  }
 
   return (
     <div>

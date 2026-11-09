@@ -786,56 +786,16 @@ export function RutinaForm({
 
   // Where a class video can go: every rutina section (not a reusable block, a skill level or the goal tab).
   const classVideoSlot = !blockMode && !skillMode && activeSection !== 'goal';
-  // Each section is configured as written or as video (it may have both): a toggle in the tab bar
-  // switches the editor's space between the text and the section's video.
-  const [sectionModes, setSectionModes] = useState<Partial<Record<BlockSection, 'text' | 'video'>>>({});
-  const sectionVideo = classVideoSlot ? videos[activeSection as VideoSection] : null;
-  const hasText = !!activeSections[activeSection]?.trim();
-  const editMode: 'text' | 'video' = !classVideoSlot ? 'text' : (sectionModes[activeSection] ?? (sectionVideo && !hasText ? 'video' : 'text'));
-  const sectionToggle = classVideoSlot ? (
-    <div data-tour="class-video" className="flex w-full rounded-lg border border-line-2 bg-surface-2 p-0.5" role="tablist" aria-label="Configurar la sección">
-      {(
-        [
-          ['text', 'Escrita'],
-          ['video', 'Video'],
-        ] as const
-      ).map(([mode, label]) => (
-        <button
-          key={mode}
-          type="button"
-          role="tab"
-          aria-selected={editMode === mode}
-          onClick={() => setSectionModes((m) => ({ ...m, [activeSection]: mode }))}
-          className={cn(
-            'flex-1 rounded-md py-1.5 text-[13px] font-semibold',
-            editMode === mode ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-ink-3 hover:text-ink',
-          )}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  ) : null;
-  const videoPanel = classVideoSlot ? (
-    <div className="h-full overflow-y-auto bg-surface-3 p-6">
-      <div className="flex w-full flex-col gap-3">
-        <div>
-          <p className="text-[14px] font-bold text-ink">{SECTION_VIDEO_LABEL[activeSection as VideoSection]}</p>
-          <p className="text-[12.5px] text-ink-3">
-            Opcional. Una clase completa que el usuario puede seguir{hasText ? ' en lugar de la versión escrita' : ''}. Haz clic en el video para verlo y configurar sus subtítulos.
-          </p>
-        </div>
-        <MediaField
-          key={`${programMode ? `day-${activeDay}` : 'rutina'}-${activeSection}`}
-          hideLabel
-          kind="video"
-          label={SECTION_VIDEO_LABEL[activeSection as VideoSection]}
-          value={videos[activeSection as VideoSection]}
-          onChange={(id) => setVideo(activeSection as VideoSection, id)}
-          onDuration={(secs) => setVideoDuration(activeSection as VideoSection, secs)}
-        />
-      </div>
-    </div>
+  const classVideo = classVideoSlot ? (
+    <MediaField
+      key={`${programMode ? `day-${activeDay}` : 'rutina'}-${activeSection}`}
+      variant="bar"
+      kind="video"
+      label={SECTION_VIDEO_LABEL[activeSection as VideoSection]}
+      value={videos[activeSection as VideoSection]}
+      onChange={(id) => setVideo(activeSection as VideoSection, id)}
+      onDuration={(secs) => setVideoDuration(activeSection as VideoSection, secs)}
+    />
   ) : null;
   // Each exercise's demo media, for the preview's thumbnails (guided mode shows them).
   const exerciseMedia = useMemo<ExerciseMedia>(
@@ -932,7 +892,7 @@ export function RutinaForm({
           <>
             Además de escribirla, una sección puede tener una clase completa en video. No hace falta: los ejercicios ya
             tienen sus videos. Si la sección tiene las dos, el usuario elige al empezar entre <strong className="font-semibold">ver la clase</strong> o
-            hacerla <strong className="font-semibold">guiada</strong>. Pruébalo: cambia a «Video» y elige uno de la biblioteca o súbelo.
+            hacerla <strong className="font-semibold">guiada</strong>. Pruébalo: haz clic para elegir un video de la biblioteca o súbelo.
           </>
         ),
         done: () => !!tourState.current.mainVideo,
@@ -1873,12 +1833,16 @@ export function RutinaForm({
                 </div>
               )}
             </div>
-            {/* Written or video: what the editor's space shows for this section. */}
-            {editorReady && sectionToggle && (
-              <div className="flex flex-none border-b border-line bg-surface px-3 py-2">{sectionToggle}</div>
+            {/* The section's video sits above its written rutina: the slim bar once there is one, a quiet «+ Agregar…» line until then. */}
+            {editorReady && classVideoSlot && (
+              <div
+                data-tour="class-video"
+                className={cn('flex-none border-b border-line', videos[activeSection] ? 'bg-surface-2 px-3 py-2' : 'bg-surface px-2 py-1.5')}
+              >
+                {classVideo}
+              </div>
             )}
             <div ref={editorHost} data-tour="editor" className="min-h-0 flex-1">
-              {editorReady && editMode === 'video' && videoPanel}
               {!editorReady ? (
                 <Loader onSurface />
               ) : (
@@ -1903,7 +1867,7 @@ export function RutinaForm({
                   apiRef={editorApi}
                   onCreateExercise={(n) => setNewExercise({ name: titleCase(n) })}
                   onEditExercise={setEditExerciseId}
-                  className={cn('h-full', editMode === 'video' && 'hidden')}
+                  className="h-full"
                 />
               )}
             </div>
@@ -2131,12 +2095,16 @@ export function RutinaForm({
                 </div>
               )}
             </div>
-            {/* Written or video: what the editor's space shows for this section. */}
-            {editorReady && sectionToggle && (
-              <div className="flex flex-none border-b border-line bg-surface px-3 py-2">{sectionToggle}</div>
+            {/* The section's video sits above its written rutina: the slim bar once there is one, a quiet «+ Agregar…» line until then. */}
+            {editorReady && classVideoSlot && (
+              <div
+                data-tour="class-video"
+                className={cn('flex-none border-b border-line', videos[activeSection] ? 'bg-surface-2 px-3 py-2' : 'bg-surface px-2 py-1.5')}
+              >
+                {classVideo}
+              </div>
             )}
             <div ref={editorHost} data-tour="editor" className="min-h-0 flex-1">
-              {editorReady && editMode === 'video' && videoPanel}
               {!editorReady ? (
                 <Loader onSurface />
               ) : skillMode && activeSection === 'goal' ? (
@@ -2169,7 +2137,7 @@ export function RutinaForm({
                   apiRef={editorApi}
                   onCreateExercise={(n) => setNewExercise({ name: titleCase(n) })}
                   onEditExercise={setEditExerciseId}
-                  className={cn('h-full', editMode === 'video' && 'hidden')}
+                  className="h-full"
                 />
               )}
             </div>
