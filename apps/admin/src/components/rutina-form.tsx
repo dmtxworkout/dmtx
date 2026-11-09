@@ -1345,9 +1345,8 @@ export function RutinaForm({
     aspect?: '16:9' | '9:16';
     value: string | null;
     onChange: (id: string | null) => void;
-    title: string;
-    body: string;
-    spec: string;
+    /** One short line: what it is for and what to upload. */
+    note: string;
   }[] = [
     {
       key: 'wide',
@@ -1357,9 +1356,7 @@ export function RutinaForm({
       aspect: '16:9',
       value: thumbnailAssetId,
       onChange: setThumbnailAssetId,
-      title: 'La portada principal',
-      body: 'Se ve en las tarjetas de las filas, en las listas y arriba en su pantalla. Si no hay portada vertical, también en el destacado de Inicio.',
-      spec: 'Horizontal, 16:9 (por ejemplo 1920 × 1080). Si la imagen tiene otra forma, se ofrece recortarla.',
+      note: 'La principal: tarjetas, listas y encabezados. 1920 × 1080.',
     },
     {
       key: 'tall',
@@ -1369,11 +1366,7 @@ export function RutinaForm({
       aspect: '9:16',
       value: posterAssetId,
       onChange: setPosterAssetId,
-      title: 'Para pósters y el destacado',
-      body: programMode
-        ? 'Se ve en las filas de pósters, en el destacado de Inicio y, recortada en cuadrado, arriba en la pantalla del programa. Sin ella se usa la horizontal.'
-        : 'Se ve en las filas de pósters y en el destacado de Inicio. Sin ella se usa la horizontal.',
-      spec: 'Vertical, 9:16 (por ejemplo 1080 × 1920). Deja lo importante en el centro.',
+      note: 'Para pósters y el destacado; si falta, se usa la horizontal. 1080 × 1920.',
     },
     ...(programMode
       ? [
@@ -1384,9 +1377,7 @@ export function RutinaForm({
             kind: 'video' as const,
             value: trailerAssetId,
             onChange: setTrailerAssetId,
-            title: 'Un adelanto del programa',
-            body: 'Arriba en la pantalla del programa aparece un «play» sobre la portada; al tocarlo se abre a pantalla completa.',
-            spec: 'Vertical u horizontal: el reproductor se adapta. Unos 30 a 60 segundos bastan.',
+            note: 'Se abre con «play» arriba en el programa. De 30 a 60 s.',
           },
         ]
       : []),
@@ -1405,21 +1396,18 @@ export function RutinaForm({
 
           {/* Covers and trailer: an accordion of the files on the left (the open one says what it is for), the open file big on the right. */}
           <section className={cn(card, 'md:flex-row md:items-start md:gap-6')}>
-            <div className="flex flex-col gap-2 md:w-[280px] md:flex-none">
+            <div className="flex flex-col divide-y divide-line-3 md:w-[260px] md:flex-none">
               {mediaTabs.map((t) => (
                 <MediaTabButton
                   key={t.key}
                   label={t.label}
                   optional={t.optional}
                   kind={t.kind}
-                  tall={t.key === 'tall'}
                   value={t.value}
                   active={mediaTab === t.key}
                   onClick={() => setMediaTab(t.key)}
                 >
-                  <p className="text-[12.5px] font-semibold text-ink">{t.title}</p>
-                  <p className="text-[12px] leading-5 text-ink-3">{t.body}</p>
-                  <p className="text-[11.5px] leading-4 text-muted">{t.spec}</p>
+                  {t.note}
                 </MediaTabButton>
               ))}
             </div>
@@ -2375,12 +2363,11 @@ export function RutinaForm({
   );
 }
 
-/** One file of the covers' accordion: a tiny thumbnail in its shape, its name, whether it is there; open, what it is for. */
+/** One file of the covers' accordion, plainly: its name and whether it is there; open, one line on what it is for. */
 function MediaTabButton({
   label,
   optional,
   kind,
-  tall,
   value,
   active,
   onClick,
@@ -2389,43 +2376,22 @@ function MediaTabButton({
   label: string;
   optional: boolean;
   kind: 'image' | 'video';
-  tall: boolean;
   value: string | null;
   active: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
-  const view = useQuery({ queryKey: ['media-view', value], queryFn: () => api.media.view(value!), enabled: !!value, staleTime: 5 * 60 * 1000 });
-  const a = view.data;
-  const src = a?.status === 'ready' ? (kind === 'video' ? a.thumbnailUrl : a.viewUrl) : null;
   return (
-    <div className={cn('rounded-xl border bg-surface transition-colors', active ? 'border-accent ring-2 ring-accent/15' : 'border-line-2 hover:border-line-3')}>
-      <button type="button" onClick={onClick} aria-expanded={active} className="flex w-full items-center gap-3 py-2 pl-2 pr-3 text-left">
-        <span className="flex h-11 w-[52px] flex-none items-center justify-center">
-          <span
-            className={cn(
-              'relative flex items-center justify-center overflow-hidden rounded-md',
-              tall ? 'h-11 w-[25px]' : 'h-[30px] w-[52px]',
-              src ? 'bg-black' : 'border border-dashed border-line-2 bg-surface-3',
-            )}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {src && <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" />}
-            {kind === 'video' && src && <span className="relative h-0 w-0 border-y-[4px] border-l-[7px] border-y-transparent border-l-white" aria-hidden />}
-            {!src && <span className="text-[13px] leading-none text-faint">+</span>}
-          </span>
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-[13px] font-semibold text-ink">{label}</span>
-          <span className={cn('text-[11.5px]', value ? 'text-green-700' : 'text-muted')}>
-            {value ? (kind === 'video' ? 'Listo' : 'Lista') : optional ? 'Opcional · sin archivo' : 'Falta'}
-          </span>
-        </span>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={cn('h-4 w-4 flex-none text-ink-3 transition-transform', active && 'rotate-180')} aria-hidden="true">
+    <div className="py-0.5">
+      <button type="button" onClick={onClick} aria-expanded={active} className="group flex w-full items-center gap-2.5 py-2.5 text-left">
+        <span className={cn('h-1.5 w-1.5 flex-none rounded-full', value ? 'bg-green-600' : 'bg-line-2')} aria-hidden />
+        <span className={cn('flex-1 text-[13px]', active ? 'font-semibold text-ink' : 'font-medium text-ink-2 group-hover:text-ink')}>{label}</span>
+        <span className="text-[11.5px] text-muted">{value ? (kind === 'video' ? 'Listo' : 'Lista') : optional ? 'Opcional' : 'Falta'}</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={cn('h-3.5 w-3.5 flex-none text-ink-3 transition-transform', active && 'rotate-180')} aria-hidden="true">
           <path d="m6 9 6 6 6-6" />
         </svg>
       </button>
-      {active && <div className="flex flex-col gap-1.5 border-t border-line-3 px-3 pb-3 pt-2.5">{children}</div>}
+      {active && <p className="pb-3 pl-4 pr-6 text-[12px] leading-5 text-ink-3">{children}</p>}
     </div>
   );
 }
