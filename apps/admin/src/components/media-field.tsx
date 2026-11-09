@@ -30,6 +30,7 @@ export function MediaField({
   onDuration,
   variant = 'card',
   aspect,
+  tile = false,
 }: {
   kind: 'image' | 'video';
   label: string;
@@ -41,6 +42,8 @@ export function MediaField({
   variant?: 'card' | 'bar';
   /** Image only: the cover's shape. The box takes it, and an image of another shape is offered a crop. */
   aspect?: CoverAspect;
+  /** A box of fixed height whatever the shape, the picture fitted inside it: fields side by side line up. */
+  tile?: boolean;
 }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   // The field's asset while its bytes are still travelling (from the global queue).
@@ -371,7 +374,7 @@ export function MediaField({
         onDrop={onDrop}
         className={cn(
           'group/field relative flex w-full items-center justify-center overflow-hidden rounded-lg border text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30',
-          aspect === '9:16' ? 'aspect-[9/16]' : 'aspect-video',
+          tile ? 'h-52' : aspect === '9:16' ? 'aspect-[9/16]' : 'aspect-video',
           !inFlight && 'cursor-pointer',
           dragging
             ? 'border-accent bg-accent-tint/40'
@@ -380,7 +383,7 @@ export function MediaField({
               : 'border-dashed border-line-2 bg-surface-3 hover:bg-surface-2',
         )}
       >
-        {poster && <FadeImg src={poster} className={kind === 'video' ? 'opacity-90' : undefined} />}
+        {poster && <FadeImg src={poster} className={cn(kind === 'video' && 'opacity-90', tile && 'object-contain')} />}
         {misfit && (
           <button
             type="button"

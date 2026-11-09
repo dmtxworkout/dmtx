@@ -1349,26 +1349,36 @@ export function RutinaForm({
           </section>
 
           <section className={card}>
-            {cardTitle(es.fields.thumbnail, 'La horizontal es la principal: tarjetas, encabezados y listas. La vertical es opcional.')}
-            <div className="flex flex-wrap items-start gap-5">
-              <div className="w-full max-w-[400px]">
-                <MediaField kind="image" aspect="16:9" label={es.fields.thumbnailWide} value={thumbnailAssetId} onChange={setThumbnailAssetId} />
-              </div>
-              <div className="flex w-[150px] flex-col gap-2">
-                <MediaField kind="image" aspect="9:16" label={es.fields.thumbnailTall} value={posterAssetId} onChange={setPosterAssetId} />
-              </div>
-              <p className="min-w-[180px] flex-1 self-end text-[11.5px] leading-4 text-ink-3">{es.fields.thumbnailTallHint}</p>
+            {cardTitle('Multimedia', 'Las portadas y el tráiler: cada uno se ve con su forma.')}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              {[
+                {
+                  key: 'wide',
+                  field: <MediaField tile kind="image" aspect="16:9" label={es.fields.thumbnailWide} value={thumbnailAssetId} onChange={setThumbnailAssetId} />,
+                  hint: 'Portada principal: tarjetas, encabezados y listas.',
+                },
+                {
+                  key: 'tall',
+                  field: <MediaField tile kind="image" aspect="9:16" label={es.fields.thumbnailTall} value={posterAssetId} onChange={setPosterAssetId} />,
+                  hint: 'Opcional: filas de pósters y el destacado en Inicio. Sin ella se usa la horizontal.',
+                },
+                ...(programMode
+                  ? [
+                      {
+                        key: 'trailer',
+                        field: <MediaField tile kind="video" label={es.fields.trailer} value={trailerAssetId} onChange={setTrailerAssetId} />,
+                        hint: 'Opcional: arriba en la pantalla del programa; la portada hace de imagen y «play» lo abre.',
+                      },
+                    ]
+                  : []),
+              ].map((m) => (
+                <div key={m.key} className="flex min-w-0 flex-col gap-1.5">
+                  {m.field}
+                  <p className="text-[11.5px] leading-4 text-ink-3">{m.hint}</p>
+                </div>
+              ))}
             </div>
           </section>
-
-          {programMode && (
-            <section className={card}>
-              {cardTitle(es.fields.trailer, es.fields.trailerHint)}
-              <div className="max-w-[400px]">
-                <MediaField kind="video" label={es.fields.trailer} value={trailerAssetId} onChange={setTrailerAssetId} />
-              </div>
-            </section>
-          )}
 
           {!skillMode && (
             <section className={card}>
@@ -1393,7 +1403,7 @@ export function RutinaForm({
           )}
         </div>
 
-        <div className="flex flex-col gap-5 lg:sticky lg:top-0">
+        <div className="flex flex-col gap-5">
           <section className={card}>
             {cardTitle(es.fields.status)}
             <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
