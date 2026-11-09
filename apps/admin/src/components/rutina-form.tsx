@@ -374,7 +374,7 @@ function WeekStrip({
             }}
             title={`${dayLabel(i)} · ${d.isRestDay ? es.programs.restDay.toLowerCase() : !has ? 'vacío' : uploadingVideo(d) ? 'video subiendo…' : dayKindLabel(d)}`}
             className={cn(
-              'flex h-9 w-12 shrink-0 flex-col items-center justify-center overflow-hidden rounded-md border font-mono text-[11px] leading-none',
+              'flex h-10 w-12 shrink-0 flex-col items-center justify-center gap-0.5 overflow-hidden rounded-md border font-mono leading-none',
               // The cell names its day (counted from the program's first); dashed = empty, hatched = rest, filled = has content.
               d.isRestDay ? 'border-line-2 text-muted' : has ? 'border-line-3 bg-surface-3 text-ink' : 'border-dashed border-line-2 bg-surface text-faint-2',
               // Selected: the same accent border and ring on any kind of day, which keeps its own fill.
@@ -384,7 +384,8 @@ function WeekStrip({
             )}
             style={d.isRestDay ? { background: HATCH } : undefined}
           >
-            <span>{dayLabel(i)}</span>
+            <span className="text-[9px] uppercase tracking-wider opacity-70">{es.programs.day}</span>
+            <span className="text-[13px] font-semibold">{i + 1}</span>
           </button>
         );
       })}
@@ -1335,17 +1336,6 @@ export function RutinaForm({
       : VIDEO_SECTIONS.flatMap((sec) => (videosState[sec] ? [{ id: videosState[sec]!, label: SECTION_VIDEO_LABEL[sec] }] : []));
   const settingsPage = (
     <div className="min-h-0 flex-1 overflow-y-auto bg-surface-3">
-      <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-surface px-6 py-2.5">
-        <button
-          type="button"
-          onClick={() => setSettingsOpen(false)}
-          className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] font-semibold text-ink-2 hover:bg-surface-2 hover:text-ink"
-        >
-          <span aria-hidden>←</span> Volver al editor
-        </button>
-        <span className="text-[13px] text-faint-2">/</span>
-        <span className="text-[13px] font-semibold text-ink">Ajustes</span>
-      </div>
       <div className="grid grid-cols-1 gap-5 p-6 lg:grid-cols-2">
         <section className={card}>
           {cardTitle('Información')}
@@ -1487,9 +1477,26 @@ export function RutinaForm({
             Guía
           </Button>
           {!blockMode && (
-            <Button type="button" variant="outline" onClick={() => setSettingsOpen(true)} aria-pressed={settingsOpen}>
-              Ajustes
-            </Button>
+            <div className="flex rounded-lg border border-line-2 bg-surface-2 p-0.5" role="tablist">
+              {(['Editor', 'Ajustes'] as const).map((v) => {
+                const on = (v === 'Ajustes') === settingsOpen;
+                return (
+                  <button
+                    key={v}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => setSettingsOpen(v === 'Ajustes')}
+                    className={cn(
+                      'rounded-md px-3 py-1.5 text-[13px] font-semibold',
+                      on ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-ink-3 hover:text-ink',
+                    )}
+                  >
+                    {v}
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
       </header>
