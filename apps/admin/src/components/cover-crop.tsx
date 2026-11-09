@@ -160,7 +160,7 @@ export function CoverFrameDialog({
               Cancelar
             </Button>
             <Button type="button" size="sm" onClick={save}>
-              Usar encuadre
+              Listo
             </Button>
           </div>
         </div>
