@@ -1365,8 +1365,8 @@ export function RutinaForm({
                   onChange={setThumbnailAssetId}
                   crop={thumbnailCrop}
                   onCropChange={setThumbnailCrop}
+                  info="La principal: tarjetas, listas y encabezados. 1920 × 1080."
                 />
-                <p className="text-[12px] leading-5 text-ink-3">La principal: tarjetas, listas y encabezados. 1920 × 1080.</p>
               </div>
               <div className="flex min-w-0 flex-col gap-1.5" style={{ flex: `${9 / 16} 1 0` }}>
                 <MediaField
@@ -1377,8 +1377,8 @@ export function RutinaForm({
                   onChange={setPosterAssetId}
                   crop={posterCrop}
                   onCropChange={setPosterCrop}
+                  info="Opcional: pósters y el destacado en Inicio; si falta, se usa la horizontal. 1080 × 1920."
                 />
-                <p className="text-[12px] leading-5 text-ink-3">Opcional: pósters y el destacado. 1080 × 1920.</p>
               </div>
             </div>
           </section>
