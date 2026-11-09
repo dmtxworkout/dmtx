@@ -793,13 +793,13 @@ export function RutinaForm({
   const hasText = !!activeSections[activeSection]?.trim();
   const editMode: 'text' | 'video' = !classVideoSlot ? 'text' : (sectionModes[activeSection] ?? (sectionVideo && !hasText ? 'video' : 'text'));
   const sectionToggle = classVideoSlot ? (
-    <div data-tour="class-video" className="flex items-center rounded-md border border-line-2 bg-surface p-0.5" role="tablist" aria-label="Configurar la sección">
+    <div data-tour="class-video" className="flex rounded-lg border border-line-2 bg-surface-2 p-0.5" role="tablist" aria-label="Configurar la sección">
       {(
         [
-          ['text', 'Escrita', hasText],
-          ['video', 'Video', !!sectionVideo],
+          ['text', 'Escrita'],
+          ['video', 'Video'],
         ] as const
-      ).map(([mode, label, filled]) => (
+      ).map(([mode, label]) => (
         <button
           key={mode}
           type="button"
@@ -807,20 +807,18 @@ export function RutinaForm({
           aria-selected={editMode === mode}
           onClick={() => setSectionModes((m) => ({ ...m, [activeSection]: mode }))}
           className={cn(
-            'flex h-6 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium',
-            editMode === mode ? 'bg-ink text-white' : 'text-ink-3 hover:text-ink',
+            'rounded-md px-3 py-1 text-[12.5px] font-semibold',
+            editMode === mode ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-ink-3 hover:text-ink',
           )}
         >
-          <KindIcon kind={mode} className={editMode === mode ? 'opacity-90' : 'opacity-70'} />
           {label}
-          <span className={cn('h-1.5 w-1.5 rounded-full', filled ? 'bg-green-500' : editMode === mode ? 'bg-white/30' : 'bg-line-2')} aria-hidden />
         </button>
       ))}
     </div>
   ) : null;
   const videoPanel = classVideoSlot ? (
-    <div className="flex h-full flex-col items-center overflow-y-auto bg-surface-3 px-6 py-8">
-      <div className="flex w-full max-w-[640px] flex-col gap-3">
+    <div className="h-full overflow-y-auto bg-surface-3 p-6">
+      <div className="flex w-full flex-col gap-3">
         <div>
           <p className="text-[14px] font-bold text-ink">{SECTION_VIDEO_LABEL[activeSection as VideoSection]}</p>
           <p className="text-[12.5px] text-ink-3">
@@ -1680,8 +1678,6 @@ export function RutinaForm({
                 );
               })}
               <span className="flex-1" />
-              {/* Written or video: what the editor's space shows for this section. */}
-              {editorReady && sectionToggle && <div className="flex items-center py-1 pl-2">{sectionToggle}</div>}
               <div className="flex items-center gap-0.5 px-2">
                 <button
                   type="button"
@@ -1877,6 +1873,10 @@ export function RutinaForm({
                 </div>
               )}
             </div>
+            {/* Written or video: what the editor's space shows for this section. */}
+            {editorReady && sectionToggle && (
+              <div className="flex flex-none justify-end border-b border-line bg-surface px-3 py-1.5">{sectionToggle}</div>
+            )}
             <div ref={editorHost} data-tour="editor" className="min-h-0 flex-1">
               {editorReady && editMode === 'video' && videoPanel}
               {!editorReady ? (
@@ -1936,8 +1936,6 @@ export function RutinaForm({
                 );
               })}
               <span className="flex-1" />
-              {/* Written or video: what the editor's space shows for this section. */}
-              {editorReady && sectionToggle && <div className="flex items-center py-1 pl-2">{sectionToggle}</div>}
               <div className="flex items-center gap-0.5 px-2">
                 <button
                   type="button"
@@ -2133,6 +2131,10 @@ export function RutinaForm({
                 </div>
               )}
             </div>
+            {/* Written or video: what the editor's space shows for this section. */}
+            {editorReady && sectionToggle && (
+              <div className="flex flex-none justify-end border-b border-line bg-surface px-3 py-1.5">{sectionToggle}</div>
+            )}
             <div ref={editorHost} data-tour="editor" className="min-h-0 flex-1">
               {editorReady && editMode === 'video' && videoPanel}
               {!editorReady ? (
