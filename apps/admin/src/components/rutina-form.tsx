@@ -1377,7 +1377,7 @@ export function RutinaForm({
             kind: 'video' as const,
             value: trailerAssetId,
             onChange: setTrailerAssetId,
-            note: 'Se abre con «play» arriba en el programa. De 30 a 60 s.',
+            note: 'Se abre con «play» arriba en la pantalla del programa.',
           },
         ]
       : []),
@@ -1396,7 +1396,7 @@ export function RutinaForm({
 
           {/* Covers and trailer: an accordion of the files on the left (the open one says what it is for), the open file big on the right. */}
           <section className={cn(card, 'md:flex-row md:items-start md:gap-6')}>
-            <div className="flex flex-col divide-y divide-line-3 md:w-[260px] md:flex-none">
+            <div className="flex flex-col gap-1 md:w-[260px] md:flex-none">
               {mediaTabs.map((t) => (
                 <MediaTabButton
                   key={t.key}
@@ -2379,7 +2379,7 @@ function MediaTabButton({
   children: ReactNode;
 }) {
   return (
-    <div className="py-0.5">
+    <div className={cn('rounded-lg px-3 transition-colors', active ? 'bg-surface-2' : 'hover:bg-surface-2/60')}>
       <button type="button" onClick={onClick} aria-expanded={active} className="group flex w-full items-center gap-2.5 py-2.5 text-left">
         <span className={cn('h-1.5 w-1.5 flex-none rounded-full', value ? 'bg-green-600' : 'bg-line-2')} aria-hidden />
         <span className={cn('flex-1 text-[13px]', active ? 'font-semibold text-ink' : 'font-medium text-ink-2 group-hover:text-ink')}>{label}</span>
@@ -2388,7 +2388,7 @@ function MediaTabButton({
           <path d="m6 9 6 6 6-6" />
         </svg>
       </button>
-      {active && <p className="pb-3 pl-4 pr-6 text-[12px] leading-5 text-ink-3">{children}</p>}
+      {active && <p className="pb-3 pl-4 pr-4 text-[12px] leading-5 text-ink-3">{children}</p>}
     </div>
   );
 }
