@@ -287,13 +287,18 @@ export function MediaField({
           onDrop={onDrop}
           title={`${label}: una clase completa que el usuario puede seguir en lugar de la versión guiada (opcional)`}
           className={cn(
-            'flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors',
-            dragging ? 'bg-accent-tint/40 text-accent-dark ring-1 ring-accent' : 'text-ink-3 hover:bg-surface-3 hover:text-ink',
+            'flex h-7 items-center gap-1.5 rounded-md border border-dashed px-2.5 text-[12px] font-medium transition-colors',
+            dragging
+              ? 'border-accent bg-accent-tint/40 text-accent-dark'
+              : 'border-line-3 bg-surface text-ink-2 hover:border-accent/60 hover:bg-accent-tint/20 hover:text-accent-dark',
           )}
         >
-          <span className="text-[14px] leading-none">+</span>
-          {dragging ? 'Suelta el video' : 'Video'}
-          <span className="text-muted">(opcional)</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+            <rect x="3" y="6" width="13" height="12" rx="2.5" />
+            <path d="m16 10 5-3v10l-5-3" />
+          </svg>
+          {dragging ? 'Suelta el video aquí' : 'Agregar video'}
+          <span className="font-normal text-muted">opcional</span>
         </button>
         {error && <span className="text-xs text-accent-dark">{error}</span>}
         {dialogs}
