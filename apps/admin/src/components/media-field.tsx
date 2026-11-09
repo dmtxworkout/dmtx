@@ -35,7 +35,7 @@ export function MediaField({
   crop = null,
   onCropChange,
   hideLabel = false,
-  info,
+  help,
 }: {
   kind: 'image' | 'video';
   label: string;
@@ -55,7 +55,7 @@ export function MediaField({
   /** The label is said around the field already (it still names the field for screen readers). */
   hideLabel?: boolean;
   /** What the field is for: an info icon beside the label shows it on hover. */
-  info?: string;
+  help?: string;
 }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   // The field's asset while its bytes are still travelling (from the global queue).
@@ -405,9 +405,9 @@ export function MediaField({
       {!hideLabel && (
         <div className="mb-1.5 flex items-center gap-1.5 text-[13px] font-semibold text-ink-2">
           {label}
-          {info && (
+          {help && (
             <span className="group/info relative inline-flex">
-              <span tabIndex={0} aria-label={info} className="flex h-4 w-4 cursor-help items-center justify-center rounded-full text-faint hover:text-ink-2 focus:text-ink-2 focus:outline-none">
+              <span tabIndex={0} aria-label={help} className="flex h-4 w-4 cursor-help items-center justify-center rounded-full text-faint hover:text-ink-2 focus:text-ink-2 focus:outline-none">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
                   <circle cx="12" cy="12" r="9" />
                   <path d="M12 16v-4M12 8h.01" />
@@ -417,7 +417,7 @@ export function MediaField({
                 role="tooltip"
                 className="pointer-events-none invisible absolute left-1/2 top-full z-30 mt-1.5 w-56 -translate-x-1/2 rounded-lg border border-line-2 bg-surface px-3 py-2 text-[12px] font-normal leading-5 text-ink-2 opacity-0 shadow-lg transition-opacity group-hover/info:visible group-hover/info:opacity-100 group-focus-within/info:visible group-focus-within/info:opacity-100"
               >
-                {info}
+                {help}
               </span>
             </span>
           )}

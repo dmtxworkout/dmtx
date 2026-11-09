@@ -1365,7 +1365,7 @@ export function RutinaForm({
                   onChange={setThumbnailAssetId}
                   crop={thumbnailCrop}
                   onCropChange={setThumbnailCrop}
-                  info="La principal: tarjetas, listas y encabezados. 1920 × 1080."
+                  help="La principal: tarjetas, listas y encabezados. 1920 × 1080."
                 />
               </div>
               <div className="flex min-w-0 flex-col gap-1.5" style={{ flex: `${9 / 16} 1 0` }}>
@@ -1377,7 +1377,7 @@ export function RutinaForm({
                   onChange={setPosterAssetId}
                   crop={posterCrop}
                   onCropChange={setPosterCrop}
-                  info="Opcional: pósters y el destacado en Inicio; si falta, se usa la horizontal. 1080 × 1920."
+                  help="Opcional: pósters y el destacado en Inicio; si falta, se usa la horizontal. 1080 × 1920."
                 />
               </div>
             </div>
