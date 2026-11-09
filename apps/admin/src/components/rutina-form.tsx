@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CONTENT_STATUS, DIFFICULTY } from '@dmtx/schemas';
-import type { BlockSection, CoverCrop, CreateWorkoutInput, Program, ProgramDayInput, ReusableBlock, Skill, SkillLevelInput, Workout, WorkoutFormat } from '@dmtx/schemas';
+import type { BlockSection, CoverCrop, CreateWorkoutInput, Program, ProgramDayInput, ReusableBlock, Skill, SkillLevelInput, Workout } from '@dmtx/schemas';
 import {
   Catalog,
   goalLine,
@@ -44,15 +44,6 @@ import { SkillGoals, goalProblem, rutinaExercises } from '@/components/skill-goa
 import { WorkoutMuscles } from '@/components/workout-muscles';
 import { Loader } from '@/components/ui/gorilla-loader';
 
-const FORMAT_LABEL: Record<WorkoutFormat, string> = {
-  amrap: 'AMRAP',
-  emom: 'EMOM',
-  tabata: 'Tabata',
-  strength: 'Fuerza',
-  chipper: 'Chipper',
-  for_time: 'Por tiempo',
-  circuit: 'Circuito',
-};
 
 
 const SECTION_TAB: Record<BlockSection, string> = { main: 'Rutina', warmup: 'Calentamiento', cooldown: 'Estiramiento', goal: 'Objetivo' };
@@ -753,7 +744,6 @@ export function RutinaForm({
   // diagnostics follow the active tab alone (its line numbers).
   const parsed = useMemo(() => parseRutina(doc, { catalog }), [doc, catalog]);
   const parsedTab = useMemo(() => parseRutina(value, { catalog }), [value, catalog]);
-  const format = parsed.main?.format ?? 'for_time';
 
   // Where a class video can go: every rutina section (not a reusable block, a skill level or the goal tab).
   const classVideoSlot = !blockMode && !skillMode && activeSection !== 'goal';
@@ -886,9 +876,6 @@ export function RutinaForm({
   const previewModel = useMemo(() => previewFrom(parsed, { videos, durations }, blockMode), [parsed, videos, durations, blockMode]);
 
 
-  const mainFormats = parsed.blocks
-    .filter((b) => b.section === 'main' && b.kind === 'part' && b.format)
-    .map((b) => FORMAT_LABEL[b.format!.format]);
   // Estimated on the fly, as the API stores it on save: per section, the
   // video's length when it has one (how long the class runs), else the text's estimate.
   const textBlocks = useMemo(() => (parsed.blocks.length ? toWorkoutInput(parsed).blocks : []), [parsed]);
@@ -899,20 +886,6 @@ export function RutinaForm({
   }, 0);
   const estimatedSeconds = textSeconds + videoSeconds || null;
   const durationLabel = estimatedSeconds ? `${Math.ceil(estimatedSeconds / 60)} min` : null;
-  const weekCount = Math.ceil(days.length / 7);
-  const metaLine = [
-    skillMode
-      ? `${tabs.length + 1} nivel${tabs.length ? 'es' : ''}`
-      : programMode
-        ? `${weekCount} semana${weekCount === 1 ? '' : 's'}`
-        : [videos.main ? 'Video' : null, activeSections.main.trim() ? (mainFormats.length ? mainFormats.join(' + ') : FORMAT_LABEL[format]) : null]
-            .filter(Boolean)
-            .join(' o ') || FORMAT_LABEL[format],
-    skillMode || programMode ? null : durationLabel,
-    es.difficulty[difficulty],
-  ]
-    .filter(Boolean)
-    .join(' · ');
 
   // ---- Saved blocks + other rutinas as suggestions ---------------------------
   const blocksQ = useQuery({
@@ -1202,6 +1175,8 @@ export function RutinaForm({
   const doSave = () => {
     if (!name.trim()) {
       setNameError(true);
+      // The name is edited in Ajustes (a reusable block keeps it in the header).
+      if (!blockMode) setView('settings');
       return;
     }
     setNameError(false);
@@ -1343,8 +1318,25 @@ export function RutinaForm({
       <div className="grid grid-cols-1 items-start gap-5 p-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-w-0 flex-col gap-5">
           <section className={card}>
-            {cardTitle(es.fields.description, 'Lo que el usuario lee antes de empezar.')}
+            <div>
+              {fieldLabel(es.fields.name)}
+              <Input
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (nameError) setNameError(false);
+                }}
+                placeholder={newLabel}
+                aria-invalid={nameError}
+                className={cn(nameError && 'border-accent')}
+              />
+              {nameError && <p className="mt-1 text-xs font-medium text-accent-dark">{es.app.nameRequired}</p>}
+            </div>
+            <div>
+              {fieldLabel(es.fields.description)}
+              <p className="-mt-1 mb-2 text-[12px] text-ink-3">Lo que el usuario lee antes de empezar.</p>
             <RichTextField value={description} onChange={setDescription} placeholder="Qué es, para quién y qué necesita…" />
+            </div>
           </section>
 
           {programMode && (
@@ -1454,38 +1446,35 @@ export function RutinaForm({
             <span>/</span>
             <span className="text-ink-2">{isNew ? (blockMode ? 'Nuevo' : 'Nueva') : 'Editar'}</span>
           </div>
-          <input
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              if (nameError) setNameError(false);
-            }}
-            placeholder={newLabel}
-            className={cn(
-              'w-full max-w-2xl bg-transparent text-[26px] font-bold tracking-[-0.02em] focus:outline-none',
-              nameError ? 'placeholder:text-accent-dark' : 'placeholder:text-faint',
-            )}
-          />
-          {nameError && (
-            <span className="text-xs font-medium text-accent-dark">{es.app.nameRequired}</span>
-          )}
-          <div className="flex items-center gap-2">
-            {blockMode ? (
-              <span className="font-mono text-xs font-medium text-muted">
-                Bloque reutilizable · aparece como sugerencia al escribir su nombre
+          {blockMode ? (
+            <>
+              <input
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (nameError) setNameError(false);
+                }}
+                placeholder={newLabel}
+                className={cn(
+                  'w-full max-w-2xl bg-transparent text-[26px] font-bold tracking-[-0.02em] focus:outline-none',
+                  nameError ? 'placeholder:text-accent-dark' : 'placeholder:text-faint',
+                )}
+              />
+              {nameError && <span className="text-xs font-medium text-accent-dark">{es.app.nameRequired}</span>}
+              <span className="font-mono text-xs font-medium text-muted">Bloque reutilizable · aparece como sugerencia al escribir su nombre</span>
+            </>
+          ) : (
+            // The name is edited in Ajustes; here it is the page's title, with its status beside it.
+            <div className="flex min-w-0 items-center gap-3">
+              <h1 className={cn('truncate text-[26px] font-bold tracking-[-0.02em]', !name.trim() && 'text-faint')}>{name.trim() || newLabel}</h1>
+              <span
+                className="inline-flex flex-none items-center rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                style={{ background: '#fdf0d9', color: '#8a5a12' }}
+              >
+                {es.status[status]}
               </span>
-            ) : (
-              <>
-                <span
-                  className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold"
-                  style={{ background: '#fdf0d9', color: '#8a5a12' }}
-                >
-                  {es.status[status]}
-                </span>
-                <span className="font-mono text-xs font-medium text-muted">{metaLine}</span>
-              </>
-            )}
-          </div>
+            </div>
+          )}
         </div>
         <div className="flex flex-shrink-0 items-center gap-2">
           <Button type="button" variant="outline" data-tour="guide" onClick={() => setGuideOpen(true)}>
@@ -1496,7 +1485,7 @@ export function RutinaForm({
               {(programMode
                 ? ([
                     ['editor', 'Editor'],
-                    ['weeks', 'Semanas'],
+                    ['weeks', 'Calendario'],
                     ['settings', 'Ajustes'],
                   ] as const)
                 : ([
@@ -2367,6 +2356,19 @@ function ProgramWeeks({ days, onOpenDay }: { days: DayState[]; onOpenDay: (i: nu
         </div>
 
         <div className="rounded-xl border border-line-2 bg-surface p-5">
+          <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-line-3 pb-3 text-[12px] text-ink-3">
+            <span className="flex items-center gap-1.5">
+              <KindIcon kind="text" /> Rutina escrita
+            </span>
+            <span className="flex items-center gap-1.5">
+              <KindIcon kind="video" /> Clase en video
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-4 rounded-sm border border-line-2" style={{ background: HATCH }} /> Descanso
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-4 rounded-sm border border-dashed border-accent/60" /> Vacío · no deja publicar
+            </span>
           {empty > 0 && <p className="mb-3 text-[12.5px] text-accent-dark">Los días vacíos no dejan publicar el programa: escríbeles una rutina, ponles un video o márcalos como descanso.</p>}
           <div className="flex flex-col gap-2">
             {weeks.map((w) => (
@@ -2410,19 +2412,6 @@ function ProgramWeeks({ days, onOpenDay }: { days: DayState[]; onOpenDay: (i: nu
               </div>
             ))}
           </div>
-          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line-3 pt-3 text-[12px] text-ink-3">
-            <span className="flex items-center gap-1.5">
-              <KindIcon kind="text" /> Rutina escrita
-            </span>
-            <span className="flex items-center gap-1.5">
-              <KindIcon kind="video" /> Clase en video
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-3 w-4 rounded-sm border border-line-2" style={{ background: HATCH }} /> Descanso
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-3 w-4 rounded-sm border border-dashed border-accent/60" /> Vacío · no deja publicar
-            </span>
           </div>
         </div>
       </div>
