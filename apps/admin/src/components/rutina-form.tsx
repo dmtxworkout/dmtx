@@ -1577,6 +1577,12 @@ export function RutinaForm({
                 );
               })}
               <span className="flex-1" />
+              {/* The section's video, as a pill in the tab bar's free space: its own row would cost the editor a line. */}
+              {editorReady && classVideoSlot && (
+                <div data-tour="class-video" className="flex min-w-0 items-center py-1 pl-2">
+                  {classVideo}
+                </div>
+              )}
               <div className="flex items-center gap-0.5 px-2">
                 <button
                   type="button"
@@ -1772,15 +1778,6 @@ export function RutinaForm({
                 </div>
               )}
             </div>
-            {/* The section's video sits above its written rutina: the slim bar once there is one, a quiet «+ Agregar…» line until then. */}
-            {editorReady && classVideoSlot && (
-              <div
-                data-tour="class-video"
-                className={cn('flex-none border-b border-line', videos[activeSection] ? 'bg-surface-2 px-3 py-2' : 'bg-surface px-2 py-1.5')}
-              >
-                {classVideo}
-              </div>
-            )}
             <div ref={editorHost} data-tour="editor" className="min-h-0 flex-1">
               {!editorReady ? (
                 <Loader onSurface />
@@ -1839,6 +1836,12 @@ export function RutinaForm({
                 );
               })}
               <span className="flex-1" />
+              {/* The section's video, as a pill in the tab bar's free space: its own row would cost the editor a line. */}
+              {editorReady && classVideoSlot && (
+                <div data-tour="class-video" className="flex min-w-0 items-center py-1 pl-2">
+                  {classVideo}
+                </div>
+              )}
               <div className="flex items-center gap-0.5 px-2">
                 <button
                   type="button"
@@ -2034,15 +2037,6 @@ export function RutinaForm({
                 </div>
               )}
             </div>
-            {/* The section's video sits above its written rutina: the slim bar once there is one, a quiet «+ Agregar…» line until then. */}
-            {editorReady && classVideoSlot && (
-              <div
-                data-tour="class-video"
-                className={cn('flex-none border-b border-line', videos[activeSection] ? 'bg-surface-2 px-3 py-2' : 'bg-surface px-2 py-1.5')}
-              >
-                {classVideo}
-              </div>
-            )}
             <div ref={editorHost} data-tour="editor" className="min-h-0 flex-1">
               {!editorReady ? (
                 <Loader onSurface />

@@ -204,33 +204,35 @@ export function MediaField({
       </Dialog>
     </>
   );
-  const actions = value && !inFlight && (
-    <div className="flex flex-none gap-1 opacity-0 transition-opacity group-hover/field:opacity-100 group-focus-within/field:opacity-100">
-      <IconButton
-        label={`Reemplazar ${kind === 'image' ? 'la imagen' : 'el video'}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          openPicker();
-        }}
-        className="border-line-2 bg-surface text-ink shadow-sm hover:bg-surface"
-      >
-        {replaceIcon}
-      </IconButton>
-      <IconButton
-        label="Quitar"
-        onClick={(e) => {
-          e.stopPropagation();
-          remove();
-        }}
-        className="border-line-2 bg-surface text-ink shadow-sm hover:bg-surface hover:text-accent-dark"
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-          <path d="M3 6h18" />
-          <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
-          <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-        </svg>
-      </IconButton>
-    </div>
+
+  // A video's subtitles at a glance: CC in green when the app shows them, struck through when they exist but are off.
+  const cc = useQuery({
+    queryKey: ['media-captions', value],
+    queryFn: () => api.media.captions(value!),
+    enabled: kind === 'video' && !!ready,
+    staleTime: 60 * 1000,
+  });
+  const ccState = cc.data ? (cc.data.status === 'ready' ? (cc.data.enabled ? 'on' : 'off') : cc.data.status === 'inprogress' ? 'working' : 'none') : null;
+  const ccBadge = ccState && (
+    <span
+      title={
+        ccState === 'on'
+          ? 'Subtítulos activados en la app'
+          : ccState === 'off'
+            ? 'Subtítulos desactivados en la app'
+            : ccState === 'working'
+              ? 'Generando subtítulos…'
+              : 'Sin subtítulos'
+      }
+      className={cn(
+        'flex-none rounded border px-1 font-mono text-[9.5px] font-bold leading-[14px]',
+        ccState === 'on' ? 'border-green-600/40 bg-green-50 text-green-700' : 'border-line-2 bg-surface-2 text-faint-2',
+        ccState === 'off' && 'line-through',
+        ccState === 'working' && 'animate-pulse',
+      )}
+    >
+      CC
+    </span>
   );
 
   // What the file is right now, in words (the bar says it).
@@ -268,9 +270,9 @@ export function MediaField({
             : `${label} · o arrastra un archivo aquí`;
 
   if (variant === 'bar' && !value && !inFlight) {
-    // Nothing yet: one quiet line, plainly optional (the written rutina is what most sections are); it still takes a drop.
+    // Nothing yet: a quiet «+ Video», plainly optional (the written rutina is what most sections are); it still takes a drop.
     return (
-      <div>
+      <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={openPicker}
@@ -280,29 +282,32 @@ export function MediaField({
           }}
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
-          title="Una clase completa que el usuario puede seguir en lugar de la versión guiada"
+          title={`${label}: una clase completa que el usuario puede seguir en lugar de la versión guiada (opcional)`}
           className={cn(
-            'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors',
+            'flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors',
             dragging ? 'bg-accent-tint/40 text-accent-dark ring-1 ring-accent' : 'text-ink-3 hover:bg-surface-3 hover:text-ink',
           )}
         >
-          <span className="text-[15px] leading-none">+</span>
-          {dragging ? 'Suelta el video aquí' : `Agregar ${label.toLowerCase()}`}
+          <span className="text-[14px] leading-none">+</span>
+          {dragging ? 'Suelta el video' : 'Video'}
           <span className="text-muted">(opcional)</span>
         </button>
-        {error && <p className="mt-1 px-2 text-xs text-accent-dark">{error}</p>}
+        {error && <span className="text-xs text-accent-dark">{error}</span>}
         {dialogs}
       </div>
     );
   }
 
   if (variant === 'bar') {
+    // A pill in the tab bar: a tiny poster frame, the file and its length on one line, the subtitles badge;
+    // a click looks at it, hover offers replace and remove, a drop replaces it.
     return (
-      <div>
+      <div className="flex min-w-0 items-center gap-2">
         <div
           role="button"
           tabIndex={0}
-          aria-label={ready ? `Ver el ${what}` : value ? `Cambiar el ${what}` : `Agregar ${what}`}
+          aria-label={ready ? `Ver el ${what}` : `Cambiar el ${what}`}
+          title={[title, sub].filter(Boolean).join(' · ')}
           onClick={openField}
           onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openField())}
           onDragOver={(e) => {
@@ -312,82 +317,81 @@ export function MediaField({
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
           className={cn(
-            'group/field flex h-14 items-center gap-3 rounded-lg border px-2 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30',
+            'group/field flex h-7 min-w-0 max-w-[380px] items-center gap-2 rounded-md border pl-0.5 pr-1 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30',
             !inFlight && 'cursor-pointer',
             dragging
               ? 'border-accent bg-accent-tint/40'
               : missing || stalled === 'failed'
                 ? 'border-dashed border-accent/50 bg-accent-tint/30'
-                : value
-                  ? 'border-line-2 bg-surface hover:bg-surface-2'
-                  : 'border-dashed border-line-2 bg-surface hover:bg-surface-2',
+                : 'border-line-2 bg-surface hover:bg-surface-2',
           )}
         >
-          <div className="relative flex h-10 w-[72px] flex-none items-center justify-center overflow-hidden rounded-md bg-surface-2">
+          <span className="relative flex h-6 w-10 flex-none items-center justify-center overflow-hidden rounded bg-surface-2">
             {loading ? (
               <span aria-hidden className="absolute inset-0 animate-pulse bg-line-2/60" />
             ) : poster ? (
-              <>
-                <FadeImg src={poster} />
-                {kind === 'video' && (
-                  <span className="relative flex h-5 w-5 items-center justify-center rounded-full bg-white/90">
-                    <svg viewBox="0 0 24 24" className="ml-px h-2.5 w-2.5 text-ink" fill="currentColor" aria-hidden="true">
-                      <path d="M8 5.5v13l11-6.5z" />
-                    </svg>
-                  </span>
-                )}
-              </>
+              <FadeImg src={poster} />
             ) : inFlight ? (
-              <span className="h-1 w-12 overflow-hidden rounded-full bg-line-2">
+              <span className="h-1 w-7 overflow-hidden rounded-full bg-line-2">
                 <span
                   className={cn('block h-full rounded-full bg-accent', entry?.status !== 'uploading' && 'animate-pulse')}
                   style={{ width: `${entry && entry.status === 'uploading' ? uploadPct(entry) : 100}%` }}
                 />
               </span>
-            ) : (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-muted" aria-hidden="true">
-                {value ? (
-                  <>
-                    <rect x="3" y="5" width="18" height="14" rx="3" />
-                    <path d="m10 9 5 3-5 3z" />
-                  </>
-                ) : (
-                  <>
-                    <path d="M12 5v14" />
-                    <path d="M5 12h14" />
-                  </>
-                )}
-              </svg>
-            )}
-          </div>
-          {loading ? (
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5" aria-label={es.app.loading}>
-              <span className="h-3 w-40 max-w-full animate-pulse rounded bg-line-2/60" />
-              <span className="h-2.5 w-28 max-w-full animate-pulse rounded bg-line-2/40" />
-            </div>
-          ) : (
-          <div className="min-w-0 flex-1">
-            <p className={cn('truncate text-[13px] font-semibold', missing || stalled === 'failed' ? 'text-accent-dark' : 'text-ink')} title={ready?.name}>
-              {title}
-            </p>
-            <p className="truncate text-[11.5px] text-muted">{sub}</p>
-          </div>
-          )}
-          {inFlight && entry && !entry.cancelling && (
+            ) : null}
+          </span>
+          <span className={cn('min-w-0 truncate text-[12px] font-medium', missing || stalled === 'failed' ? 'text-accent-dark' : 'text-ink')}>
+            {loading ? es.app.loading : title}
+            {ready?.durationSeconds ? <span className="font-mono font-normal text-muted"> · {mmss(ready.durationSeconds)}</span> : null}
+          </span>
+          {ready && ccBadge}
+          {inFlight && entry && !entry.cancelling ? (
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 cancelUpload(entry.assetId);
               }}
-              className="flex-none px-2 text-xs font-medium text-ink-3 hover:text-accent-dark"
+              className="flex-none px-1 text-[11.5px] font-medium text-ink-3 hover:text-accent-dark"
             >
               {es.app.cancel}
             </button>
+          ) : (
+            value && (
+              <span className="flex flex-none items-center gap-0.5 opacity-0 transition-opacity group-hover/field:opacity-100 group-focus-within/field:opacity-100">
+                <button
+                  type="button"
+                  aria-label={`Reemplazar el ${what}`}
+                  title="Reemplazar"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openPicker();
+                  }}
+                  className="flex h-5 w-5 items-center justify-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink [&_svg]:h-3.5 [&_svg]:w-3.5"
+                >
+                  {replaceIcon}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Quitar"
+                  title="Quitar"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    remove();
+                  }}
+                  className="flex h-5 w-5 items-center justify-center rounded text-ink-3 hover:bg-surface-3 hover:text-accent-dark"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                    <path d="M3 6h18" />
+                    <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                  </svg>
+                </button>
+              </span>
+            )
           )}
-          {actions}
         </div>
-        {error && <p className="mt-1.5 text-xs text-accent-dark">{error}</p>}
+        {error && <span className="text-xs text-accent-dark">{error}</span>}
         {dialogs}
       </div>
     );
@@ -440,6 +444,7 @@ export function MediaField({
             No es {aspect} · Encuadrar
           </button>
         )}
+        {ready && kind === 'video' && ccBadge && <span className="absolute left-2 top-2 z-10">{ccBadge}</span>}
         {ready && kind === 'video' && (
           <span className="relative flex h-12 w-12 items-center justify-center rounded-full bg-white/90 shadow-md">
             <svg viewBox="0 0 24 24" className="ml-0.5 h-5 w-5 text-ink" fill="currentColor" aria-hidden="true">
