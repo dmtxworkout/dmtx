@@ -1349,26 +1349,22 @@ export function RutinaForm({
           {programMode && (
             <section className={card}>
               {cardTitle(es.fields.trailer, 'Opcional. Se abre con «play» arriba en la pantalla del programa.')}
-              <div className="w-full max-w-[400px]">
-                <MediaField hideLabel kind="video" label={es.fields.trailer} value={trailerAssetId} onChange={setTrailerAssetId} />
-              </div>
+              <MediaField hideLabel kind="video" label={es.fields.trailer} value={trailerAssetId} onChange={setTrailerAssetId} />
             </section>
           )}
 
-          {/* Both covers side by side at the same height, each with a line on where the app uses it. */}
+          {/* Both covers side by side filling the card: each grows by its shape (16:9 against 9:16), so they share one height undistorted. */}
           <section className={card}>
             {cardTitle(es.fields.thumbnail)}
-            <div className="flex flex-wrap items-start gap-5">
-              <div className="flex w-full max-w-[400px] flex-col gap-1.5">
+            <div className="flex items-start gap-4">
+              <div className="flex min-w-0 flex-col gap-1.5" style={{ flex: `${16 / 9} 1 0` }}>
                 <MediaField kind="image" aspect="16:9" label={es.fields.thumbnailWide} value={thumbnailAssetId} onChange={setThumbnailAssetId} />
                 <p className="text-[12px] leading-5 text-ink-3">La principal: tarjetas, listas y encabezados. 1920 × 1080.</p>
               </div>
-              <div className="flex w-[127px] flex-col gap-1.5">
+              <div className="flex min-w-0 flex-col gap-1.5" style={{ flex: `${9 / 16} 1 0` }}>
                 <MediaField kind="image" aspect="9:16" label={es.fields.thumbnailTall} value={posterAssetId} onChange={setPosterAssetId} />
+                <p className="text-[12px] leading-5 text-ink-3">Opcional: pósters y el destacado. 1080 × 1920.</p>
               </div>
-              <p className="min-w-[160px] max-w-[220px] flex-1 self-end pb-1 text-[12px] leading-5 text-ink-3">
-                <span className="font-semibold text-ink-2">Vertical (opcional):</span> para pósters y el destacado; si falta, se usa la horizontal. 1080 × 1920.
-              </p>
             </div>
           </section>
 
