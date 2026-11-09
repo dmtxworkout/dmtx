@@ -33,6 +33,8 @@ function base(s: SkillRow) {
     status: s.status,
     thumbnailAssetId: s.thumbnailAssetId,
     posterAssetId: s.posterAssetId,
+    thumbnailCrop: s.thumbnailCrop ?? null,
+    posterCrop: s.posterCrop ?? null,
     featured: s.featuredAt !== null,
     createdAt: s.createdAt.toISOString(),
     updatedAt: s.updatedAt.toISOString(),
@@ -219,6 +221,8 @@ skillsRoute.openapi(
         status: input.status,
         thumbnailAssetId: input.thumbnailAssetId ?? null,
         posterAssetId: input.posterAssetId ?? null,
+        thumbnailCrop: input.thumbnailCrop ?? null,
+        posterCrop: input.posterCrop ?? null,
         featuredAt: input.featured ? new Date() : null,
       })
       .returning();
@@ -254,6 +258,8 @@ skillsRoute.openapi(
     if (input.status !== undefined) set.status = input.status;
     if (input.thumbnailAssetId !== undefined) set.thumbnailAssetId = input.thumbnailAssetId ?? null;
     if (input.posterAssetId !== undefined) set.posterAssetId = input.posterAssetId ?? null;
+    if (input.thumbnailCrop !== undefined) set.thumbnailCrop = input.thumbnailCrop ?? null;
+    if (input.posterCrop !== undefined) set.posterCrop = input.posterCrop ?? null;
     // Featuring keeps the date it was first featured: saving it again doesn't put it back on top.
     if (input.featured !== undefined) set.featuredAt = input.featured ? sql`coalesce(${skills.featuredAt}, now())` : null;
 

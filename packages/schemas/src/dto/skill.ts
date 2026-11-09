@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { contentStatusSchema, difficultySchema } from '../enums';
-import { slugSchema, uuidSchema, updateSchemaOf } from '../common';
+import { coverCropSchema, slugSchema, uuidSchema, updateSchemaOf } from '../common';
 import { workoutBlockInputSchema } from './workout';
 import { workoutFormatSchema } from '../enums';
 
@@ -49,6 +49,9 @@ export const createSkillSchema = z.object({
   thumbnailAssetId: uuidSchema.nullish(),
   /** The vertical (9:16) cover; optional. `thumbnailAssetId` is the horizontal (16:9) one. */
   posterAssetId: uuidSchema.nullish(),
+  /** The part of each cover shown (framed in the portal); null shows it centred. */
+  thumbnailCrop: coverCropSchema.nullish(),
+  posterCrop: coverCropSchema.nullish(),
   /** Featured: leads the app's home (the newest featured piece wins). */
   featured: z.boolean().optional(),
   levels: z.array(skillLevelInputSchema).default([]),
@@ -79,6 +82,8 @@ export const skillSchema = z.object({
   status: contentStatusSchema,
   thumbnailAssetId: uuidSchema.nullable(),
   posterAssetId: uuidSchema.nullable(),
+  thumbnailCrop: coverCropSchema.nullable(),
+  posterCrop: coverCropSchema.nullable(),
   featured: z.boolean(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),

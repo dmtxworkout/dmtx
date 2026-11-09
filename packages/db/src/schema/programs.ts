@@ -1,4 +1,5 @@
-import { boolean, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import type { CoverCrop } from '@dmtx/schemas';
+import { boolean, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { contentStatusEnum, difficultyEnum, primaryId, publishable, softDelete, timestamps } from './_shared';
 import { mediaAssets } from './media';
 import { workouts } from './workouts';
@@ -17,6 +18,9 @@ export const programs = pgTable('programs', {
   thumbnailAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   /** The vertical (9:16) cover, optional: poster rows use it; without it, the horizontal one. */
   posterAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
+  /** The part of each cover shown (framed in the portal); null shows it centred. */
+  thumbnailCrop: jsonb().$type<CoverCrop>(),
+  posterCrop: jsonb().$type<CoverCrop>(),
   /** Set when an admin features it: the newest featured piece leads the app's home. */
   featuredAt: timestamp({ withTimezone: true }),
   /** An optional trailer video, played over the horizontal cover at the top of the program's screen. */

@@ -81,16 +81,13 @@ function fitRect(w: number, h: number, ratio: number | null): Rect {
 
 /**
  * A hook: the viewer composes its pieces (toolbar, stage, tools). `asset` null = nothing to edit yet.
- * `lockedRatio` opens straight on the crop box held to that shape (a cover field's crop dialog).
  */
 export function useImageEditor({
   asset,
   onSaved,
-  lockedRatio,
 }: {
   asset: MediaAsset | null;
   onSaved: () => void;
-  lockedRatio?: number;
 }) {
   const assetId = asset?.id ?? null;
   // The delivery URL changes with the file (a replace swaps the external id): the signal to reload the pixels.
@@ -99,7 +96,7 @@ export function useImageEditor({
   const [future, setFuture] = useState<ImageBitmap[]>([]);
   const [current, setCurrent] = useState<ImageBitmap | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [tool, setTool] = useState<'info' | 'usage' | 'subtitles' | 'crop' | 'resize'>(lockedRatio ? 'crop' : 'info');
+  const [tool, setTool] = useState<'info' | 'usage' | 'subtitles' | 'crop' | 'resize'>('info');
   // Crop tool state (in image pixels) and aspect.
   const [aspectId, setAspectId] = useState('original');
   const [crop, setCrop] = useState<Rect | null>(null);
@@ -173,11 +170,10 @@ export function useImageEditor({
 
   // The crop box follows the preset while the tool is open.
   const ratio = useMemo(() => {
-    if (lockedRatio) return lockedRatio;
     const a = ASPECTS.find((x) => x.id === aspectId)!;
     if (a.ratio === null) return current ? current.width / current.height : null;
     return a.ratio;
-  }, [aspectId, current, lockedRatio]);
+  }, [aspectId, current]);
   useEffect(() => {
     if (tool === 'crop' && current) setCrop(fitRect(current.width, current.height, ratio || null));
   }, [tool, ratio, current]);
@@ -301,14 +297,13 @@ export function useImageEditor({
 
   /**
    * Upload the edited image as a new file next to this one (same folder); the original stays as it was.
-   * `cropped`: with the crop box applied first. Resolves with the new id.
+   * Resolves with the new id.
    */
-  async function saveAsNew(name: string, altText: string | null, { cropped = false } = {}): Promise<string> {
+  async function saveAsNew(name: string, altText: string | null): Promise<string> {
     if (!current || !asset) throw new Error('No hay imagen');
     setSaving(true);
     try {
-      const src = cropped && crop ? cropBitmap(current, crop) : current;
-      const uploadId = await startUpload(await encode(name, src), 'image', { folderId: asset.folderId ?? null });
+      const uploadId = await startUpload(await encode(name, current), 'image', { folderId: asset.folderId ?? null });
       const saved = await waitForUpload(uploadId);
       if (altText !== null) await api.media.update(saved.id, { altText });
       setHistory([]);

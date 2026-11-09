@@ -2,6 +2,19 @@ import { z } from 'zod';
 
 export const uuidSchema = z.uuid();
 
+/**
+ * The part of an image a cover shows (fractions of the original, 0–1): set by
+ * framing it in the portal (zoom and move), so an image of another shape needs
+ * no cropped copy. Delivered by Cloudflare as a trim of the original.
+ */
+export const coverCropSchema = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  w: z.number().gt(0).max(1),
+  h: z.number().gt(0).max(1),
+});
+export type CoverCrop = z.infer<typeof coverCropSchema>;
+
 export const slugSchema = z
   .string()
   .min(1)

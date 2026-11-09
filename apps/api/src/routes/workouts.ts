@@ -59,6 +59,8 @@ function base(w: WorkoutRow) {
     status: w.status,
     thumbnailAssetId: w.thumbnailAssetId,
     posterAssetId: w.posterAssetId,
+    thumbnailCrop: w.thumbnailCrop ?? null,
+    posterCrop: w.posterCrop ?? null,
     featured: w.featuredAt !== null,
     videoAssetId: w.videoAssetId,
     warmupVideoAssetId: w.warmupVideoAssetId,
@@ -311,6 +313,8 @@ workoutsRoute.openapi(
         status: input.status,
         thumbnailAssetId: input.thumbnailAssetId ?? null,
         posterAssetId: input.posterAssetId ?? null,
+        thumbnailCrop: input.thumbnailCrop ?? null,
+        posterCrop: input.posterCrop ?? null,
         featuredAt: input.featured ? new Date() : null,
         videoAssetId: sections.videoAssetId,
         warmupVideoAssetId: sections.warmupVideoAssetId,
@@ -371,6 +375,8 @@ workoutsRoute.openapi(
     if (input.status !== undefined) set.status = input.status;
     if (input.thumbnailAssetId !== undefined) set.thumbnailAssetId = input.thumbnailAssetId ?? null;
     if (input.posterAssetId !== undefined) set.posterAssetId = input.posterAssetId ?? null;
+    if (input.thumbnailCrop !== undefined) set.thumbnailCrop = input.thumbnailCrop ?? null;
+    if (input.posterCrop !== undefined) set.posterCrop = input.posterCrop ?? null;
     // Featuring keeps the date it was first featured: saving it again doesn't put it back on top.
     if (input.featured !== undefined) set.featuredAt = input.featured ? sql`coalesce(${workouts.featuredAt}, now())` : null;
     // The sections travel together: blocks plus the three videos (the editor always sends them all).

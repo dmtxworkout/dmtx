@@ -1,10 +1,11 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
 import type { MediaAsset } from '@dmtx/api-client';
+import type { CoverCrop } from '@dmtx/schemas';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { useImageEditor } from '@/components/image-editor';
 
 /** The two shapes the app shows covers in. */
 export type CoverAspect = '16:9' | '9:16';
@@ -16,57 +17,149 @@ export function fitsAspect(asset: Pick<MediaAsset, 'width' | 'height'>, aspect: 
   return Math.abs(asset.width / asset.height / COVER_RATIO[aspect] - 1) <= 0.02;
 }
 
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+const ZOOM_MAX = 4;
+
 /**
- * Crops an image to a cover's shape: the box is held to 16:9 or 9:16 and the
- * admin moves or resizes it. The crop is saved as a new image beside the
- * original (which may be used elsewhere), and the field takes the new one.
+ * Frames a cover: the frame keeps the cover's shape (16:9 or 9:16) and the
+ * admin drags the image behind it and zooms (slider or wheel) to choose the
+ * part the app shows. Nothing is cropped or copied: the part is kept on the
+ * piece as fractions of the original (`CoverCrop`) and Cloudflare trims it on
+ * delivery. The same image can be framed differently in each piece.
  */
-export function CoverCropDialog({
+export function CoverFrameDialog({
   asset,
   aspect,
+  crop,
   open,
   onClose,
-  onCropped,
+  onSave,
 }: {
   asset: MediaAsset;
   aspect: CoverAspect;
+  crop: CoverCrop | null;
   open: boolean;
   onClose: () => void;
-  onCropped: (assetId: string) => void;
+  onSave: (crop: CoverCrop | null) => void;
 }) {
-  const qc = useQueryClient();
-  const editor = useImageEditor({ asset: open ? asset : null, onSaved: () => {}, lockedRatio: COVER_RATIO[aspect] });
-
-  async function use() {
-    const dot = asset.name.lastIndexOf('.');
-    const tag = aspect === '16:9' ? '16x9' : '9x16';
-    const name = dot > 0 ? `${asset.name.slice(0, dot)} (${tag})${asset.name.slice(dot)}` : `${asset.name} (${tag})`;
-    try {
-      const id = await editor.saveAsNew(name, asset.altText ?? null, { cropped: true });
-      qc.invalidateQueries({ queryKey: ['media'] });
-      onCropped(id);
-      onClose();
-    } catch {
-      // Already shown by the editor (or the admin declined a duplicate name).
-    }
+  const R = COVER_RATIO[aspect];
+  const [natural, setNatural] = useState<number | null>(asset.width && asset.height ? asset.width / asset.height : null);
+  const A = natural ?? R;
+  // At zoom 1 the image just covers the frame: the part shown is as wide (or as tall) as the image.
+  const base = A > R ? { w: R / A, h: 1 } : { w: 1, h: A / R };
+  const fromCrop = (c: CoverCrop | null) =>
+    c ? { z: clamp(base.w / c.w, 1, ZOOM_MAX), cx: c.x + c.w / 2, cy: c.y + c.h / 2 } : { z: 1, cx: 0.5, cy: 0.5 };
+  const [view, setView] = useState(() => fromCrop(crop));
+  // Reopened (or the image's shape learnt): start from the saved framing.
+  const [opened, setOpened] = useState(false);
+  if (open !== opened) {
+    setOpened(open);
+    if (open) setView(fromCrop(crop));
   }
+  const w = base.w / view.z;
+  const h = base.h / view.z;
+  const cx = clamp(view.cx, w / 2, 1 - w / 2);
+  const cy = clamp(view.cy, h / 2, 1 - h / 2);
+
+  const frame = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
+  const onPointerDown = (e: React.PointerEvent) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, y: e.clientY, cx, cy };
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const d = drag.current;
+    const r = frame.current?.getBoundingClientRect();
+    if (!d || !r) return;
+    setView((v) => ({ ...v, cx: d.cx - ((e.clientX - d.x) / r.width) * w, cy: d.cy - ((e.clientY - d.y) / r.height) * h }));
+  };
+  const onWheel = (e: React.WheelEvent) => setView((v) => ({ ...v, z: clamp(v.z * (e.deltaY < 0 ? 1.08 : 1 / 1.08), 1, ZOOM_MAX) }));
+
+  const save = () => {
+    const r4 = (n: number) => Math.round(n * 10000) / 10000;
+    const centred = view.z === 1 && Math.abs(cx - 0.5) < 0.001 && Math.abs(cy - 0.5) < 0.001;
+    onSave(centred ? null : { x: r4(cx - w / 2), y: r4(cy - h / 2), w: r4(w), h: r4(h) });
+    onClose();
+  };
 
   return (
-    <Dialog open={open} onClose={onClose} title={`Recortar a ${aspect === '16:9' ? 'horizontal · 16:9' : 'vertical · 9:16'}`} className="max-w-4xl md:h-[min(85vh,44rem)]">
-      <div className="flex min-h-0 flex-1 flex-col gap-3 px-5 pb-5 pt-4">
+    <Dialog open={open} onClose={onClose} title={`Encuadrar la portada ${aspect === '16:9' ? 'horizontal · 16:9' : 'vertical · 9:16'}`} className="max-w-4xl">
+      <div className="flex flex-col gap-4 px-5 pb-5 pt-4">
         <p className="text-[13px] text-ink-3">
-          Esta imagen no tiene la forma de la portada. Mueve o agranda el recuadro para elegir qué parte se ve en la app; la original queda como estaba en la biblioteca.
+          Arrastra la imagen para elegir qué parte se ve y acércala con el control (o la rueda del mouse). La imagen original no cambia.
         </p>
-        {editor.stage}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={onClose}>
-            Ahora no
+        <div className="flex justify-center rounded-lg bg-[#1c1c21] p-4">
+          <div
+            ref={frame}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={() => (drag.current = null)}
+            onWheel={onWheel}
+            className={cn(
+              'relative cursor-grab touch-none select-none overflow-hidden rounded-md ring-2 ring-white/80 active:cursor-grabbing',
+              aspect === '16:9' ? 'aspect-video w-full max-w-[720px]' : 'aspect-[9/16] h-[min(58vh,520px)]',
+            )}
+          >
+            {asset.viewUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={asset.viewUrl}
+                alt=""
+                draggable={false}
+                onLoad={(e) => setNatural(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
+                className="pointer-events-none absolute max-w-none"
+                style={{ width: `${100 / w}%`, height: `${100 / h}%`, left: `${(-(cx - w / 2) / w) * 100}%`, top: `${(-(cy - h / 2) / h) * 100}%` }}
+              />
+            )}
+            {/* Thirds, to place the subject. */}
+            <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3">
+              {Array.from({ length: 9 }, (_, i) => (
+                <div key={i} className="border-[0.5px] border-white/20" />
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-[12px] font-semibold text-ink-3">Zoom</span>
+          <input
+            type="range"
+            min={1}
+            max={ZOOM_MAX}
+            step={0.01}
+            value={view.z}
+            onChange={(e) => setView((v) => ({ ...v, z: Number(e.target.value) }))}
+            className="flex-1 accent-[var(--color-accent)]"
+            aria-label="Zoom"
+          />
+          <span className="w-12 text-right font-mono text-[12px] text-ink-3">{view.z.toFixed(1)}×</span>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={() => setView({ z: 1, cx: 0.5, cy: 0.5 })}>
+            Centrar
           </Button>
-          <Button type="button" size="sm" onClick={() => void use()} disabled={!!editor.savingLabel}>
-            {editor.savingLabel ?? 'Usar recorte'}
-          </Button>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button type="button" size="sm" onClick={save}>
+              Usar encuadre
+            </Button>
+          </div>
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** A cover drawn as it is framed (the part of the image the app shows), filling its box. */
+export function FramedImage({ src, crop }: { src: string; crop: CoverCrop }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt=""
+      className="absolute max-w-none"
+      style={{ width: `${100 / crop.w}%`, height: `${100 / crop.h}%`, left: `${(-crop.x / crop.w) * 100}%`, top: `${(-crop.y / crop.h) * 100}%` }}
+    />
   );
 }

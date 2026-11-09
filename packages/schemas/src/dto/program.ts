@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { contentStatusSchema, difficultySchema, workoutFormatSchema } from '../enums';
-import { slugSchema, uuidSchema, updateSchemaOf } from '../common';
+import { coverCropSchema, slugSchema, uuidSchema, updateSchemaOf } from '../common';
 import { workoutBlockInputSchema } from './workout';
 
 /**
@@ -31,6 +31,9 @@ export const createProgramSchema = z.object({
   thumbnailAssetId: uuidSchema.nullish(),
   /** The vertical (9:16) cover; optional. `thumbnailAssetId` is the horizontal (16:9) one. */
   posterAssetId: uuidSchema.nullish(),
+  /** The part of each cover shown (framed in the portal); null shows it centred. */
+  thumbnailCrop: coverCropSchema.nullish(),
+  posterCrop: coverCropSchema.nullish(),
   /** Featured: leads the app's home (the newest featured piece wins). */
   featured: z.boolean().optional(),
   /** A trailer video, played over the horizontal cover in the app; optional. */
@@ -68,6 +71,8 @@ export const programSchema = z.object({
   status: contentStatusSchema,
   thumbnailAssetId: uuidSchema.nullable(),
   posterAssetId: uuidSchema.nullable(),
+  thumbnailCrop: coverCropSchema.nullable(),
+  posterCrop: coverCropSchema.nullable(),
   featured: z.boolean(),
   trailerAssetId: uuidSchema.nullable(),
   startAnyDay: z.boolean(),

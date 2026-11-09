@@ -36,6 +36,8 @@ function base(p: ProgramRow) {
     status: p.status,
     thumbnailAssetId: p.thumbnailAssetId,
     posterAssetId: p.posterAssetId,
+    thumbnailCrop: p.thumbnailCrop ?? null,
+    posterCrop: p.posterCrop ?? null,
     featured: p.featuredAt !== null,
     trailerAssetId: p.trailerAssetId,
     startAnyDay: p.startAnyDay,
@@ -244,6 +246,8 @@ programsRoute.openapi(
         status: input.status,
         thumbnailAssetId: input.thumbnailAssetId ?? null,
         posterAssetId: input.posterAssetId ?? null,
+        thumbnailCrop: input.thumbnailCrop ?? null,
+        posterCrop: input.posterCrop ?? null,
         featuredAt: input.featured ? new Date() : null,
         trailerAssetId: input.trailerAssetId ?? null,
         startAnyDay: input.startAnyDay ?? true,
@@ -302,6 +306,8 @@ programsRoute.openapi(
     if (input.status !== undefined) set.status = input.status;
     if (input.thumbnailAssetId !== undefined) set.thumbnailAssetId = input.thumbnailAssetId ?? null;
     if (input.posterAssetId !== undefined) set.posterAssetId = input.posterAssetId ?? null;
+    if (input.thumbnailCrop !== undefined) set.thumbnailCrop = input.thumbnailCrop ?? null;
+    if (input.posterCrop !== undefined) set.posterCrop = input.posterCrop ?? null;
     if (input.trailerAssetId !== undefined) set.trailerAssetId = input.trailerAssetId ?? null;
     if (input.startAnyDay !== undefined) set.startAnyDay = input.startAnyDay;
     // Featuring keeps the date it was first featured: saving it again doesn't put it back on top.

@@ -25,7 +25,7 @@ import {
 import type { Database } from '@dmtx/db';
 import { sendEmailCode } from '@dmtx/auth';
 import { MUSCLE_ZONE, MUSCLE_ZONE_ALIASES, MUSCLE_ZONE_LABEL, createWorkoutLogSchema, trackActivitySchema, updateProfileSchema } from '@dmtx/schemas';
-import type { ActivityLevel, Difficulty, MuscleZone, SkillGoal } from '@dmtx/schemas';
+import type { ActivityLevel, CoverCrop, Difficulty, MuscleZone, SkillGoal } from '@dmtx/schemas';
 import { FULL_BODY_ZONES } from '@dmtx/core';
 import { createApp } from '../lib/openapi';
 import { nestBlocks, type Nested } from './workouts';
@@ -51,11 +51,25 @@ const aspect = (m: Map<string, ResolvedMedia>, id: string | null): number | null
 /** The app shows the video's subtitles (they are turned on in the library). */
 const captions = (m: Map<string, ResolvedMedia>, id: string | null): boolean => (id ? (m.get(id)?.captions ?? false) : false);
 
-/** A piece's two covers: the horizontal (16:9) one and the optional vertical (9:16) one. */
+/**
+ * A cover's image framed as the admin set it: Cloudflare trims the original to
+ * that part before resizing (`trim=top;right;bottom;left`, fractions). The
+ * app's own `w=` rewrite keeps the trim.
+ */
+const cover = (m: Map<string, ResolvedMedia>, id: string | null, crop: CoverCrop | null | undefined): string | null => {
+  const u = url(m, id);
+  if (!u || !crop) return u;
+  const f = (n: number) => Math.max(0, Math.min(1, n)).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+  const trim = `trim=${f(crop.y)};${f(1 - crop.x - crop.w)};${f(1 - crop.y - crop.h)};${f(crop.x)}`;
+  return u.replace(/\/([^/]*)$/, `/${trim},$1`);
+};
+
+/** A piece's two covers: the horizontal (16:9) one and the optional vertical (9:16) one, each as framed. */
 type Covers = { thumbnailUrl: string | null; posterUrl: string | null };
-const coversOf = (m: Map<string, ResolvedMedia>, r: { thumbnailAssetId: string | null; posterAssetId: string | null }): Covers => ({
-  thumbnailUrl: url(m, r.thumbnailAssetId),
-  posterUrl: url(m, r.posterAssetId),
+type CoverFields = { thumbnailAssetId: string | null; posterAssetId: string | null; thumbnailCrop: CoverCrop | null; posterCrop: CoverCrop | null };
+const coversOf = (m: Map<string, ResolvedMedia>, r: CoverFields): Covers => ({
+  thumbnailUrl: cover(m, r.thumbnailAssetId, r.thumbnailCrop),
+  posterUrl: cover(m, r.posterAssetId, r.posterCrop),
 });
 
 const mins = (seconds: number | null): number | null =>
@@ -1092,7 +1106,7 @@ appRoute.get('/workouts/:id', async (c) => {
     format: w.format,
     difficulty: w.difficulty,
     estimatedDurationSeconds: w.estimatedDurationSeconds,
-    thumbnailUrl: url(media, w.thumbnailAssetId),
+    thumbnailUrl: cover(media, w.thumbnailAssetId, w.thumbnailCrop),
     // Each section may be a video: the signed HLS manifest the app streams (and downloads for offline use).
     videoUrl: url(media, w.videoAssetId),
     warmupVideoUrl: url(media, w.warmupVideoAssetId),
@@ -1210,7 +1224,7 @@ function programDaysJson(days: ProgramDayRows, media: Map<string, ResolvedMedia>
     position: d.position,
     week: Math.floor(d.position / 7) + 1,
     isRestDay: d.isRestDay,
-    workout: w ? workoutSummary(w, url(media, w.thumbnailAssetId)) : null,
+    workout: w ? workoutSummary(w, cover(media, w.thumbnailAssetId, w.thumbnailCrop)) : null,
     ...(done ? { done: w ? done.has(w.id) : false } : {}),
   }));
 }
@@ -1252,8 +1266,8 @@ appRoute.get('/programs/:id', async (c) => {
     difficulty: p.difficulty,
     durationDays: days.length,
     weeks,
-    thumbnailUrl: url(media, p.thumbnailAssetId),
-    posterUrl: url(media, p.posterAssetId),
+    thumbnailUrl: cover(media, p.thumbnailAssetId, p.thumbnailCrop),
+    posterUrl: cover(media, p.posterAssetId, p.posterCrop),
     trailerUrl: url(media, p.trailerAssetId),
     trailerPosterUrl: p.trailerAssetId ? (media.get(p.trailerAssetId)?.poster ?? null) : null,
     trailerAspect: aspect(media, p.trailerAssetId),
@@ -1346,7 +1360,7 @@ appRoute.get('/my-program', async (c) => {
     program: {
       id: p.id,
       name: p.name,
-      thumbnailUrl: url(media, p.thumbnailAssetId),
+      thumbnailUrl: cover(media, p.thumbnailAssetId, p.thumbnailCrop),
       weeks: Math.ceil(days.length / 7),
       startDate: running.startDate,
       startPosition: running.startPosition,
@@ -1393,7 +1407,7 @@ appRoute.get('/skills/:id', async (c) => {
     name: s.name,
     description: s.description,
     difficulty: s.difficulty,
-    thumbnailUrl: url(media, s.thumbnailAssetId),
+    thumbnailUrl: cover(media, s.thumbnailAssetId, s.thumbnailCrop),
     unlockedLevels: unlocked,
     levels: levels.map((l, i) => {
       const w = wBy.get(l.workoutId);
@@ -1409,7 +1423,7 @@ appRoute.get('/skills/:id', async (c) => {
         locked: i >= unlocked,
         completed: i < unlocked - 1,
         thumbnailUrl: url(media, l.thumbnailAssetId),
-        workout: w ? workoutSummary(w, url(media, w.thumbnailAssetId)) : null,
+        workout: w ? workoutSummary(w, cover(media, w.thumbnailAssetId, w.thumbnailCrop)) : null,
       };
     }),
   });

@@ -14,7 +14,7 @@ import { formatConfigSchema } from '../format-config';
 import { goalSchema } from '../goal';
 import { loadPrescriptionSchema } from '../load';
 import { tempoSchema } from '../tempo';
-import { slugSchema, updateSchemaOf, uuidSchema } from '../common';
+import { coverCropSchema, slugSchema, updateSchemaOf, uuidSchema } from '../common';
 
 export const workoutItemInputSchema = z.object({
   kind: itemKindSchema.default('exercise'),
@@ -64,6 +64,9 @@ export const createWorkoutSchema = z.object({
   thumbnailAssetId: uuidSchema.nullish(),
   /** The vertical (9:16) cover; optional. `thumbnailAssetId` is the horizontal (16:9) one. */
   posterAssetId: uuidSchema.nullish(),
+  /** The part of each cover shown (framed in the portal); null shows it centred. */
+  thumbnailCrop: coverCropSchema.nullish(),
+  posterCrop: coverCropSchema.nullish(),
   /** Featured: leads the app's home (the newest featured piece wins). */
   featured: z.boolean().optional(),
   // Each section is written (its blocks), a video, or both: the main
@@ -123,6 +126,8 @@ export const workoutSchema = z.object({
   status: contentStatusSchema,
   thumbnailAssetId: uuidSchema.nullable(),
   posterAssetId: uuidSchema.nullable(),
+  thumbnailCrop: coverCropSchema.nullable(),
+  posterCrop: coverCropSchema.nullable(),
   featured: z.boolean(),
   videoAssetId: uuidSchema.nullable(),
   warmupVideoAssetId: uuidSchema.nullable(),

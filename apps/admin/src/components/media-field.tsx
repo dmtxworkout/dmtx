@@ -10,7 +10,8 @@ import { MediaPicker } from '@/components/media-picker';
 import { EyeIcon, MediaPreview } from '@/components/media-preview';
 import { Dialog } from '@/components/ui/dialog';
 import { FadeImg } from '@/components/ui/fade-img';
-import { CoverCropDialog, fitsAspect, type CoverAspect } from '@/components/cover-crop';
+import { CoverFrameDialog, FramedImage, fitsAspect, type CoverAspect } from '@/components/cover-crop';
+import type { CoverCrop } from '@dmtx/schemas';
 import { IconButton } from '@/components/ui/icon-button';
 import { cancelUpload, formatBytes, isUploadDeclined, startUpload, uploadPct, useUpload } from '@/lib/uploads';
 
@@ -30,6 +31,8 @@ export function MediaField({
   onDuration,
   variant = 'card',
   aspect,
+  crop = null,
+  onCropChange,
   hideLabel = false,
 }: {
   kind: 'image' | 'video';
@@ -44,6 +47,9 @@ export function MediaField({
   variant?: 'card' | 'bar';
   /** Image only: the cover's shape. The box takes it, and an image of another shape is offered a crop. */
   aspect?: CoverAspect;
+  /** A cover's framing (the part shown) and its setter: with them the field frames instead of offering a cropped copy. */
+  crop?: CoverCrop | null;
+  onCropChange?: (crop: CoverCrop | null) => void;
   /** The label is said around the field already (it still names the field for screen readers). */
   hideLabel?: boolean;
 }) {
@@ -107,6 +113,7 @@ export function MediaField({
     setStarting(true);
     try {
       // The record exists as soon as this resolves; the bytes follow in the background.
+      onCropChange?.(null);
       onChange(await startUpload(file, kind));
       justPicked.current = true;
       onDuration?.(null);
@@ -123,14 +130,16 @@ export function MediaField({
   const ready = !inFlight && info?.status === 'ready' ? info : null;
   // A video shows its poster frame here (it plays in the preview); an image itself.
   const poster = ready ? (kind === 'video' ? ready.thumbnailUrl : ready.viewUrl) : null;
-  // An image of another shape than the cover's: the app would crop it on its own.
-  const misfit = !!aspect && kind === 'image' && !!ready && !fitsAspect(ready, aspect);
+  // An image of another shape than the cover's and not framed yet: the app would show its centre.
+  const framable = !!aspect && kind === 'image' && !!onCropChange;
+  const misfit = framable && !!ready && !crop && !fitsAspect(ready, aspect!);
   useEffect(() => {
     if (!ready) return;
     if (justPicked.current && misfit) setCropOpen(true);
     justPicked.current = false;
   }, [ready, misfit]);
   const remove = () => {
+    onCropChange?.(null);
     onChange(null);
     onDuration?.(null);
     setError(null);
@@ -156,13 +165,16 @@ export function MediaField({
         current={value}
         onClose={() => setPickerOpen(false)}
         onPick={(id) => {
-          if (id !== value) onDuration?.(null);
+          if (id !== value) {
+            onDuration?.(null);
+            onCropChange?.(null);
+          }
           justPicked.current = id !== value;
           onChange(id);
         }}
       />
-      {misfit && ready && (
-        <CoverCropDialog asset={ready} aspect={aspect!} open={cropOpen} onClose={() => setCropOpen(false)} onCropped={(id) => onChange(id)} />
+      {framable && ready && (
+        <CoverFrameDialog asset={ready} aspect={aspect!} crop={crop} open={cropOpen} onClose={() => setCropOpen(false)} onSave={(c) => onCropChange!(c)} />
       )}
       <Dialog open={previewOpen && !!ready} onClose={() => setPreviewOpen(false)} title="Vista previa" className="max-w-4xl md:h-[min(85vh,44rem)]">
         {ready && <MediaPreview asset={ready} className="min-h-0 flex-1 px-5 pb-5 pt-4" />}
@@ -386,7 +398,7 @@ export function MediaField({
               : 'border-dashed border-line-2 bg-surface-3 hover:bg-surface-2',
         )}
       >
-        {poster && <FadeImg src={poster} className={kind === 'video' ? 'opacity-90' : undefined} />}
+        {poster && (crop && framable ? <FramedImage src={poster} crop={crop} /> : <FadeImg src={poster} className={kind === 'video' ? 'opacity-90' : undefined} />)}
         {misfit && (
           <button
             type="button"
@@ -396,7 +408,7 @@ export function MediaField({
             }}
             className="absolute bottom-2 left-2 right-2 z-10 rounded-md bg-black/75 px-2 py-1.5 text-[11.5px] font-semibold leading-tight text-white hover:bg-black/85"
           >
-            No es {aspect} · Recortar
+            No es {aspect} · Encuadrar
           </button>
         )}
         {ready && kind === 'video' && (
@@ -496,10 +508,12 @@ export function MediaField({
           <div className="absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity group-hover/field:opacity-100 group-focus-within/field:opacity-100">
             {ready && (
               <IconButton
-                label="Vista previa"
+                // A cover's preview is its framing: seen in its shape, with zoom and position to choose the part shown.
+                label={framable ? 'Ver y encuadrar' : 'Vista previa'}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setPreviewOpen(true);
+                  if (framable) setCropOpen(true);
+                  else setPreviewOpen(true);
                 }}
                 className="border-line-2 bg-surface text-ink shadow-sm hover:bg-surface"
               >

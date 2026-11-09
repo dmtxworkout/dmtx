@@ -1,5 +1,5 @@
 import { integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import type { SkillGoal } from '@dmtx/schemas';
+import type { CoverCrop, SkillGoal } from '@dmtx/schemas';
 import {
   contentStatusEnum,
   difficultyEnum,
@@ -21,6 +21,9 @@ export const skills = pgTable('skills', {
   thumbnailAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   /** The vertical (9:16) cover, optional: poster rows use it; without it, the horizontal one. */
   posterAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
+  /** The part of each cover shown (framed in the portal); null shows it centred. */
+  thumbnailCrop: jsonb().$type<CoverCrop>(),
+  posterCrop: jsonb().$type<CoverCrop>(),
   /** Set when an admin features it: the newest featured piece leads the app's home. */
   featuredAt: timestamp({ withTimezone: true }),
   status: contentStatusEnum().notNull().default('draft'),

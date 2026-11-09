@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CONTENT_STATUS, DIFFICULTY } from '@dmtx/schemas';
-import type { BlockSection, CreateWorkoutInput, Program, ProgramDayInput, ReusableBlock, Skill, SkillLevelInput, Workout, WorkoutFormat } from '@dmtx/schemas';
+import type { BlockSection, CoverCrop, CreateWorkoutInput, Program, ProgramDayInput, ReusableBlock, Skill, SkillLevelInput, Workout, WorkoutFormat } from '@dmtx/schemas';
 import {
   Catalog,
   goalLine,
@@ -461,6 +461,9 @@ export function RutinaForm({
   const [posterAssetId, setPosterAssetId] = useState<string | null>(
     workout?.posterAssetId ?? skill?.posterAssetId ?? program?.posterAssetId ?? null,
   );
+  // How each cover is framed (the part the app shows); null shows it centred.
+  const [thumbnailCrop, setThumbnailCrop] = useState<CoverCrop | null>(workout?.thumbnailCrop ?? skill?.thumbnailCrop ?? program?.thumbnailCrop ?? null);
+  const [posterCrop, setPosterCrop] = useState<CoverCrop | null>(workout?.posterCrop ?? skill?.posterCrop ?? program?.posterCrop ?? null);
   const [featured, setFeatured] = useState(workout?.featured ?? skill?.featured ?? program?.featured ?? false);
   // A program's optional trailer, and whether members may start it from any day.
   const [trailerAssetId, setTrailerAssetId] = useState<string | null>(program?.trailerAssetId ?? null);
@@ -985,6 +988,8 @@ export function RutinaForm({
       status,
       thumbnailAssetId,
       posterAssetId,
+      thumbnailCrop,
+      posterCrop,
       featured,
       ...videosOf(videos),
       variantOfId: variant?.ofId ?? null,
@@ -1028,7 +1033,7 @@ export function RutinaForm({
         levelPayload(baseLevelId, baseLabel, sections ?? EMPTY_SECTIONS, 0),
         ...tabs.map((t, i) => levelPayload(t.id, t.label, t.sections, i + 1)),
       ];
-      const input = { name: name.trim(), description: description || null, difficulty, status, thumbnailAssetId, posterAssetId, featured, levels };
+      const input = { name: name.trim(), description: description || null, difficulty, status, thumbnailAssetId, posterAssetId, thumbnailCrop, posterCrop, featured, levels };
       return skill ? api.skills.update(skill.id, input) : api.skills.create(input);
     },
     onSuccess: (saved) => {
@@ -1064,7 +1069,7 @@ export function RutinaForm({
   };
   const saveProgram = useMutation({
     mutationFn: async () => {
-      const input = { name: name.trim(), description: description || null, difficulty, status, thumbnailAssetId, posterAssetId, featured, trailerAssetId, startAnyDay, days: days.map(dayPayload) };
+      const input = { name: name.trim(), description: description || null, difficulty, status, thumbnailAssetId, posterAssetId, thumbnailCrop, posterCrop, featured, trailerAssetId, startAnyDay, days: days.map(dayPayload) };
       return program ? api.programs.update(program.id, input) : api.programs.create(input);
     },
     onSuccess: (saved) => {
@@ -1117,6 +1122,8 @@ export function RutinaForm({
     status: typeof status;
     thumbnailAssetId: string | null;
     posterAssetId: string | null;
+    thumbnailCrop: CoverCrop | null;
+    posterCrop: CoverCrop | null;
     featured: boolean;
     trailerAssetId: string | null;
     startAnyDay: boolean;
@@ -1134,6 +1141,8 @@ export function RutinaForm({
     status,
     thumbnailAssetId,
     posterAssetId,
+    thumbnailCrop,
+    posterCrop,
     featured,
     trailerAssetId,
     startAnyDay,
@@ -1164,6 +1173,8 @@ export function RutinaForm({
     setStatus(baseline.status);
     setThumbnailAssetId(baseline.thumbnailAssetId);
     setPosterAssetId(baseline.posterAssetId);
+    setThumbnailCrop(baseline.thumbnailCrop);
+    setPosterCrop(baseline.posterCrop);
     setFeatured(baseline.featured);
     setTrailerAssetId(baseline.trailerAssetId);
     setStartAnyDay(baseline.startAnyDay);
@@ -1358,11 +1369,27 @@ export function RutinaForm({
             {cardTitle(es.fields.thumbnail)}
             <div className="flex items-start gap-4">
               <div className="flex min-w-0 flex-col gap-1.5" style={{ flex: `${16 / 9} 1 0` }}>
-                <MediaField kind="image" aspect="16:9" label={es.fields.thumbnailWide} value={thumbnailAssetId} onChange={setThumbnailAssetId} />
+                <MediaField
+                  kind="image"
+                  aspect="16:9"
+                  label={es.fields.thumbnailWide}
+                  value={thumbnailAssetId}
+                  onChange={setThumbnailAssetId}
+                  crop={thumbnailCrop}
+                  onCropChange={setThumbnailCrop}
+                />
                 <p className="text-[12px] leading-5 text-ink-3">La principal: tarjetas, listas y encabezados. 1920 × 1080.</p>
               </div>
               <div className="flex min-w-0 flex-col gap-1.5" style={{ flex: `${9 / 16} 1 0` }}>
-                <MediaField kind="image" aspect="9:16" label={es.fields.thumbnailTall} value={posterAssetId} onChange={setPosterAssetId} />
+                <MediaField
+                  kind="image"
+                  aspect="9:16"
+                  label={es.fields.thumbnailTall}
+                  value={posterAssetId}
+                  onChange={setPosterAssetId}
+                  crop={posterCrop}
+                  onCropChange={setPosterCrop}
+                />
                 <p className="text-[12px] leading-5 text-ink-3">Opcional: pósters y el destacado. 1080 × 1920.</p>
               </div>
             </div>
