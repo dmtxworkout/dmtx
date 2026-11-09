@@ -1,7 +1,7 @@
 'use client';
 
 import { type DragEvent, useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MediaAsset } from '@dmtx/api-client';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
@@ -14,6 +14,8 @@ import { FadeImg } from '@/components/ui/fade-img';
 import { CoverFrameDialog, FramedImage, fitsAspect, type CoverAspect } from '@/components/cover-crop';
 import type { CoverCrop } from '@dmtx/schemas';
 import { IconButton } from '@/components/ui/icon-button';
+import { addCaptionJob } from '@/lib/caption-jobs';
+import { toast } from '@/components/ui/toast';
 import { cancelUpload, formatBytes, isUploadDeclined, startUpload, uploadPct, useUpload } from '@/lib/uploads';
 
 /**
@@ -212,6 +214,46 @@ export function MediaField({
     staleTime: 60 * 1000,
   });
   const ccState = cc.data ? (cc.data.status === 'ready' ? (cc.data.enabled ? 'on' : 'off') : cc.data.status === 'inprogress' ? 'working' : 'none') : null;
+  // In the strip, CC is a button: a click turns the video's subtitles on or off in the app (or, with none yet, has
+  // Stream write them, followed from the uploads tray). The setting is the video's: it holds wherever it is used.
+  const qc = useQueryClient();
+  const ccToggle = useMutation({
+    mutationFn: () =>
+      ccState === 'none' ? api.media.generateCaptions(value!) : api.media.setCaptionsEnabled(value!, ccState !== 'on'),
+    onSuccess: (data) => {
+      qc.setQueryData(['media-captions', value], { ...data, cues: data.cues.length ? data.cues : (cc.data?.cues ?? []) });
+      if (ccState === 'none') {
+        addCaptionJob(value!, ready?.name ?? label);
+        toast('Generando subtítulos… te avisamos cuando estén listos');
+      } else toast(data.enabled ? 'Subtítulos activados en la app' : 'Subtítulos desactivados en la app');
+    },
+    onError: () => toast(es.app.error, 'error'),
+  });
+  const ccButton = ccState && (
+    <IconButton
+      label={
+        ccState === 'on'
+          ? 'Subtítulos activados · clic para desactivarlos'
+          : ccState === 'off'
+            ? 'Subtítulos desactivados · clic para activarlos'
+            : ccState === 'working'
+              ? 'Generando subtítulos…'
+              : 'Sin subtítulos · clic para generarlos'
+      }
+      disabled={ccState === 'working' || ccToggle.isPending}
+      onClick={(e) => {
+        e.stopPropagation();
+        ccToggle.mutate();
+      }}
+      className={cn(
+        'shadow-sm',
+        ccState === 'on' ? 'border-green-600/40 bg-green-50 text-green-700 hover:bg-green-100' : 'border-line-2 bg-surface text-faint-2 hover:bg-surface hover:text-ink',
+        ccState === 'working' && 'animate-pulse',
+      )}
+    >
+      <span className={cn('font-mono text-[11px] font-bold leading-none', ccState === 'off' && 'line-through')}>CC</span>
+    </IconButton>
+  );
   const ccBadge = ccState && (
     <span
       title={
@@ -239,6 +281,7 @@ export function MediaField({
   const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
   const actions = value && !inFlight && (
     <div className="flex flex-none gap-1">
+      {ready && ccButton}
       <IconButton
         label={`Reemplazar ${kind === 'image' ? 'la imagen' : 'el video'}`}
         onClick={(e) => {
@@ -406,7 +449,6 @@ export function MediaField({
             <p className="truncate text-[11.5px] text-muted">{sub}</p>
           </div>
           )}
-          {ready && ccBadge}
           {inFlight && entry && !entry.cancelling && (
             <button
               type="button"
