@@ -308,7 +308,7 @@ export function MediaField({
 
   if (variant === 'bar') {
     // A pill in the tab bar: a tiny poster frame, the file and its length on one line, the subtitles badge;
-    // a click looks at it, hover offers replace and remove, a drop replaces it.
+    // a click looks at it, replace and remove sit beside it, a drop replaces it.
     return (
       <div className="flex min-w-0 items-center gap-2">
         <div
@@ -366,7 +366,7 @@ export function MediaField({
             </button>
           ) : (
             value && (
-              <span className="flex flex-none items-center gap-0.5 opacity-0 transition-opacity group-hover/field:opacity-100 group-focus-within/field:opacity-100">
+              <span className="flex flex-none items-center gap-0.5">
                 <button
                   type="button"
                   aria-label={`Reemplazar el ${what}`}

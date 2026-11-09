@@ -1540,9 +1540,9 @@ export function RutinaForm({
                     'shrink-0 rounded-md border px-2.5 py-1 font-mono text-[11px]',
                     activeDayState.isRestDay ? 'border-ink bg-ink text-white' : 'border-line-2 bg-surface text-ink-3 hover:text-ink',
                   )}
-                  title="Marcar el día como descanso (sin rutina)"
+                  title="Un día sin rutina: el usuario verá «Descanso»"
                 >
-                  {es.programs.restDay}
+                  {activeDayState.isRestDay ? 'Marcado como descanso' : 'Marcar como descanso'}
                 </button>
               </div>
             </div>
