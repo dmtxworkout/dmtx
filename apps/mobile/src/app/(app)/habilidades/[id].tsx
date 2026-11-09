@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { Loading, Fade, Thumb } from '../../../components/ui';
+import { Markdown } from '../../../components/markdown';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
 import { difficultyLabel, es } from '../../../i18n';
@@ -77,7 +78,7 @@ export default function HabilidadDetalle() {
 
         <View className="gap-3 px-5 pt-4">
           {s.description ? (
-            <Text className="font-sans text-[14px] leading-6 text-ink-2">{s.description}</Text>
+            <Markdown text={s.description} />
           ) : null}
           <Text className="pt-2 font-mono-medium text-[11px] uppercase tracking-wider text-ink-3">
             Niveles

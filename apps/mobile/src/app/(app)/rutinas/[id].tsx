@@ -5,6 +5,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Loading, Fade, Thumb } from '../../../components/ui';
+import { Markdown } from '../../../components/markdown';
 import { BodyMap } from '../../../components/body-map';
 import { useTrackActivity } from '../../../lib/activity';
 import { DownloadButton } from '../../../components/download-button';
@@ -240,7 +241,7 @@ export default function RutinaDetalle() {
             ))}
           </View>
 
-          {base.description ? <Text className="font-sans text-[14px] leading-6 text-ink-2">{base.description}</Text> : null}
+          {base.description ? <Markdown text={base.description} /> : null}
 
           <View className="gap-1.5">
             <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-ink-3">Lo que necesitas</Text>

@@ -31,6 +31,7 @@ import { Select } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { MediaField } from '@/components/media-field';
 import { VideoCaptionsList } from '@/components/captions-editor';
+import { RichTextField } from '@/components/rich-text';
 import { ExerciseForm } from '@/components/exercise-form';
 import { useUnsavedChanges } from '@/components/unsaved-changes';
 import { useUploads } from '@/lib/uploads';
@@ -1341,11 +1342,7 @@ export function RutinaForm({
         <div className="flex min-w-0 flex-col gap-5">
           <section className={card}>
             {cardTitle(es.fields.description, 'Lo que el usuario lee antes de empezar.')}
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="min-h-36 w-full rounded-lg border border-line-2 bg-surface px-3 py-2 text-sm leading-6"
-            />
+            <RichTextField value={description} onChange={setDescription} placeholder="Qué es, para quién y qué necesita…" />
           </section>
 
           <section className={card}>

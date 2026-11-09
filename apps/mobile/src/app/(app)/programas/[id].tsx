@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { VideoPhase } from '../../../components/video-phase';
 import { Button, Loading, Fade, Thumb } from '../../../components/ui';
+import { Markdown } from '../../../components/markdown';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
 import { addDays, isoDay, relativeDay, today } from '../../../lib/program';
@@ -69,7 +70,7 @@ export default function ProgramaDetalle() {
             <Stat value={rangeLabel(p.minutesPerWorkout)} label="min por rutina" />
           </View>
 
-          {p.description ? <Text className="font-sans text-[14px] leading-6 text-ink-2">{p.description}</Text> : null}
+          {p.description ? <Markdown text={p.description} /> : null}
 
           {/* Every week, day by day */}
           <View>
