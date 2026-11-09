@@ -32,6 +32,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { MediaField } from '@/components/media-field';
 import { VideoCaptionsList } from '@/components/captions-editor';
 import { RichTextField } from '@/components/rich-text';
+import { AppPreview } from '@/components/app-preview';
 import { ExerciseForm } from '@/components/exercise-form';
 import { useUnsavedChanges } from '@/components/unsaved-changes';
 import { useUploads } from '@/lib/uploads';
@@ -1346,8 +1347,15 @@ export function RutinaForm({
           </section>
 
           <section className={card}>
-            {cardTitle('Multimedia')}
-            <div className="-my-3 flex flex-col divide-y divide-line-3">
+            {cardTitle('Multimedia', 'Así se ven en la app las portadas y el tráiler que elijas abajo.')}
+            <AppPreview
+              name={name}
+              kind={programMode ? 'program' : skillMode ? 'skill' : 'workout'}
+              thumbnailAssetId={thumbnailAssetId}
+              posterAssetId={posterAssetId}
+              trailerAssetId={programMode ? trailerAssetId : null}
+            />
+            <div className="-mb-3 flex flex-col divide-y divide-line-3 border-t border-line-3">
               <MediaField
                 variant="row"
                 kind="image"
