@@ -30,6 +30,7 @@ export function MediaField({
   onDuration,
   variant = 'card',
   aspect,
+  hideLabel = false,
 }: {
   kind: 'image' | 'video';
   label: string;
@@ -43,6 +44,8 @@ export function MediaField({
   variant?: 'card' | 'bar';
   /** Image only: the cover's shape. The box takes it, and an image of another shape is offered a crop. */
   aspect?: CoverAspect;
+  /** The label is said around the field already (it still names the field for screen readers). */
+  hideLabel?: boolean;
 }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   // The field's asset while its bytes are still travelling (from the global queue).
@@ -359,7 +362,7 @@ export function MediaField({
 
   return (
     <div>
-      <div className="mb-1.5 text-[13px] font-semibold text-ink-2">{label}</div>
+      {!hideLabel && <div className="mb-1.5 text-[13px] font-semibold text-ink-2">{label}</div>}
       <div
         role="button"
         tabIndex={0}

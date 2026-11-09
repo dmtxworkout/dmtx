@@ -1402,7 +1402,6 @@ export function RutinaForm({
                   key={t.key}
                   label={t.label}
                   optional={t.optional}
-                  kind={t.kind}
                   value={t.value}
                   active={mediaTab === t.key}
                   onClick={() => setMediaTab(t.key)}
@@ -1415,7 +1414,7 @@ export function RutinaForm({
               .filter((t) => t.key === mediaTab)
               .map((t) => (
                 <div key={t.key} className={cn('min-w-0', t.key === 'tall' ? 'w-[220px]' : 'w-full max-w-[520px] md:flex-1')}>
-                  <MediaField kind={t.kind} aspect={t.aspect} label={t.label} value={t.value} onChange={t.onChange} />
+                  <MediaField hideLabel kind={t.kind} aspect={t.aspect} label={t.label} value={t.value} onChange={t.onChange} />
                 </div>
               ))}
           </section>
@@ -2367,7 +2366,6 @@ export function RutinaForm({
 function MediaTabButton({
   label,
   optional,
-  kind,
   value,
   active,
   onClick,
@@ -2375,7 +2373,6 @@ function MediaTabButton({
 }: {
   label: string;
   optional: boolean;
-  kind: 'image' | 'video';
   value: string | null;
   active: boolean;
   onClick: () => void;
@@ -2386,7 +2383,7 @@ function MediaTabButton({
       <button type="button" onClick={onClick} aria-expanded={active} className="group flex w-full items-center gap-2.5 py-2.5 text-left">
         <span className={cn('h-1.5 w-1.5 flex-none rounded-full', value ? 'bg-green-600' : 'bg-line-2')} aria-hidden />
         <span className={cn('flex-1 text-[13px]', active ? 'font-semibold text-ink' : 'font-medium text-ink-2 group-hover:text-ink')}>{label}</span>
-        <span className="text-[11.5px] text-muted">{value ? (kind === 'video' ? 'Listo' : 'Lista') : optional ? 'Opcional' : 'Falta'}</span>
+        {!value && <span className="text-[11.5px] text-muted">{optional ? 'Opcional' : 'Falta'}</span>}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={cn('h-3.5 w-3.5 flex-none text-ink-3 transition-transform', active && 'rotate-180')} aria-hidden="true">
           <path d="m6 9 6 6 6-6" />
         </svg>
