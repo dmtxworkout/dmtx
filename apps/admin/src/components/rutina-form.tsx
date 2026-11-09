@@ -527,7 +527,9 @@ export function RutinaForm({
         });
     }
   }, [dayVideoIds, qc]);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // Which page fills the editor's place: the editor, a program's weeks at a glance, or the settings.
+  const [view, setView] = useState<'editor' | 'weeks' | 'settings'>('editor');
+  const settingsOpen = view === 'settings';
   const [guideOpen, setGuideOpen] = useState(false);
   const [blockModal, setBlockModal] = useState<{ name: string; text: string } | null>(null);
   const editorApi = useRef<RutinaEditorApi | null>(null);
@@ -1491,15 +1493,25 @@ export function RutinaForm({
           </Button>
           {!blockMode && (
             <div className="flex rounded-lg border border-line-2 bg-surface-2 p-0.5" role="tablist">
-              {(['Editor', 'Ajustes'] as const).map((v) => {
-                const on = (v === 'Ajustes') === settingsOpen;
+              {(programMode
+                ? ([
+                    ['editor', 'Editor'],
+                    ['weeks', 'Semanas'],
+                    ['settings', 'Ajustes'],
+                  ] as const)
+                : ([
+                    ['editor', 'Editor'],
+                    ['settings', 'Ajustes'],
+                  ] as const)
+              ).map(([key, v]) => {
+                const on = view === key;
                 return (
                   <button
-                    key={v}
+                    key={key}
                     type="button"
                     role="tab"
                     aria-selected={on}
-                    onClick={() => setSettingsOpen(v === 'Ajustes')}
+                    onClick={() => setView(key)}
                     className={cn(
                       'rounded-md px-3 py-1.5 text-[13px] font-semibold',
                       on ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-ink-3 hover:text-ink',
@@ -1516,7 +1528,16 @@ export function RutinaForm({
 
       {/* Ajustes take the editor's place; the editor stays mounted (its history) underneath. */}
       {settingsOpen && settingsPage}
-      <div className={cn('flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row', settingsOpen && 'hidden')}>
+      {view === 'weeks' && programMode && (
+        <ProgramWeeks
+          days={days}
+          onOpenDay={(i) => {
+            setActiveDay(i);
+            setView('editor');
+          }}
+        />
+      )}
+      <div className={cn('flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row', view !== 'editor' && 'hidden')}>
         {/* Left: the editor, VS Code style (tab bar · editor · problems) */}
         {programMode && activeDayState ? (
           <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
@@ -2306,6 +2327,105 @@ export function RutinaForm({
           />
         )}
       </Dialog>
+    </div>
+  );
+}
+
+/**
+ * A program at a glance: every week as a row of its seven days, each saying
+ * what it is — a written rutina (its first line), a video, both, a rest day or
+ * still empty (which keeps the program from being published) — with counts on
+ * top. A click on a day opens it in the editor.
+ */
+function ProgramWeeks({ days, onOpenDay }: { days: DayState[]; onOpenDay: (i: number) => void }) {
+  const info = days.map((d) => {
+    const text = VIDEO_SECTIONS.some((sec) => d.sections[sec].trim());
+    const video = VIDEO_SECTIONS.some((sec) => !!d.videos[sec]);
+    const first = d.sections.main.split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('#')) ?? '';
+    const kind = d.isRestDay ? 'rest' : text && video ? 'both' : video ? 'video' : text ? 'text' : 'empty';
+    return { kind, first } as const;
+  });
+  const count = (k: string) => info.filter((x) => x.kind === k).length;
+  const empty = count('empty');
+  const stats = [
+    { n: Math.ceil(days.length / 7), label: 'semanas' },
+    { n: days.length - count('rest') - empty, label: 'días con rutina' },
+    { n: count('rest'), label: 'descansos' },
+    { n: empty, label: empty === 1 ? 'día vacío' : 'días vacíos', alert: empty > 0 },
+  ];
+  const weeks = Array.from({ length: Math.ceil(days.length / 7) }, (_, w) => w);
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto bg-surface-3">
+      <div className="flex flex-col gap-5 p-6">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {stats.map((s) => (
+            <div key={s.label} className={cn('rounded-xl border px-4 py-3', s.alert ? 'border-accent/30 bg-accent-tint/30' : 'border-line-2 bg-surface')}>
+              <p className={cn('text-[22px] font-bold leading-tight', s.alert ? 'text-accent-dark' : 'text-ink')}>{s.n}</p>
+              <p className={cn('text-[12px]', s.alert ? 'text-accent-dark' : 'text-ink-3')}>{s.label}</p>
+            </div>
+          ))}
+        </div>
+
+        <div className="rounded-xl border border-line-2 bg-surface p-5">
+          {empty > 0 && <p className="mb-3 text-[12.5px] text-accent-dark">Los días vacíos no dejan publicar el programa: escríbeles una rutina, ponles un video o márcalos como descanso.</p>}
+          <div className="flex flex-col gap-2">
+            {weeks.map((w) => (
+              <div key={w} className="grid grid-cols-[84px_repeat(7,minmax(0,1fr))] items-stretch gap-2">
+                <p className="self-center text-[12.5px] font-semibold text-ink-2">Semana {w + 1}</p>
+                {Array.from({ length: 7 }, (_, j) => w * 7 + j).map((i) => {
+                  const d = info[i];
+                  if (!d) return <div key={i} />;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => onOpenDay(i)}
+                      title={`${dayLabel(i)} · abrir en el editor`}
+                      className={cn(
+                        'relative flex h-[68px] min-w-0 flex-col justify-between overflow-hidden rounded-lg border px-2.5 py-2 text-left transition-colors hover:border-accent/60',
+                        d.kind === 'empty' ? 'border-dashed border-accent/60 bg-accent-tint/20' : d.kind === 'rest' ? 'border-line-2 text-muted' : 'border-line-2 bg-surface',
+                      )}
+                      style={d.kind === 'rest' ? { background: HATCH } : undefined}
+                    >
+                      {(d.kind === 'text' || d.kind === 'both') && <span className="absolute inset-y-0 left-0 w-1 bg-ink-3/60" aria-hidden />}
+                      {d.kind === 'video' && <span className="absolute inset-y-0 left-0 w-1 bg-ink" aria-hidden />}
+                      <span className="flex items-center gap-1.5 font-mono text-[10.5px] text-muted">
+                        {dayLabel(i)}
+                        <span className="ml-auto flex items-center gap-1 text-ink-3">
+                          {(d.kind === 'text' || d.kind === 'both') && <KindIcon kind="text" />}
+                          {(d.kind === 'video' || d.kind === 'both') && <KindIcon kind="video" />}
+                        </span>
+                      </span>
+                      <span
+                        className={cn(
+                          'truncate text-[12px] font-semibold',
+                          d.kind === 'empty' ? 'text-accent-dark' : d.kind === 'rest' ? 'text-muted' : 'text-ink',
+                        )}
+                      >
+                        {d.kind === 'empty' ? 'Vacío' : d.kind === 'rest' ? 'Descanso' : d.kind === 'video' ? 'Clase en video' : d.first || 'Rutina escrita'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line-3 pt-3 text-[12px] text-ink-3">
+            <span className="flex items-center gap-1.5">
+              <KindIcon kind="text" /> Rutina escrita
+            </span>
+            <span className="flex items-center gap-1.5">
+              <KindIcon kind="video" /> Clase en video
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-4 rounded-sm border border-line-2" style={{ background: HATCH }} /> Descanso
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-4 rounded-sm border border-dashed border-accent/60" /> Vacío · no deja publicar
+            </span>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
