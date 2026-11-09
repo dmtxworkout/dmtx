@@ -8,6 +8,7 @@ import { es } from '@/i18n/es';
 import { cn } from '@/lib/utils';
 import { MediaPicker } from '@/components/media-picker';
 import { EyeIcon, MediaPreview } from '@/components/media-preview';
+import { VideoPreviewWithCaptions } from '@/components/captions-editor';
 import { Dialog } from '@/components/ui/dialog';
 import { FadeImg } from '@/components/ui/fade-img';
 import { CoverFrameDialog, FramedImage, fitsAspect, type CoverAspect } from '@/components/cover-crop';
@@ -176,8 +177,18 @@ export function MediaField({
       {framable && ready && (
         <CoverFrameDialog asset={ready} aspect={aspect!} crop={crop} open={cropOpen} onClose={() => setCropOpen(false)} onSave={(c) => onCropChange!(c)} />
       )}
-      <Dialog open={previewOpen && !!ready} onClose={() => setPreviewOpen(false)} title="Vista previa" className="max-w-4xl md:h-[min(85vh,44rem)]">
-        {ready && <MediaPreview asset={ready} className="min-h-0 flex-1 px-5 pb-5 pt-4" />}
+      <Dialog
+        open={previewOpen && !!ready}
+        onClose={() => setPreviewOpen(false)}
+        title="Vista previa"
+        className={cn(kind === 'video' ? 'max-w-6xl' : 'max-w-4xl', 'md:h-[min(85vh,44rem)]')}
+      >
+        {ready &&
+          (kind === 'video' ? (
+            <VideoPreviewWithCaptions asset={ready} onClose={() => setPreviewOpen(false)} />
+          ) : (
+            <MediaPreview asset={ready} className="min-h-0 flex-1 px-5 pb-5 pt-4" />
+          ))}
       </Dialog>
     </>
   );

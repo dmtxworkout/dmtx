@@ -30,7 +30,6 @@ import { Dialog } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { MediaField } from '@/components/media-field';
-import { VideoCaptionsList } from '@/components/captions-editor';
 import { RichTextField } from '@/components/rich-text';
 import { ExerciseForm } from '@/components/exercise-form';
 import { useUnsavedChanges } from '@/components/unsaved-changes';
@@ -1335,17 +1334,6 @@ export function RutinaForm({
       </span>
     </div>
   );
-  // The videos whose subtitles can be set here: the rutina's sections, or each day's and the trailer.
-  const captionVideos: { id: string; label: string }[] = programMode
-    ? [
-        ...(trailerAssetId ? [{ id: trailerAssetId, label: es.fields.trailer }] : []),
-        ...days.flatMap((d, i) =>
-          d.isRestDay ? [] : VIDEO_SECTIONS.flatMap((sec) => (d.videos[sec] ? [{ id: d.videos[sec]!, label: `${dayLabel(i)} · ${SECTION_VIDEO_LABEL[sec]}` }] : [])),
-        ),
-      ]
-    : skillMode
-      ? []
-      : VIDEO_SECTIONS.flatMap((sec) => (videosState[sec] ? [{ id: videosState[sec]!, label: SECTION_VIDEO_LABEL[sec] }] : []));
 
   const settingsPage = (
     <div className="min-h-0 flex-1 overflow-y-auto bg-surface-3">
@@ -1394,16 +1382,6 @@ export function RutinaForm({
               </div>
             </div>
           </section>
-
-          {!skillMode && (
-            <section className={card}>
-              {cardTitle(
-                'Subtítulos',
-                'Por video. Genéralos solo si el video no los trae ya grabados; luego puedes ocultarlos o corregirlos. Valen en todo lo que use ese video.',
-              )}
-              <VideoCaptionsList videos={captionVideos} />
-            </section>
-          )}
 
           {!programMode && !skillMode && (
             <section className={card}>

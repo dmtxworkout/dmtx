@@ -19,6 +19,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
 import { addCaptionJob } from '@/lib/caption-jobs';
+import { MediaPreview } from '@/components/media-preview';
 
 const stamp = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -249,89 +250,37 @@ export function useCaptionsEditor({ asset, iframe, open }: { asset: MediaAsset |
 }
 
 /**
- * The subtitles of a rutina's (or program's) videos, in its Ajustes: per video,
- * generate them (they come on when ready), show or hide them in the app, or
- * open the library to correct them. The same settings as the video's own page.
+ * A video seen big with its subtitles beside it — the media field's «Vista
+ * previa». The subtitles belong to the video, so generating, showing or
+ * correcting them here holds everywhere the video is used.
  */
-export function VideoCaptionsList({ videos }: { videos: { id: string; label: string }[] }) {
-  if (!videos.length) {
-    return <p className="text-[12.5px] leading-5 text-muted">Esta rutina no tiene videos. Los subtítulos se generan para un video de clase o un tráiler.</p>;
-  }
+export function VideoPreviewWithCaptions({ asset, onClose }: { asset: MediaAsset; onClose: () => void }) {
+  const iframe = useRef<HTMLIFrameElement>(null);
+  const captions = useCaptionsEditor({ asset, iframe, open: true });
   return (
-    <ul className="flex flex-col divide-y divide-line-3">
-      {videos.map((v) => (
-        <VideoCaptionsRow key={`${v.label}-${v.id}`} id={v.id} label={v.label} />
-      ))}
-    </ul>
-  );
-}
-
-function VideoCaptionsRow({ id, label }: { id: string; label: string }) {
-  const qc = useQueryClient();
-  const asset = useQuery({ queryKey: ['media-view', id], queryFn: () => api.media.view(id) });
-  const ready = asset.data?.status === 'ready';
-  const q = useQuery({
-    queryKey: ['media-captions', id],
-    queryFn: () => api.media.captions(id),
-    enabled: ready,
-    refetchInterval: (query) => (query.state.data?.status === 'inprogress' ? 8000 : false),
-  });
-  const toggle = useMutation({
-    mutationFn: (enabled: boolean) => api.media.setCaptionsEnabled(id, enabled),
-    onSuccess: (data) => qc.setQueryData(['media-captions', id], data),
-    onError: () => toast(es.app.error, 'error'),
-  });
-  const generate = useMutation({
-    mutationFn: () => api.media.generateCaptions(id),
-    onSuccess: (data) => {
-      addCaptionJob(id, asset.data?.name ?? label);
-      qc.setQueryData(['media-captions', id], data);
-      toast('Generando subtítulos… te avisamos cuando estén listos');
-    },
-    onError: () => toast(es.app.error, 'error'),
-  });
-  const c = q.data;
-  return (
-    <li className="flex items-center gap-3 py-3">
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-semibold text-ink">{label}</p>
-        <p className="truncate text-[11.5px] text-muted" title={asset.data?.name}>
-          {asset.data?.name ?? es.app.loading}
-          {' · '}
-          {!ready
-            ? 'el video aún se está procesando'
-            : !c
-              ? es.app.loading
-              : c.status === 'none'
-                ? 'sin subtítulos'
-                : c.status === 'inprogress'
-                  ? 'generando…'
-                  : c.status === 'error'
-                    ? 'no se pudieron generar'
-                    : `${c.cues.length} frases${c.generated ? '' : ' · corregidos'}`}
-        </p>
-      </div>
-      {c?.status === 'ready' && (
-        <>
-          <div className="flex items-center gap-2 text-[12.5px] font-medium text-ink-2">
-            <Checkbox checked={c.enabled} onChange={(v) => toggle.mutate(v)} label="Mostrar en la app" />
-            <span className="cursor-pointer" onClick={() => !toggle.isPending && toggle.mutate(!c.enabled)}>
-              Mostrar en la app
-            </span>
-          </div>
-          <a href={`/biblioteca/${id}`} className="text-[12.5px] font-medium text-accent hover:text-accent-dark">
-            Corregir
-          </a>
-        </>
+    <div className="flex min-h-0 flex-1 flex-col gap-4 px-5 pb-5 pt-4 md:flex-row">
+      <MediaPreview asset={asset} iframeRef={iframe} className="min-h-[260px] min-w-0 flex-1" />
+      {captions.enabled && (
+        <div className="flex min-h-0 w-full flex-col overflow-hidden rounded-lg border border-line-2 md:w-[380px] md:flex-none">
+          <p className="border-b border-line-3 px-4 py-2.5 text-[13.5px] font-semibold text-ink">Subtítulos</p>
+          <div className="min-h-0 flex-1 overflow-y-auto">{captions.section}</div>
+          {captions.dirty && (
+            <div className="flex items-center justify-end gap-2 border-t border-line-3 px-4 py-2.5">
+              <Button type="button" variant="outline" size="sm" onClick={captions.discard} disabled={captions.saving}>
+                Descartar
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={captions.saving}
+                onClick={() => void captions.save().then(onClose, () => undefined)}
+              >
+                {captions.saving ? es.app.saving : 'Guardar subtítulos'}
+              </Button>
+            </div>
+          )}
+        </div>
       )}
-      {c?.status === 'inprogress' && (
-        <span className="inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-line-2 border-t-accent" aria-hidden />
-      )}
-      {(c?.status === 'none' || c?.status === 'error') && (
-        <Button type="button" variant="outline" size="sm" disabled={generate.isPending} onClick={() => generate.mutate()}>
-          Generar subtítulos
-        </Button>
-      )}
-    </li>
+    </div>
   );
 }

@@ -1,5 +1,7 @@
 'use client';
 
+import type { Ref } from 'react';
+
 import type { MediaAsset } from '@dmtx/api-client';
 import { cn } from '@/lib/utils';
 import { fileType } from '@/components/media-library';
@@ -19,7 +21,16 @@ export const EyeIcon = ({ className }: { className?: string }) => (
  * with its name and details (date · type · size in pixels or length). Used by
  * the picker's preview pane and the media field's «Vista previa».
  */
-export function MediaPreview({ asset, className }: { asset: MediaAsset; className?: string }) {
+export function MediaPreview({
+  asset,
+  className,
+  iframeRef,
+}: {
+  asset: MediaAsset;
+  className?: string;
+  /** The video's player, for whoever drives it (the subtitles beside it). */
+  iframeRef?: Ref<HTMLIFrameElement>;
+}) {
   const details = [
     added(asset.createdAt),
     fileType(asset),
@@ -36,6 +47,7 @@ export function MediaPreview({ asset, className }: { asset: MediaAsset; classNam
         ) : asset.kind === 'video' && asset.embedUrl ? (
           <iframe
             key={asset.id}
+            ref={iframeRef}
             src={asset.embedUrl}
             title={asset.name}
             allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;"
