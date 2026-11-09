@@ -1403,9 +1403,9 @@ export function RutinaForm({
             <RichTextField value={description} onChange={setDescription} placeholder="Qué es, para quién y qué necesita…" />
           </section>
 
-          <section className={card}>
-            {cardTitle('Multimedia')}
-            <div className="flex flex-wrap gap-2">
+          {/* Covers and trailer: the files as tabs down the left, the chosen one big on the right. */}
+          <section className={cn(card, 'md:flex-row md:items-start md:gap-6')}>
+            <div className="flex flex-row flex-wrap gap-2 md:w-[240px] md:flex-none md:flex-col">
               {mediaTabs.map((t) => (
                 <MediaTabButton
                   key={t.key}
@@ -1422,11 +1422,11 @@ export function RutinaForm({
             {mediaTabs
               .filter((t) => t.key === mediaTab)
               .map((t) => (
-                <div key={t.key} className="flex flex-col gap-5 md:flex-row md:items-start">
-                  <div className={cn('flex-none', t.key === 'tall' ? 'w-[200px]' : 'w-full md:w-[440px]')}>
+                <div key={t.key} className="flex min-w-0 flex-1 flex-col gap-4 lg:flex-row lg:items-start">
+                  <div className={cn('flex-none', t.key === 'tall' ? 'w-[200px]' : 'w-full lg:w-[420px]')}>
                     <MediaField kind={t.kind} aspect={t.aspect} label={t.label} value={t.value} onChange={t.onChange} />
                   </div>
-                  <div className="flex max-w-[360px] flex-col gap-2 md:pt-7">
+                  <div className="flex max-w-[340px] flex-col gap-2 lg:pt-7">
                     <p className="text-[13px] font-semibold text-ink">{t.title}</p>
                     <p className="text-[12.5px] leading-5 text-ink-3">{t.body}</p>
                     <p className="text-[11.5px] leading-4 text-muted">{t.spec}</p>
@@ -2405,7 +2405,7 @@ function MediaTabButton({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        'flex items-center gap-3 rounded-xl border bg-surface py-2 pl-2 pr-4 text-left transition-colors',
+        'flex items-center gap-3 rounded-xl border bg-surface py-2 pl-2 pr-4 text-left transition-colors md:w-full',
         active ? 'border-accent ring-2 ring-accent/20' : 'border-line-2 hover:border-line-3 hover:bg-surface-2',
       )}
     >
