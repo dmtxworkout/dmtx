@@ -4,7 +4,7 @@
 // as text in the rutina notation and parsed live by @dmtx/core; everything
 // else (name, status, difficulty, media) lives in the header + settings drawer.
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CONTENT_STATUS, DIFFICULTY } from '@dmtx/schemas';
 import type { BlockSection, CreateWorkoutInput, Program, ProgramDayInput, ReusableBlock, Skill, SkillLevelInput, Workout, WorkoutFormat } from '@dmtx/schemas';
@@ -1335,54 +1335,6 @@ export function RutinaForm({
     : skillMode
       ? []
       : VIDEO_SECTIONS.flatMap((sec) => (videosState[sec] ? [{ id: videosState[sec]!, label: SECTION_VIDEO_LABEL[sec] }] : []));
-  // Multimedia: one tab per file, so each is seen big with what it is for.
-  type MediaTabKey = 'wide' | 'tall' | 'trailer';
-  const mediaTabs: {
-    key: MediaTabKey;
-    label: string;
-    optional: boolean;
-    kind: 'image' | 'video';
-    aspect?: '16:9' | '9:16';
-    value: string | null;
-    onChange: (id: string | null) => void;
-    /** One short line: what it is for and what to upload. */
-    note: string;
-  }[] = [
-    {
-      key: 'wide',
-      label: es.fields.thumbnailWide,
-      optional: false,
-      kind: 'image',
-      aspect: '16:9',
-      value: thumbnailAssetId,
-      onChange: setThumbnailAssetId,
-      note: 'La principal: tarjetas, listas y encabezados. 1920 × 1080.',
-    },
-    {
-      key: 'tall',
-      label: es.fields.thumbnailTall,
-      optional: true,
-      kind: 'image',
-      aspect: '9:16',
-      value: posterAssetId,
-      onChange: setPosterAssetId,
-      note: 'Para pósters y el destacado; si falta, se usa la horizontal. 1080 × 1920.',
-    },
-    ...(programMode
-      ? [
-          {
-            key: 'trailer' as const,
-            label: es.fields.trailer,
-            optional: true,
-            kind: 'video' as const,
-            value: trailerAssetId,
-            onChange: setTrailerAssetId,
-            note: 'Se abre con «play» arriba en la pantalla del programa.',
-          },
-        ]
-      : []),
-  ];
-  const [mediaTab, setMediaTab] = useState<MediaTabKey>('wide');
 
   const settingsPage = (
     <div className="min-h-0 flex-1 overflow-y-auto bg-surface-3">
@@ -1394,29 +1346,30 @@ export function RutinaForm({
             <RichTextField value={description} onChange={setDescription} placeholder="Qué es, para quién y qué necesita…" />
           </section>
 
-          {/* Covers and trailer: an accordion of the files on the left (the open one says what it is for), the open file big on the right. */}
-          <section className={cn(card, 'md:flex-row md:items-start md:gap-6')}>
-            <div className="flex flex-col gap-1 md:w-[260px] md:flex-none">
-              {mediaTabs.map((t) => (
-                <MediaTabButton
-                  key={t.key}
-                  label={t.label}
-                  optional={t.optional}
-                  value={t.value}
-                  active={mediaTab === t.key}
-                  onClick={() => setMediaTab(t.key)}
-                >
-                  {t.note}
-                </MediaTabButton>
-              ))}
+          {programMode && (
+            <section className={card}>
+              {cardTitle(es.fields.trailer, 'Opcional. Se abre con «play» arriba en la pantalla del programa.')}
+              <div className="w-full max-w-[400px]">
+                <MediaField hideLabel kind="video" label={es.fields.trailer} value={trailerAssetId} onChange={setTrailerAssetId} />
+              </div>
+            </section>
+          )}
+
+          {/* Both covers side by side at the same height, each with a line on where the app uses it. */}
+          <section className={card}>
+            {cardTitle(es.fields.thumbnail)}
+            <div className="flex flex-wrap items-start gap-5">
+              <div className="flex w-full max-w-[400px] flex-col gap-1.5">
+                <MediaField kind="image" aspect="16:9" label={es.fields.thumbnailWide} value={thumbnailAssetId} onChange={setThumbnailAssetId} />
+                <p className="text-[12px] leading-5 text-ink-3">La principal: tarjetas, listas y encabezados. 1920 × 1080.</p>
+              </div>
+              <div className="flex w-[127px] flex-col gap-1.5">
+                <MediaField kind="image" aspect="9:16" label={es.fields.thumbnailTall} value={posterAssetId} onChange={setPosterAssetId} />
+              </div>
+              <p className="min-w-[160px] max-w-[220px] flex-1 self-end pb-1 text-[12px] leading-5 text-ink-3">
+                <span className="font-semibold text-ink-2">Vertical (opcional):</span> para pósters y el destacado; si falta, se usa la horizontal. 1080 × 1920.
+              </p>
             </div>
-            {mediaTabs
-              .filter((t) => t.key === mediaTab)
-              .map((t) => (
-                <div key={t.key} className={cn('min-w-0', t.key === 'tall' ? 'w-[220px]' : 'w-full max-w-[520px] md:flex-1')}>
-                  <MediaField hideLabel kind={t.kind} aspect={t.aspect} label={t.label} value={t.value} onChange={t.onChange} />
-                </div>
-              ))}
           </section>
 
           {!skillMode && (
@@ -2358,37 +2311,6 @@ export function RutinaForm({
           />
         )}
       </Dialog>
-    </div>
-  );
-}
-
-/** One file of the covers' accordion, plainly: its name and whether it is there; open, one line on what it is for. */
-function MediaTabButton({
-  label,
-  optional,
-  value,
-  active,
-  onClick,
-  children,
-}: {
-  label: string;
-  optional: boolean;
-  value: string | null;
-  active: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <div className={cn('rounded-lg px-3 transition-colors', active ? 'bg-surface-2' : 'hover:bg-surface-2/60')}>
-      <button type="button" onClick={onClick} aria-expanded={active} className="group flex w-full items-center gap-2.5 py-2.5 text-left">
-        <span className={cn('h-1.5 w-1.5 flex-none rounded-full', value ? 'bg-green-600' : 'bg-line-2')} aria-hidden />
-        <span className={cn('flex-1 text-[13px]', active ? 'font-semibold text-ink' : 'font-medium text-ink-2 group-hover:text-ink')}>{label}</span>
-        {!value && <span className="text-[11.5px] text-muted">{optional ? 'Opcional' : 'Falta'}</span>}
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={cn('h-3.5 w-3.5 flex-none text-ink-3 transition-transform', active && 'rotate-180')} aria-hidden="true">
-          <path d="m6 9 6 6 6-6" />
-        </svg>
-      </button>
-      {active && <p className="pb-3 pl-4 pr-4 text-[12px] leading-5 text-ink-3">{children}</p>}
     </div>
   );
 }
