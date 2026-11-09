@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { cn } from '@/lib/utils';
 import { MediaPicker } from '@/components/media-picker';
-import { EyeIcon, MediaPreview } from '@/components/media-preview';
+import { MediaPreview } from '@/components/media-preview';
 import { VideoPreviewWithCaptions } from '@/components/captions-editor';
 import { Dialog } from '@/components/ui/dialog';
 import { FadeImg } from '@/components/ui/fade-img';
@@ -155,6 +155,18 @@ export function MediaField({
   const openPicker = () => {
     if (!inFlight) setPickerOpen(true);
   };
+  // A click on the field: with a file, look at it (a cover's look is its framing); without one, choose one.
+  const openField = () => {
+    if (inFlight) return;
+    if (!ready) return setPickerOpen(true);
+    if (framable) setCropOpen(true);
+    else setPreviewOpen(true);
+  };
+  const replaceIcon = (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+      <path d="M4 9a8 8 0 0 1 14.5-3.5L20 7M20 3v4h-4M20 15a8 8 0 0 1-14.5 3.5L4 17M4 21v-4h4" />
+    </svg>
+  );
 
   const what = kind === 'image' ? 'imagen' : 'video';
   const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
@@ -194,18 +206,16 @@ export function MediaField({
   );
   const actions = value && !inFlight && (
     <div className="flex flex-none gap-1 opacity-0 transition-opacity group-hover/field:opacity-100 group-focus-within/field:opacity-100">
-      {ready && (
-        <IconButton
-          label="Vista previa"
-          onClick={(e) => {
-            e.stopPropagation();
-            setPreviewOpen(true);
-          }}
-          className="border-line-2 bg-surface text-ink shadow-sm hover:bg-surface"
-        >
-          <EyeIcon className="h-4 w-4" />
-        </IconButton>
-      )}
+      <IconButton
+        label={`Reemplazar ${kind === 'image' ? 'la imagen' : 'el video'}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          openPicker();
+        }}
+        className="border-line-2 bg-surface text-ink shadow-sm hover:bg-surface"
+      >
+        {replaceIcon}
+      </IconButton>
       <IconButton
         label="Quitar"
         onClick={(e) => {
@@ -292,9 +302,9 @@ export function MediaField({
         <div
           role="button"
           tabIndex={0}
-          aria-label={value ? `Cambiar el ${what}` : `Agregar ${what}`}
-          onClick={openPicker}
-          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openPicker())}
+          aria-label={ready ? `Ver el ${what}` : value ? `Cambiar el ${what}` : `Agregar ${what}`}
+          onClick={openField}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openField())}
           onDragOver={(e) => {
             e.preventDefault();
             setDragging(true);
@@ -389,9 +399,17 @@ export function MediaField({
       <div
         role="button"
         tabIndex={0}
-        aria-label={value ? `Cambiar ${kind === 'image' ? 'la imagen' : 'el video'}` : `Elegir ${kind === 'image' ? 'una imagen' : 'un video'}`}
-        onClick={openPicker}
-        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openPicker())}
+        aria-label={
+          ready
+            ? framable
+              ? 'Ver y encuadrar la imagen'
+              : `Ver ${kind === 'image' ? 'la imagen' : 'el video'}`
+            : value
+              ? `Cambiar ${kind === 'image' ? 'la imagen' : 'el video'}`
+              : `Elegir ${kind === 'image' ? 'una imagen' : 'un video'}`
+        }
+        onClick={openField}
+        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openField())}
         onDragOver={(e) => {
           e.preventDefault();
           setDragging(true);
@@ -514,23 +532,19 @@ export function MediaField({
             )}
           </div>
         )}
-        {/* On hover: look at it big, or take it off. */}
+        {/* On hover: put another file in its place, or take it off (a click on the field looks at it). */}
         {value && !inFlight && (
           <div className="absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity group-hover/field:opacity-100 group-focus-within/field:opacity-100">
-            {ready && (
-              <IconButton
-                // A cover's preview is its framing: seen in its shape, with zoom and position to choose the part shown.
-                label={framable ? 'Ver y encuadrar' : 'Vista previa'}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (framable) setCropOpen(true);
-                  else setPreviewOpen(true);
-                }}
-                className="border-line-2 bg-surface text-ink shadow-sm hover:bg-surface"
-              >
-                <EyeIcon className="h-4 w-4" />
-              </IconButton>
-            )}
+            <IconButton
+              label={`Reemplazar ${kind === 'image' ? 'la imagen' : 'el video'}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                openPicker();
+              }}
+              className="border-line-2 bg-surface text-ink shadow-sm hover:bg-surface"
+            >
+              {replaceIcon}
+            </IconButton>
             <IconButton
               label="Quitar"
               onClick={(e) => {
