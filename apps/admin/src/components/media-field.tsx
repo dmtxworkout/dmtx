@@ -239,8 +239,12 @@ export function MediaField({
         e.stopPropagation();
         ccToggle.mutate();
       }}
-      // Like its neighbours (replace, remove): only the letters say whether the subtitles are on.
-      className={cn('border-line-2 bg-surface shadow-sm hover:bg-surface', ccState === 'on' ? 'text-green-700' : 'text-faint-2 hover:text-ink', ccBusy && 'cursor-default')}
+      // On: green (and it stays so on hover); otherwise like its neighbours, replace and remove.
+      className={cn(
+        'shadow-sm',
+        ccState === 'on' ? 'border-green-600/40 bg-green-50 text-green-700 hover:bg-green-50' : 'border-line-2 bg-surface text-faint-2 hover:bg-surface hover:text-ink',
+        ccBusy && 'cursor-default',
+      )}
     >
       {ccBusy ? (
         <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-line-2 border-t-ink-3" aria-hidden />
