@@ -1405,21 +1405,18 @@ export function RutinaForm({
 
           <section className={card}>
             {cardTitle('Multimedia')}
-            <div className="-mt-1 flex gap-1 border-b border-line-3">
+            <div className="flex flex-wrap gap-2">
               {mediaTabs.map((t) => (
-                <button
+                <MediaTabButton
                   key={t.key}
-                  type="button"
+                  label={t.label}
+                  optional={t.optional}
+                  kind={t.kind}
+                  tall={t.key === 'tall'}
+                  value={t.value}
+                  active={mediaTab === t.key}
                   onClick={() => setMediaTab(t.key)}
-                  className={cn(
-                    '-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-[13px] font-semibold',
-                    mediaTab === t.key ? 'border-accent text-ink' : 'border-transparent text-ink-3 hover:text-ink',
-                  )}
-                >
-                  <span className={cn('h-1.5 w-1.5 rounded-full', t.value ? 'bg-green-600' : 'bg-line-2')} aria-hidden />
-                  {t.label}
-                  {t.optional && <span className="font-normal text-muted">opcional</span>}
-                </button>
+                />
               ))}
             </div>
             {mediaTabs
@@ -1429,7 +1426,7 @@ export function RutinaForm({
                   <div className={cn('flex-none', t.key === 'tall' ? 'w-[200px]' : 'w-full md:w-[440px]')}>
                     <MediaField kind={t.kind} aspect={t.aspect} label={t.label} value={t.value} onChange={t.onChange} />
                   </div>
-                  <div className="flex max-w-[360px] flex-col gap-2 pt-7">
+                  <div className="flex max-w-[360px] flex-col gap-2 md:pt-7">
                     <p className="text-[13px] font-semibold text-ink">{t.title}</p>
                     <p className="text-[12.5px] leading-5 text-ink-3">{t.body}</p>
                     <p className="text-[11.5px] leading-4 text-muted">{t.spec}</p>
@@ -2378,5 +2375,60 @@ export function RutinaForm({
         )}
       </Dialog>
     </div>
+  );
+}
+
+/** One file of the Multimedia card as a tab: a tiny thumbnail in its shape, its name, and whether it is there. */
+function MediaTabButton({
+  label,
+  optional,
+  kind,
+  tall,
+  value,
+  active,
+  onClick,
+}: {
+  label: string;
+  optional: boolean;
+  kind: 'image' | 'video';
+  tall: boolean;
+  value: string | null;
+  active: boolean;
+  onClick: () => void;
+}) {
+  const view = useQuery({ queryKey: ['media-view', value], queryFn: () => api.media.view(value!), enabled: !!value, staleTime: 5 * 60 * 1000 });
+  const a = view.data;
+  const src = a?.status === 'ready' ? (kind === 'video' ? a.thumbnailUrl : a.viewUrl) : null;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        'flex items-center gap-3 rounded-xl border bg-surface py-2 pl-2 pr-4 text-left transition-colors',
+        active ? 'border-accent ring-2 ring-accent/20' : 'border-line-2 hover:border-line-3 hover:bg-surface-2',
+      )}
+    >
+      <span className="flex h-11 w-[52px] flex-none items-center justify-center">
+        <span
+          className={cn(
+            'relative flex h-11 items-center justify-center overflow-hidden rounded-md',
+            tall ? 'w-[25px]' : 'w-[52px] h-[30px]',
+            src ? 'bg-black' : 'border border-dashed border-line-2 bg-surface-3',
+          )}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {src && <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" />}
+          {kind === 'video' && src && <span className="relative h-0 w-0 border-y-[4px] border-l-[7px] border-y-transparent border-l-white" aria-hidden />}
+          {!src && <span className="text-[13px] leading-none text-faint">+</span>}
+        </span>
+      </span>
+      <span className="flex flex-col">
+        <span className="text-[13px] font-semibold text-ink">{label}</span>
+        <span className={cn('text-[11.5px]', value ? 'text-green-700' : 'text-muted')}>
+          {value ? (kind === 'video' ? 'Listo' : 'Lista') : optional ? 'Opcional · sin archivo' : 'Falta'}
+        </span>
+      </span>
+    </button>
   );
 }
