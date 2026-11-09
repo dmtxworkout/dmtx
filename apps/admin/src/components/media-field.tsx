@@ -229,29 +229,24 @@ export function MediaField({
     },
     onError: () => toast(es.app.error, 'error'),
   });
+  const ccBusy = ccState === 'working' || ccToggle.isPending;
   const ccButton = ccState && (
     <IconButton
-      label={
-        ccState === 'on'
-          ? 'Subtítulos activados · clic para desactivarlos'
-          : ccState === 'off'
-            ? 'Subtítulos desactivados · clic para activarlos'
-            : ccState === 'working'
-              ? 'Generando subtítulos…'
-              : 'Sin subtítulos · clic para generarlos'
-      }
-      disabled={ccState === 'working' || ccToggle.isPending}
+      label={ccState === 'on' ? 'Desactivar subtítulos' : ccState === 'off' ? 'Activar subtítulos' : ccState === 'working' ? 'Generando subtítulos…' : 'Generar subtítulos'}
+      aria-pressed={ccState === 'on'}
+      disabled={ccBusy}
       onClick={(e) => {
         e.stopPropagation();
         ccToggle.mutate();
       }}
-      className={cn(
-        'shadow-sm',
-        ccState === 'on' ? 'border-green-600/40 bg-green-50 text-green-700 hover:bg-green-100' : 'border-line-2 bg-surface text-faint-2 hover:bg-surface hover:text-ink',
-        ccState === 'working' && 'animate-pulse',
-      )}
+      // Like its neighbours (replace, remove): only the letters say whether the subtitles are on.
+      className={cn('border-line-2 bg-surface shadow-sm hover:bg-surface', ccState === 'on' ? 'text-green-700' : 'text-faint-2 hover:text-ink', ccBusy && 'cursor-default')}
     >
-      <span className={cn('font-mono text-[11px] font-bold leading-none', ccState === 'off' && 'line-through')}>CC</span>
+      {ccBusy ? (
+        <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-line-2 border-t-ink-3" aria-hidden />
+      ) : (
+        <span className={cn('font-mono text-[11px] font-bold leading-none', ccState === 'off' && 'line-through')}>CC</span>
+      )}
     </IconButton>
   );
   const ccBadge = ccState && (
