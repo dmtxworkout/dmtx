@@ -184,9 +184,6 @@ export function useCaptionsEditor({
       )}
       {data?.status === 'ready' && cues.length > 0 && (
         <>
-          <p className="text-[11.5px] leading-4 text-muted">
-            Corrige lo que la IA escuchó mal. Toca el tiempo de una frase para oírla. Una frase vacía se quita al guardar.
-          </p>
           <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Buscar en los subtítulos" />
           <ol ref={list} className={cn('-mx-1 flex flex-col gap-1 overflow-y-auto px-1', fill ? 'min-h-0 flex-1' : 'max-h-[58vh]')}>
             {shown.map(({ c, i }) => (
