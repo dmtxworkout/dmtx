@@ -4,7 +4,7 @@
 // as text in the rutina notation and parsed live by @dmtx/core; everything
 // else (name, status, difficulty, media) lives in the header + settings drawer.
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CONTENT_STATUS, DIFFICULTY } from '@dmtx/schemas';
 import type { BlockSection, CreateWorkoutInput, Program, ProgramDayInput, ReusableBlock, Skill, SkillLevelInput, Workout, WorkoutFormat } from '@dmtx/schemas';
@@ -1403,9 +1403,9 @@ export function RutinaForm({
             <RichTextField value={description} onChange={setDescription} placeholder="Qué es, para quién y qué necesita…" />
           </section>
 
-          {/* Covers and trailer: the files as tabs down the left, the chosen one big on the right. */}
+          {/* Covers and trailer: an accordion of the files on the left (the open one says what it is for), the open file big on the right. */}
           <section className={cn(card, 'md:flex-row md:items-start md:gap-6')}>
-            <div className="flex flex-row flex-wrap gap-2 md:w-[240px] md:flex-none md:flex-col">
+            <div className="flex flex-col gap-2 md:w-[280px] md:flex-none">
               {mediaTabs.map((t) => (
                 <MediaTabButton
                   key={t.key}
@@ -1416,21 +1416,18 @@ export function RutinaForm({
                   value={t.value}
                   active={mediaTab === t.key}
                   onClick={() => setMediaTab(t.key)}
-                />
+                >
+                  <p className="text-[12.5px] font-semibold text-ink">{t.title}</p>
+                  <p className="text-[12px] leading-5 text-ink-3">{t.body}</p>
+                  <p className="text-[11.5px] leading-4 text-muted">{t.spec}</p>
+                </MediaTabButton>
               ))}
             </div>
             {mediaTabs
               .filter((t) => t.key === mediaTab)
               .map((t) => (
-                <div key={t.key} className="flex min-w-0 flex-1 flex-col gap-4 lg:flex-row lg:items-start">
-                  <div className={cn('flex-none', t.key === 'tall' ? 'w-[200px]' : 'w-full lg:w-[420px]')}>
-                    <MediaField kind={t.kind} aspect={t.aspect} label={t.label} value={t.value} onChange={t.onChange} />
-                  </div>
-                  <div className="flex max-w-[340px] flex-col gap-2 lg:pt-7">
-                    <p className="text-[13px] font-semibold text-ink">{t.title}</p>
-                    <p className="text-[12.5px] leading-5 text-ink-3">{t.body}</p>
-                    <p className="text-[11.5px] leading-4 text-muted">{t.spec}</p>
-                  </div>
+                <div key={t.key} className={cn('min-w-0', t.key === 'tall' ? 'w-[220px]' : 'w-full max-w-[520px] md:flex-1')}>
+                  <MediaField kind={t.kind} aspect={t.aspect} label={t.label} value={t.value} onChange={t.onChange} />
                 </div>
               ))}
           </section>
@@ -2378,7 +2375,7 @@ export function RutinaForm({
   );
 }
 
-/** One file of the Multimedia card as a tab: a tiny thumbnail in its shape, its name, and whether it is there. */
+/** One file of the covers' accordion: a tiny thumbnail in its shape, its name, whether it is there; open, what it is for. */
 function MediaTabButton({
   label,
   optional,
@@ -2387,6 +2384,7 @@ function MediaTabButton({
   value,
   active,
   onClick,
+  children,
 }: {
   label: string;
   optional: boolean;
@@ -2395,40 +2393,39 @@ function MediaTabButton({
   value: string | null;
   active: boolean;
   onClick: () => void;
+  children: ReactNode;
 }) {
   const view = useQuery({ queryKey: ['media-view', value], queryFn: () => api.media.view(value!), enabled: !!value, staleTime: 5 * 60 * 1000 });
   const a = view.data;
   const src = a?.status === 'ready' ? (kind === 'video' ? a.thumbnailUrl : a.viewUrl) : null;
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        'flex items-center gap-3 rounded-xl border bg-surface py-2 pl-2 pr-4 text-left transition-colors md:w-full',
-        active ? 'border-accent ring-2 ring-accent/20' : 'border-line-2 hover:border-line-3 hover:bg-surface-2',
-      )}
-    >
-      <span className="flex h-11 w-[52px] flex-none items-center justify-center">
-        <span
-          className={cn(
-            'relative flex h-11 items-center justify-center overflow-hidden rounded-md',
-            tall ? 'w-[25px]' : 'w-[52px] h-[30px]',
-            src ? 'bg-black' : 'border border-dashed border-line-2 bg-surface-3',
-          )}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {src && <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" />}
-          {kind === 'video' && src && <span className="relative h-0 w-0 border-y-[4px] border-l-[7px] border-y-transparent border-l-white" aria-hidden />}
-          {!src && <span className="text-[13px] leading-none text-faint">+</span>}
+    <div className={cn('rounded-xl border bg-surface transition-colors', active ? 'border-accent ring-2 ring-accent/15' : 'border-line-2 hover:border-line-3')}>
+      <button type="button" onClick={onClick} aria-expanded={active} className="flex w-full items-center gap-3 py-2 pl-2 pr-3 text-left">
+        <span className="flex h-11 w-[52px] flex-none items-center justify-center">
+          <span
+            className={cn(
+              'relative flex items-center justify-center overflow-hidden rounded-md',
+              tall ? 'h-11 w-[25px]' : 'h-[30px] w-[52px]',
+              src ? 'bg-black' : 'border border-dashed border-line-2 bg-surface-3',
+            )}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {src && <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" />}
+            {kind === 'video' && src && <span className="relative h-0 w-0 border-y-[4px] border-l-[7px] border-y-transparent border-l-white" aria-hidden />}
+            {!src && <span className="text-[13px] leading-none text-faint">+</span>}
+          </span>
         </span>
-      </span>
-      <span className="flex flex-col">
-        <span className="text-[13px] font-semibold text-ink">{label}</span>
-        <span className={cn('text-[11.5px]', value ? 'text-green-700' : 'text-muted')}>
-          {value ? (kind === 'video' ? 'Listo' : 'Lista') : optional ? 'Opcional · sin archivo' : 'Falta'}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="text-[13px] font-semibold text-ink">{label}</span>
+          <span className={cn('text-[11.5px]', value ? 'text-green-700' : 'text-muted')}>
+            {value ? (kind === 'video' ? 'Listo' : 'Lista') : optional ? 'Opcional · sin archivo' : 'Falta'}
+          </span>
         </span>
-      </span>
-    </button>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={cn('h-4 w-4 flex-none text-ink-3 transition-transform', active && 'rotate-180')} aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      {active && <div className="flex flex-col gap-1.5 border-t border-line-3 px-3 pb-3 pt-2.5">{children}</div>}
+    </div>
   );
 }
