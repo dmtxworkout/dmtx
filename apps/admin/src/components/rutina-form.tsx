@@ -1349,34 +1349,36 @@ export function RutinaForm({
           </section>
 
           <section className={card}>
-            {cardTitle('Multimedia', 'Las portadas y el tráiler: cada uno se ve con su forma.')}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              {[
-                {
-                  key: 'wide',
-                  field: <MediaField tile kind="image" aspect="16:9" label={es.fields.thumbnailWide} value={thumbnailAssetId} onChange={setThumbnailAssetId} />,
-                  hint: 'Portada principal: tarjetas, encabezados y listas.',
-                },
-                {
-                  key: 'tall',
-                  field: <MediaField tile kind="image" aspect="9:16" label={es.fields.thumbnailTall} value={posterAssetId} onChange={setPosterAssetId} />,
-                  hint: 'Opcional: filas de pósters y el destacado en Inicio. Sin ella se usa la horizontal.',
-                },
-                ...(programMode
-                  ? [
-                      {
-                        key: 'trailer',
-                        field: <MediaField tile kind="video" label={es.fields.trailer} value={trailerAssetId} onChange={setTrailerAssetId} />,
-                        hint: 'Opcional: arriba en la pantalla del programa; la portada hace de imagen y «play» lo abre.',
-                      },
-                    ]
-                  : []),
-              ].map((m) => (
-                <div key={m.key} className="flex min-w-0 flex-col gap-1.5">
-                  {m.field}
-                  <p className="text-[11.5px] leading-4 text-ink-3">{m.hint}</p>
-                </div>
-              ))}
+            {cardTitle('Multimedia')}
+            <div className="-my-3 flex flex-col divide-y divide-line-3">
+              <MediaField
+                variant="row"
+                kind="image"
+                aspect="16:9"
+                label={es.fields.thumbnailWide}
+                hint="La portada principal: tarjetas, encabezados y listas."
+                value={thumbnailAssetId}
+                onChange={setThumbnailAssetId}
+              />
+              <MediaField
+                variant="row"
+                kind="image"
+                aspect="9:16"
+                label={`${es.fields.thumbnailTall} (opcional)`}
+                hint="Filas de pósters y el destacado en Inicio. Sin ella se usa la horizontal."
+                value={posterAssetId}
+                onChange={setPosterAssetId}
+              />
+              {programMode && (
+                <MediaField
+                  variant="row"
+                  kind="video"
+                  label={`${es.fields.trailer} (opcional)`}
+                  hint="Arriba en la pantalla del programa: la portada hace de imagen y «play» lo abre a pantalla completa."
+                  value={trailerAssetId}
+                  onChange={setTrailerAssetId}
+                />
+              )}
             </div>
           </section>
 

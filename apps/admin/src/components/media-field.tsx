@@ -8,6 +8,7 @@ import { es } from '@/i18n/es';
 import { cn } from '@/lib/utils';
 import { MediaPicker } from '@/components/media-picker';
 import { EyeIcon, MediaPreview } from '@/components/media-preview';
+import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { FadeImg } from '@/components/ui/fade-img';
 import { CoverCropDialog, fitsAspect, type CoverAspect } from '@/components/cover-crop';
@@ -30,7 +31,7 @@ export function MediaField({
   onDuration,
   variant = 'card',
   aspect,
-  tile = false,
+  hint,
 }: {
   kind: 'image' | 'video';
   label: string;
@@ -38,12 +39,15 @@ export function MediaField({
   onChange: (assetId: string | null) => void;
   /** Video only: the duration in seconds once Stream has read it (null when the video is removed). */
   onDuration?: (seconds: number | null) => void;
-  /** `card`: the 16:9 box (forms). `bar`: one slim row (thumbnail, name, length) that sits above the rutina editor. */
-  variant?: 'card' | 'bar';
+  /**
+   * `card`: the 16:9 box (forms). `bar`: one slim row (thumbnail, name, length) that sits above the rutina editor.
+   * `row`: a line of a list (a small thumbnail in the file's shape, the label, the file, `hint`, and Cambiar / Quitar).
+   */
+  variant?: 'card' | 'bar' | 'row';
   /** Image only: the cover's shape. The box takes it, and an image of another shape is offered a crop. */
   aspect?: CoverAspect;
-  /** A box of fixed height whatever the shape, the picture fitted inside it: fields side by side line up. */
-  tile?: boolean;
+  /** `row`: what the file is for, under its name. */
+  hint?: string;
 }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   // The field's asset while its bytes are still travelling (from the global queue).
@@ -198,6 +202,133 @@ export function MediaField({
     </div>
   );
 
+  // What the file is right now, in words (the bar and the row say it).
+  const title = inFlight
+    ? entry?.cancelling
+      ? 'Cancelando…'
+      : entry?.status === 'uploading'
+        ? `${es.app.uploading} ${uploadPct(entry)}%`
+        : kind === 'video'
+          ? 'Subido · Cloudflare está procesando el video…'
+          : 'Procesando…'
+    : missing
+      ? `El ${what} ya no está en la biblioteca`
+      : stalled === 'processing'
+        ? 'Cloudflare está procesando el video…'
+        : stalled === 'failed'
+          ? 'Cloudflare no pudo procesar el video'
+          : stalled
+            ? 'La subida se interrumpió'
+            : ready
+              ? ready.name
+              : value
+                ? ''
+                : `Agregar ${what}`;
+  const sub = inFlight
+    ? 'Puedes guardar y seguir trabajando mientras tanto.'
+    : missing || stalled === 'failed' || stalled === 'uploading'
+      ? `Haz clic para elegir ${kind === 'image' ? 'otra' : 'otro'} o quítalo.`
+      : stalled === 'processing'
+        ? 'Estará listo en unos minutos.'
+        : ready
+          ? [label, ready.durationSeconds ? mmss(ready.durationSeconds) : null, ready.sizeBytes ? formatBytes(ready.sizeBytes) : null].filter(Boolean).join(' · ')
+          : value
+            ? ''
+            : `${label} · o arrastra un archivo aquí`;
+
+  if (variant === 'row') {
+    // A line of a list: the thumbnail in the file's own shape (in a slot of fixed width, so the lines align),
+    // what it is, the file, what it is for, and plain buttons. It takes a drop like the other variants.
+    const tall = aspect === '9:16';
+    return (
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={onDrop}
+        className={cn('flex items-center gap-4 rounded-lg py-3 transition-colors', dragging && 'bg-accent-tint/40 ring-1 ring-accent')}
+      >
+        <button
+          type="button"
+          onClick={openPicker}
+          aria-label={value ? `Cambiar el ${what}` : `Elegir ${kind === 'image' ? 'una imagen' : 'un video'}`}
+          className="flex h-16 w-[114px] flex-none items-center justify-center"
+        >
+          <span
+            className={cn(
+              'relative flex h-16 items-center justify-center overflow-hidden rounded-md border',
+              tall ? 'w-9' : 'w-[114px]',
+              poster ? 'border-line bg-black' : 'border-dashed border-line-2 bg-surface-3 hover:bg-surface-2',
+            )}
+          >
+            {loading ? (
+              <span aria-hidden className="absolute inset-0 animate-pulse bg-line-2/60" />
+            ) : poster ? (
+              <>
+                <FadeImg src={poster} />
+                {kind === 'video' && (
+                  <span className="relative flex h-6 w-6 items-center justify-center rounded-full bg-white/90">
+                    <svg viewBox="0 0 24 24" className="ml-px h-3 w-3 text-ink" fill="currentColor" aria-hidden="true">
+                      <path d="M8 5.5v13l11-6.5z" />
+                    </svg>
+                  </span>
+                )}
+              </>
+            ) : inFlight ? (
+              <span className="h-1 w-3/4 overflow-hidden rounded-full bg-line-2">
+                <span
+                  className={cn('block h-full rounded-full bg-accent', entry?.status !== 'uploading' && 'animate-pulse')}
+                  style={{ width: `${entry && entry.status === 'uploading' ? uploadPct(entry) : 100}%` }}
+                />
+              </span>
+            ) : (
+              <span className="text-[18px] leading-none text-faint">+</span>
+            )}
+          </span>
+        </button>
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-semibold text-ink">{label}</p>
+          <p className={cn('truncate text-[12px]', missing || stalled === 'failed' ? 'text-accent-dark' : 'text-ink-2')} title={ready?.name}>
+            {value || inFlight ? title || es.app.loading : 'Sin archivo · elige uno o arrástralo aquí'}
+          </p>
+          {hint && <p className="text-[11.5px] leading-4 text-muted">{hint}</p>}
+          {error && <p className="text-[11.5px] text-accent-dark">{error}</p>}
+        </div>
+        <div className="flex flex-none items-center gap-1.5">
+          {misfit && (
+            <Button type="button" variant="outline" size="sm" onClick={() => setCropOpen(true)} title={`La imagen no es ${aspect}: la app la recortaría sola`}>
+              Recortar a {aspect}
+            </Button>
+          )}
+          {inFlight && entry && !entry.cancelling ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => cancelUpload(entry.assetId)}>
+              {es.app.cancel}
+            </Button>
+          ) : (
+            <>
+              {ready && (
+                <IconButton label="Vista previa" onClick={() => setPreviewOpen(true)} className="border-line-2 bg-surface text-ink hover:bg-surface-2">
+                  <EyeIcon className="h-4 w-4" />
+                </IconButton>
+              )}
+              <Button type="button" variant="outline" size="sm" onClick={openPicker} disabled={inFlight}>
+                {value ? 'Cambiar' : 'Elegir'}
+              </Button>
+              {value && (
+                <Button type="button" variant="outline" size="sm" onClick={remove}>
+                  Quitar
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+        {dialogs}
+      </div>
+    );
+  }
+
   if (variant === 'bar' && !value && !inFlight) {
     // Nothing yet: one quiet line, plainly optional (the written rutina is what most sections are); it still takes a drop.
     return (
@@ -228,39 +359,6 @@ export function MediaField({
   }
 
   if (variant === 'bar') {
-    // One slim row: what the section's video is, or a dashed «Agregar video»; same clicks, drop and hover actions as the card.
-    const title = inFlight
-      ? entry?.cancelling
-        ? 'Cancelando…'
-        : entry?.status === 'uploading'
-          ? `${es.app.uploading} ${uploadPct(entry)}%`
-          : kind === 'video'
-            ? 'Subido · Cloudflare está procesando el video…'
-            : 'Procesando…'
-      : missing
-        ? `El ${what} ya no está en la biblioteca`
-        : stalled === 'processing'
-          ? 'Cloudflare está procesando el video…'
-          : stalled === 'failed'
-            ? 'Cloudflare no pudo procesar el video'
-            : stalled
-              ? 'La subida se interrumpió'
-              : ready
-                ? ready.name
-                : value
-                  ? ''
-                  : `Agregar ${what}`;
-    const sub = inFlight
-      ? 'Puedes guardar y seguir trabajando mientras tanto.'
-      : missing || stalled === 'failed' || stalled === 'uploading'
-        ? `Haz clic para elegir ${kind === 'image' ? 'otra' : 'otro'} o quítalo.`
-        : stalled === 'processing'
-          ? 'Estará listo en unos minutos.'
-          : ready
-            ? [label, ready.durationSeconds ? mmss(ready.durationSeconds) : null, ready.sizeBytes ? formatBytes(ready.sizeBytes) : null].filter(Boolean).join(' · ')
-            : value
-              ? ''
-              : `${label} · o arrastra un archivo aquí`;
     return (
       <div>
         <div
@@ -374,7 +472,7 @@ export function MediaField({
         onDrop={onDrop}
         className={cn(
           'group/field relative flex w-full items-center justify-center overflow-hidden rounded-lg border text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30',
-          tile ? 'h-52' : aspect === '9:16' ? 'aspect-[9/16]' : 'aspect-video',
+          aspect === '9:16' ? 'aspect-[9/16]' : 'aspect-video',
           !inFlight && 'cursor-pointer',
           dragging
             ? 'border-accent bg-accent-tint/40'
@@ -383,7 +481,7 @@ export function MediaField({
               : 'border-dashed border-line-2 bg-surface-3 hover:bg-surface-2',
         )}
       >
-        {poster && <FadeImg src={poster} className={cn(kind === 'video' && 'opacity-90', tile && 'object-contain')} />}
+        {poster && <FadeImg src={poster} className={kind === 'video' ? 'opacity-90' : undefined} />}
         {misfit && (
           <button
             type="button"
