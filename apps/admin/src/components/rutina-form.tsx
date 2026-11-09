@@ -1591,89 +1591,11 @@ export function RutinaForm({
                 onDuplicateWeek={duplicateWeek}
                 onRemoveWeek={removeWeek}
               />
-              {/* The highlighted day in the strip says which day this is; only «Descanso» is left here. */}
+              {/* The highlighted day in the strip says which day this is; here, the day's version (all three tabs) and «Descanso». */}
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <span className="flex-1" />
-                <button
-                  type="button"
-                  onClick={() => setDay(activeDay, { isRestDay: !activeDayState.isRestDay })}
-                  className={cn(
-                    'shrink-0 rounded-md border px-2.5 py-1 font-mono text-[11px]',
-                    activeDayState.isRestDay ? 'border-ink bg-ink text-white' : 'border-line-2 bg-surface text-ink-3 hover:text-ink',
-                  )}
-                  title="Un día sin rutina: el usuario verá «Descanso»"
-                >
-                  {activeDayState.isRestDay ? 'Marcado como descanso' : 'Marcar como descanso'}
-                </button>
-              </div>
-            </div>
-            {activeDayState.isRestDay ? (
-              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 text-center" style={{ background: HATCH }}>
-                <span className="text-[15px] font-bold text-ink-2">Día de descanso</span>
-                <p className="text-[12px] text-muted">El usuario verá «Descanso» en este día.</p>
-              </div>
-            ) : (
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
-            {/* Tab bar: base + variants (+), undo/redo on the right */}
-            <div data-tour="sections" className="flex h-9 shrink-0 items-stretch border-b border-line bg-surface-2">
-              {(blockMode ? (['main'] as const) : skillMode ? (['main', 'warmup', 'cooldown', 'goal'] as const) : (['main', 'warmup', 'cooldown'] as const)).map((sec) => {
-                const empty = sec === 'goal' ? !activeSections.goal.trim() : !sectionHasContent(activeSections, videos, sec);
-                return (
-                  <div
-                    key={sec}
-                    onClick={() => setActiveSection(sec)}
-                    className={cn(
-                      'flex cursor-pointer items-center gap-2 border-r border-line px-4 font-mono text-[12px]',
-                      activeSection === sec
-                        ? 'bg-surface text-ink shadow-[inset_0_-2px_0_var(--color-accent)]'
-                        : empty
-                          ? 'text-faint-2 hover:bg-surface-3 hover:text-ink-2'
-                          : 'text-ink-3 hover:bg-surface-3 hover:text-ink-2',
-                    )}
-                  >
-                    {!blockMode && sec !== 'goal' && activeSections[sec].trim() && <KindIcon kind="text" className="opacity-70" />}
-                    {!blockMode && sec !== 'goal' && videos[sec] && <KindIcon kind="video" className="opacity-70" />}
-                    {blockMode ? 'Bloque' : SECTION_TAB[sec]}
-                  </div>
-                );
-              })}
-              <span className="flex-1" />
-              {/* The section's video, as a pill in the tab bar's free space: its own row would cost the editor a line. */}
-              {editorReady && classVideoSlot && (
-                <div data-tour="class-video" className="flex min-w-0 items-center py-1 pl-2">
-                  {classVideo}
-                </div>
-              )}
-              <div className="flex items-center gap-0.5 px-2">
-                <button
-                  type="button"
-                  onClick={() => editorApi.current?.undo()}
-                  disabled={!canUndo}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent"
-                  title="Deshacer (⌘Z / Ctrl+Z)"
-                  aria-label="Deshacer"
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M3 7v6h6" />
-                    <path d="M21 17a9 9 0 0 0-15-6.7L3 13" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => editorApi.current?.redo()}
-                  disabled={!canRedo}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent"
-                  title="Rehacer (⇧⌘Z / Ctrl+Y)"
-                  aria-label="Rehacer"
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21 7v6h-6" />
-                    <path d="M3 17a9 9 0 0 1 15-6.7L21 13" />
-                  </svg>
-                </button>
-              </div>
-              {!blockMode && (
-                <div ref={versionRef} className="relative mr-2 flex items-center border-l border-line pl-2">
+                {!activeDayState.isRestDay && (
+                <div ref={versionRef} className="relative flex items-center">
                   <button
                     type="button"
                     onClick={() => setVersionOpen((o) => !o)}
@@ -1837,7 +1759,85 @@ export function RutinaForm({
                     </div>
                   )}
                 </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDay(activeDay, { isRestDay: !activeDayState.isRestDay })}
+                  className={cn(
+                    'shrink-0 rounded-md border px-2.5 py-1 font-mono text-[11px]',
+                    activeDayState.isRestDay ? 'border-ink bg-ink text-white' : 'border-line-2 bg-surface text-ink-3 hover:text-ink',
+                  )}
+                  title="Un día sin rutina: el usuario verá «Descanso»"
+                >
+                  {activeDayState.isRestDay ? 'Marcado como descanso' : 'Marcar como descanso'}
+                </button>
+              </div>
+            </div>
+            {activeDayState.isRestDay ? (
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 text-center" style={{ background: HATCH }}>
+                <span className="text-[15px] font-bold text-ink-2">Día de descanso</span>
+                <p className="text-[12px] text-muted">El usuario verá «Descanso» en este día.</p>
+              </div>
+            ) : (
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
+            {/* Tab bar: base + variants (+), undo/redo on the right */}
+            <div data-tour="sections" className="flex h-9 shrink-0 items-stretch border-b border-line bg-surface-2">
+              {(blockMode ? (['main'] as const) : skillMode ? (['main', 'warmup', 'cooldown', 'goal'] as const) : (['main', 'warmup', 'cooldown'] as const)).map((sec) => {
+                const empty = sec === 'goal' ? !activeSections.goal.trim() : !sectionHasContent(activeSections, videos, sec);
+                return (
+                  <div
+                    key={sec}
+                    onClick={() => setActiveSection(sec)}
+                    className={cn(
+                      'flex cursor-pointer items-center gap-2 border-r border-line px-4 font-mono text-[12px]',
+                      activeSection === sec
+                        ? 'bg-surface text-ink shadow-[inset_0_-2px_0_var(--color-accent)]'
+                        : empty
+                          ? 'text-faint-2 hover:bg-surface-3 hover:text-ink-2'
+                          : 'text-ink-3 hover:bg-surface-3 hover:text-ink-2',
+                    )}
+                  >
+                    {!blockMode && sec !== 'goal' && activeSections[sec].trim() && <KindIcon kind="text" className="opacity-70" />}
+                    {!blockMode && sec !== 'goal' && videos[sec] && <KindIcon kind="video" className="opacity-70" />}
+                    {blockMode ? 'Bloque' : SECTION_TAB[sec]}
+                  </div>
+                );
+              })}
+              <span className="flex-1" />
+              {/* The section's video, as a pill in the tab bar's free space: its own row would cost the editor a line. */}
+              {editorReady && classVideoSlot && (
+                <div data-tour="class-video" className="flex min-w-0 items-center py-1 pl-2">
+                  {classVideo}
+                </div>
               )}
+              <div className="flex items-center gap-0.5 px-2">
+                <button
+                  type="button"
+                  onClick={() => editorApi.current?.undo()}
+                  disabled={!canUndo}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent"
+                  title="Deshacer (⌘Z / Ctrl+Z)"
+                  aria-label="Deshacer"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 7v6h6" />
+                    <path d="M21 17a9 9 0 0 0-15-6.7L3 13" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editorApi.current?.redo()}
+                  disabled={!canRedo}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent"
+                  title="Rehacer (⇧⌘Z / Ctrl+Y)"
+                  aria-label="Rehacer"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 7v6h-6" />
+                    <path d="M3 17a9 9 0 0 1 15-6.7L21 13" />
+                  </svg>
+                </button>
+              </div>
             </div>
             <div ref={editorHost} data-tour="editor" className="min-h-0 flex-1">
               {!editorReady ? (
