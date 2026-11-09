@@ -129,12 +129,17 @@ AMRAP \${minutos 2} min
 
 // ---- Programs: a calendar in weeks, every day a rutina of its own -----------
 
+/** Another version of a day's rutina (e.g. «Casa»): its own text, the day's videos. */
+type DayVariant = { id: string | null; label: string; sections: SectionTexts };
 type DayState = {
   id: string | null;
   isRestDay: boolean;
   sections: SectionTexts;
   videos: SectionVideos;
   durations: SectionDurations;
+  /** The day's own version's name, once it has others. */
+  baseLabel: string;
+  variants: DayVariant[];
 };
 const emptyDay = (): DayState => ({
   id: null,
@@ -142,6 +147,8 @@ const emptyDay = (): DayState => ({
   sections: { ...EMPTY_SECTIONS },
   videos: { ...EMPTY_VIDEOS },
   durations: { ...EMPTY_DURATIONS },
+  baseLabel: '',
+  variants: [],
 });
 const copyDay = (d: DayState): DayState => ({
   ...d,
@@ -149,6 +156,7 @@ const copyDay = (d: DayState): DayState => ({
   sections: { ...d.sections },
   videos: { ...d.videos },
   durations: { ...d.durations },
+  variants: d.variants.map((v) => ({ ...v, id: null, sections: { ...v.sections } })),
 });
 const dayHasContent = (d: DayState) => VIDEO_SECTIONS.some((sec) => sectionHasContent(d.sections, d.videos, sec));
 /** What the day's main section holds, in words (tooltips). */
@@ -465,7 +473,15 @@ export function RutinaForm({
         ? (() => {
             const loaded = program.days.map((d): DayState => {
               const videos: SectionVideos = { warmup: d.warmupVideoAssetId, main: d.videoAssetId, cooldown: d.cooldownVideoAssetId };
-              return { id: d.id, isRestDay: d.isRestDay, sections: splitSections(d.sourceText), videos, durations: { ...EMPTY_DURATIONS } };
+              return {
+                id: d.id,
+                isRestDay: d.isRestDay,
+                sections: splitSections(d.sourceText),
+                videos,
+                durations: { ...EMPTY_DURATIONS },
+                baseLabel: d.variantLabel ?? '',
+                variants: d.variants.map((v) => ({ id: v.id, label: v.label, sections: splitSections(v.sourceText) })),
+              };
             });
             // Always whole weeks: pad the last one with empty days.
             const pad = (7 - (loaded.length % 7)) % 7;
@@ -630,17 +646,30 @@ export function RutinaForm({
       cancelled = true;
     };
   }, [variants, catalogReady, workout, catalog]);
-  const tabs = variants ?? [];
+  // In a program the versions are the active day's (its rutina's); elsewhere the rutina's or the skill's levels.
+  const tabs: VariantTab[] = activeDayState ? activeDayState.variants : (variants ?? []);
+  const shownBaseLabel = activeDayState ? activeDayState.baseLabel : baseLabel;
   const versionList = [
-    { id: 'base', label: baseLabel.trim() || (skillMode ? 'Nivel 1' : 'Principal') },
+    { id: 'base', label: shownBaseLabel.trim() || (skillMode ? 'Nivel 1' : 'Principal') },
     ...tabs.map((v, i) => ({ id: v.id ?? `new-${i}`, label: v.label })),
   ];
+  // A day starts on its own version.
+  const [tabDay, setTabDay] = useState(activeDay);
+  if (tabDay !== activeDay) {
+    setTabDay(activeDay);
+    setActiveTab(0);
+  }
   const activeVariant = activeTab > 0 ? tabs[activeTab - 1] : undefined;
-  const activeSections = activeDayState ? activeDayState.sections : activeVariant ? activeVariant.sections : (sections ?? EMPTY_SECTIONS);
+  const activeSections = activeVariant ? activeVariant.sections : activeDayState ? activeDayState.sections : (sections ?? EMPTY_SECTIONS);
+  /** Change the active day's versions (program mode). */
+  const setDayVariants = (fn: (vs: DayVariant[]) => DayVariant[]) =>
+    setDays((ds) => ds.map((d, i) => (i === activeDay ? { ...d, variants: fn(d.variants) } : d)));
   const value = activeSections[activeSection];
   /** Set one section's text in the active version (or day). */
   const setSectionText = (sec: BlockSection, v: string) => {
-    if (programMode) setDays((ds) => ds.map((d, i) => (i === activeDay ? { ...d, sections: { ...d.sections, [sec]: v } } : d)));
+    if (programMode && activeTab > 0)
+      setDayVariants((vs) => vs.map((t, i) => (i === activeTab - 1 ? { ...t, sections: { ...t.sections, [sec]: v } } : t)));
+    else if (programMode) setDays((ds) => ds.map((d, i) => (i === activeDay ? { ...d, sections: { ...d.sections, [sec]: v } } : d)));
     else if (activeTab === 0) setSections((sc) => ({ ...(sc ?? EMPTY_SECTIONS), [sec]: v }));
     else setVariants((vs) => (vs ?? []).map((t, i) => (i === activeTab - 1 ? { ...t, sections: { ...t.sections, [sec]: v } } : t)));
   };
@@ -683,21 +712,28 @@ export function RutinaForm({
     // React runs later) so the count is known right away for the toast.
     if (sections) setSections(renameSections(sections));
     if (variants) setVariants(variants.map((v) => ({ ...v, sections: renameSections(v.sections) })));
-    if (programMode) setDays(days.map((d) => ({ ...d, sections: renameSections(d.sections) })));
+    if (programMode)
+      setDays(days.map((d) => ({ ...d, sections: renameSections(d.sections), variants: d.variants.map((v) => ({ ...v, sections: renameSections(v.sections) })) })));
     return changed;
   };
   // The whole rutina (all sections) of the active version, as one document.
   const doc = useMemo(() => joinSections(activeSections), [activeSections]);
   const editorReady = sections !== null && variants !== null;
   const addVariant = (label: string) => {
-    setVariants((vs) => [...(vs ?? []), { id: null, label, sections: { ...activeSections } }]);
+    const copy = { id: null, label, sections: { ...activeSections } };
+    if (programMode) setDayVariants((vs) => [...vs, copy]);
+    else setVariants((vs) => [...(vs ?? []), copy]);
     setActiveTab(tabs.length + 1);
   };
   const removeVariant = (index: number) => {
     const v = tabs[index];
     if (!v) return;
-    if (v.id) setRemovedVariantIds((ids) => [...ids, v.id!]);
-    setVariants((vs) => (vs ?? []).filter((_, i) => i !== index));
+    // A program's day versions go with the save (the ones not sent are deleted).
+    if (programMode) setDayVariants((vs) => vs.filter((_, i) => i !== index));
+    else {
+      if (v.id) setRemovedVariantIds((ids) => [...ids, v.id!]);
+      setVariants((vs) => (vs ?? []).filter((_, i) => i !== index));
+    }
     setActiveTab((t) => (t > index + 1 ? t - 1 : t === index + 1 ? 0 : t));
   };
   /** Remove a tab of the version list (0 = base). In skill mode level 1 can go too: the next level takes its place. */
@@ -733,7 +769,10 @@ export function RutinaForm({
   };
   const [dragOver, setDragOver] = useState<number | null>(null);
   const renameTab = (index: number, label: string) => {
-    if (index === 0) setBaseLabel(label);
+    if (programMode) {
+      if (index === 0) setDay(activeDay, { baseLabel: label });
+      else setDayVariants((vs) => vs.map((t, i) => (i === index - 1 ? { ...t, label } : t)));
+    } else if (index === 0) setBaseLabel(label);
     else setVariants((vs) => (vs ?? []).map((t, i) => (i === index - 1 ? { ...t, label } : t)));
   };
   // Undo/redo buttons follow the editor's history (re-rendered on every change).
@@ -1039,6 +1078,14 @@ export function RutinaForm({
       ...(d.isRestDay
         ? { videoAssetId: null, warmupVideoAssetId: null, cooldownVideoAssetId: null }
         : videosOf(d.videos)),
+      variantLabel: d.variants.length ? d.baseLabel.trim() || null : null,
+      variants: d.isRestDay
+        ? []
+        : d.variants.map((v) => {
+            const vText = joinSections(v.sections);
+            const vStructure = toWorkoutInput(parseRutina(vText, { catalog }));
+            return { id: v.id ?? undefined, label: v.label.trim() || 'Versión', sourceText: vText || null, format: vStructure.format ?? null, blocks: vStructure.blocks };
+          }),
     };
   };
   const saveProgram = useMutation({
@@ -1048,7 +1095,11 @@ export function RutinaForm({
     },
     onSuccess: (saved) => {
       // The server assigns ids to new days; keep the texts as edited.
-      const next = days.map((d, i) => ({ ...d, id: saved.days[i]?.id ?? d.id }));
+      const next = days.map((d, i) => ({
+        ...d,
+        id: saved.days[i]?.id ?? d.id,
+        variants: d.variants.map((v, j) => ({ ...v, id: saved.days[i]?.variants[j]?.id ?? v.id })),
+      }));
       setDays(next);
       setBaseline({ ...currentRef.current, days: next.map((d) => ({ ...d, durations: EMPTY_DURATIONS })) });
       qc.setQueryData(['program', saved.id], saved);
@@ -1621,7 +1672,7 @@ export function RutinaForm({
                   </svg>
                 </button>
               </div>
-              {!blockMode && !programMode && (
+              {!blockMode && (
                 <div ref={versionRef} className="relative mr-2 flex items-center border-l border-line pl-2">
                   <button
                     type="button"
@@ -1793,7 +1844,7 @@ export function RutinaForm({
                 <Loader onSurface />
               ) : (
                 <RutinaTextEditor
-                  key={`${programMode ? `day-${activeDay}` : activeTab === 0 ? 'base' : (activeVariant?.id ?? `new-${activeTab}`)}-${activeSection}`}
+                  key={`${programMode ? `day-${activeDay}-v${activeTab}` : activeTab === 0 ? 'base' : (activeVariant?.id ?? `new-${activeTab}`)}-${activeSection}`}
                   value={value}
                   onChange={setValue}
                   catalog={catalog}
@@ -1880,7 +1931,7 @@ export function RutinaForm({
                   </svg>
                 </button>
               </div>
-              {!blockMode && !programMode && (
+              {!blockMode && (
                 <div ref={versionRef} className="relative mr-2 flex items-center border-l border-line pl-2">
                   <button
                     type="button"
@@ -2060,7 +2111,7 @@ export function RutinaForm({
                 />
               ) : (
                 <RutinaTextEditor
-                  key={`${programMode ? `day-${activeDay}` : activeTab === 0 ? 'base' : (activeVariant?.id ?? `new-${activeTab}`)}-${activeSection}`}
+                  key={`${programMode ? `day-${activeDay}-v${activeTab}` : activeTab === 0 ? 'base' : (activeVariant?.id ?? `new-${activeTab}`)}-${activeSection}`}
                   value={value}
                   onChange={setValue}
                   catalog={catalog}
@@ -2332,7 +2383,7 @@ function ProgramWeeks({ days, onOpenDay }: { days: DayState[]; onOpenDay: (i: nu
     const video = VIDEO_SECTIONS.some((sec) => !!d.videos[sec]);
     const first = d.sections.main.split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('#')) ?? '';
     const kind = d.isRestDay ? 'rest' : text && video ? 'both' : video ? 'video' : text ? 'text' : 'empty';
-    return { kind, first } as const;
+    return { kind, first, versions: d.isRestDay ? 1 : d.variants.length + 1 } as const;
   });
   const count = (k: string) => info.filter((x) => x.kind === k).length;
   const empty = count('empty');
@@ -2380,6 +2431,7 @@ function ProgramWeeks({ days, onOpenDay }: { days: DayState[]; onOpenDay: (i: nu
                       {d.kind === 'video' && <span className="absolute inset-y-0 left-0 w-1 bg-ink" aria-hidden />}
                       <span className="flex items-center gap-1.5 font-mono text-[10.5px] text-muted">
                         {dayLabel(i)}
+                        {d.versions > 1 && <span className="rounded bg-surface-3 px-1 text-[9.5px] text-ink-2">{d.versions} versiones</span>}
                         <span className="ml-auto flex items-center gap-1 text-ink-3">
                           {(d.kind === 'text' || d.kind === 'both') && <KindIcon kind="text" />}
                           {(d.kind === 'video' || d.kind === 'both') && <KindIcon kind="video" />}

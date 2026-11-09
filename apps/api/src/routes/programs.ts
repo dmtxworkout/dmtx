@@ -46,19 +46,29 @@ function base(p: ProgramRow) {
   };
 }
 
-/** The days of one or more programs with their owned workouts, in order. */
-async function daysOf(db: Database, programIds: string[]) {
-  if (!programIds.length) return [] as (DayRow & { workout: WorkoutRow | null })[];
+type DayWithWorkout = DayRow & { workout: WorkoutRow | null; variants: WorkoutRow[] };
+
+/** The days of one or more programs with their owned workouts (and those workouts' other versions), in order. */
+async function daysOf(db: Database, programIds: string[]): Promise<DayWithWorkout[]> {
+  if (!programIds.length) return [];
   const rows = await db
     .select({ day: programDays, workout: workouts })
     .from(programDays)
     .leftJoin(workouts, eq(workouts.id, programDays.workoutId))
     .where(inArray(programDays.programId, programIds))
     .orderBy(programDays.position);
-  return rows.map((r) => ({ ...r.day, workout: r.workout }));
+  const workoutIds = rows.map((r) => r.workout?.id).filter((id): id is string => !!id);
+  const variants = workoutIds.length
+    ? await db
+        .select()
+        .from(workouts)
+        .where(and(inArray(workouts.variantOfId, workoutIds), isNull(workouts.deletedAt)))
+        .orderBy(workouts.createdAt)
+    : [];
+  return rows.map((r) => ({ ...r.day, workout: r.workout, variants: variants.filter((v) => v.variantOfId === r.workout?.id) }));
 }
 
-function serializeDay(d: DayRow & { workout: WorkoutRow | null }) {
+function serializeDay(d: DayWithWorkout) {
   return {
     id: d.id,
     isRestDay: d.isRestDay,
@@ -69,6 +79,8 @@ function serializeDay(d: DayRow & { workout: WorkoutRow | null }) {
     videoAssetId: d.workout?.videoAssetId ?? null,
     warmupVideoAssetId: d.workout?.warmupVideoAssetId ?? null,
     cooldownVideoAssetId: d.workout?.cooldownVideoAssetId ?? null,
+    variantLabel: d.workout?.variantLabel ?? null,
+    variants: d.variants.map((v) => ({ id: v.id, label: v.variantLabel ?? '', sourceText: v.sourceText ?? '' })),
   };
 }
 
@@ -84,10 +96,10 @@ async function loadFull(db: Database, p: ProgramRow) {
  * deleted with their rutina.
  */
 /** The days' videos, labelled as the admin reads them («Semana 1 · Día 3»), for the missing-video check. */
-const dayRutinas = (days: ProgramDayInput[]) =>
+const dayRutinas = (days: Pick<ProgramDayInput, 'isRestDay' | 'warmupVideoAssetId' | 'videoAssetId' | 'cooldownVideoAssetId'>[]) =>
   days
     .map((d, i) => ({
-      label: `Semana ${Math.floor(i / 7) + 1} · ${['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'][i % 7]}`,
+      label: `Semana ${Math.floor(i / 7) + 1} · Día ${i + 1}`,
       warmupVideoAssetId: d.isRestDay ? null : d.warmupVideoAssetId,
       videoAssetId: d.isRestDay ? null : d.videoAssetId,
       cooldownVideoAssetId: d.isRestDay ? null : d.cooldownVideoAssetId,
@@ -126,6 +138,7 @@ async function syncDays(db: Database, program: ProgramRow, days: ProgramDayInput
         warmupVideoAssetId: sections.warmupVideoAssetId,
         cooldownVideoAssetId: sections.cooldownVideoAssetId,
         ownerProgramId: program.id,
+        variantLabel: d.variants.length ? d.variantLabel?.trim() || null : null,
       };
       if (current?.workoutId) {
         workoutId = current.workoutId;
@@ -141,13 +154,70 @@ async function syncDays(db: Database, program: ProgramRow, days: ProgramDayInput
       }
       if (sections.blocks.length) await insertBlocks(db, workoutId, sections.blocks);
       await syncWorkoutMuscles(db, [workoutId]);
+      await syncDayVariants(db, program, d, workoutId, `${program.name} · ${label}`);
     } else if (current?.workoutId) {
-      // Became a rest day (or was emptied): its rutina goes.
+      // Became a rest day (or was emptied): its rutina goes, and its other versions with it.
       await retire([current.workoutId]);
+      await db.update(workouts).set({ deletedAt: new Date() }).where(and(eq(workouts.variantOfId, current.workoutId), isNull(workouts.deletedAt)));
     }
     const dayValues = { position: i, isRestDay: d.isRestDay, workoutId };
     if (current) await db.update(programDays).set(dayValues).where(eq(programDays.id, current.id));
     else await db.insert(programDays).values({ programId: program.id, ...dayValues });
+  }
+}
+
+/**
+ * A day's other versions (e.g. «Casa» beside «Gym»): workout rows linked to
+ * the day's rutina (`variant_of_id`), owned by the program like it, written
+ * differently and sharing its videos. Kept by id; the ones not sent go.
+ */
+async function syncDayVariants(db: Database, program: ProgramRow, d: ProgramDayInput, workoutId: string, name: string) {
+  const existing = await db
+    .select({ id: workouts.id })
+    .from(workouts)
+    .where(and(eq(workouts.variantOfId, workoutId), isNull(workouts.deletedAt)));
+  const keep = new Set(d.variants.map((v) => v.id).filter((id): id is string => !!id));
+  const gone = existing.filter((v) => !keep.has(v.id)).map((v) => v.id);
+  if (gone.length) await db.update(workouts).set({ deletedAt: new Date() }).where(inArray(workouts.id, gone));
+  for (const v of d.variants) {
+    // The version's own text with the day's videos.
+    const sections = await sectionValues(db, {
+      videoAssetId: d.videoAssetId,
+      warmupVideoAssetId: d.warmupVideoAssetId,
+      cooldownVideoAssetId: d.cooldownVideoAssetId,
+      format: v.format,
+      blocks: v.blocks,
+    });
+    const values = {
+      name,
+      hasVideo: sections.hasVideo,
+      isGuided: sections.isGuided,
+      format: sections.format,
+      difficulty: program.difficulty,
+      estimatedDurationSeconds: sections.estimatedDurationSeconds,
+      status: program.status,
+      sourceText: v.sourceText ?? null,
+      videoAssetId: sections.videoAssetId,
+      warmupVideoAssetId: sections.warmupVideoAssetId,
+      cooldownVideoAssetId: sections.cooldownVideoAssetId,
+      ownerProgramId: program.id,
+      variantOfId: workoutId,
+      variantLabel: v.label.trim(),
+    };
+    let id = v.id && existing.some((e) => e.id === v.id) ? v.id : null;
+    if (id) {
+      await db.update(workouts).set(values).where(eq(workouts.id, id));
+      await db.delete(workoutBlocks).where(eq(workoutBlocks.workoutId, id));
+    } else {
+      const [w] = await db
+        .insert(workouts)
+        .values({ ...values, slug: await uniqueSlug(db, slugify(`${name} ${v.label}`)) })
+        .returning({ id: workouts.id });
+      if (!w) throw new Error('No se pudo crear la versión del día');
+      id = w.id;
+    }
+    if (sections.blocks.length) await insertBlocks(db, id, sections.blocks);
+    await syncWorkoutMuscles(db, [id]);
   }
 }
 

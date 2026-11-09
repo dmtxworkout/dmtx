@@ -19,6 +19,24 @@ export const programDayInputSchema = z.object({
   videoAssetId: uuidSchema.nullish(),
   warmupVideoAssetId: uuidSchema.nullish(),
   cooldownVideoAssetId: uuidSchema.nullish(),
+  /** The day's own version's name (e.g. «Gym»), when it has other versions. */
+  variantLabel: z.string().max(60).nullish(),
+  /**
+   * Other versions of the day's rutina (e.g. «Casa»): written differently,
+   * sharing the day's videos. Present ones are kept by id; missing ones are deleted.
+   */
+  variants: z
+    .array(
+      z.object({
+        id: uuidSchema.optional(),
+        label: z.string().min(1).max(60),
+        sourceText: z.string().max(50000).nullish(),
+        format: workoutFormatSchema.nullish(),
+        blocks: z.array(workoutBlockInputSchema).default([]),
+      }),
+    )
+    .max(10)
+    .default([]),
 });
 export type ProgramDayInput = z.infer<typeof programDayInputSchema>;
 
@@ -59,6 +77,8 @@ export const programDaySchema = z.object({
   videoAssetId: uuidSchema.nullable(),
   warmupVideoAssetId: uuidSchema.nullable(),
   cooldownVideoAssetId: uuidSchema.nullable(),
+  variantLabel: z.string().nullable(),
+  variants: z.array(z.object({ id: uuidSchema, label: z.string(), sourceText: z.string() })),
 });
 export type ProgramDay = z.infer<typeof programDaySchema>;
 
