@@ -88,18 +88,15 @@ export function CoverFrameDialog({
         <p className="text-[13px] text-ink-3">
           Arrastra la imagen para elegir qué parte se ve y acércala con el control (o la rueda del mouse). La imagen original no cambia.
         </p>
-        <div className="flex justify-center rounded-lg bg-[#1c1c21] p-4">
-          <div
-            ref={frame}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={() => (drag.current = null)}
-            onWheel={onWheel}
-            className={cn(
-              'relative cursor-grab touch-none select-none overflow-hidden rounded-md ring-2 ring-white/80 active:cursor-grabbing',
-              aspect === '16:9' ? 'aspect-video w-full max-w-[720px]' : 'aspect-[9/16] h-[min(58vh,520px)]',
-            )}
-          >
+        {/* The whole image shows around the frame, dimmed, so the part left out is seen; the frame shows the part kept. */}
+        <div
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={() => (drag.current = null)}
+          onWheel={onWheel}
+          className="relative flex cursor-grab touch-none select-none items-center justify-center overflow-hidden rounded-lg bg-[#1c1c21] px-4 py-6 active:cursor-grabbing"
+        >
+          <div ref={frame} className={cn('relative', aspect === '16:9' ? 'aspect-video w-full max-w-[600px]' : 'aspect-[9/16] h-[min(52vh,480px)]')}>
             {asset.viewUrl && (
               // eslint-disable-next-line @next/next/no-img-element
               <img
@@ -107,15 +104,21 @@ export function CoverFrameDialog({
                 alt=""
                 draggable={false}
                 onLoad={(e) => setNatural(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
-                className="pointer-events-none absolute max-w-none"
+                className="pointer-events-none absolute max-w-none opacity-35"
                 style={{ width: `${100 / w}%`, height: `${100 / h}%`, left: `${(-(cx - w / 2) / w) * 100}%`, top: `${(-(cy - h / 2) / h) * 100}%` }}
               />
             )}
-            {/* Thirds, to place the subject. */}
-            <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3">
-              {Array.from({ length: 9 }, (_, i) => (
-                <div key={i} className="border-[0.5px] border-white/20" />
-              ))}
+            <div className="absolute inset-0 overflow-hidden rounded-[3px] ring-2 ring-white shadow-[0_0_0_9999px_rgba(0,0,0,0.25)]">
+              {asset.viewUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={asset.viewUrl} alt="" draggable={false} className="pointer-events-none absolute max-w-none" style={{ width: `${100 / w}%`, height: `${100 / h}%`, left: `${(-(cx - w / 2) / w) * 100}%`, top: `${(-(cy - h / 2) / h) * 100}%` }} />
+              )}
+              {/* Thirds, to place the subject. */}
+              <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3">
+                {Array.from({ length: 9 }, (_, i) => (
+                  <div key={i} className="border-[0.5px] border-white/25" />
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -132,6 +135,21 @@ export function CoverFrameDialog({
             aria-label="Zoom"
           />
           <span className="w-12 text-right font-mono text-[12px] text-ink-3">{view.z.toFixed(1)}×</span>
+          <div className="flex gap-1">
+            {[1, 1.5, 2, 3].map((z) => (
+              <button
+                key={z}
+                type="button"
+                onClick={() => setView((v) => ({ ...v, z }))}
+                className={cn(
+                  'h-7 rounded-md border px-2 font-mono text-[11.5px]',
+                  Math.abs(view.z - z) < 0.01 ? 'border-ink bg-ink text-white' : 'border-line-2 text-ink-2 hover:bg-surface-2',
+                )}
+              >
+                {z}×
+              </button>
+            ))}
+          </div>
         </div>
         <div className="flex items-center justify-between gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => setView({ z: 1, cx: 0.5, cy: 0.5 })}>
