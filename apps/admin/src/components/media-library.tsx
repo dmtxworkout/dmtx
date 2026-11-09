@@ -25,7 +25,7 @@ import {
   type UploadEntry,
 } from '@/lib/uploads';
 import { USAGE_LABEL_PLURAL, USAGE_PATH, usageFieldLabel } from '@/lib/media-usage';
-import { FolderIcon } from '@/components/folder-picker';
+import { FolderIcon, folderPath } from '@/components/folder-picker';
 import { IconButton } from '@/components/ui/icon-button';
 import { Popover } from '@/components/ui/popover';
 import { toast } from '@/components/ui/toast';
@@ -239,7 +239,7 @@ export function MediaBrowser({
   layout?: 'grid' | 'table';
   /** Lets the page put the «Subir» button where it wants (the header): `current.upload()` opens the file dialog. */
   uploadRef?: RefObject<{ upload: () => void } | null>;
-  /** Browsing by folder (table only): the open folder, every folder (for its subfolders), and what to do with them. */
+  /** Browsing by folder: the open folder, every folder (for its subfolders), and what to do with them (the grid only opens them). */
   folder?: {
     id: string | null;
     all: MediaFolder[];
@@ -473,6 +473,26 @@ export function MediaBrowser({
       />
       <div className="flex min-h-0 flex-1 gap-5">
       <div className="min-h-0 flex-1 overflow-y-auto pb-3">
+        {/* The picker walks the folders too: where it is, each step a way back. */}
+        {layout === 'grid' && folder && !search && (
+          <nav className="mb-2 flex flex-wrap items-center gap-1 text-[12.5px]" aria-label="Carpeta">
+            <button type="button" onClick={() => folder.onOpen('')} className={cn('rounded px-1 py-0.5 hover:bg-surface-2', folder.id ? 'text-ink-3' : 'font-semibold text-ink')}>
+              Biblioteca
+            </button>
+            {folderPath(folder.all, folder.id).map((f, i, all) => (
+              <span key={f.id} className="flex items-center gap-1">
+                <span className="text-faint-2">/</span>
+                <button
+                  type="button"
+                  onClick={() => folder.onOpen(f.id)}
+                  className={cn('rounded px-1 py-0.5 hover:bg-surface-2', i === all.length - 1 ? 'font-semibold text-ink' : 'text-ink-3')}
+                >
+                  {f.name}
+                </button>
+              </span>
+            ))}
+          </nav>
+        )}
         {/* The drop zone sits above the tiles, so with the preview open it narrows with them (Shopify); a drop anywhere in the picker uploads. */}
         {layout === 'grid' && (
           <div
@@ -748,6 +768,21 @@ export function MediaBrowser({
           </Table>
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,9.25rem)] justify-start gap-3">
+            {subfolders.map((f) => (
+              <button
+                key={`folder-${f.id}`}
+                type="button"
+                onClick={() => folder?.onOpen(f.id)}
+                className="rounded-lg border border-line-2 p-2 text-left transition-colors hover:border-line-3 hover:bg-surface-2"
+                title={`Abrir ${f.name}`}
+              >
+                <span className="flex aspect-square w-full items-center justify-center rounded-md border border-line-3 bg-surface-2 text-ink-3 [&_svg]:h-10 [&_svg]:w-10">
+                  <FolderIcon />
+                </span>
+                <p className="mt-1.5 truncate text-[12px] font-semibold text-ink">{f.name}</p>
+                <p className="font-mono text-[10.5px] text-muted">Carpeta</p>
+              </button>
+            ))}
             {placeholders.map((u) => (
               <div key={u.assetId} className="relative rounded-lg border border-line-2 p-2">
                 <div className="relative flex aspect-square w-full flex-col items-center justify-center gap-1.5 overflow-hidden rounded-md border border-line-3 bg-surface-2 px-3 text-center">
