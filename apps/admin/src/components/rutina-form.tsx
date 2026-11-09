@@ -1336,18 +1336,78 @@ export function RutinaForm({
       : VIDEO_SECTIONS.flatMap((sec) => (videosState[sec] ? [{ id: videosState[sec]!, label: SECTION_VIDEO_LABEL[sec] }] : []));
   const settingsPage = (
     <div className="min-h-0 flex-1 overflow-y-auto bg-surface-3">
-      <div className="grid grid-cols-1 gap-5 p-6 lg:grid-cols-2">
-        <section className={card}>
-          {cardTitle('Información')}
-          <div>
-            {fieldLabel(es.fields.description)}
+      {/* Shopify's product page: the content in a wide column, the quick settings in a narrow one. */}
+      <div className="grid grid-cols-1 items-start gap-5 p-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="flex min-w-0 flex-col gap-5">
+          <section className={card}>
+            {cardTitle(es.fields.description, 'Lo que el usuario lee antes de empezar.')}
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="min-h-24 w-full rounded-lg border border-line-2 bg-surface px-3 py-2 text-sm"
+              className="min-h-36 w-full rounded-lg border border-line-2 bg-surface px-3 py-2 text-sm leading-6"
             />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
+          </section>
+
+          <section className={card}>
+            {cardTitle(es.fields.thumbnail, 'La horizontal es la principal: tarjetas, encabezados y listas. La vertical es opcional.')}
+            <div className="flex flex-wrap items-start gap-5">
+              <div className="w-full max-w-[400px]">
+                <MediaField kind="image" aspect="16:9" label={es.fields.thumbnailWide} value={thumbnailAssetId} onChange={setThumbnailAssetId} />
+              </div>
+              <div className="flex w-[150px] flex-col gap-2">
+                <MediaField kind="image" aspect="9:16" label={es.fields.thumbnailTall} value={posterAssetId} onChange={setPosterAssetId} />
+              </div>
+              <p className="min-w-[180px] flex-1 self-end text-[11.5px] leading-4 text-ink-3">{es.fields.thumbnailTallHint}</p>
+            </div>
+          </section>
+
+          {programMode && (
+            <section className={card}>
+              {cardTitle(es.fields.trailer, es.fields.trailerHint)}
+              <div className="max-w-[400px]">
+                <MediaField kind="video" label={es.fields.trailer} value={trailerAssetId} onChange={setTrailerAssetId} />
+              </div>
+            </section>
+          )}
+
+          {!skillMode && (
+            <section className={card}>
+              {cardTitle(
+                'Subtítulos',
+                'Por video. Genéralos solo si el video no los trae ya grabados; luego puedes ocultarlos o corregirlos. Valen en todo lo que use ese video.',
+              )}
+              <VideoCaptionsList videos={captionVideos} />
+            </section>
+          )}
+
+          {!programMode && !skillMode && (
+            <section className={card}>
+              <WorkoutMuscles
+                mainText={(sections ?? EMPTY_SECTIONS).main}
+                catalog={catalog}
+                exerciseMuscles={exerciseMuscles}
+                extra={extraMuscles}
+                onExtraChange={setExtraMuscles}
+              />
+            </section>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-5 lg:sticky lg:top-0">
+          <section className={card}>
+            {cardTitle(es.fields.status)}
+            <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+              {CONTENT_STATUS.map((st) => (
+                <option key={st} value={st}>
+                  {es.status[st]}
+                </option>
+              ))}
+            </Select>
+            {toggleRow(featured, setFeatured, es.fields.featured, es.fields.featuredHint)}
+          </section>
+
+          <section className={card}>
+            {cardTitle('Detalles')}
             <div>
               {fieldLabel(es.fields.difficulty)}
               <Select value={difficulty} onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}>
@@ -1363,65 +1423,15 @@ export function RutinaForm({
               <div className="flex h-10 items-center rounded-lg border border-line bg-surface-2 px-3 font-mono text-[13px] text-ink-2">{durationLabel ?? '—'}</div>
               <p className="mt-1 text-[11px] leading-4 text-ink-3">Se calcula sola a partir del texto.</p>
             </div>
-          </div>
-        </section>
-
-        <section className={card}>
-          {cardTitle('Publicación')}
-          <div>
-            {fieldLabel(es.fields.status)}
-            <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
-              {CONTENT_STATUS.map((st) => (
-                <option key={st} value={st}>
-                  {es.status[st]}
-                </option>
-              ))}
-            </Select>
-          </div>
-          {toggleRow(featured, setFeatured, es.fields.featured, es.fields.featuredHint)}
-          {programMode && toggleRow(startAnyDay, setStartAnyDay, es.fields.startAnyDay, es.fields.startAnyDayHint)}
-        </section>
-
-
-        <section className={cn(card, 'lg:col-span-2')}>
-          {cardTitle(es.fields.thumbnail, 'La horizontal es la principal: tarjetas, encabezados y listas. La vertical es opcional.')}
-          <div className="grid grid-cols-1 items-start justify-start gap-5 md:grid-cols-[minmax(0,560px)_220px]">
-            <MediaField kind="image" aspect="16:9" label={es.fields.thumbnailWide} value={thumbnailAssetId} onChange={setThumbnailAssetId} />
-            <div className="flex flex-col gap-2">
-              <MediaField kind="image" aspect="9:16" label={es.fields.thumbnailTall} value={posterAssetId} onChange={setPosterAssetId} />
-              <p className="text-[11.5px] leading-4 text-ink-3">{es.fields.thumbnailTallHint}</p>
-            </div>
-          </div>
-        </section>
-
-        {programMode && (
-          <section className={card}>
-            {cardTitle(es.fields.trailer, es.fields.trailerHint)}
-            <MediaField kind="video" label={es.fields.trailer} value={trailerAssetId} onChange={setTrailerAssetId} />
           </section>
-        )}
 
-        {!skillMode && (
-          <section className={cn(card, !programMode && 'lg:col-span-2')}>
-            {cardTitle(
-              'Subtítulos',
-              'Por video. Genéralos solo si el video no los trae ya grabados; luego puedes ocultarlos o corregirlos. Valen en todo lo que use ese video.',
-            )}
-            <VideoCaptionsList videos={captionVideos} />
-          </section>
-        )}
-
-        {!programMode && !skillMode && (
-          <section className={cn(card, 'lg:col-span-2')}>
-            <WorkoutMuscles
-              mainText={(sections ?? EMPTY_SECTIONS).main}
-              catalog={catalog}
-              exerciseMuscles={exerciseMuscles}
-              extra={extraMuscles}
-              onExtraChange={setExtraMuscles}
-            />
-          </section>
-        )}
+          {programMode && (
+            <section className={card}>
+              {cardTitle('Inicio del programa')}
+              {toggleRow(startAnyDay, setStartAnyDay, es.fields.startAnyDay, es.fields.startAnyDayHint)}
+            </section>
+          )}
+        </div>
       </div>
     </div>
   );
