@@ -2356,19 +2356,6 @@ function ProgramWeeks({ days, onOpenDay }: { days: DayState[]; onOpenDay: (i: nu
         </div>
 
         <div className="rounded-xl border border-line-2 bg-surface p-5">
-          <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-line-3 pb-3 text-[12px] text-ink-3">
-            <span className="flex items-center gap-1.5">
-              <KindIcon kind="text" /> Rutina escrita
-            </span>
-            <span className="flex items-center gap-1.5">
-              <KindIcon kind="video" /> Clase en video
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-3 w-4 rounded-sm border border-line-2" style={{ background: HATCH }} /> Descanso
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-3 w-4 rounded-sm border border-dashed border-accent/60" /> Vacío · no deja publicar
-            </span>
           {empty > 0 && <p className="mb-3 text-[12.5px] text-accent-dark">Los días vacíos no dejan publicar el programa: escríbeles una rutina, ponles un video o márcalos como descanso.</p>}
           <div className="flex flex-col gap-2">
             {weeks.map((w) => (
@@ -2411,7 +2398,6 @@ function ProgramWeeks({ days, onOpenDay }: { days: DayState[]; onOpenDay: (i: nu
                 })}
               </div>
             ))}
-          </div>
           </div>
         </div>
       </div>
