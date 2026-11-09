@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Thumb } from './ui';
+import { Markdown } from './markdown';
 import { BackIcon, CheckIcon, CloseIcon } from './icons';
 import { colors } from '../theme';
 import type { PlayerExercise } from '../lib/types';
@@ -96,9 +97,7 @@ function ExerciseView({
           </View>
         ) : null}
         {notes ? <Text className="font-sans text-[14px] leading-6 text-ink">{notes}</Text> : null}
-        {exercise.description ? (
-          <Text className="font-sans text-[14px] leading-6 text-ink-2">{exercise.description}</Text>
-        ) : null}
+        {exercise.description ? <Markdown text={exercise.description} /> : null}
         {exercise.cues.length ? (
           <View className="gap-2">
             <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-ink-3">

@@ -13,11 +13,11 @@ import { es } from '@/i18n/es';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { MediaField } from '@/components/media-field';
+import { RichTextField } from '@/components/rich-text';
 import { toast } from '@/components/ui/toast';
 import { useUnsavedChanges } from '@/components/unsaved-changes';
 import { ActionsMenu } from '@/components/ui/actions-menu';
@@ -345,8 +345,12 @@ export function ExerciseForm({
                   )}
                 </div>
                 <div>
-                  <Label htmlFor="description">{es.exercises.fields.description}</Label>
-                  <Textarea id="description" {...form.register('description')} />
+                  <Label>{es.exercises.fields.description}</Label>
+                  <RichTextField
+                    value={watched.description}
+                    onChange={(md) => form.setValue('description', md, { shouldDirty: true })}
+                    placeholder="Cómo se hace, qué cuidar…"
+                  />
                 </div>
               </CardContent>
             </Card>

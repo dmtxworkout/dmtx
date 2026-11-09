@@ -96,7 +96,7 @@ function exerciseStep(
     itemId: item.id,
     exerciseId: item.exerciseId ?? '',
     name: item.exercise?.name ?? 'Ejercicio',
-    cue: item.exercise?.cues?.[0] ?? item.exercise?.description ?? null,
+    cue: item.exercise?.cues?.[0] ?? plainLine(item.exercise?.description),
     demoVideoUrl: item.exercise?.demoVideoUrl ?? null,
     demoVideoAspect: item.exercise?.demoVideoAspect ?? null,
     thumbnailUrl: item.exercise?.thumbnailUrl ?? null,
@@ -173,6 +173,15 @@ function config<T extends FormatConfig['format']>(
 ): Extract<FormatConfig, { format: T }> | null {
   const fc = workout.formatConfig as FormatConfig | null;
   return fc && fc.format === format ? (fc as Extract<FormatConfig, { format: T }>) : null;
+}
+
+/** A description's first line without its Markdown marks: the player's one-line cue when there is no other. */
+function plainLine(md: string | null | undefined): string | null {
+  const line = (md ?? '')
+    .split('\n')
+    .map((l) => l.replace(/^\s*(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s?)/, '').replace(/\*\*|~~|[*_]/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim())
+    .find(Boolean);
+  return line || null;
 }
 
 export function buildSession(workout: WorkoutDetail): Session {
