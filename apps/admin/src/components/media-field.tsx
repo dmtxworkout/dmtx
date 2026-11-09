@@ -30,7 +30,6 @@ export function MediaField({
   value,
   onChange,
   onDuration,
-  variant = 'card',
   aspect,
   crop = null,
   onCropChange,
@@ -43,10 +42,6 @@ export function MediaField({
   onChange: (assetId: string | null) => void;
   /** Video only: the duration in seconds once Stream has read it (null when the video is removed). */
   onDuration?: (seconds: number | null) => void;
-  /**
-   * `card`: the 16:9 box (forms). `bar`: one slim row (thumbnail, name, length) that sits above the rutina editor.
-   */
-  variant?: 'card' | 'bar';
   /** Image only: the cover's shape. The box takes it, and an image of another shape is offered a crop. */
   aspect?: CoverAspect;
   /** A cover's framing (the part shown) and its setter: with them the field frames instead of offering a cropped copy. */
@@ -171,8 +166,6 @@ export function MediaField({
     </svg>
   );
 
-  const what = kind === 'image' ? 'imagen' : 'video';
-  const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
   const dialogs = (
     <>
       <MediaPicker
@@ -238,172 +231,6 @@ export function MediaField({
     </span>
   );
 
-  // What the file is right now, in words (the bar says it).
-  const title = inFlight
-    ? entry?.cancelling
-      ? 'Cancelando…'
-      : entry?.status === 'uploading'
-        ? `${es.app.uploading} ${uploadPct(entry)}%`
-        : kind === 'video'
-          ? 'Subido · Cloudflare está procesando el video…'
-          : 'Procesando…'
-    : missing
-      ? `El ${what} ya no está en la biblioteca`
-      : stalled === 'processing'
-        ? 'Cloudflare está procesando el video…'
-        : stalled === 'failed'
-          ? 'Cloudflare no pudo procesar el video'
-          : stalled
-            ? 'La subida se interrumpió'
-            : ready
-              ? ready.name
-              : value
-                ? ''
-                : `Agregar ${what}`;
-  const sub = inFlight
-    ? 'Puedes guardar y seguir trabajando mientras tanto.'
-    : missing || stalled === 'failed' || stalled === 'uploading'
-      ? `Haz clic para elegir ${kind === 'image' ? 'otra' : 'otro'} o quítalo.`
-      : stalled === 'processing'
-        ? 'Estará listo en unos minutos.'
-        : ready
-          ? [label, ready.durationSeconds ? mmss(ready.durationSeconds) : null, ready.sizeBytes ? formatBytes(ready.sizeBytes) : null].filter(Boolean).join(' · ')
-          : value
-            ? ''
-            : `${label} · o arrastra un archivo aquí`;
-
-  if (variant === 'bar' && !value && !inFlight) {
-    // Nothing yet: a quiet «+ Video», plainly optional (the written rutina is what most sections are); it still takes a drop.
-    return (
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={openPicker}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={onDrop}
-          title={`${label}: una clase completa que el usuario puede seguir en lugar de la versión guiada (opcional)`}
-          className={cn(
-            'flex h-7 items-center gap-1.5 rounded-md border border-dashed px-2.5 text-[12px] font-medium transition-colors',
-            dragging
-              ? 'border-accent bg-accent-tint/40 text-accent-dark'
-              : 'border-line-3 bg-surface text-ink-2 hover:border-accent/60 hover:bg-accent-tint/20 hover:text-accent-dark',
-          )}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
-            <rect x="3" y="6" width="13" height="12" rx="2.5" />
-            <path d="m16 10 5-3v10l-5-3" />
-          </svg>
-          {dragging ? 'Suelta el video aquí' : 'Agregar video'}
-          <span className="font-normal text-muted">opcional</span>
-        </button>
-        {error && <span className="text-xs text-accent-dark">{error}</span>}
-        {dialogs}
-      </div>
-    );
-  }
-
-  if (variant === 'bar') {
-    // A pill in the tab bar: a tiny poster frame, the file and its length on one line, the subtitles badge;
-    // a click looks at it, replace and remove sit beside it, a drop replaces it.
-    return (
-      <div className="flex min-w-0 items-center gap-2">
-        <div
-          role="button"
-          tabIndex={0}
-          aria-label={ready ? `Ver el ${what}` : `Cambiar el ${what}`}
-          title={[title, sub].filter(Boolean).join(' · ')}
-          onClick={openField}
-          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openField())}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={onDrop}
-          className={cn(
-            'group/field flex h-7 min-w-0 max-w-[380px] items-center gap-2 rounded-md border pl-0.5 pr-1 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30',
-            !inFlight && 'cursor-pointer',
-            dragging
-              ? 'border-accent bg-accent-tint/40'
-              : missing || stalled === 'failed'
-                ? 'border-dashed border-accent/50 bg-accent-tint/30'
-                : 'border-line-2 bg-surface hover:bg-surface-2',
-          )}
-        >
-          <span className="relative flex h-6 w-10 flex-none items-center justify-center overflow-hidden rounded bg-surface-2">
-            {loading ? (
-              <span aria-hidden className="absolute inset-0 animate-pulse bg-line-2/60" />
-            ) : poster ? (
-              <FadeImg src={poster} />
-            ) : inFlight ? (
-              <span className="h-1 w-7 overflow-hidden rounded-full bg-line-2">
-                <span
-                  className={cn('block h-full rounded-full bg-accent', entry?.status !== 'uploading' && 'animate-pulse')}
-                  style={{ width: `${entry && entry.status === 'uploading' ? uploadPct(entry) : 100}%` }}
-                />
-              </span>
-            ) : null}
-          </span>
-          <span className={cn('min-w-0 truncate text-[12px] font-medium', missing || stalled === 'failed' ? 'text-accent-dark' : 'text-ink')}>
-            {loading ? es.app.loading : title}
-            {ready?.durationSeconds ? <span className="font-mono font-normal text-muted"> · {mmss(ready.durationSeconds)}</span> : null}
-          </span>
-          {ready && ccBadge}
-          {inFlight && entry && !entry.cancelling ? (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                cancelUpload(entry.assetId);
-              }}
-              className="flex-none px-1 text-[11.5px] font-medium text-ink-3 hover:text-accent-dark"
-            >
-              {es.app.cancel}
-            </button>
-          ) : (
-            value && (
-              <span className="flex flex-none items-center gap-0.5">
-                <button
-                  type="button"
-                  aria-label={`Reemplazar el ${what}`}
-                  title="Reemplazar"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openPicker();
-                  }}
-                  className="flex h-5 w-5 items-center justify-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink [&_svg]:h-3.5 [&_svg]:w-3.5"
-                >
-                  {replaceIcon}
-                </button>
-                <button
-                  type="button"
-                  aria-label="Quitar"
-                  title="Quitar"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    remove();
-                  }}
-                  className="flex h-5 w-5 items-center justify-center rounded text-ink-3 hover:bg-surface-3 hover:text-accent-dark"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
-                    <path d="M3 6h18" />
-                    <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
-                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                  </svg>
-                </button>
-              </span>
-            )
-          )}
-        </div>
-        {error && <span className="text-xs text-accent-dark">{error}</span>}
-        {dialogs}
-      </div>
-    );
-  }
 
   return (
     <div>
