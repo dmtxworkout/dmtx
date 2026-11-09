@@ -131,7 +131,7 @@ export function MediaField({
   const ready = !inFlight && info?.status === 'ready' ? info : null;
   // A video shows its poster frame here (it plays in the preview); an image itself.
   const poster = ready ? (kind === 'video' ? ready.thumbnailUrl : ready.viewUrl) : null;
-  // An image of another shape than the cover's and not framed yet: the app would show its centre.
+  // An image of another shape than the cover's and not framed yet: picked here, the framing opens by itself.
   const framable = !!aspect && kind === 'image' && !!onCropChange;
   const misfit = framable && !!ready && !crop && !fitsAspect(ready, aspect!);
   useEffect(() => {
@@ -432,18 +432,6 @@ export function MediaField({
         )}
       >
         {poster && (crop && framable ? <FramedImage src={poster} crop={crop} /> : <FadeImg src={poster} className={kind === 'video' ? 'opacity-90' : undefined} />)}
-        {misfit && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setCropOpen(true);
-            }}
-            className="absolute bottom-2 left-2 right-2 z-10 rounded-md bg-black/75 px-2 py-1.5 text-[11.5px] font-semibold leading-tight text-white hover:bg-black/85"
-          >
-            No es {aspect} · Encuadrar
-          </button>
-        )}
         {ready && kind === 'video' && ccBadge && <span className="absolute left-2 top-2 z-10">{ccBadge}</span>}
         {ready && kind === 'video' && (
           <span className="relative flex h-12 w-12 items-center justify-center rounded-full bg-white/90 shadow-md">
