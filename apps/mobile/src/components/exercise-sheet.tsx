@@ -4,7 +4,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { Thumb } from './ui';
 import { Markdown } from './markdown';
 import { BackIcon, CheckIcon, CloseIcon } from './icons';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 import type { PlayerExercise } from '../lib/types';
 
 /** The exercise's demo, looping and silent (or its picture when it has no video). */
@@ -69,6 +69,7 @@ function ExerciseView({
   onClose: () => void;
   onBack?: () => void;
 }) {
+  const colors = useColors();
   return (
     <View className="flex-1 bg-bg">
       <Demo exercise={exercise} />
@@ -78,9 +79,9 @@ function ExerciseView({
         className={`absolute top-4 h-9 w-9 items-center justify-center rounded-full bg-black/60 ${onBack ? 'left-4' : 'right-4'}`}
       >
         {onBack ? (
-          <BackIcon size={20} color={colors.ink} />
+          <BackIcon size={20} color={colors.white} />
         ) : (
-          <CloseIcon size={20} color={colors.ink} />
+          <CloseIcon size={20} color={colors.white} />
         )}
       </Pressable>
       <ScrollView contentContainerClassName="gap-4 px-5 pb-12 pt-5">
@@ -134,6 +135,7 @@ export function AlternativesSheet({
   onPick: (exercise: PlayerExercise) => void;
   onClose: () => void;
 }) {
+  const colors = useColors();
   // An option up close, inside the same sheet (a second sheet over this one misbehaves on iOS).
   const [info, setInfo] = useState<PlayerExercise | null>(null);
   const row = (e: PlayerExercise) => {
@@ -190,7 +192,7 @@ export function AlternativesSheet({
               hitSlop={10}
               className="h-9 w-9 items-center justify-center rounded-full bg-surface-2"
             >
-              <CloseIcon size={20} color={colors.ink} />
+              <CloseIcon size={20} color={colors.white} />
             </Pressable>
           </View>
           <Text className="font-sans text-[13px] leading-5 text-ink-3">

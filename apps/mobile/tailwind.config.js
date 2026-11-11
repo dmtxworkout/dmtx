@@ -5,20 +5,21 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        // DMTX mobile — dark theme (matches the claude_design comp)
-        bg: '#0d0d0f',
-        surface: '#16161b',
-        'surface-2': '#1e1e25',
-        'surface-3': '#22222a',
-        line: '#26262e',
-        'line-2': '#1a1a20',
-        ink: '#f2f2f4',
-        'ink-2': '#b8b8c0',
-        'ink-3': '#8b8b93',
-        'ink-4': '#6d6d75',
-        accent: '#d1502a',
-        'accent-hover': '#bd4522',
-        success: '#4c9c6b',
+        // The palettes live in src/theme.ts and src/global.css (light / dark).
+        'bg': 'rgb(var(--bg) / <alpha-value>)',
+        'surface': 'rgb(var(--surface) / <alpha-value>)',
+        'surface-2': 'rgb(var(--surface-2) / <alpha-value>)',
+        'surface-3': 'rgb(var(--surface-3) / <alpha-value>)',
+        'line': 'rgb(var(--line) / <alpha-value>)',
+        'line-2': 'rgb(var(--line-2) / <alpha-value>)',
+        'ink': 'rgb(var(--ink) / <alpha-value>)',
+        'ink-2': 'rgb(var(--ink-2) / <alpha-value>)',
+        'ink-3': 'rgb(var(--ink-3) / <alpha-value>)',
+        'ink-4': 'rgb(var(--ink-4) / <alpha-value>)',
+        'accent': 'rgb(var(--accent) / <alpha-value>)',
+        'accent-hover': 'rgb(var(--accent-hover) / <alpha-value>)',
+        'success': 'rgb(var(--success) / <alpha-value>)',
+        'placeholder': 'rgb(var(--placeholder) / <alpha-value>)',
       },
       fontFamily: {
         // Archivo (loaded via @expo-google-fonts/archivo)

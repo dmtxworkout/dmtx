@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SubscribePill } from '../../../components/subscribe';
 import { CalendarIcon, HomeIcon, ProfileIcon, SearchIcon } from '../../../components/icons';
-import { colors } from '../../../theme';
+import { useColors } from '../../../theme';
 
 const TABS = [
   { name: 'inicio', label: 'Inicio', Icon: HomeIcon },
@@ -13,6 +13,7 @@ const TABS = [
 ] as const;
 
 export default function TabsLayout() {
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   return (
     <View className="flex-1">

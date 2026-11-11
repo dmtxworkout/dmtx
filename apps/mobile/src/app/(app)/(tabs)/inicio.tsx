@@ -9,7 +9,7 @@ import { useMyProgram } from '../../../lib/program';
 import { api } from '../../../lib/api';
 import { difficultyLabel, es } from '../../../i18n';
 import { SearchIcon , PlayIcon, PlusIcon } from '../../../components/icons';
-import { colors } from '../../../theme';
+import { useColors } from '../../../theme';
 
 function initials(name: string): string {
   return name
@@ -22,6 +22,7 @@ function initials(name: string): string {
 }
 
 export default function Inicio() {
+  const colors = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();

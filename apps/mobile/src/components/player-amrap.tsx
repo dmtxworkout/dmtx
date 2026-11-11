@@ -13,7 +13,7 @@ import type { DistanceUnit } from '../lib/units';
 import type { WorkoutDetail, WorkoutItem } from '../lib/types';
 import type { PartResult } from '../app/(app)/entrenar/[id]';
 import { CloseIcon } from './icons';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 
 const loadKgOf = (it: WorkoutItem): number | null => {
   const l = it.loadPrescription;
@@ -55,6 +55,7 @@ export function AmrapPlayer({
   partIndex?: number;
   partCount?: number;
 }) {
+  const colors = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { units } = useUnits();

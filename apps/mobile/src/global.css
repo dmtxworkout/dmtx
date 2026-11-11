@@ -1,3 +1,40 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* The palettes of src/theme.ts (keep them in step): light, and dark when the phone is in dark mode. */
+:root {
+  --bg: 255 255 255;
+  --surface: 245 245 247;
+  --surface-2: 236 236 240;
+  --surface-3: 228 228 234;
+  --line: 224 224 230;
+  --line-2: 238 238 242;
+  --ink: 17 17 20;
+  --ink-2: 62 62 70;
+  --ink-3: 107 107 116;
+  --ink-4: 154 154 162;
+  --accent: 209 80 42;
+  --accent-hover: 189 69 34;
+  --success: 63 138 92;
+  --placeholder: 236 236 240;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: 13 13 15;
+    --surface: 22 22 27;
+    --surface-2: 30 30 37;
+    --surface-3: 34 34 42;
+    --line: 38 38 46;
+    --line-2: 26 26 32;
+    --ink: 242 242 244;
+    --ink-2: 184 184 192;
+    --ink-3: 139 139 147;
+    --ink-4: 109 109 117;
+    --accent: 209 80 42;
+    --accent-hover: 189 69 34;
+    --success: 76 156 107;
+    --placeholder: 28 28 33;
+  }
+}

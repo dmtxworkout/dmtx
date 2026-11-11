@@ -19,7 +19,7 @@ import type { PlayerExercise, WorkoutBlock, WorkoutDetail, WorkoutItem } from '.
 import { swapExercise, useSwaps } from '../../../lib/swaps';
 import { AlternativesSheet, ExerciseSheet } from '../../../components/exercise-sheet';
 import { BackIcon, PlayIcon, SwapIcon } from '../../../components/icons';
-import { colors } from '../../../theme';
+import { useColors } from '../../../theme';
 
 function itemSub(item: WorkoutItem, units: Units): string {
   const tempo = item.tempoOverride ?? item.exercise?.defaultTempo ?? null;
@@ -107,6 +107,7 @@ function tabsOf(base: WorkoutDetail): Tab[] {
 }
 
 export default function RutinaDetalle() {
+  const colors = useColors();
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -207,7 +208,7 @@ export default function RutinaDetalle() {
             className="absolute left-5 h-10 w-10 items-center justify-center rounded-full bg-black/60"
             style={{ top: insets.top + 6 }}
           >
-            <BackIcon size={22} color={colors.ink} />
+            <BackIcon size={22} color={colors.white} />
           </Pressable>
         </View>
 

@@ -23,7 +23,7 @@ import {
 import { useSession } from '../lib/auth';
 import { initDownloads } from '../lib/downloads';
 import { UnitsProvider } from '../lib/units-context';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 
 void SplashScreen.preventAutoHideAsync();
 // The app stands upright; the class player unlocks rotation while it plays.
@@ -35,6 +35,7 @@ const queryClient = new QueryClient({
 
 /** Keep the user on the correct side of the auth boundary. */
 function AuthGate() {
+  const colors = useColors();
   const { data: session, isPending } = useSession();
   const segments = useSegments();
   const router = useRouter();
@@ -73,6 +74,7 @@ function AuthGate() {
 }
 
 export default function RootLayout() {
+  const colors = useColors();
   const [fontsLoaded] = useFonts({
     Archivo_400Regular,
     Archivo_500Medium,
@@ -103,7 +105,7 @@ export default function RootLayout() {
           </UnitsProvider>
         </QueryClientProvider>
       </SafeAreaProvider>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
     </GestureHandlerRootView>
   );
 }

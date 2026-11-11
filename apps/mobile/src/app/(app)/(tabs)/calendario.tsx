@@ -6,7 +6,7 @@ import { Button, Loading } from '../../../components/ui';
 import { DayContent, WeekStrip } from '../../../components/calendar';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from '../../../components/icons';
 import { addDays, daysBetween, monthLabel, parseDay, relativeDay, today, useMyProgram, weekStart } from '../../../lib/program';
-import { colors } from '../../../theme';
+import { useColors } from '../../../theme';
 
 /**
  * The member's calendar: the program they follow laid on the days from its
@@ -14,6 +14,7 @@ import { colors } from '../../../theme';
  * the picked day holds. Inicio's week strip opens a day here (`?date=`).
  */
 export default function CalendarioTab() {
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const params = useLocalSearchParams<{ date?: string }>();

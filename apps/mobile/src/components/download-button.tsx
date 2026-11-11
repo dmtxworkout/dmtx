@@ -2,7 +2,7 @@ import { Alert, Pressable, Text, View } from 'react-native';
 import { enqueueDownload, formatBytes, removeDownloadEntry, retryDownload, sectionVideos, useDownload } from '../lib/downloads';
 import type { WorkoutDetail } from '../lib/types';
 import { CheckIcon, DownloadIcon } from './icons';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 
 /**
  * Square control next to «Empezar rutina» for a video rutina: an arrow to
@@ -10,6 +10,7 @@ import { colors } from '../theme';
  * on the device (tap to delete), a «!» if it failed (tap to retry).
  */
 export function DownloadButton({ workout }: { workout: WorkoutDetail }) {
+  const colors = useColors();
   const d = useDownload(workout.id);
   const disabled = !sectionVideos(workout).length && !d;
 

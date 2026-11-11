@@ -12,7 +12,7 @@ import {
 } from '../../lib/downloads';
 import { durationLabel } from '../../lib/format';
 import { BackIcon } from '../../components/icons';
-import { colors } from '../../theme';
+import { useColors } from '../../theme';
 
 function statusLine(d: Download): string {
   switch (d.status) {
@@ -29,6 +29,7 @@ function statusLine(d: Download): string {
 
 /** Everything saved for offline use, with its size, and a way to delete one or all. */
 export default function Descargas() {
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const downloads = useDownloads();

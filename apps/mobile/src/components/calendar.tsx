@@ -2,7 +2,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Fade, Thumb } from './ui';
 import { CheckIcon, ChevronRightIcon } from './icons';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 import type { MyProgram, ProgramDay } from '../lib/types';
 import {
   addDays,
@@ -35,6 +35,7 @@ export function WeekStrip({
   program: MyProgram | null;
   onSelect: (d: Date) => void;
 }) {
+  const colors = useColors();
   const now = today();
   return (
     <View className="flex-row justify-between">
@@ -71,6 +72,7 @@ export function WeekStrip({
 
 /** A program day's rutina as a big 16:9 card: opens the rutina. */
 export function DayCard({ day, program }: { day: ProgramDay; program: string }) {
+  const colors = useColors();
   const router = useRouter();
   const w = day.workout!;
   return (
@@ -80,7 +82,7 @@ export function DayCard({ day, program }: { day: ProgramDay; program: string }) 
       {day.done ? (
         <View className="absolute right-3 top-3 flex-row items-center gap-1 rounded-full bg-black/70 px-2.5 py-1">
           <CheckIcon size={12} color={colors.success} />
-          <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-ink">Hecho</Text>
+          <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-white">Hecho</Text>
         </View>
       ) : null}
       <View className="absolute inset-x-0 bottom-0 gap-1 px-4 pb-3.5">
@@ -119,6 +121,7 @@ export function DayContent({ program, date }: { program: MyProgram; date: Date }
  * they are), this week's strip (a day opens it in the calendar) and today.
  */
 export function TodaySection({ program }: { program: MyProgram }) {
+  const colors = useColors();
   const router = useRouter();
   const now = today();
   const day = dayOn(program, now);

@@ -6,7 +6,7 @@ import { Loading } from '../../../components/ui';
 import { Row } from '../../../components/content';
 import { api } from '../../../lib/api';
 import { SearchIcon } from '../../../components/icons';
-import { colors } from '../../../theme';
+import { useColors } from '../../../theme';
 
 const CHIPS = [
   { label: 'Todo', value: 'all' },
@@ -24,6 +24,7 @@ function Chip({ label, active, onPress }: { label: string; active: boolean; onPr
 }
 
 export default function Explorar() {
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   const [q, setQ] = useState('');
   const [type, setType] = useState<string>('all');

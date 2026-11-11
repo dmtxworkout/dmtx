@@ -6,9 +6,10 @@ import { PASSWORD_RULES, passwordIsStrong } from '@dmtx/schemas';
 import { BackTitle, Button, Field } from '../../components/ui';
 import { signUp } from '../../lib/auth';
 import { CheckIcon } from '../../components/icons';
-import { colors } from '../../theme';
+import { useColors } from '../../theme';
 
 export default function Register() {
+  const colors = useColors();
   const router = useRouter();
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');

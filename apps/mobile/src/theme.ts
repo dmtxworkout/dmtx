@@ -1,9 +1,12 @@
+import { useColorScheme } from 'react-native';
+
 /**
- * DMTX mobile palette (dark). Mirrors tailwind.config.js — use these constants
- * where a raw color string is needed (StatusBar, gradients, icon fills) and the
- * Tailwind `className` tokens everywhere else.
+ * DMTX mobile palettes: the app follows the phone's light or dark mode. The
+ * Tailwind tokens (`bg-bg`, `text-ink`…) switch by themselves (CSS variables in
+ * global.css, kept in step with these); where a raw color is needed (icons,
+ * SVG, navigation) components read it with `useColors()`.
  */
-export const colors = {
+const dark = {
   bg: '#0d0d0f',
   surface: '#16161b',
   surface2: '#1e1e25',
@@ -18,7 +21,31 @@ export const colors = {
   accentHover: '#bd4522',
   success: '#4c9c6b',
   white: '#ffffff',
-} as const;
+  /** A picture or video still loading. */
+  placeholder: '#1c1c21',
+};
 
-/** Hatched placeholder used wherever media hasn't loaded (matches the comp). */
-export const HATCH = 'repeating-linear-gradient(135deg,#1c1c21 0 8px,#232329 8px 16px)';
+const light: typeof dark = {
+  bg: '#ffffff',
+  surface: '#f5f5f7',
+  surface2: '#ececf0',
+  surface3: '#e4e4ea',
+  line: '#e0e0e6',
+  line2: '#eeeef2',
+  ink: '#111114',
+  ink2: '#3e3e46',
+  ink3: '#6b6b74',
+  ink4: '#9a9aa2',
+  accent: '#d1502a',
+  accentHover: '#bd4522',
+  success: '#3f8a5c',
+  white: '#ffffff',
+  placeholder: '#ececf0',
+};
+
+export type Palette = typeof dark;
+export const palettes = { dark, light };
+
+export function useColors(): Palette {
+  return useColorScheme() === 'light' ? light : dark;
+}

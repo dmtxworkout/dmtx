@@ -6,7 +6,7 @@ import { Button, Thumb } from './ui';
 import { NumPad } from './num-pad';
 import { ExerciseSheet } from './exercise-sheet';
 import { ArrowLeftIcon, ArrowRightIcon, ChevronDownIcon, FrameIcon, GearIcon, ListIcon, PauseIcon, PlayIcon } from './icons';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 import { mmss, tempoCompact } from '../lib/format';
 import { PREP_SECONDS, setPlayerSetting, usePlayerSettings, type PlayerSettings } from '../lib/player-settings';
 import { useUnits } from '../lib/units-context';
@@ -61,6 +61,7 @@ export function StepPlayer({
   onFinish: (elapsedSeconds: number, rounds: number) => void;
   onExit: () => void;
 }) {
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   const settings = usePlayerSettings();
   const steps = session.steps;
@@ -272,6 +273,7 @@ function Stage({
   onToggleList: () => void;
   onDetail: () => void;
 }) {
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const { units } = useUnits();
@@ -582,6 +584,7 @@ function SettingsSheet({
   /** null: ask; false: they stay; true: they leave. */
   onQuit: (sure: boolean | null) => void;
 }) {
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>

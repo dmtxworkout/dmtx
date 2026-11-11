@@ -5,9 +5,10 @@ import { api } from '../../lib/api';
 import { Loading } from '../../components/ui';
 import { EmailCode } from '../../components/email-code';
 import { Onboarding } from '../../components/onboarding';
-import { colors } from '../../theme';
+import { useColors } from '../../theme';
 
 export default function AppLayout() {
+  const colors = useColors();
   // `/me` only needs a session, so it still resolves (with active=false) once
   // the trial lapses: the catalog stays open and what needs a subscription
   // opens the subscription screen (`suscripcion`).

@@ -2,7 +2,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CloseIcon } from './icons';
 import { Logo } from './ui';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 import type { Entitlement } from '../lib/types';
 
 function fmtDate(iso: string | null): string | null {
@@ -27,6 +27,7 @@ export function Paywall({
   onRetry: () => void;
   onClose: () => void;
 }) {
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   const trialEnded =
     (entitlement.status === 'trialing' || entitlement.status === 'expired') &&

@@ -7,7 +7,7 @@ import { buildSession } from '../lib/session';
 import { mmss } from '../lib/format';
 import type { WorkoutDetail } from '../lib/types';
 import { CloseIcon } from './icons';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 
 /**
  * Intro / prompt for an optional section (warmup or cooldown): shows the work
@@ -34,6 +34,7 @@ export function SectionIntro({
   onSkip?: () => void;
   onExit: () => void;
 }) {
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   return (
     <View className="flex-1 bg-bg" style={{ paddingTop: insets.top + 8 }}>
@@ -162,6 +163,7 @@ export function GuidedAmrap({
   onComplete: () => void;
   onExit: () => void;
 }) {
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   const cap =
     (workout.formatConfig as { totalSeconds?: number } | null)?.totalSeconds ??

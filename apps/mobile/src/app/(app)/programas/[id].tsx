@@ -11,12 +11,13 @@ import { useTrackActivity } from '../../../lib/activity';
 import { addDays, isoDay, relativeDay, today } from '../../../lib/program';
 import { difficultyLabel, es } from '../../../i18n';
 import { BackIcon, ChevronRightIcon, PlayIcon } from '../../../components/icons';
-import { colors } from '../../../theme';
+import { useColors } from '../../../theme';
 import type { ProgramDetail, Range } from '../../../lib/types';
 
 const rangeLabel = (r: Range | null) => (r ? (r.min === r.max ? `${r.min}` : `${r.min}–${r.max}`) : '—');
 
 export default function ProgramaDetalle() {
+  const colors = useColors();
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -54,7 +55,7 @@ export default function ProgramaDetalle() {
           className="absolute left-5 h-10 w-10 items-center justify-center rounded-full bg-black/60"
           style={{ top: insets.top + 6 }}
         >
-          <BackIcon size={22} color={colors.ink} />
+          <BackIcon size={22} color={colors.white} />
         </Pressable>
 
         <View className="gap-5 px-5 pt-4">
@@ -149,6 +150,7 @@ function Stat({ value, label }: { value: string; label: string }) {
  * Without a cover the trailer's own poster frame stands in.
  */
 function Trailer({ program: p }: { program: ProgramDetail }) {
+  const colors = useColors();
   const { width } = useWindowDimensions();
   const [playing, setPlaying] = useState(false);
   const picture = p.posterUrl ?? p.thumbnailUrl ?? p.trailerPosterUrl;

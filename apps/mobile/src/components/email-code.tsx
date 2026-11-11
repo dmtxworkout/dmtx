@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
 import { signOut, verifyEmailCode } from '../lib/auth';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 
 const LENGTH = 6;
 // The API's wait between codes (it says the exact time left with each answer).
@@ -66,6 +66,7 @@ function CodeField({
 }
 
 export function EmailCode({ email }: { email: string }) {
+  const colors = useColors();
   const qc = useQueryClient();
   const [code, setCode] = useState('');
   const [problem, setProblem] = useState<string | null>(null);

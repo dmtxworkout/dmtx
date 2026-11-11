@@ -4,13 +4,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEvent } from 'expo';
 import { useVideoPlayer, VideoAirPlayButton, VideoView, type VideoPlayer } from 'expo-video';
 import * as ScreenOrientation from 'expo-screen-orientation';
+import { StatusBar } from 'expo-status-bar';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Button } from './ui';
 import { mmss } from '../lib/format';
 import { resumePosition, setResumePosition } from '../lib/resume';
 import { cueAt, useCaptions } from '../lib/captions';
 import { CloseIcon, PauseIcon, PlayIcon, Skip10Icon, SubtitlesIcon, VolumeIcon } from './icons';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 
 // The player is a native object: its settings are set through these, outside render.
 const setTime = (p: VideoPlayer, s: number) => {
@@ -62,6 +63,7 @@ export function VideoPhase({
   onDone?: () => void;
   onExit: () => void;
 }) {
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
@@ -173,6 +175,8 @@ export function VideoPhase({
 
   return (
     <View className="flex-1 bg-black">
+      {/* Over the video the status bar is light, whatever the phone's mode. */}
+      <StatusBar style="light" />
       <GestureDetector gesture={tap}>
         <View className="flex-1">
           <VideoView player={player} style={{ flex: 1 }} contentFit="contain" nativeControls={false} allowsPictureInPicture />

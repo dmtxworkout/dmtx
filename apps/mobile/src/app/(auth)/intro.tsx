@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Logo } from '../../components/ui';
 import { CheckIcon } from '../../components/icons';
-import { colors } from '../../theme';
+import { useColors } from '../../theme';
 
 const POINTS = [
   'Programas de 2 a 12 semanas',
@@ -12,6 +12,7 @@ const POINTS = [
 ];
 
 export default function Intro() {
+  const colors = useColors();
   const router = useRouter();
   return (
     <View className="flex-1 bg-bg">

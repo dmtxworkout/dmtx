@@ -11,18 +11,21 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 import { GorillaWalk } from './gorilla-walk';
 
 const whiteLogo = require('../../assets/images/logo-white.png');
 
 /** Full DMTX logo (gorilla + wordmark), white — for dark backgrounds. */
 export function Logo({ height = 28 }: { height?: number }) {
+  const colors = useColors();
+  // The white logo, drawn in the page's ink (dark on the light app).
   return (
     <Image
       source={whiteLogo}
       style={{ height, width: height * (191 / 150) }}
       contentFit="contain"
+      tintColor={colors.ink}
     />
   );
 }
@@ -46,6 +49,7 @@ export function Button({
   icon?: React.ReactNode;
   className?: string;
 }) {
+  const colors = useColors();
   const bg = {
     primary: 'bg-accent',
     light: 'bg-ink',
@@ -89,6 +93,7 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
   { label, toggleSecure, secureTextEntry, ...props },
   ref,
 ) {
+  const colors = useColors();
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(true);
   const isSecure = toggleSecure ? hidden : secureTextEntry;
@@ -155,6 +160,7 @@ export function Segmented<T extends string | number>({
 
 /** A back chevron with the screen's title on the line below it. */
 export function BackTitle({ title, onBack, className = '' }: { title: string; onBack: () => void; className?: string }) {
+  const colors = useColors();
   return (
     <View className={`mt-2 ${className}`}>
       <Pressable
@@ -179,6 +185,7 @@ export function BackTitle({ title, onBack, className = '' }: { title: string; on
  * then one segment per step, filled up to this one.
  */
 export function StepHeader({ step, total, onBack, end }: { step: number; total: number; onBack?: () => void; end?: React.ReactNode }) {
+  const colors = useColors();
   return (
     <View className="mt-2">
       <View className="h-10 flex-row items-center justify-between">
@@ -210,6 +217,7 @@ export function StepHeader({ step, total, onBack, end }: { step: number; total: 
 
 /** A picture's bottom melting into the page: transparent at the top, the background at the bottom. */
 export function Fade({ className = '' }: { className?: string }) {
+  const colors = useColors();
   return (
     <View pointerEvents="none" className={className}>
       <Svg style={StyleSheet.absoluteFill} viewBox="0 0 1 1" preserveAspectRatio="none">
@@ -228,7 +236,7 @@ export function Fade({ className = '' }: { className?: string }) {
 
 /** Placeholder for media that hasn't loaded (approximates the comp's hatch). */
 export function Placeholder({ className = '' }: { className?: string }) {
-  return <View className={`bg-[#1c1c21] ${className}`} />;
+  return <View className={`bg-placeholder ${className}`} />;
 }
 
 // Cloudflare Images resizes on request: the API sends `w=1200` and the thumb
@@ -257,11 +265,11 @@ export function Thumb({
   radius?: number;
 }) {
   const [width, setWidth] = useState(0);
-  if (!uri) return <View className={`bg-[#1c1c21] ${className}`} style={{ borderRadius: radius }} />;
+  if (!uri) return <View className={`bg-placeholder ${className}`} style={{ borderRadius: radius }} />;
   return (
     <View
       onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}
-      className={`overflow-hidden bg-[#1c1c21] ${className}`}
+      className={`overflow-hidden bg-placeholder ${className}`}
       style={{ borderRadius: radius }}
     >
       {width ? (

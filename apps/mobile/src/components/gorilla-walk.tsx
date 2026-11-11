@@ -22,7 +22,7 @@ import {
   type GorillaLimb,
   type GorillaPiece,
 } from '@dmtx/core';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 
 // The native group takes its transform as `matrix` [a, b, c, d, e, f], which is what
 // animated props have to set (they skip the JS that turns `transform` into it).
@@ -79,7 +79,10 @@ function Limb({ name, t, ...paint }: Paint & { name: GorillaPiece; t: SharedValu
   );
 }
 
-export function GorillaWalk({ size = 55, color = colors.white, background = colors.bg }: { size?: number; color?: string; background?: string }) {
+export function GorillaWalk({ size = 55, color: colorProp, background: backgroundProp }: { size?: number; color?: string; background?: string }) {
+  const colors = useColors();
+  const color = colorProp ?? colors.ink;
+  const background = backgroundProp ?? colors.bg;
   const t = useSharedValue(0);
   useEffect(() => {
     t.value = withRepeat(

@@ -9,7 +9,7 @@ import { api } from '../../lib/api';
 import type { Profile } from '../../lib/types';
 import { useUnits } from '../../lib/units-context';
 import { BackIcon } from '../../components/icons';
-import { colors } from '../../theme';
+import { useColors } from '../../theme';
 
 export default function MisDatos() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
@@ -17,6 +17,7 @@ export default function MisDatos() {
 }
 
 function Form({ profile }: { profile: Profile }) {
+  const colors = useColors();
   const router = useRouter();
   const qc = useQueryClient();
   const { units } = useUnits();

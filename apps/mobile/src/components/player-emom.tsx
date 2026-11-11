@@ -10,7 +10,7 @@ import { CircuitView } from './circuit-view';
 import type { WorkoutDetail, WorkoutItem } from '../lib/types';
 import type { PartResult } from '../app/(app)/entrenar/[id]';
 import { CloseIcon } from './icons';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 
 /**
  * EMOM player: a per-interval countdown that resets each interval and auto-
@@ -33,6 +33,7 @@ export function EmomPlayer({
   partIndex?: number;
   partCount?: number;
 }) {
+  const colors = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 

@@ -19,7 +19,7 @@ import { figureOf } from '../../../lib/profile';
 import { formatHeight, formatWeight } from '../../../lib/units';
 import { useUnits } from '../../../lib/units-context';
 import { ChevronRightIcon } from '../../../components/icons';
-import { colors } from '../../../theme';
+import { useColors } from '../../../theme';
 
 function accessLine(entitlement: NonNullable<Awaited<ReturnType<typeof api.me>>>['entitlement']): string {
   if (!entitlement.active) return 'Sin suscripción activa';
@@ -44,6 +44,7 @@ function DataRow({ label, value }: { label: string; value: string }) {
 }
 
 export default function Perfil() {
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });

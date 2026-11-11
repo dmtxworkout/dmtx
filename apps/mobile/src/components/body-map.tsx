@@ -1,26 +1,31 @@
 // What a rutina works, on a drawn body: front and back, primary muscles in the
 // accent and secondary ones fainter. The figure (man or woman) is the member's,
 // set in Perfil.
-import { Text, View } from 'react-native';
+import { Text, View, useColorScheme } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import Svg, { G, Path } from 'react-native-svg';
 import { BODY_FIGURES, type BodyView } from '@dmtx/core/body-map';
 import { BODY_PART, type BodyPart } from '@dmtx/schemas';
 import { api } from '../lib/api';
 import { figureOf } from '../lib/profile';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 
-const MUSCLE = '#34343e';
-const SECONDARY = '#7c3d27';
+// The figure stands out from the page: light on the dark app, dark on the light one.
+const FIGURE = {
+  dark: { base: '#9d9da6', muscle: '#e4e4e9', secondary: '#f0a080', line: '#6d6d75' },
+  light: { base: '#55555e', muscle: '#33333b', secondary: '#e9906c', line: '#33333b' },
+};
 const VIEWS: { view: BodyView; label: string }[] = [
   { view: 'front', label: 'Frente' },
   { view: 'back', label: 'Espalda' },
 ];
 
 export function BodyMap({ primary, secondary, compact = false }: { primary: BodyPart[]; secondary: BodyPart[]; compact?: boolean }) {
+  const colors = useColors();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const figure = figureOf(me.data?.profile);
-  const fillOf = (part: BodyPart) => (primary.includes(part) ? colors.accent : secondary.includes(part) ? SECONDARY : MUSCLE);
+  const tone = FIGURE[useColorScheme() === 'light' ? 'light' : 'dark'];
+  const fillOf = (part: BodyPart) => (primary.includes(part) ? colors.accent : secondary.includes(part) ? tone.secondary : tone.muscle);
 
   // Small, front and back side by side, nothing else: for a row of facts.
   if (compact) {
@@ -31,7 +36,7 @@ export function BodyMap({ primary, secondary, compact = false }: { primary: Body
           return (
             <Svg key={view} width={30} height={64} viewBox={f.viewBox}>
               {f.base.map((d, i) => (
-                <Path key={i} d={d} fill={colors.surface} />
+                <Path key={i} d={d} fill={tone.base} />
               ))}
               {BODY_PART.map((part) => (
                 <G key={part} fill={fillOf(part)}>
@@ -55,9 +60,9 @@ export function BodyMap({ primary, secondary, compact = false }: { primary: Body
           return (
             <View key={view} className="flex-1 items-center gap-1.5">
               <Svg width="100%" height={300} viewBox={f.viewBox} accessibilityLabel={label}>
-                <Path d={f.border} fill="none" stroke={colors.line} strokeWidth={2} />
+                <Path d={f.border} fill="none" stroke={tone.line} strokeWidth={2} />
                 {f.base.map((d, i) => (
-                  <Path key={i} d={d} fill={colors.surface} stroke={colors.line} strokeWidth={2} />
+                  <Path key={i} d={d} fill={tone.base} stroke={tone.line} strokeWidth={2} />
                 ))}
                 {BODY_PART.map((part) => (
                   <G key={part} fill={fillOf(part)}>
@@ -73,7 +78,7 @@ export function BodyMap({ primary, secondary, compact = false }: { primary: Body
 
       <View className="flex-row justify-center gap-4">
         <Legend color={colors.accent} label="Principal" />
-        {secondary.length ? <Legend color={SECONDARY} label="Secundario" /> : null}
+        {secondary.length ? <Legend color={tone.secondary} label="Secundario" /> : null}
       </View>
     </View>
   );

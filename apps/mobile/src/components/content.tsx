@@ -3,7 +3,7 @@ import { useRouter, type Href } from 'expo-router';
 import { Thumb } from './ui';
 import type { ContentCard, ContentRow } from '../lib/types';
 import { ChevronRightIcon } from './icons';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 
 export function hrefForCard(item: ContentCard): Href {
   switch (item.kind) {
@@ -36,7 +36,7 @@ export function Card({
       <View className={`relative overflow-hidden rounded-[10px] ${aspect}`}>
         <Thumb uri={layout === 'poster' ? (item.posterUrl ?? item.thumbnailUrl) : item.thumbnailUrl} className="h-full w-full" radius={10} />
         <View className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-[3px]">
-          <Text className="font-mono-semibold text-[9px] uppercase tracking-wide text-ink-2">
+          <Text className="font-mono-semibold text-[9px] uppercase tracking-wide text-white/85">
             {item.tag}
           </Text>
         </View>
@@ -59,6 +59,7 @@ export function Card({
 }
 
 export function Row({ row }: { row: ContentRow }) {
+  const colors = useColors();
   return (
     <View className="gap-2.5">
       <View className="flex-row items-baseline gap-2 px-5">

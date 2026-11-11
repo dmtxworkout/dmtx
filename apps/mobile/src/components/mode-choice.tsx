@@ -5,7 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import type { TrainingMode } from '@dmtx/schemas';
 import { durationLabel } from '../lib/format';
 import { CloseIcon } from './icons';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 
 const STORAGE_KEY = 'dmtx.trainingMode';
 
@@ -40,6 +40,7 @@ export function ModeChoice({
   onChoose: (mode: TrainingMode) => void;
   onExit: () => void;
 }) {
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   const last = useLastTrainingMode();
   const choose = (mode: TrainingMode) => {
