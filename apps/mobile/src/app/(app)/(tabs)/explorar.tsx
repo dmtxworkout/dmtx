@@ -5,7 +5,13 @@ import { useQuery } from '@tanstack/react-query';
 import { Loading } from '../../../components/ui';
 import { Row } from '../../../components/content';
 import { api } from '../../../lib/api';
-import { CheckIcon, CloseIcon, FilterIcon, SearchIcon } from '../../../components/icons';
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  FilterIcon,
+  SearchIcon,
+} from '../../../components/icons';
 import { useColors } from '../../../theme';
 
 const LEVELS = [
@@ -178,8 +184,9 @@ export default function Explorar() {
               <CloseIcon size={18} color={colors.ink} />
             </Pressable>
           </View>
-          <ScrollView contentContainerClassName="gap-6 px-5 pb-8 pt-3">
-            <View>
+          <ScrollView contentContainerClassName="px-5 pb-8 pt-1">
+            {/* What to show: three, always in view. */}
+            <View className="pb-3">
               {TYPES.map((t) => (
                 <Check
                   key={t.value}
@@ -189,7 +196,7 @@ export default function Explorar() {
                 />
               ))}
             </View>
-            <Section title="Nivel">
+            <Section title="Nivel" on={levels.length}>
               {LEVELS.map((l) => (
                 <Check
                   key={l.value}
@@ -200,7 +207,10 @@ export default function Explorar() {
               ))}
             </Section>
             {zoneList.length > 0 || filters.data?.fullBody ? (
-              <Section title="Zona del cuerpo">
+              <Section
+                title="Zona del cuerpo"
+                on={(fullBody ? 1 : 0) + zoneList.filter((z) => zoneOn(z.zone)).length}
+              >
                 {filters.data?.fullBody ? (
                   <Check
                     label="Cuerpo completo"
@@ -227,13 +237,13 @@ export default function Explorar() {
               </Section>
             ) : null}
             {showTags ? (
-              <Section title="Tipo de rutina">
+              <Section title="Tipo de rutina" on={(video ? 1 : 0) + (guided ? 1 : 0)}>
                 <Check label="Con video" on={video} onPress={() => setVideo(!video)} />
                 <Check label="Guiada" on={guided} onPress={() => setGuided(!guided)} />
               </Section>
             ) : null}
             {showTags && (filters.data?.equipment ?? []).length > 0 ? (
-              <Section title="Equipo">
+              <Section title="Equipo" on={equipment ? 1 : 0}>
                 {(filters.data?.equipment ?? []).map((e) => (
                   <Check
                     key={e.slug}
@@ -268,11 +278,32 @@ export default function Explorar() {
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+/**
+ * A group of filters under a title that opens and closes it. It starts open
+ * when something in it is on, and says how many are.
+ */
+function Section({ title, on, children }: { title: string; on: number; children: ReactNode }) {
+  const colors = useColors();
+  const [open, setOpen] = useState(on > 0);
   return (
-    <View className="gap-1">
-      <Text className="font-bold text-[16px] text-ink">{title}</Text>
-      <View>{children}</View>
+    <View className="border-t border-line">
+      <Pressable
+        onPress={() => setOpen(!open)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        className="flex-row items-center gap-2 py-4"
+      >
+        <Text className="font-bold text-[16px] text-ink">{title}</Text>
+        {on ? (
+          <View className="h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1">
+            <Text className="font-mono-semibold text-[11px] text-white">{on}</Text>
+          </View>
+        ) : null}
+        <View className="ml-auto" style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+          <ChevronDownIcon color={colors.ink3} />
+        </View>
+      </Pressable>
+      {open ? <View className="pb-3">{children}</View> : null}
     </View>
   );
 }
