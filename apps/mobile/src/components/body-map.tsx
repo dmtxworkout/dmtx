@@ -17,10 +17,33 @@ const VIEWS: { view: BodyView; label: string }[] = [
   { view: 'back', label: 'Espalda' },
 ];
 
-export function BodyMap({ primary, secondary }: { primary: BodyPart[]; secondary: BodyPart[] }) {
+export function BodyMap({ primary, secondary, compact = false }: { primary: BodyPart[]; secondary: BodyPart[]; compact?: boolean }) {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const figure = figureOf(me.data?.profile);
   const fillOf = (part: BodyPart) => (primary.includes(part) ? colors.accent : secondary.includes(part) ? SECONDARY : MUSCLE);
+
+  // Small, front and back side by side, nothing else: for a row of facts.
+  if (compact) {
+    return (
+      <View className="flex-row gap-1" accessibilityLabel="Qué trabaja">
+        {VIEWS.map(({ view }) => {
+          const f = BODY_FIGURES[figure][view];
+          return (
+            <Svg key={view} width={30} height={64} viewBox={f.viewBox}>
+              {f.base.map((d, i) => (
+                <Path key={i} d={d} fill={colors.surface} />
+              ))}
+              {BODY_PART.map((part) => (
+                <G key={part} fill={fillOf(part)}>
+                  {f.parts[part]?.map((d, i) => <Path key={i} d={d} />)}
+                </G>
+              ))}
+            </Svg>
+          );
+        })}
+      </View>
+    );
+  }
 
   return (
     <View className="gap-3">
