@@ -41,7 +41,8 @@ export function Trailer({ item: p }: { item: Trailered }) {
           className="absolute inset-0 items-center justify-center"
         >
           <View className="h-16 w-16 items-center justify-center rounded-full bg-white/90">
-            <PlayIcon size={26} color={colors.bg} />
+            {/* Dark on the white disc in both modes. */}
+            <PlayIcon size={26} color="#0d0d0f" />
           </View>
         </Pressable>
       ) : null}

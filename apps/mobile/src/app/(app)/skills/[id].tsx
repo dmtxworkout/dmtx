@@ -11,11 +11,18 @@ import { difficultyLabel, es } from '../../../i18n';
 import type { SkillGoal } from '@dmtx/schemas';
 import { pluralName } from '../../../lib/format';
 import { LikeButton } from '../../../components/like-button';
+import { CollectionDownloadButton } from '../../../components/collection-download-button';
 import { BackIcon, ChevronRightIcon } from '../../../components/icons';
 import { useColors } from '../../../theme';
 
-const seconds = (s: number) => (s % 60 === 0 ? `${s / 60} min` : s > 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s} s`);
-const meters = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(m % 1000 === 0 ? 0 : 1)} km` : `${m} m`);
+const seconds = (s: number) =>
+  s % 60 === 0
+    ? `${s / 60} min`
+    : s > 60
+      ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+      : `${s} s`;
+const meters = (m: number) =>
+  m >= 1000 ? `${(m / 1000).toFixed(m % 1000 === 0 ? 0 : 1)} km` : `${m} m`;
 
 /** "3 Dominadas", "Plancha 60 s", "Sentadilla 5 reps @100 kg". */
 function goalLabel(g: SkillGoal): string {
@@ -59,7 +66,10 @@ export default function SkillDetalle() {
 
   return (
     <View className="flex-1 bg-bg">
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}
+      >
         <Trailer item={s} />
         <Pressable
           onPress={() => router.back()}
@@ -72,13 +82,18 @@ export default function SkillDetalle() {
 
         <View className="gap-5 px-5 pt-4">
           <View className="gap-1.5">
-            <Text className="font-extrabold text-[28px] leading-tight tracking-tight text-ink">{s.name}</Text>
+            <Text className="font-extrabold text-[28px] leading-tight tracking-tight text-ink">
+              {s.name}
+            </Text>
             {meta ? <Text className="font-mono text-[12px] text-ink-3">{meta}</Text> : null}
           </View>
 
           {/* Where the member is */}
           <View className="flex-row gap-2.5">
-            <Stat value={String(s.levels.length)} label={s.levels.length === 1 ? 'nivel' : 'niveles'} />
+            <Stat
+              value={String(s.levels.length)}
+              label={s.levels.length === 1 ? 'nivel' : 'niveles'}
+            />
             <Stat value={s.levels.length ? String(currentIndex + 1) : '—'} label="nivel actual" />
             <Stat value={String(passed)} label={passed === 1 ? 'superado' : 'superados'} />
           </View>
@@ -87,28 +102,45 @@ export default function SkillDetalle() {
 
           {/* Level by level, like a program's days */}
           <View>
-            <Text className="border-b border-line-2 pb-2 font-bold text-[17px] text-ink">Niveles</Text>
+            <Text className="border-b border-line-2 pb-2 font-bold text-[17px] text-ink">
+              Niveles
+            </Text>
             {s.levels.map((l, i) => {
               const open = !!l.workout && !l.locked;
               return (
-                <View key={l.id} className={`border-b border-line-2 py-3 ${l.locked ? 'opacity-50' : ''}`}>
+                <View
+                  key={l.id}
+                  className={`border-b border-line-2 py-3 ${l.locked ? 'opacity-50' : ''}`}
+                >
                   <Pressable
                     disabled={!open}
                     onPress={() => l.workout && router.push(`/(app)/rutinas/${l.workout.id}`)}
                     className="flex-row items-center gap-3"
                   >
                     <View>
-                      <Thumb uri={l.thumbnailUrl ?? l.workout?.thumbnailUrl ?? null} className="h-14 w-14" radius={28} />
+                      <Thumb
+                        uri={l.thumbnailUrl ?? l.workout?.thumbnailUrl ?? null}
+                        className="h-14 w-14"
+                        radius={28}
+                      />
                       {l.completed || l.locked ? (
-                        <View className={`absolute inset-0 items-center justify-center rounded-full ${l.completed ? 'bg-black/55' : 'bg-black/40'}`}>
+                        <View
+                          className={`absolute inset-0 items-center justify-center rounded-full ${l.completed ? 'bg-black/55' : 'bg-black/40'}`}
+                        >
                           <Text className="text-[16px] text-white">{l.completed ? '✓' : '🔒'}</Text>
                         </View>
                       ) : null}
                     </View>
                     <View className="min-w-0 flex-1 gap-0.5">
-                      <Text className={`font-mono-semibold text-[10px] uppercase tracking-wider ${l.locked ? 'text-ink-4' : 'text-accent'}`}>
+                      <Text
+                        className={`font-mono-semibold text-[10px] uppercase tracking-wider ${l.locked ? 'text-ink-4' : 'text-accent'}`}
+                      >
                         Nivel {i + 1}
-                        {i === currentIndex && !l.locked ? ' · actual' : l.completed ? ' · superado' : ''}
+                        {i === currentIndex && !l.locked
+                          ? ' · actual'
+                          : l.completed
+                            ? ' · superado'
+                            : ''}
                       </Text>
                       <Text numberOfLines={2} className="font-semibold text-[15px] text-ink">
                         {l.name}
@@ -132,13 +164,23 @@ export default function SkillDetalle() {
                       </Text>
                       {l.completed ? null : (
                         <Text className="font-sans text-[12px] text-ink-3">
-                          {l.unlockGoals.length > 1 ? 'Cúmplelos todos en una misma sesión de este nivel.' : 'Cúmplelo en una sesión de este nivel.'}
+                          {l.unlockGoals.length > 1
+                            ? 'Cúmplelos todos en una misma sesión de este nivel.'
+                            : 'Cúmplelo en una sesión de este nivel.'}
                         </Text>
                       )}
                       {l.unlockGoals.map((g, j) => (
                         <View key={j} className="flex-row items-center justify-between gap-3">
-                          <Text className={`font-sans text-[13px] ${g.met ? 'text-ink-3 line-through' : 'text-ink'}`}>{goalLabel(g)}</Text>
-                          <Text className={`font-mono-semibold text-[11px] ${g.met ? 'text-accent' : 'text-ink-3'}`}>{g.met ? '✓' : bestLabel(g)}</Text>
+                          <Text
+                            className={`font-sans text-[13px] ${g.met ? 'text-ink-3 line-through' : 'text-ink'}`}
+                          >
+                            {goalLabel(g)}
+                          </Text>
+                          <Text
+                            className={`font-mono-semibold text-[11px] ${g.met ? 'text-accent' : 'text-ink-3'}`}
+                          >
+                            {g.met ? '✓' : bestLabel(g)}
+                          </Text>
                         </View>
                       ))}
                     </View>
@@ -151,10 +193,21 @@ export default function SkillDetalle() {
       </ScrollView>
 
       {/* Train the level the member is on */}
-      <View className="absolute inset-x-0 bottom-0 flex-row gap-2.5 border-t border-line-2 bg-bg px-5 pt-3" style={{ paddingBottom: insets.bottom + 10 }}>
+      <View
+        className="absolute inset-x-0 bottom-0 flex-row gap-2.5 border-t border-line-2 bg-bg px-5 pt-3"
+        style={{ paddingBottom: insets.bottom + 10 }}
+      >
         <LikeButton kind="skill" id={s.id} liked={s.liked} />
+        {s.locked ? null : (
+          <CollectionDownloadButton name={s.name} workouts={s.levels.map((l) => l.workout)} />
+        )}
         {s.locked ? (
-          <Button label="Suscríbete para empezar" variant="primary" className="flex-1" onPress={() => router.push('/(app)/suscripcion')} />
+          <Button
+            label="Suscríbete para empezar"
+            variant="primary"
+            className="flex-1"
+            onPress={() => router.push('/(app)/suscripcion')}
+          />
         ) : (
           <Button
             label={current ? `Entrenar nivel ${currentIndex + 1}` : 'Entrenar'}

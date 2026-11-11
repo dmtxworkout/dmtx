@@ -7,6 +7,7 @@ import { Trailer } from '../../../components/trailer';
 import { Button, Loading, Thumb } from '../../../components/ui';
 import { Markdown } from '../../../components/markdown';
 import { LikeButton } from '../../../components/like-button';
+import { CollectionDownloadButton } from '../../../components/collection-download-button';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
 import { addDays, isoDay, relativeDay, today } from '../../../lib/program';
@@ -15,7 +16,8 @@ import { BackIcon, ChevronRightIcon } from '../../../components/icons';
 import { useColors } from '../../../theme';
 import type { ProgramDetail, Range } from '../../../lib/types';
 
-const rangeLabel = (r: Range | null) => (r ? (r.min === r.max ? `${r.min}` : `${r.min}–${r.max}`) : '—');
+const rangeLabel = (r: Range | null) =>
+  r ? (r.min === r.max ? `${r.min}` : `${r.min}–${r.max}`) : '—';
 
 export default function ProgramaDetalle() {
   const colors = useColors();
@@ -48,7 +50,10 @@ export default function ProgramaDetalle() {
 
   return (
     <View className="flex-1 bg-bg">
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}
+      >
         <Trailer item={p} />
         <Pressable
           onPress={() => router.back()}
@@ -61,7 +66,9 @@ export default function ProgramaDetalle() {
 
         <View className="gap-5 px-5 pt-4">
           <View className="gap-1.5">
-            <Text className="font-extrabold text-[28px] leading-tight tracking-tight text-ink">{p.name}</Text>
+            <Text className="font-extrabold text-[28px] leading-tight tracking-tight text-ink">
+              {p.name}
+            </Text>
             {meta ? <Text className="font-mono text-[12px] text-ink-3">{meta}</Text> : null}
           </View>
 
@@ -81,7 +88,9 @@ export default function ProgramaDetalle() {
               return (
                 <View key={d.id}>
                   {d.position % 7 === 0 ? (
-                    <Text className="border-b border-line-2 pb-2 pt-5 font-bold text-[17px] text-ink">Semana {d.week}</Text>
+                    <Text className="border-b border-line-2 pb-2 pt-5 font-bold text-[17px] text-ink">
+                      Semana {d.week}
+                    </Text>
                   ) : null}
                   {d.isRestDay || !w ? (
                     <View className="flex-row items-center gap-3 py-2.5">
@@ -89,19 +98,28 @@ export default function ProgramaDetalle() {
                         <Text className="font-mono text-[10px] text-ink-4">—</Text>
                       </View>
                       <View>
-                        <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-ink-4">Día {d.position + 1}</Text>
+                        <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-ink-4">
+                          Día {d.position + 1}
+                        </Text>
                         <Text className="font-sans text-[14px] text-ink-3">Descanso</Text>
                       </View>
                     </View>
                   ) : (
-                    <Pressable onPress={() => router.push(`/(app)/rutinas/${w.id}`)} className="flex-row items-center gap-3 py-2.5">
+                    <Pressable
+                      onPress={() => router.push(`/(app)/rutinas/${w.id}`)}
+                      className="flex-row items-center gap-3 py-2.5"
+                    >
                       <Thumb uri={w.thumbnailUrl} className="h-14 w-14" radius={28} />
                       <View className="min-w-0 flex-1 gap-0.5">
-                        <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-accent">Día {d.position + 1}</Text>
+                        <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-accent">
+                          Día {d.position + 1}
+                        </Text>
                         <Text numberOfLines={2} className="font-semibold text-[15px] text-ink">
                           {w.name}
                         </Text>
-                        {w.meta ? <Text className="font-mono text-[11px] text-ink-3">{w.meta}</Text> : null}
+                        {w.meta ? (
+                          <Text className="font-mono text-[11px] text-ink-3">{w.meta}</Text>
+                        ) : null}
                       </View>
                       <ChevronRightIcon size={18} color={colors.ink4} />
                     </Pressable>
@@ -114,24 +132,55 @@ export default function ProgramaDetalle() {
       </ScrollView>
 
       {/* Start it, or see it in the calendar once followed */}
-      <View className="absolute inset-x-0 bottom-0 gap-2 border-t border-line-2 bg-bg px-5 pt-3" style={{ paddingBottom: insets.bottom + 10 }}>
+      <View
+        className="absolute inset-x-0 bottom-0 gap-2 border-t border-line-2 bg-bg px-5 pt-3"
+        style={{ paddingBottom: insets.bottom + 10 }}
+      >
         {p.enrollment ? (
           <>
             <View className="flex-row gap-2.5">
               <LikeButton kind="program" id={p.id} liked={p.liked} />
-              <Button label="Ver en mi calendario" variant="light" className="flex-1" onPress={() => router.push('/(app)/(tabs)/calendario')} />
+              {p.locked ? null : (
+                <CollectionDownloadButton name={p.name} workouts={p.days.map((d) => d.workout)} />
+              )}
+              <Button
+                label="Ver en mi calendario"
+                variant="light"
+                className="flex-1"
+                onPress={() => router.push('/(app)/(tabs)/calendario')}
+              />
             </View>
-            <Pressable onPress={() => leave.mutate()} disabled={leave.isPending} className="items-center py-1">
-              <Text className="font-semibold text-[13px] text-ink-3">{leave.isPending ? 'Dejando…' : 'Dejar este programa'}</Text>
+            <Pressable
+              onPress={() => leave.mutate()}
+              disabled={leave.isPending}
+              className="items-center py-1"
+            >
+              <Text className="font-semibold text-[13px] text-ink-3">
+                {leave.isPending ? 'Dejando…' : 'Dejar este programa'}
+              </Text>
             </Pressable>
           </>
         ) : (
           <View className="flex-row gap-2.5">
             <LikeButton kind="program" id={p.id} liked={p.liked} />
+            {p.locked ? null : (
+              <CollectionDownloadButton name={p.name} workouts={p.days.map((d) => d.workout)} />
+            )}
             {p.locked ? (
-              <Button label="Suscríbete para empezar" variant="primary" className="flex-1" onPress={() => router.push('/(app)/suscripcion')} />
+              <Button
+                label="Suscríbete para empezar"
+                variant="primary"
+                className="flex-1"
+                onPress={() => router.push('/(app)/suscripcion')}
+              />
             ) : (
-              <Button label="Empezar programa" variant="primary" className="flex-1" onPress={() => setStarting(true)} disabled={p.days.length === 0} />
+              <Button
+                label="Empezar programa"
+                variant="primary"
+                className="flex-1"
+                onPress={() => setStarting(true)}
+                disabled={p.days.length === 0}
+              />
             )}
           </View>
         )}
@@ -169,7 +218,10 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
   const start = useMutation({
     mutationFn: () => api.startProgram(p.id, { startDate: isoDay(date), startPosition: position }),
     onSuccess: async () => {
-      await Promise.all([qc.invalidateQueries({ queryKey: ['my-program'] }), qc.invalidateQueries({ queryKey: ['program', p.id] })]);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['my-program'] }),
+        qc.invalidateQueries({ queryKey: ['program', p.id] }),
+      ]);
       onClose();
       router.push({ pathname: '/(app)/(tabs)/calendario', params: { date: isoDay(date) } });
     },
@@ -180,7 +232,10 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
   return (
     <Modal transparent visible animationType="slide" onRequestClose={onClose}>
       <Pressable className="flex-1 bg-black/60" onPress={onClose} />
-      <View className="gap-5 rounded-t-3xl bg-surface px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
+      <View
+        className="gap-5 rounded-t-3xl bg-surface px-5 pt-3"
+        style={{ paddingBottom: insets.bottom + 12 }}
+      >
         <View className="h-1 w-10 self-center rounded-full bg-line" />
         <View className="gap-1.5">
           <Text className="font-extrabold text-[22px] text-ink">¿Cuándo empiezas?</Text>
@@ -189,7 +244,11 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
           </Text>
         </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2">
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerClassName="gap-2"
+        >
           {days.map((d) => {
             const on = isoDay(d) === isoDay(date);
             return (
@@ -204,13 +263,20 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
           <View className="gap-3">
             <Pressable onPress={() => setPickDay(!pickDay)} className="flex-row items-center">
               <Text className="flex-1 font-sans text-[14px] text-ink-2">
-                Empiezas en el <Text className="font-bold text-ink">Día {position + 1}</Text> del programa
+                Empiezas en el <Text className="font-bold text-ink">Día {position + 1}</Text> del
+                programa
               </Text>
-              <Text className="font-semibold text-[13px] text-accent">{pickDay ? 'Listo' : 'Cambiar'}</Text>
+              <Text className="font-semibold text-[13px] text-accent">
+                {pickDay ? 'Listo' : 'Cambiar'}
+              </Text>
             </Pressable>
             {pickDay ? (
               <>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2">
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerClassName="gap-2"
+                >
                   {Array.from({ length: p.weeks }, (_, i) => (
                     <Chip key={i} on={week === i} onPress={() => setPosition(i * 7)}>
                       Semana {i + 1}
@@ -219,7 +285,12 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
                 </ScrollView>
                 <View className="flex-row flex-wrap gap-2">
                   {weekDays.map((d) => (
-                    <Chip key={d.id} on={position === d.position} onPress={() => setPosition(d.position)} muted={d.isRestDay || !d.workout}>
+                    <Chip
+                      key={d.id}
+                      on={position === d.position}
+                      onPress={() => setPosition(d.position)}
+                      muted={d.isRestDay || !d.workout}
+                    >
                       Día {d.position + 1}
                     </Chip>
                   ))}
@@ -231,21 +302,46 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
 
         {p.otherProgram ? (
           <Text className="font-sans text-[13px] leading-5 text-ink-3">
-            Ahora sigues <Text className="font-bold text-ink">{p.otherProgram}</Text>. Al empezar este, ese sale de tu calendario.
+            Ahora sigues <Text className="font-bold text-ink">{p.otherProgram}</Text>. Al empezar
+            este, ese sale de tu calendario.
           </Text>
         ) : null}
-        {start.isError ? <Text className="font-sans text-[13px] text-accent">{es.common.error}</Text> : null}
+        {start.isError ? (
+          <Text className="font-sans text-[13px] text-accent">{es.common.error}</Text>
+        ) : null}
 
-        <Button label="Agregar a mi calendario" variant="primary" loading={start.isPending} onPress={() => start.mutate()} />
+        <Button
+          label="Agregar a mi calendario"
+          variant="primary"
+          loading={start.isPending}
+          onPress={() => start.mutate()}
+        />
       </View>
     </Modal>
   );
 }
 
-function Chip({ on, muted = false, onPress, children }: { on: boolean; muted?: boolean; onPress: () => void; children: React.ReactNode }) {
+function Chip({
+  on,
+  muted = false,
+  onPress,
+  children,
+}: {
+  on: boolean;
+  muted?: boolean;
+  onPress: () => void;
+  children: React.ReactNode;
+}) {
   return (
-    <Pressable onPress={onPress} className={`rounded-full border px-3.5 py-2 ${on ? 'border-ink bg-ink' : 'border-line bg-surface-2'}`}>
-      <Text className={`font-semibold text-[13px] ${on ? 'text-bg' : muted ? 'text-ink-4' : 'text-ink'}`}>{children}</Text>
+    <Pressable
+      onPress={onPress}
+      className={`rounded-full border px-3.5 py-2 ${on ? 'border-ink bg-ink' : 'border-line bg-surface-2'}`}
+    >
+      <Text
+        className={`font-semibold text-[13px] ${on ? 'text-bg' : muted ? 'text-ink-4' : 'text-ink'}`}
+      >
+        {children}
+      </Text>
     </Pressable>
   );
 }
