@@ -1,12 +1,12 @@
 import { Alert, Pressable, Text, View } from 'react-native';
 import { enqueueDownload, formatBytes, removeDownloadEntry, retryDownload, sectionVideos, useDownload } from '../lib/downloads';
 import type { WorkoutDetail } from '../lib/types';
-import { CheckIcon, DownloadIcon } from './icons';
+import { DownloadedIcon, DownloadIcon } from './icons';
 import { useColors } from '../theme';
 
 /**
  * Square control next to «Empezar rutina» for a video rutina: an arrow to
- * download, the percentage while it goes (tap to cancel), a check once it is
+ * download, the percentage while it goes (tap to cancel), a phone with a check once it is
  * on the device (tap to delete), a «!» if it failed (tap to retry).
  */
 export function DownloadButton({ workout }: { workout: WorkoutDetail }) {
@@ -67,7 +67,7 @@ export function DownloadButton({ workout }: { workout: WorkoutDetail }) {
       ) : !d ? (
         <DownloadIcon color={colors.ink} />
       ) : d.status === 'done' ? (
-        <CheckIcon size={22} color={colors.success} />
+        <DownloadedIcon size={24} color={colors.success} />
       ) : (
         <Text className={`text-[19px] ${d.status === 'error' ? 'text-accent' : 'text-ink'}`}>{label}</Text>
       )}

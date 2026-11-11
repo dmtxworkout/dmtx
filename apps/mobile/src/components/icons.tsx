@@ -108,6 +108,17 @@ export function DownloadIcon({ size = 24, color }: IconProps) {
   );
 }
 
+/** A phone with a check: the rutina is on this device. */
+export function DownloadedIcon({ size = 24, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Rect x={6} y={2.5} width={12} height={19} rx={2.5} {...line(color)} />
+      <Path d="M9 12.2l2.2 2.2 4-4.4" {...line(color)} />
+      <Path d="M10.5 18.5h3" {...line(color)} />
+    </Svg>
+  );
+}
+
 /** Filled, nudged right so it looks centered in a round button. */
 export function PlayIcon({ size = 20, color }: IconProps) {
   return (
