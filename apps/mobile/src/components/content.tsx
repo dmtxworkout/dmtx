@@ -54,11 +54,6 @@ export function Card({ item, layout }: { item: ContentCard; layout: ContentRow['
           {item.partOf.kind === 'program' ? 'Programa' : 'Habilidad'} · {item.partOf.name}
         </Text>
       ) : null}
-      {item.meta ? (
-        <Text numberOfLines={1} className="font-mono text-[10px] text-ink-3">
-          {item.meta}
-        </Text>
-      ) : null}
     </Pressable>
   );
 }
