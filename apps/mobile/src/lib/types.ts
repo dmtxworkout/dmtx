@@ -73,7 +73,7 @@ export interface ContentRow {
 
 export interface Home {
   /** The top spot: what an admin featured («Destacado») or one picked for this member («Para ti»). */
-  hero: (ContentCard & { label: string }) | null;
+  hero: (ContentCard & { label: string; liked: boolean }) | null;
   rows: ContentRow[];
 }
 

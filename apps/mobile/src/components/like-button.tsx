@@ -11,7 +11,23 @@ import { useColors } from '../theme';
  * follows; if that fails it goes back. «Me gusta» and «Te puede gustar» on the
  * home load again after.
  */
-export function LikeButton({ kind, id, liked, variant = 'square' }: { kind: ContentKind; id: string; liked: boolean; variant?: 'square' | 'round' }) {
+export function LikeButton({
+  kind,
+  id,
+  liked,
+  variant = 'square',
+  size = 52,
+  idle = 'bg-surface-2',
+}: {
+  kind: ContentKind;
+  id: string;
+  liked: boolean;
+  variant?: 'square' | 'round';
+  /** The square's side, to match the button next to it. */
+  size?: number;
+  /** The square's background when not liked. */
+  idle?: string;
+}) {
   const colors = useColors();
   const qc = useQueryClient();
   // What the member just tapped, until the screen's data catches up.
@@ -36,10 +52,10 @@ export function LikeButton({ kind, id, liked, variant = 'square' }: { kind: Cont
       hitSlop={6}
       accessibilityRole="button"
       accessibilityLabel={on ? 'Quitar de Me gusta' : 'Me gusta'}
-      className={`items-center justify-center ${variant === 'round' ? 'h-10 w-10 rounded-full' : 'h-[52px] w-[52px] rounded-xl'} ${
-        on ? '' : variant === 'round' ? 'bg-black/60' : 'bg-surface-2'
+      className={`items-center justify-center ${variant === 'round' ? 'h-10 w-10 rounded-full' : 'rounded-xl'} ${
+        on ? '' : variant === 'round' ? 'bg-black/60' : idle
       }`}
-      style={on ? { backgroundColor: colors.like } : undefined}
+      style={[variant === 'square' ? { width: size, height: size } : null, on ? { backgroundColor: colors.like } : null]}
     >
       {/* Liked: a white heart on the accent. */}
       <HeartIcon size={variant === 'round' ? 21 : 24} color={on || variant === 'round' ? colors.white : colors.ink} filled={on} />

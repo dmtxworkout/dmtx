@@ -929,7 +929,7 @@ async function heroFor(db: Database, env: Env, userId: string) {
   const ranked: Ranked = { workout: [], program: [], skill: [], [piece.type]: [piece.id] };
   const cat = await loadCatalog(db, env, { userId, types: [piece.type], limit: 1, ranked });
   const card = cat.workouts[0] ?? cat.programs[0] ?? cat.skills[0];
-  return card ? { ...card, label: featured ? 'Destacado' : 'Para ti' } : null;
+  return card ? { ...card, label: featured ? 'Destacado' : 'Para ti', liked: await isLiked(db, userId, piece.type, piece.id) } : null;
 }
 
 appRoute.use('/browse', requireMember);

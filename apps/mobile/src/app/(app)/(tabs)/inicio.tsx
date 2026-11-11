@@ -8,7 +8,8 @@ import { TodaySection } from '../../../components/calendar';
 import { useMyProgram } from '../../../lib/program';
 import { api } from '../../../lib/api';
 import { difficultyLabel, es } from '../../../i18n';
-import { SearchIcon , PlayIcon, PlusIcon } from '../../../components/icons';
+import { SearchIcon, PlayIcon } from '../../../components/icons';
+import { LikeButton } from '../../../components/like-button';
 import { useColors } from '../../../theme';
 
 function initials(name: string): string {
@@ -68,9 +69,7 @@ export default function Inicio() {
           className="flex-1"
           onPress={() => router.push(hrefForCard(hero))}
         />
-        <Pressable className="h-[54px] w-[54px] items-center justify-center rounded-xl bg-surface-3">
-          <PlusIcon color={colors.ink} />
-        </Pressable>
+        <LikeButton kind={hero.kind} id={hero.id} liked={hero.liked} size={54} idle="bg-surface-3" />
       </View>
     </>
   ) : null;
