@@ -187,7 +187,7 @@ export default function Perfil() {
         onPress={() => router.push('/(app)/me-gusta')}
         className="mt-6 flex-row items-center gap-3 rounded-2xl border border-line bg-surface p-4 active:opacity-80"
       >
-        <HeartIcon color={colors.accent} filled />
+        <HeartIcon color={colors.like} filled />
         <View className="flex-1">
           <Text className="font-semibold text-[15px] text-ink">Me gusta</Text>
           <Text className="font-sans text-[12px] text-ink-3">Las rutinas, programas y habilidades que guardaste</Text>

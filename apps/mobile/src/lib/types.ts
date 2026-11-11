@@ -52,6 +52,16 @@ export interface ContentCard {
   durationDays?: number | null;
   weeks?: number | null;
   levelCount?: number;
+  /** A rutina a program (one of its days) or a skill (one of its levels) holds. */
+  partOf?: PartOf | null;
+}
+
+export interface PartOf {
+  kind: 'program' | 'skill';
+  id: string;
+  name: string;
+  /** «Semana 1 · Día 3», or the level's name. */
+  label: string | null;
 }
 
 export interface ContentRow {
@@ -157,6 +167,7 @@ export interface WorkoutDetail {
   locked: boolean;
   /** The member gave it a heart. */
   liked: boolean;
+  partOf?: PartOf | null;
   /** The main section has a video class / a written rutina the app guides. Both can be true. */
   hasVideo: boolean;
   isGuided: boolean;

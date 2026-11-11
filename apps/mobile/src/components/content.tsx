@@ -49,6 +49,11 @@ export function Card({
       <Text numberOfLines={1} className="font-semibold text-[13px] text-ink">
         {item.name}
       </Text>
+      {item.partOf ? (
+        <Text numberOfLines={1} className="font-mono text-[10px] text-accent">
+          {item.partOf.kind === 'program' ? 'Programa' : 'Habilidad'} · {item.partOf.name}
+        </Text>
+      ) : null}
       {item.meta ? (
         <Text numberOfLines={1} className="font-mono text-[10px] text-ink-3">
           {item.meta}

@@ -275,6 +275,8 @@ function workoutSummary(w: WorkoutRow, thumb: string | null) {
 interface CatalogFilter {
   /** Whose progress the skill cards show. */
   userId?: string;
+  /** Also the rutinas a program or a skill holds (its days, its levels), each card saying whose it is. */
+  withOwned?: boolean;
   q?: string;
   types: Array<'workout' | 'program' | 'skill'>;
   limit: number;
@@ -471,6 +473,42 @@ async function rankByMuscles(
 const inRank = <T extends { id: string }>(rows: T[], ids: string[] | undefined) =>
   ids ? [...rows].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) : rows;
 
+/** Whose a rutina is, when a program (one of its days) or a skill (one of its levels) holds it. */
+type PartOf = { kind: 'program' | 'skill'; id: string; name: string; label: string | null };
+
+async function ownersOf(
+  db: Database,
+  rows: { id: string; ownerProgramId: string | null; ownerSkillId: string | null }[],
+): Promise<Map<string, PartOf>> {
+  const out = new Map<string, PartOf>();
+  const programIds = [...new Set(rows.map((r) => r.ownerProgramId).filter((x): x is string => !!x))];
+  const skillIds = [...new Set(rows.map((r) => r.ownerSkillId).filter((x): x is string => !!x))];
+  if (!programIds.length && !skillIds.length) return out;
+  const ids = rows.map((r) => r.id);
+  const [ps, ss, days, levels] = await Promise.all([
+    programIds.length ? db.select({ id: programs.id, name: programs.name }).from(programs).where(inArray(programs.id, programIds)) : [],
+    skillIds.length ? db.select({ id: skills.id, name: skills.name }).from(skills).where(inArray(skills.id, skillIds)) : [],
+    programIds.length
+      ? db.select({ workoutId: programDays.workoutId, position: programDays.position }).from(programDays).where(inArray(programDays.workoutId, ids))
+      : [],
+    skillIds.length
+      ? db.select({ workoutId: skillLevels.workoutId, position: skillLevels.position, name: skillLevels.name }).from(skillLevels).where(inArray(skillLevels.workoutId, ids))
+      : [],
+  ]);
+  for (const r of rows) {
+    if (r.ownerProgramId) {
+      const p = ps.find((x) => x.id === r.ownerProgramId);
+      const d = days.find((x) => x.workoutId === r.id);
+      if (p) out.set(r.id, { kind: 'program', id: p.id, name: p.name, label: d ? `Semana ${Math.floor(d.position / 7) + 1} · Día ${d.position + 1}` : null });
+    } else if (r.ownerSkillId) {
+      const sk = ss.find((x) => x.id === r.ownerSkillId);
+      const l = levels.find((x) => x.workoutId === r.id);
+      if (sk) out.set(r.id, { kind: 'skill', id: sk.id, name: sk.name, label: l ? (l.name || `Nivel ${l.position + 1}`) : null });
+    }
+  }
+  return out;
+}
+
 /** Load published content of the requested types as display cards. */
 async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
   const wantWorkouts = f.types.includes('workout');
@@ -499,7 +537,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
               eq(workouts.status, 'published'),
               isNull(workouts.deletedAt),
               isNull(workouts.variantOfId),
-              isNull(workouts.ownerSkillId), isNull(workouts.ownerProgramId),
+              f.withOwned ? undefined : and(isNull(workouts.ownerSkillId), isNull(workouts.ownerProgramId)),
               byTags ? inArray(workouts.id, byTags) : undefined,
               rank ? inArray(workouts.id, rank.workout.slice(0, f.limit)) : undefined,
               f.video ? eq(workouts.hasVideo, true) : undefined,
@@ -543,6 +581,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
   ]);
 
   const wTags = await workoutTags(db, wRows.map((w) => w.id));
+  const owners = await ownersOf(db, wRows);
   const skillIds = sRows.map((s) => s.id);
   const levelCounts = skillIds.length
     ? await db
@@ -578,6 +617,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
     workouts: inRank(wRows, rank?.workout).map((w) => ({
       ...workoutCard(w, coversOf(media, w)),
       ...(wTags.get(w.id) ?? { muscles: [], equipment: [] }),
+      partOf: owners.get(w.id) ?? null,
     })),
     programs: inRank(pRows, rank?.program).map((p) => programCard(p, coversOf(media, p), dayCountBy.get(p.id) ?? 0)),
     skills: inRank(sRows, rank?.skill).map((s) => skillCard(s, coversOf(media, s), levelCountBy.get(s.id) ?? 0, unlockedBy.get(s.id) ?? 1)),
@@ -919,7 +959,7 @@ const isLiked = async (db: Database, userId: string, kind: ContentType, contentI
 async function cardsInOrder(db: Database, env: Env, userId: string, order: { kind: ContentType; id: string }[], limit: number) {
   const ranked: Ranked = { workout: [], program: [], skill: [] };
   for (const o of order) ranked[o.kind].push(o.id);
-  const cat = await loadCatalog(db, env, { userId, types: ['workout', 'program', 'skill'], limit, ranked });
+  const cat = await loadCatalog(db, env, { userId, types: ['workout', 'program', 'skill'], limit, ranked, withOwned: true });
   const all = [...cat.workouts, ...cat.programs, ...cat.skills];
   return order.map((o) => all.find((card) => card.kind === o.kind && card.id === o.id)).filter((card) => !!card);
 }
@@ -1234,6 +1274,8 @@ appRoute.get('/workouts/:id', async (c) => {
     bodyParts: await bodyPartsOf(db, w.id),
     equipment: tags.equipment.map((t) => t.name),
     liked: await isLiked(db, c.get('user')!.id, 'workout', w.id),
+    // The program or skill that holds it (its day / its level), to link back to.
+    partOf: (await ownersOf(db, [w])).get(w.id) ?? null,
     lastLog: lastLog
       ? {
           roundsCompleted: lastLog.roundsCompleted,

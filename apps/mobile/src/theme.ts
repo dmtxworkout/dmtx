@@ -20,6 +20,8 @@ const dark = {
   accent: '#d1502a',
   accentHover: '#bd4522',
   success: '#4c9c6b',
+  /** A liked heart's red. */
+  like: '#e5383b',
   white: '#ffffff',
   /** A picture or video still loading. */
   placeholder: '#1c1c21',
@@ -39,6 +41,7 @@ const light: typeof dark = {
   accent: '#d1502a',
   accentHover: '#bd4522',
   success: '#3f8a5c',
+  like: '#e5383b',
   white: '#ffffff',
   placeholder: '#ececf0',
 };

@@ -19,7 +19,7 @@ import type { Units } from '../../../lib/units';
 import type { PlayerExercise, WorkoutBlock, WorkoutDetail, WorkoutItem } from '../../../lib/types';
 import { swapExercise, useSwaps } from '../../../lib/swaps';
 import { AlternativesSheet, ExerciseSheet } from '../../../components/exercise-sheet';
-import { BackIcon, PlayIcon, SwapIcon } from '../../../components/icons';
+import { BackIcon, ChevronRightIcon, PlayIcon, SwapIcon } from '../../../components/icons';
 import { useColors } from '../../../theme';
 
 function itemSub(item: WorkoutItem, units: Units): string {
@@ -233,7 +233,22 @@ export default function RutinaDetalle() {
         ) : null}
 
         <View className="gap-4 px-5 pt-3">
-          <Text className="font-extrabold text-[26px] leading-tight tracking-tight text-ink">{base.name}</Text>
+          <View className="gap-1.5">
+            <Text className="font-extrabold text-[26px] leading-tight tracking-tight text-ink">{base.name}</Text>
+            {/* A day of a program or a level of a skill: back to it */}
+            {base.partOf ? (
+              <Pressable
+                onPress={() => router.push(base.partOf!.kind === 'program' ? `/(app)/programas/${base.partOf!.id}` : `/(app)/habilidades/${base.partOf!.id}`)}
+                className="flex-row items-center gap-1 self-start active:opacity-60"
+              >
+                <Text className="font-sans text-[14px] text-ink-3">
+                  {base.partOf.label ? `${base.partOf.label} de ` : base.partOf.kind === 'program' ? 'Del programa ' : 'De la habilidad '}
+                  <Text className="font-semibold text-accent">{base.partOf.name}</Text>
+                </Text>
+                <ChevronRightIcon size={15} color={colors.accent} />
+              </Pressable>
+            ) : null}
+          </View>
 
           {/* Its format, length and level; with what it works, stacked beside the body */}
           {bodyParts.length ? (
