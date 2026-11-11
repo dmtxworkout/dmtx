@@ -41,7 +41,7 @@ export function LikeButton({ kind, id, liked, variant = 'square' }: { kind: Cont
       }`}
       style={on ? { backgroundColor: colors.like } : undefined}
     >
-      {/* Liked: a white heart on red. */}
+      {/* Liked: a white heart on the accent. */}
       <HeartIcon size={variant === 'round' ? 21 : 24} color={on || variant === 'round' ? colors.white : colors.ink} filled={on} />
     </Pressable>
   );
