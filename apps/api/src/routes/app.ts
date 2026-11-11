@@ -285,6 +285,8 @@ interface CatalogFilter {
   /** Only rutinas with a video class / only rutinas the app can guide (both may be set). */
   video?: boolean;
   guided?: boolean;
+  /** Only content of these levels (none: any). */
+  levels?: Difficulty[];
   /**
    * Content ranked by what it works (zones / muscles / «Cuerpo completo»):
    * only these ids, best first. Built by `rankByMuscles`.
@@ -543,6 +545,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
               f.video ? eq(workouts.hasVideo, true) : undefined,
               f.guided ? eq(workouts.isGuided, true) : undefined,
               matchesText(workouts.name, workouts.id, byText?.workout),
+              f.levels?.length ? inArray(workouts.difficulty, f.levels) : undefined,
             ),
           )
           .orderBy(desc(workouts.createdAt))
@@ -558,6 +561,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
               isNull(programs.deletedAt),
               rank ? inArray(programs.id, rank.program.slice(0, f.limit)) : undefined,
               matchesText(programs.name, programs.id, byText?.program),
+              f.levels?.length ? inArray(programs.difficulty, f.levels) : undefined,
             ),
           )
           .orderBy(desc(programs.createdAt))
@@ -573,6 +577,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
               isNull(skills.deletedAt),
               rank ? inArray(skills.id, rank.skill.slice(0, f.limit)) : undefined,
               matchesText(skills.name, skills.id, byText?.skill),
+              f.levels?.length ? inArray(skills.difficulty, f.levels) : undefined,
             ),
           )
           .orderBy(desc(skills.createdAt))
@@ -1081,7 +1086,6 @@ appRoute.get('/filters', async (c) => {
 // `guided` only apply to rutinas.
 appRoute.get('/browse', async (c) => {
   const q = c.req.query('q')?.trim() || undefined;
-  const type = c.req.query('type');
   const list = (k: string) => (c.req.query(k) ?? '').split(',').map((x) => x.trim()).filter(Boolean);
   const zones = list('zones').filter((z): z is MuscleZone => (MUSCLE_ZONE as readonly string[]).includes(z));
   const muscleSlugs = list('muscles');
@@ -1089,16 +1093,19 @@ appRoute.get('/browse', async (c) => {
   const equipmentSlug = c.req.query('equipment')?.trim() || undefined;
   const video = c.req.query('video') === '1';
   const guided = c.req.query('guided') === '1';
+  const levels = list('levels').filter((l): l is Difficulty => l in DIFFICULTY_STEP);
+  // `type` is one kind or several, comma separated; none is all of them.
+  const asked = list('type').filter((t): t is 'workout' | 'program' | 'skill' => t === 'workout' || t === 'program' || t === 'skill');
   const types: Array<'workout' | 'program' | 'skill'> =
-    type === 'workout' || type === 'program' || type === 'skill'
-      ? [type]
+    asked.length
+      ? asked
       : equipmentSlug || video || guided
         ? ['workout']
         : ['workout', 'program', 'skill'];
 
   const db = c.get('db');
   const ranked = zones.length || muscleSlugs.length || fullBody ? await rankByMuscles(db, { zones, muscles: muscleSlugs, fullBody }) : undefined;
-  const cat = await loadCatalog(db, c.env, { userId: c.get('user')!.id, q, types, limit: 30, equipment: equipmentSlug, video, guided, ranked });
+  const cat = await loadCatalog(db, c.env, { userId: c.get('user')!.id, q, types, limit: 30, equipment: equipmentSlug, video, guided, levels, ranked });
   // Kept after answering: the member never waits for it.
   if ((q && q.length >= 2) || zones.length || muscleSlugs.length || fullBody || equipmentSlug || video || guided) {
     const results = cat.workouts.length + cat.programs.length + cat.skills.length;

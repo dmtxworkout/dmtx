@@ -8,8 +8,17 @@ import { api } from '../../../lib/api';
 import { CheckIcon, CloseIcon, FilterIcon, SearchIcon } from '../../../components/icons';
 import { useColors } from '../../../theme';
 
+const LEVELS = [
+  { label: 'Principiante', value: 'beginner' },
+  { label: 'Intermedio', value: 'intermediate' },
+  { label: 'Avanzado', value: 'advanced' },
+] as const;
+
+/** A list with `v` added, or taken out if it was there. */
+const toggle = (list: string[], v: string) =>
+  list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+
 const TYPES = [
-  { label: 'Todo', value: 'all' },
   { label: 'Rutinas', value: 'workout' },
   { label: 'Programas', value: 'program' },
   { label: 'Habilidades', value: 'skill' },
@@ -19,7 +28,10 @@ export default function Explorar() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const [q, setQ] = useState('');
-  const [type, setType] = useState<string>('all');
+  // The kinds to show (rutinas, programs, skills); none checked is all of them.
+  const [types, setTypes] = useState<string[]>([]);
+  // The levels to show; none checked is any.
+  const [levels, setLevels] = useState<string[]>([]);
   // What the content works (rutinas, programs and skills): whole zones, or a
   // muscle of one (Brazos → Bíceps), or «Cuerpo completo». With several, the
   // content that works them all comes first.
@@ -32,13 +44,14 @@ export default function Explorar() {
   const [equipment, setEquipment] = useState<string | null>(null);
   const [video, setVideo] = useState(false);
   const [guided, setGuided] = useState(false);
-  const showTags = type === 'all' || type === 'workout';
+  const showTags = types.length === 0 || types.includes('workout');
   const filters = useQuery({ queryKey: ['browse-filters'], queryFn: api.filters });
   const browse = useQuery({
     queryKey: [
       'browse',
       q,
-      type,
+      types,
+      levels,
       zones,
       muscles,
       fullBody,
@@ -49,7 +62,8 @@ export default function Explorar() {
     queryFn: () =>
       api.browse({
         q,
-        type,
+        types,
+        levels,
         zones,
         muscles,
         fullBody,
@@ -81,7 +95,8 @@ export default function Explorar() {
   };
   // How many filters are on, on the button.
   const count =
-    (type !== 'all' ? 1 : 0) +
+    types.length +
+    levels.length +
     (fullBody ? 1 : 0) +
     zoneList.filter((z) => zoneOn(z.zone)).length +
     (showTags ? (video ? 1 : 0) + (guided ? 1 : 0) + (equipment ? 1 : 0) : 0);
@@ -92,7 +107,8 @@ export default function Explorar() {
     setEquipment(null);
     setVideo(false);
     setGuided(false);
-    setType('all');
+    setTypes([]);
+    setLevels([]);
   };
 
   return (
@@ -163,14 +179,23 @@ export default function Explorar() {
             </Pressable>
           </View>
           <ScrollView contentContainerClassName="gap-6 px-5 pb-8 pt-3">
-            <Section title="Mostrar">
+            <View>
               {TYPES.map((t) => (
                 <Check
                   key={t.value}
                   label={t.label}
-                  on={t.value === type}
-                  onPress={() => setType(t.value)}
-                  round
+                  on={types.includes(t.value)}
+                  onPress={() => setTypes((ts) => toggle(ts, t.value))}
+                />
+              ))}
+            </View>
+            <Section title="Nivel">
+              {LEVELS.map((l) => (
+                <Check
+                  key={l.value}
+                  label={l.label}
+                  on={levels.includes(l.value)}
+                  onPress={() => setLevels((ls) => toggle(ls, l.value))}
                 />
               ))}
             </Section>
@@ -254,31 +279,29 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 /**
  * A filter in the sheet: its name and a box, checked when it is on. A muscle
- * sits in under its zone; `round` is one choice of several (what to show).
+ * sits in under its zone.
  */
 function Check({
   label,
   on,
   onPress,
   inset = false,
-  round = false,
 }: {
   label: string;
   on: boolean;
   onPress: () => void;
   inset?: boolean;
-  round?: boolean;
 }) {
   const colors = useColors();
   return (
     <Pressable
       onPress={onPress}
-      accessibilityRole={round ? 'radio' : 'checkbox'}
+      accessibilityRole="checkbox"
       accessibilityState={{ checked: on }}
       className={`flex-row items-center gap-3 py-2.5 ${inset ? 'pl-9' : ''}`}
     >
       <View
-        className={`h-[22px] w-[22px] items-center justify-center ${round ? 'rounded-full' : 'rounded-md'} ${on ? 'bg-ink' : 'border-2 border-line'}`}
+        className={`h-[22px] w-[22px] items-center justify-center rounded-md ${on ? 'bg-ink' : 'border-2 border-line'}`}
       >
         {on ? <CheckIcon size={14} color={colors.bg} /> : null}
       </View>
