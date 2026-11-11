@@ -104,7 +104,7 @@ export default function Explorar() {
             <SearchIcon size={18} color={colors.ink3} />
             <TextInput
               className="h-full flex-1 font-sans text-[15px] text-ink"
-              placeholder="Rutinas, programas, habilidades"
+              placeholder="Buscar"
               placeholderTextColor={colors.ink3}
               selectionColor={colors.accent}
               value={q}
