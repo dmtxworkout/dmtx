@@ -120,6 +120,8 @@ export default function ProgramaDetalle() {
               <Text className="font-semibold text-[13px] text-ink-3">{leave.isPending ? 'Dejando…' : 'Dejar este programa'}</Text>
             </Pressable>
           </>
+        ) : p.locked ? (
+          <Button label="Suscríbete para empezar" variant="primary" onPress={() => router.push('/(app)/suscripcion')} />
         ) : (
           <Button label="Empezar programa" variant="primary" onPress={() => setStarting(true)} disabled={p.days.length === 0} />
         )}

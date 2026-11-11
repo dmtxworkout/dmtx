@@ -1,7 +1,8 @@
 import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { signOut } from '../lib/auth';
+import { CloseIcon } from './icons';
 import { Logo } from './ui';
+import { colors } from '../theme';
 import type { Entitlement } from '../lib/types';
 
 function fmtDate(iso: string | null): string | null {
@@ -10,16 +11,21 @@ function fmtDate(iso: string | null): string | null {
 }
 
 /**
- * Shown when the signed-in user has no active entitlement (trial lapsed or no
- * subscription). Subscriptions are sold on the web, so this points there and
- * offers a re-check + sign out.
+ * The subscription screen, opened over the catalog when a member without an
+ * active entitlement (trial lapsed or no subscription) wants to train.
+ * Subscriptions are sold on the web, so this points there and offers a
+ * re-check.
  */
 export function Paywall({
   entitlement,
+  checking,
   onRetry,
+  onClose,
 }: {
   entitlement: Entitlement;
+  checking: boolean;
   onRetry: () => void;
+  onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const trialEnded =
@@ -30,18 +36,27 @@ export function Paywall({
   return (
     <View
       className="flex-1 bg-bg px-7"
-      style={{ paddingTop: insets.top + 40, paddingBottom: insets.bottom + 20 }}
+      style={{ paddingTop: insets.top + 12, paddingBottom: insets.bottom + 20 }}
     >
+      <Pressable
+        onPress={onClose}
+        hitSlop={10}
+        accessibilityLabel="Cerrar"
+        className="h-10 w-10 items-center justify-center self-end rounded-full bg-surface"
+      >
+        <CloseIcon size={20} color={colors.ink2} />
+      </Pressable>
+
       <View className="flex-1 items-center justify-center gap-5">
         <Logo height={30} />
         <View className="items-center gap-2.5">
           <Text className="text-center font-extrabold text-[27px] leading-tight text-ink">
-            {trialEnded ? 'Tu prueba terminó' : 'Necesitas una suscripción'}
+            {trialEnded ? 'Tu prueba terminó' : 'Suscríbete para entrenar'}
           </Text>
           <Text className="text-center font-sans text-[15px] leading-6 text-ink-3">
             {trialEnded
               ? 'Suscríbete para seguir entrenando con todas las rutinas y programas.'
-              : 'Activa tu suscripción para acceder a las rutinas y programas.'}
+              : 'Con tu suscripción tienes todas las rutinas, programas y habilidades, con sus videos.'}
           </Text>
           {trialEnded && endDate ? (
             <Text className="mt-0.5 font-mono text-[12px] text-ink-4">Terminó el {endDate}</Text>
@@ -55,20 +70,13 @@ export function Paywall({
         </View>
       </View>
 
-      <View className="gap-2.5">
-        <Pressable
-          onPress={onRetry}
-          className="h-[54px] items-center justify-center rounded-xl bg-accent active:opacity-80"
-        >
-          <Text className="font-bold text-[16px] text-white">Ya me suscribí · Reintentar</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => void signOut()}
-          className="h-[54px] items-center justify-center rounded-xl bg-surface-2 active:opacity-80"
-        >
-          <Text className="font-bold text-[16px] text-ink-2">Cerrar sesión</Text>
-        </Pressable>
-      </View>
+      <Pressable
+        onPress={onRetry}
+        disabled={checking}
+        className="h-[54px] items-center justify-center rounded-xl bg-accent active:opacity-80"
+      >
+        <Text className="font-bold text-[16px] text-white">{checking ? 'Revisando…' : 'Ya me suscribí · Revisar'}</Text>
+      </Pressable>
     </View>
   );
 }

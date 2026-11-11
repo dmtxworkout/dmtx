@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
+import { useAccess } from './access';
 import type { MyProgram, ProgramDay } from './types';
 
 // Calendar days are the member's local days, written YYYY-MM-DD.
@@ -71,7 +72,12 @@ export function progressOf(p: MyProgram): number {
   return Math.round((days.filter((d) => d.done).length / days.length) * 100);
 }
 
-/** The program the member follows (null when none). */
+/** The program the member follows (null when none, or without a subscription). */
 export function useMyProgram() {
-  return useQuery({ queryKey: ['my-program'], queryFn: api.myProgram, select: (r) => r.program });
+  const active = useAccess();
+  return useQuery({
+    queryKey: ['my-program', active],
+    queryFn: () => (active ? api.myProgram() : Promise.resolve<{ program: MyProgram | null }>({ program: null })),
+    select: (r) => r.program,
+  });
 }

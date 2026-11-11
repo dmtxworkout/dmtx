@@ -18,5 +18,7 @@ export interface AppEnv {
     db: Database;
     user: SessionUser | null;
     session: Record<string, unknown> | null;
+    /** Whether the member has an active subscription (set by `requireMember`). */
+    access?: boolean;
   };
 }

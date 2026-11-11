@@ -324,6 +324,9 @@ export default function RutinaDetalle() {
                 ))}
               </View>
             ))}
+            {w.locked && !classMode ? (
+              <Text className="font-sans text-[13px] leading-6 text-ink-3">Los ejercicios se ven con tu suscripción.</Text>
+            ) : null}
             {download?.status === 'done' ? <Text className="font-sans text-[13px] leading-6 text-ink-3">Disponible sin conexión</Text> : null}
           </View>
 
@@ -339,11 +342,15 @@ export default function RutinaDetalle() {
           <Text className="text-[19px] text-ink">♡</Text>
         </Pressable>
         {sectionVideos(w).length ? <DownloadButton workout={w} /> : null}
-        <Button
-          label={versionId && !vq.data ? 'Cargando…' : classMode ? 'Empezar la clase' : 'Empezar rutina'}
-          className="flex-1"
-          onPress={() => router.push({ pathname: '/(app)/entrenar/[id]', params: { id: playId, ...(tab ? { mode: tab.mode } : {}) } })}
-        />
+        {w.locked ? (
+          <Button label="Suscríbete para empezar" className="flex-1" onPress={() => router.push('/(app)/suscripcion')} />
+        ) : (
+          <Button
+            label={versionId && !vq.data ? 'Cargando…' : classMode ? 'Empezar la clase' : 'Empezar rutina'}
+            className="flex-1"
+            onPress={() => router.push({ pathname: '/(app)/entrenar/[id]', params: { id: playId, ...(tab ? { mode: tab.mode } : {}) } })}
+          />
+        )}
       </View>
 
       {sheet?.kind === 'exercise' ? (

@@ -5,12 +5,12 @@ import { api } from '../../lib/api';
 import { Loading } from '../../components/ui';
 import { EmailCode } from '../../components/email-code';
 import { Onboarding } from '../../components/onboarding';
-import { Paywall } from '../../components/paywall';
 import { colors } from '../../theme';
 
 export default function AppLayout() {
-  // Gate all content behind an active entitlement. `/me` only needs a session,
-  // so it still resolves (with active=false) once the trial lapses.
+  // `/me` only needs a session, so it still resolves (with active=false) once
+  // the trial lapses: the catalog stays open and what needs a subscription
+  // opens the subscription screen (`suscripcion`).
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
 
   if (me.isLoading) {
@@ -21,9 +21,6 @@ export default function AppLayout() {
     );
   }
   if (me.data && !me.data.user.emailVerified) return <EmailCode email={me.data.user.email} />;
-  if (me.data && !me.data.entitlement.active) {
-    return <Paywall entitlement={me.data.entitlement} onRetry={() => void me.refetch()} />;
-  }
   if (me.data && !me.data.profile.onboardingCompletedAt) return <Onboarding profile={me.data.profile} />;
 
   return (
@@ -32,6 +29,8 @@ export default function AppLayout() {
         headerShown: false,
         contentStyle: { backgroundColor: colors.bg },
       }}
-    />
+    >
+      <Stack.Screen name="suscripcion" options={{ presentation: 'modal' }} />
+    </Stack>
   );
 }

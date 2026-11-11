@@ -153,6 +153,8 @@ export interface WorkoutDetail {
   slug: string;
   name: string;
   description: string | null;
+  /** The member has no subscription: no videos and no blocks come with it. */
+  locked: boolean;
   /** The main section has a video class / a written rutina the app guides. Both can be true. */
   hasVideo: boolean;
   isGuided: boolean;
@@ -224,6 +226,8 @@ export interface ProgramDetail {
   difficulty: Difficulty | null;
   durationDays: number;
   weeks: number;
+  /** The member has no subscription: they can look, not follow it. */
+  locked: boolean;
   thumbnailUrl: string | null;
   /** The vertical (9:16) cover, when there is one: the screen's top shows it cut square. */
   posterUrl: string | null;
@@ -277,6 +281,8 @@ export interface SkillDetail {
   description: string | null;
   difficulty: Difficulty | null;
   thumbnailUrl: string | null;
+  /** The member has no subscription. */
+  locked: boolean;
   /** 1 = only the first level is open. */
   unlockedLevels: number;
   levels: SkillLevel[];

@@ -33,6 +33,20 @@ export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
 });
 
 /**
+ * Gate for the catalog: an authenticated user with a verified email, with or
+ * without a subscription. Sets `access` so a route can hold back what only
+ * subscribers get (the videos, the exercises of a rutina).
+ */
+export const requireMember = createMiddleware<AppEnv>(async (c, next) => {
+  const user = c.get('user');
+  if (!user) return c.json({ error: 'No autenticado' }, 401);
+  if (!user.emailVerified) return c.json({ error: 'Verifica tu correo', code: 'email_unverified' }, 403);
+  const entitlement = await resolveEntitlement(c.get('db'), c.env, user.id);
+  c.set('access', entitlement.active);
+  await next();
+});
+
+/**
  * Gate: require an authenticated user with a verified email and an active
  * entitlement (trial, paid subscription, or admin grant). 401 if anonymous, 403
  * if the email isn't verified, 402 if no active access.

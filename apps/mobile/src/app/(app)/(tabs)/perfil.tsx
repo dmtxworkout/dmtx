@@ -97,6 +97,11 @@ export default function Perfil() {
               Suscríbete en la web para mantener el acceso cuando termine tu prueba.
             </Text>
           ) : null}
+          {!entitlement.active ? (
+            <Pressable onPress={() => router.push('/(app)/suscripcion')} hitSlop={6} className="mt-2 self-start">
+              <Text className="font-semibold text-[14px] text-accent">Suscribirme</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
 

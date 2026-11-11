@@ -1,4 +1,7 @@
 import { Tabs } from 'expo-router';
+import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SubscribePill } from '../../../components/subscribe';
 import { CalendarIcon, HomeIcon, ProfileIcon, SearchIcon } from '../../../components/icons';
 import { colors } from '../../../theme';
 
@@ -10,31 +13,36 @@ const TABS = [
 ] as const;
 
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.ink,
-        tabBarInactiveTintColor: colors.ink4,
-        tabBarStyle: {
-          backgroundColor: colors.bg,
-          borderTopColor: colors.line2,
-          borderTopWidth: 1,
-        },
-        tabBarLabelStyle: { fontFamily: 'Archivo_600SemiBold', fontSize: 10 },
-        sceneStyle: { backgroundColor: colors.bg },
-      }}
-    >
-      {TABS.map((t) => (
-        <Tabs.Screen
-          key={t.name}
-          name={t.name}
-          options={{
-            title: t.label,
-            tabBarIcon: ({ color }) => <t.Icon color={color} />,
-          }}
-        />
-      ))}
-    </Tabs>
+    <View className="flex-1">
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          tabBarActiveTintColor: colors.ink,
+          tabBarInactiveTintColor: colors.ink4,
+          tabBarStyle: {
+            backgroundColor: colors.bg,
+            borderTopColor: colors.line2,
+            borderTopWidth: 1,
+          },
+          tabBarLabelStyle: { fontFamily: 'Archivo_600SemiBold', fontSize: 10 },
+          sceneStyle: { backgroundColor: colors.bg },
+        }}
+      >
+        {TABS.map((t) => (
+          <Tabs.Screen
+            key={t.name}
+            name={t.name}
+            options={{
+              title: t.label,
+              tabBarIcon: ({ color }) => <t.Icon color={color} />,
+            }}
+          />
+        ))}
+      </Tabs>
+      {/* Above the tab bar (49 points tall plus the home indicator's inset). */}
+      <SubscribePill bottom={insets.bottom + 49 + 12} />
+    </View>
   );
 }

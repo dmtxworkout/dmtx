@@ -34,7 +34,7 @@ import { resolveMediaUrls } from '../lib/media';
 import type { ResolvedMedia } from '../lib/media';
 import { resolveEntitlement } from '../lib/entitlement';
 import { REPORT_TIME_ZONE } from '../lib/activity-rollup';
-import { requireAccess, requireUser } from '../middleware/auth';
+import { requireAccess, requireMember, requireUser } from '../middleware/auth';
 import type { Env } from '../env';
 
 type WorkoutRow = typeof workouts.$inferSelect;
@@ -709,8 +709,11 @@ appRoute.patch('/me/profile', async (c) => {
   return c.json(profileDto(done));
 });
 
-// Everything below requires an active entitlement.
-appRoute.use('/home', requireAccess);
+// The catalog (home, search, the detail of a rutina, program or skill) is open
+// to members without a subscription, so they can see what they would get: a
+// rutina then comes without its videos and exercises, and following a program
+// or saving a session needs an active entitlement.
+appRoute.use('/home', requireMember);
 type ContentType = 'workout' | 'program' | 'skill';
 type Catalog = Awaited<ReturnType<typeof loadCatalog>>;
 
@@ -888,10 +891,10 @@ async function heroFor(db: Database, env: Env, userId: string) {
   return card ? { ...card, label: featured ? 'Destacado' : 'Para ti' } : null;
 }
 
-appRoute.use('/browse', requireAccess);
-appRoute.use('/workouts/*', requireAccess);
-appRoute.use('/programs/*', requireAccess);
-appRoute.use('/skills/*', requireAccess);
+appRoute.use('/browse', requireMember);
+appRoute.use('/workouts/*', requireMember);
+appRoute.use('/programs/*', requireMember);
+appRoute.use('/skills/*', requireMember);
 appRoute.use('/logs', requireAccess);
 appRoute.use('/activity', requireAccess);
 appRoute.use('/my-program', requireAccess);
@@ -1096,11 +1099,16 @@ appRoute.get('/workouts/:id', async (c) => {
     itemsByBlock.set(it.blockId, arr);
   }
 
+  // Without a subscription the rutina shows what it is, not how to do it.
+  const locked = !c.get('access');
+  const video = (id: string | null) => (locked ? null : url(media, id));
+
   return c.json({
     id: w.id,
     slug: w.slug,
     name: w.name,
     description: w.description,
+    locked,
     hasVideo: w.hasVideo,
     isGuided: w.isGuided,
     format: w.format,
@@ -1108,11 +1116,11 @@ appRoute.get('/workouts/:id', async (c) => {
     estimatedDurationSeconds: w.estimatedDurationSeconds,
     thumbnailUrl: cover(media, w.thumbnailAssetId, w.thumbnailCrop),
     // Each section may be a video: the signed HLS manifest the app streams (and downloads for offline use).
-    videoUrl: url(media, w.videoAssetId),
-    warmupVideoUrl: url(media, w.warmupVideoAssetId),
-    cooldownVideoUrl: url(media, w.cooldownVideoAssetId),
+    videoUrl: video(w.videoAssetId),
+    warmupVideoUrl: video(w.warmupVideoAssetId),
+    cooldownVideoUrl: video(w.cooldownVideoAssetId),
     // The admin attached a video that is still uploading or processing.
-    videoPending: [w.videoAssetId, w.warmupVideoAssetId, w.cooldownVideoAssetId].some((id) => !!id && !url(media, id)),
+    videoPending: !locked && [w.videoAssetId, w.warmupVideoAssetId, w.cooldownVideoAssetId].some((id) => !!id && !url(media, id)),
     videoDurationSeconds: duration(media, w.videoAssetId),
     warmupVideoDurationSeconds: duration(media, w.warmupVideoAssetId),
     cooldownVideoDurationSeconds: duration(media, w.cooldownVideoAssetId),
@@ -1120,9 +1128,9 @@ appRoute.get('/workouts/:id', async (c) => {
     videoAspect: aspect(media, w.videoAssetId),
     warmupVideoAspect: aspect(media, w.warmupVideoAssetId),
     cooldownVideoAspect: aspect(media, w.cooldownVideoAssetId),
-    videoCaptions: captions(media, w.videoAssetId),
-    warmupVideoCaptions: captions(media, w.warmupVideoAssetId),
-    cooldownVideoCaptions: captions(media, w.cooldownVideoAssetId),
+    videoCaptions: !locked && captions(media, w.videoAssetId),
+    warmupVideoCaptions: !locked && captions(media, w.warmupVideoAssetId),
+    cooldownVideoCaptions: !locked && captions(media, w.cooldownVideoAssetId),
     // The player builds each part's timing from its block; nothing at this level.
     formatConfig: null,
     scoringGoal: w.scoringGoal ?? null,
@@ -1141,7 +1149,7 @@ appRoute.get('/workouts/:id', async (c) => {
           completedAt: lastLog.completedAt ? lastLog.completedAt.toISOString() : null,
         }
       : null,
-    blocks: nestBlocks(blocks).map(function tree(b: Nested<AppBlockRow>): AppBlockOut {
+    blocks: (locked ? [] : nestBlocks(blocks)).map(function tree(b: Nested<AppBlockRow>): AppBlockOut {
       return { ...appBlock(b), blocks: b.blocks.map(tree) };
     }),
   });
@@ -1275,6 +1283,7 @@ appRoute.get('/programs/:id', async (c) => {
     startAnyDay: p.startAnyDay,
     workoutsPerWeek: range(perWeek.filter((n) => n > 0)),
     minutesPerWorkout: range(minutes),
+    locked: !c.get('access'),
     enrollment,
     otherProgram,
     days: programDaysJson(days, media),
@@ -1290,7 +1299,7 @@ const startProgramSchema = z.object({
 
 // POST /api/app/programs/:id/start — follow a program from a date, from day 1
 // or (when the program allows it) from another day. Ends the running one.
-appRoute.post('/programs/:id/start', async (c) => {
+appRoute.post('/programs/:id/start', requireAccess, async (c) => {
   const db = c.get('db');
   const userId = c.get('user')!.id;
   const parsed = startProgramSchema.safeParse(await c.req.json().catch(() => null));
@@ -1313,7 +1322,7 @@ appRoute.post('/programs/:id/start', async (c) => {
 });
 
 // POST /api/app/programs/:id/leave — stop following it.
-appRoute.post('/programs/:id/leave', async (c) => {
+appRoute.post('/programs/:id/leave', requireAccess, async (c) => {
   const db = c.get('db');
   await db
     .update(programEnrollments)
@@ -1408,6 +1417,7 @@ appRoute.get('/skills/:id', async (c) => {
     description: s.description,
     difficulty: s.difficulty,
     thumbnailUrl: cover(media, s.thumbnailAssetId, s.thumbnailCrop),
+    locked: !c.get('access'),
     unlockedLevels: unlocked,
     levels: levels.map((l, i) => {
       const w = wBy.get(l.workoutId);
