@@ -67,7 +67,7 @@ export function Button({
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
-      className={`h-[54px] flex-row items-center justify-center gap-2 rounded-xl active:opacity-80 ${bg} ${
+      className={`h-[54px] flex-row items-center justify-center gap-2 rounded-xl px-6 active:opacity-80 ${bg} ${
         disabled ? 'opacity-50' : ''
       } ${className}`}
     >
