@@ -108,11 +108,19 @@ export function DownloadIcon({ size = 24, color }: IconProps) {
   );
 }
 
+export function HeartIcon({ size = 24, color, filled = false }: IconProps & { filled?: boolean }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" {...line(color)} fill={filled ? color : 'none'} />
+    </Svg>
+  );
+}
+
 /** The download arrow alone, bold: drawn white on the green button once the rutina is on this device. */
 export function DownloadedIcon({ size = 24, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path d="M12 4.5v14M6 12.5l6 6 6-6" {...line(color)} strokeWidth={2.6} />
+      <Path d="M12 4v13M6.5 11.5l5.5 5.5 5.5-5.5" {...line(color)} strokeWidth={2.4} />
     </Svg>
   );
 }

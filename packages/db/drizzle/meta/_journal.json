@@ -477,6 +477,13 @@
       "when": 1794254243880,
       "tag": "0067_outgoing_stepford_cuckoos",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1794418442376,
+      "tag": "0068_common_rocket_racer",
+      "breakpoints": true
     }
   ]
 }

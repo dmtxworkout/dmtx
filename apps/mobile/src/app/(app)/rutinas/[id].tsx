@@ -9,6 +9,7 @@ import { Markdown } from '../../../components/markdown';
 import { BodyMap } from '../../../components/body-map';
 import { useTrackActivity } from '../../../lib/activity';
 import { DownloadButton } from '../../../components/download-button';
+import { LikeButton } from '../../../components/like-button';
 import { api } from '../../../lib/api';
 import { sectionVideos, useDownload } from '../../../lib/downloads';
 import { difficultyLabel, es, formatLabel } from '../../../i18n';
@@ -352,9 +353,7 @@ export default function RutinaDetalle() {
 
       {/* Bottom bar */}
       <View className="absolute inset-x-0 bottom-0 flex-row gap-2.5 bg-bg px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
-        <Pressable className="h-[52px] w-[52px] items-center justify-center rounded-xl bg-surface-2">
-          <Text className="text-[19px] text-ink">♡</Text>
-        </Pressable>
+        <LikeButton kind="workout" id={base.id} liked={!!base.liked} />
         {sectionVideos(w).length ? <DownloadButton workout={w} /> : null}
         {w.locked ? (
           <Button label="Suscríbete para empezar" className="flex-1" onPress={() => router.push('/(app)/suscripcion')} />

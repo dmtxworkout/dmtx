@@ -1,7 +1,7 @@
 import type { CreateWorkoutLogInput, TrackActivityInput, UpdateProfileInput } from '@dmtx/schemas';
 import { API_URL, getSessionCookie } from './auth';
 import type { Browse, BrowseFilters, Home, Me, Profile, ProgramDetail, MyProgram,
-  SkillDetail, WorkoutDetail } from './types';
+  SkillDetail, WorkoutDetail, ContentCard, ContentKind } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -79,6 +79,9 @@ export const api = {
   leaveProgram: (id: string) => req<{ ok: true }>(`/app/programs/${id}/leave`, { method: 'POST' }),
   myProgram: () => req<{ program: MyProgram | null }>('/app/my-program'),
   skill: (id: string) => req<SkillDetail>(`/app/skills/${id}`),
+  likes: () => req<{ items: ContentCard[] }>('/app/likes'),
+  setLiked: (kind: ContentKind, id: string, liked: boolean) =>
+    req<{ liked: boolean }>(`/app/likes/${kind}/${id}`, { method: liked ? 'PUT' : 'DELETE' }),
   track: (payload: TrackActivityInput) =>
     req<{ ok: true }>('/app/activity', { method: 'POST', body: JSON.stringify(payload) }),
   saveLog: (payload: CreateWorkoutLogInput) =>

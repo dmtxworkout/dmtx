@@ -10,6 +10,7 @@ import {
   profiles,
   programDays,
   programEnrollments,
+  contentLikes,
   programs,
   setResults,
   skillLevels,
@@ -899,17 +900,108 @@ appRoute.use('/logs', requireAccess);
 appRoute.use('/activity', requireAccess);
 appRoute.use('/my-program', requireAccess);
 
-// GET /api/app/home — hero + curated rows.
+// --- Likes -------------------------------------------------------------------
+
+/** What a member liked, latest first. */
+const likesOf = (db: Database, userId: string) =>
+  db.select().from(contentLikes).where(eq(contentLikes.userId, userId)).orderBy(desc(contentLikes.createdAt)).limit(200);
+
+const isLiked = async (db: Database, userId: string, kind: ContentType, contentId: string) =>
+  (
+    await db
+      .select({ id: contentLikes.contentId })
+      .from(contentLikes)
+      .where(and(eq(contentLikes.userId, userId), eq(contentLikes.kind, kind), eq(contentLikes.contentId, contentId)))
+      .limit(1)
+  ).length > 0;
+
+/** The cards of some content, in the order given (each type is loaded apart). */
+async function cardsInOrder(db: Database, env: Env, userId: string, order: { kind: ContentType; id: string }[], limit: number) {
+  const ranked: Ranked = { workout: [], program: [], skill: [] };
+  for (const o of order) ranked[o.kind].push(o.id);
+  const cat = await loadCatalog(db, env, { userId, types: ['workout', 'program', 'skill'], limit, ranked });
+  const all = [...cat.workouts, ...cat.programs, ...cat.skills];
+  return order.map((o) => all.find((card) => card.kind === o.kind && card.id === o.id)).filter((card) => !!card);
+}
+
+/**
+ * «Te puede gustar»: what works the same muscles as what the member liked
+ * (a program or a skill works what its rutinas work), the liked ones left
+ * out; the types take turns. Null until they like something.
+ */
+async function youMayLike(db: Database, env: Env, userId: string) {
+  const likes = await likesOf(db, userId);
+  if (!likes.length) return null;
+  const idsOf = (k: ContentType) => likes.filter((l) => l.kind === k).map((l) => l.contentId);
+  const owners = [
+    idsOf('workout').length ? inArray(workouts.id, idsOf('workout')) : undefined,
+    idsOf('program').length ? inArray(workouts.ownerProgramId, idsOf('program')) : undefined,
+    idsOf('skill').length ? inArray(workouts.ownerSkillId, idsOf('skill')) : undefined,
+  ].filter((x) => x !== undefined);
+  const worked = await db
+    .select({ slug: muscles.slug, role: workoutMuscles.role })
+    .from(workoutMuscles)
+    .innerJoin(workouts, eq(workouts.id, workoutMuscles.workoutId))
+    .innerJoin(muscles, eq(muscles.id, workoutMuscles.muscleId))
+    .where(and(isNull(workouts.deletedAt), or(...owners)));
+  // The muscles they lean to: primary counts double.
+  const weight = new Map<string, number>();
+  for (const w of worked) weight.set(w.slug, (weight.get(w.slug) ?? 0) + (w.role === 'primary' ? 2 : 1));
+  const top = [...weight].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([slug]) => slug);
+  if (!top.length) return null;
+
+  const ranked = await rankByMuscles(db, { zones: [], muscles: top, fullBody: false });
+  const liked = new Set(likes.map((l) => `${l.kind}:${l.contentId}`));
+  const queue = (k: ContentType) => ranked[k].filter((id) => !liked.has(`${k}:${id}`)).map((id) => ({ kind: k, id }));
+  const lanes = [queue('workout'), queue('program'), queue('skill')];
+  const order: { kind: ContentType; id: string }[] = [];
+  for (let i = 0; order.length < 12 && lanes.some((l) => l.length > i); i += 1) for (const l of lanes) if (l[i]) order.push(l[i]!);
+  const items = await cardsInOrder(db, env, userId, order.slice(0, 12), 12);
+  return items.length ? { title: 'Te puede gustar', layout: 'row', items } : null;
+}
+
+appRoute.use('/likes', requireMember);
+appRoute.use('/likes/*', requireMember);
+
+// GET /api/app/likes — everything the member liked, latest first, in one row of cards.
+appRoute.get('/likes', async (c) => {
+  const db = c.get('db');
+  const userId = c.get('user')!.id;
+  const likes = await likesOf(db, userId);
+  const items = await cardsInOrder(db, c.env, userId, likes.map((l) => ({ kind: l.kind, id: l.contentId })), 200);
+  return c.json({ items });
+});
+
+const likeKind = (k: string): ContentType | null => (k === 'workout' || k === 'program' || k === 'skill' ? k : null);
+
+// PUT /api/app/likes/:kind/:id — like it. DELETE — unlike it.
+appRoute.put('/likes/:kind/:id', async (c) => {
+  const kind = likeKind(c.req.param('kind'));
+  const contentId = c.req.param('id');
+  if (!kind || !z.uuid().safeParse(contentId).success) return c.json({ error: 'Datos inválidos' }, 400);
+  await c.get('db').insert(contentLikes).values({ userId: c.get('user')!.id, kind, contentId }).onConflictDoNothing();
+  return c.json({ liked: true });
+});
+appRoute.delete('/likes/:kind/:id', async (c) => {
+  const kind = likeKind(c.req.param('kind'));
+  if (!kind) return c.json({ error: 'Datos inválidos' }, 400);
+  await c
+    .get('db')
+    .delete(contentLikes)
+    .where(and(eq(contentLikes.userId, c.get('user')!.id), eq(contentLikes.kind, kind), eq(contentLikes.contentId, c.req.param('id'))));
+  return c.json({ liked: false });
+});
+
+// GET /api/app/home — hero + curated rows (first «Te puede gustar», once they liked something).
 appRoute.get('/home', async (c) => {
   const db = c.get('db');
-  const cat = await loadCatalog(db, c.env, {
-    userId: c.get('user')!.id,
-    types: ['workout', 'program', 'skill'],
-    limit: 12,
-  });
-
-  const hero = await heroFor(db, c.env, c.get('user')!.id);
-  return c.json({ hero, rows: rowsOf(cat) });
+  const userId = c.get('user')!.id;
+  const [cat, hero, forYou] = await Promise.all([
+    loadCatalog(db, c.env, { userId, types: ['workout', 'program', 'skill'], limit: 12 }),
+    heroFor(db, c.env, userId),
+    youMayLike(db, c.env, userId),
+  ]);
+  return c.json({ hero, rows: [...(forYou ? [forYou] : []), ...rowsOf(cat)] });
 });
 
 // GET /api/app/filters — what the app can browse by: the body zones with their
@@ -1141,6 +1233,7 @@ appRoute.get('/workouts/:id', async (c) => {
     muscles: worked.get(w.id)?.muscles ?? [],
     bodyParts: await bodyPartsOf(db, w.id),
     equipment: tags.equipment.map((t) => t.name),
+    liked: await isLiked(db, c.get('user')!.id, 'workout', w.id),
     lastLog: lastLog
       ? {
           roundsCompleted: lastLog.roundsCompleted,
@@ -1284,6 +1377,7 @@ appRoute.get('/programs/:id', async (c) => {
     workoutsPerWeek: range(perWeek.filter((n) => n > 0)),
     minutesPerWorkout: range(minutes),
     locked: !c.get('access'),
+    liked: await isLiked(db, c.get('user')!.id, 'program', p.id),
     enrollment,
     otherProgram,
     days: programDaysJson(days, media),
@@ -1418,6 +1512,7 @@ appRoute.get('/skills/:id', async (c) => {
     difficulty: s.difficulty,
     thumbnailUrl: cover(media, s.thumbnailAssetId, s.thumbnailCrop),
     locked: !c.get('access'),
+    liked: await isLiked(db, userId, 'skill', s.id),
     unlockedLevels: unlocked,
     levels: levels.map((l, i) => {
       const w = wBy.get(l.workoutId);

@@ -163,3 +163,22 @@ export const activityDailyUsers = pgTable(
   },
   (t) => [primaryKey({ columns: [t.day, t.metric, t.key, t.userId] }), index('activity_daily_users_user_idx').on(t.userId)],
 );
+
+/**
+ * What a member liked (the heart on a rutina, program or skill): their «Me
+ * gusta» list, and what «Te puede gustar» on the home is drawn from.
+ * `contentId` has no foreign key (it points at one of three tables); a like of
+ * content that is gone is simply not shown.
+ */
+export const contentLikes = pgTable(
+  'content_likes',
+  {
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    kind: text().$type<'workout' | 'program' | 'skill'>().notNull(),
+    contentId: uuid().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.kind, t.contentId] }), index('content_likes_user_idx').on(t.userId, t.createdAt)],
+);

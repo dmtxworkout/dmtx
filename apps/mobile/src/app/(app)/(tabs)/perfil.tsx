@@ -18,7 +18,7 @@ import {
 import { figureOf } from '../../../lib/profile';
 import { formatHeight, formatWeight } from '../../../lib/units';
 import { useUnits } from '../../../lib/units-context';
-import { ChevronRightIcon } from '../../../components/icons';
+import { ChevronRightIcon, HeartIcon } from '../../../components/icons';
 import { useColors } from '../../../theme';
 
 function accessLine(entitlement: NonNullable<Awaited<ReturnType<typeof api.me>>>['entitlement']): string {
@@ -182,6 +182,18 @@ export default function Perfil() {
           />
         </View>
       </View>
+
+      <Pressable
+        onPress={() => router.push('/(app)/me-gusta')}
+        className="mt-6 flex-row items-center gap-3 rounded-2xl border border-line bg-surface p-4 active:opacity-80"
+      >
+        <HeartIcon color={colors.accent} filled />
+        <View className="flex-1">
+          <Text className="font-semibold text-[15px] text-ink">Me gusta</Text>
+          <Text className="font-sans text-[12px] text-ink-3">Las rutinas, programas y habilidades que guardaste</Text>
+        </View>
+        <ChevronRightIcon size={18} color={colors.ink4} />
+      </Pressable>
 
       <View className="mt-6 rounded-2xl border border-line bg-surface p-4">
         <Text className="font-mono-medium text-[10px] uppercase tracking-wider text-ink-3">

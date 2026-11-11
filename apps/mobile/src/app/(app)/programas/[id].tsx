@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { VideoPhase } from '../../../components/video-phase';
 import { Button, Loading, Fade, Thumb } from '../../../components/ui';
 import { Markdown } from '../../../components/markdown';
+import { LikeButton } from '../../../components/like-button';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
 import { addDays, isoDay, relativeDay, today } from '../../../lib/program';
@@ -116,15 +117,23 @@ export default function ProgramaDetalle() {
       <View className="absolute inset-x-0 bottom-0 gap-2 border-t border-line-2 bg-bg px-5 pt-3" style={{ paddingBottom: insets.bottom + 10 }}>
         {p.enrollment ? (
           <>
-            <Button label="Ver en mi calendario" variant="light" onPress={() => router.push('/(app)/(tabs)/calendario')} />
+            <View className="flex-row gap-2.5">
+              <LikeButton kind="program" id={p.id} liked={p.liked} />
+              <Button label="Ver en mi calendario" variant="light" className="flex-1" onPress={() => router.push('/(app)/(tabs)/calendario')} />
+            </View>
             <Pressable onPress={() => leave.mutate()} disabled={leave.isPending} className="items-center py-1">
               <Text className="font-semibold text-[13px] text-ink-3">{leave.isPending ? 'Dejando…' : 'Dejar este programa'}</Text>
             </Pressable>
           </>
-        ) : p.locked ? (
-          <Button label="Suscríbete para empezar" variant="primary" onPress={() => router.push('/(app)/suscripcion')} />
         ) : (
-          <Button label="Empezar programa" variant="primary" onPress={() => setStarting(true)} disabled={p.days.length === 0} />
+          <View className="flex-row gap-2.5">
+            <LikeButton kind="program" id={p.id} liked={p.liked} />
+            {p.locked ? (
+              <Button label="Suscríbete para empezar" variant="primary" className="flex-1" onPress={() => router.push('/(app)/suscripcion')} />
+            ) : (
+              <Button label="Empezar programa" variant="primary" className="flex-1" onPress={() => setStarting(true)} disabled={p.days.length === 0} />
+            )}
+          </View>
         )}
       </View>
 
@@ -269,7 +278,7 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
 
         {p.otherProgram ? (
           <Text className="font-sans text-[13px] leading-5 text-ink-3">
-            Ahora sigues «{p.otherProgram}». Al empezar este, ese sale de tu calendario.
+            Ahora sigues <Text className="font-bold text-ink">{p.otherProgram}</Text>. Al empezar este, ese sale de tu calendario.
           </Text>
         ) : null}
         {start.isError ? <Text className="font-sans text-[13px] text-accent">{es.common.error}</Text> : null}

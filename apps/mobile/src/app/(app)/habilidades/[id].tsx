@@ -9,6 +9,7 @@ import { useTrackActivity } from '../../../lib/activity';
 import { difficultyLabel, es } from '../../../i18n';
 import type { SkillGoal } from '@dmtx/schemas';
 import { pluralName } from '../../../lib/format';
+import { LikeButton } from '../../../components/like-button';
 import { BackIcon } from '../../../components/icons';
 import { useColors } from '../../../theme';
 
@@ -65,6 +66,9 @@ export default function HabilidadDetalle() {
           >
             <BackIcon size={22} color={colors.white} />
           </Pressable>
+          <View className="absolute right-5" style={{ top: insets.top + 6 }}>
+            <LikeButton kind="skill" id={s.id} liked={s.liked} variant="round" />
+          </View>
           <View className="absolute inset-x-0 bottom-0 gap-2 px-5 pb-4">
             <Text className="font-extrabold text-[28px] leading-tight tracking-tight text-ink">
               {s.name}

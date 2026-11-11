@@ -1,0 +1,48 @@
+import { useState } from 'react';
+import { Pressable } from 'react-native';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { api } from '../lib/api';
+import type { ContentKind } from '../lib/types';
+import { HeartIcon } from './icons';
+import { useColors } from '../theme';
+
+/**
+ * The heart on a rutina, program or skill. It turns at once and the API
+ * follows; if that fails it goes back. «Me gusta» and «Te puede gustar» on the
+ * home load again after.
+ */
+export function LikeButton({ kind, id, liked, variant = 'square' }: { kind: ContentKind; id: string; liked: boolean; variant?: 'square' | 'round' }) {
+  const colors = useColors();
+  const qc = useQueryClient();
+  // What the member just tapped, until the screen's data catches up.
+  const [mine, setMine] = useState<boolean | null>(null);
+  const on = mine ?? liked;
+  const save = useMutation({
+    mutationFn: (next: boolean) => api.setLiked(kind, id, next),
+    onError: () => setMine(null),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['likes'] });
+      void qc.invalidateQueries({ queryKey: ['home'] });
+      void qc.invalidateQueries({ queryKey: [kind, id] });
+    },
+  });
+  const toggle = () => {
+    setMine(!on);
+    save.mutate(!on);
+  };
+  return (
+    <Pressable
+      onPress={toggle}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={on ? 'Quitar de Me gusta' : 'Me gusta'}
+      className={
+        variant === 'round'
+          ? 'h-10 w-10 items-center justify-center rounded-full bg-black/60'
+          : 'h-[52px] w-[52px] items-center justify-center rounded-xl bg-surface-2'
+      }
+    >
+      <HeartIcon size={variant === 'round' ? 21 : 24} color={on ? colors.accent : variant === 'round' ? colors.white : colors.ink} filled={on} />
+    </Pressable>
+  );
+}
