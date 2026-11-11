@@ -1,5 +1,5 @@
 import type { FormatConfig, Tempo, WorkoutFormat } from '@dmtx/schemas';
-import type { LastResult, WorkoutBlock, WorkoutDetail, WorkoutItem } from './types';
+import type { LastResult, PlayerExercise, WorkoutBlock, WorkoutDetail, WorkoutItem } from './types';
 import { loadLabel } from './format';
 import { weightToKg } from './units';
 
@@ -19,9 +19,13 @@ export interface ExerciseStep {
   type: 'exercise';
   key: string;
   blockLabel: string;
+  /** The block's own name as the admin wrote it («Triset»); null when it has none. */
+  blockTitle: string | null;
   blockIndex: number;
   itemId: string;
   exerciseId: string;
+  /** The exercise as the rutina screen shows it up close. */
+  exercise: PlayerExercise | null;
   name: string;
   cue: string | null;
   demoVideoUrl: string | null;
@@ -37,6 +41,9 @@ export interface ExerciseStep {
   perSide: boolean;
   set: number | null;
   totalSets: number | null;
+  /** The pass through its block («Ronda 2 de 3»); null when the block goes once. */
+  round: number | null;
+  rounds: number | null;
   /** For EMOM: reps to complete within the interval (shown alongside the timer). */
   withinReps: number | null;
   /** This user's most recent result for the exercise ("beat your last"). */
@@ -83,7 +90,7 @@ function exerciseStep(
   item: WorkoutItem,
   set: number | null,
   totalSets: number | null,
-  opts?: { measure?: StepMeasure; targetSeconds?: number | null; withinReps?: number | null },
+  opts?: { measure?: StepMeasure; targetSeconds?: number | null; withinReps?: number | null; round?: number; rounds?: number },
 ): ExerciseStep {
   const measure = opts?.measure ?? measureOf(item);
   const load = item.loadPrescription;
@@ -92,9 +99,11 @@ function exerciseStep(
     type: 'exercise',
     key: nextKey(),
     blockLabel: block.label || `Bloque ${blockIndex + 1}`,
+    blockTitle: block.label || null,
     blockIndex,
     itemId: item.id,
     exerciseId: item.exerciseId ?? '',
+    exercise: item.exercise,
     name: item.exercise?.name ?? 'Ejercicio',
     cue: item.exercise?.cues?.[0] ?? plainLine(item.exercise?.description),
     demoVideoUrl: item.exercise?.demoVideoUrl ?? null,
@@ -110,6 +119,8 @@ function exerciseStep(
     perSide: item.perSide,
     set,
     totalSets,
+    round: opts?.rounds && opts.rounds > 1 ? (opts.round ?? 1) : null,
+    rounds: opts?.rounds && opts.rounds > 1 ? opts.rounds : null,
     withinReps: opts?.withinReps ?? null,
     last: item.exercise?.lastResult ?? null,
   };
@@ -154,7 +165,7 @@ function buildSequential(workout: WorkoutDetail, defaultRounds: number): Step[] 
         }
         const totalSets = item.sets && item.sets > 1 ? item.sets : 1;
         for (let s = 0; s < totalSets; s += 1) {
-          steps.push(exerciseStep(block, bi, item, totalSets > 1 ? s + 1 : null, totalSets > 1 ? totalSets : null));
+          steps.push(exerciseStep(block, bi, item, totalSets > 1 ? s + 1 : null, totalSets > 1 ? totalSets : null, { round: r + 1, rounds }));
           if (item.restBetweenSeconds && s < totalSets - 1) {
             // Between-set rest names the upcoming set, e.g. "Sentadilla · Serie 3".
             const nm = item.exercise?.name ?? null;

@@ -162,3 +162,59 @@ export function SubtitlesIcon({ size = 24, color, off = false }: IconProps & { o
     </Svg>
   );
 }
+
+export function ArrowRightIcon({ size = 24, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M4.5 12h15M13 5.5l6.5 6.5-6.5 6.5" {...line(color)} />
+    </Svg>
+  );
+}
+
+export function ArrowLeftIcon({ size = 24, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M19.5 12h-15M11 5.5L4.5 12l6.5 6.5" {...line(color)} />
+    </Svg>
+  );
+}
+
+export function ChevronDownIcon({ size = 20, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M5 9l7 7 7-7" {...line(color)} />
+    </Svg>
+  );
+}
+
+/** Three lines with dots: the rutina's list of exercises. */
+export function ListIcon({ size = 24, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" {...line(color)} strokeWidth={2.4} />
+    </Svg>
+  );
+}
+
+/** A picture in a frame: back from the list to the exercise. */
+export function FrameIcon({ size = 24, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Rect x={4} y={4.5} width={16} height={15} rx={2.5} {...line(color)} />
+      <Rect x={7.5} y={8} width={9} height={6} rx={1} fill={color} />
+    </Svg>
+  );
+}
+
+export function GearIcon({ size = 24, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Circle cx={12} cy={12} r={3} {...line(color)} />
+      <Path
+        d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
+        {...line(color)}
+        strokeWidth={1.8}
+      />
+    </Svg>
+  );
+}

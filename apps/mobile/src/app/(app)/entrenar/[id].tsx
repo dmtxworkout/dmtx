@@ -5,16 +5,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { CreateWorkoutLogInput, SetResultInput, TrainingMode } from '@dmtx/schemas';
 import { Loading } from '../../../components/ui';
-import {
-  DistanceScreen,
-  RepsScreen,
-  RestScreen,
-  StrengthSetScreen,
-  SummaryScreen,
-  TimeScreen,
-  type MarkRow,
-  type Nav,
-} from '../../../components/player';
+import { SummaryScreen, type MarkRow } from '../../../components/player';
+import { StepPlayer, type StepResult } from '../../../components/step-player';
 import { AmrapPlayer } from '../../../components/player-amrap';
 import { EmomPlayer } from '../../../components/player-emom';
 import { CooldownFlow, SectionIntro, SegmentPlayer } from '../../../components/player-guided';
@@ -25,13 +17,11 @@ import type { WorkoutDetail } from '../../../lib/types';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
 import { applySwaps, useSwaps } from '../../../lib/swaps';
-import { buildSession, type ExerciseStep, type Step, type StepMeasure } from '../../../lib/session';
+import { buildSession, type ExerciseStep, type StepMeasure } from '../../../lib/session';
 import { mmss } from '../../../lib/format';
 import { useUnits } from '../../../lib/units-context';
 import { formatDistance, formatWeight } from '../../../lib/units';
 import { es, formatLabel } from '../../../i18n';
-
-const elapsedSince = (startMs: number) => Math.round((Date.now() - startMs) / 1000);
 
 interface Mark {
   exerciseId: string;
@@ -281,6 +271,7 @@ function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode
       <SegmentPlayer
         key={`w${warmupIdx}`}
         workout={part}
+        section="Calentamiento"
         onComplete={() => {
           if (warmupIdx + 1 < warmupGuidedParts.length) setWarmupIdx(warmupIdx + 1);
           else setPhase('warmup-done');
@@ -427,6 +418,8 @@ function Player({
   onFinish,
   renderCooldown,
   onPartDone,
+  partIndex,
+  partCount,
 }: {
   workout: NonNullable<Awaited<ReturnType<typeof api.workout>>>;
   onFinish?: () => void;
@@ -440,27 +433,13 @@ function Player({
   const { units } = useUnits();
   const session = useMemo(() => buildSession(workout), [workout]);
 
-  const exerciseSteps = useMemo(
-    () => session.steps.filter((s): s is ExerciseStep => s.type === 'exercise'),
-    [session],
-  );
-  // Distinct exercises (strength counts sets as steps, so dedupe by item for
-  // "ejercicio X de Y").
-  const distinctItems = useMemo(() => {
-    const seen: string[] = [];
-    for (const e of exerciseSteps) if (!seen.includes(e.itemId)) seen.push(e.itemId);
-    return seen;
-  }, [exerciseSteps]);
-
-  const [stepIndex, setStepIndex] = useState(0);
-  const [round, setRound] = useState(1);
   const [phase, setPhase] = useState<'active' | 'cooldown' | 'summary'>('active');
   const [marks, setMarks] = useState<Record<string, Mark>>({});
-  const [capRemaining, setCapRemaining] = useState(session.capSeconds ?? 0);
+  // AMRAP: rounds completed when the time ran out.
+  const [rounds, setRounds] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
   const startRef = useRef(0);
-  const capRef = useRef(session.capSeconds ?? 0);
   useEffect(() => {
     startRef.current = Date.now();
   }, []);
@@ -471,29 +450,17 @@ function Player({
     onError: (e) => setSaveError(e instanceof Error ? e.message : 'No se pudo guardar'),
   });
 
-  const step: Step | undefined = session.steps[stepIndex];
-
-  const finish = () => {
-    const secs = elapsedSince(startRef.current);
-    setElapsed(secs);
-    if (onPartDone) {
-      onPartDone(partResult(secs));
-      return;
-    }
-    setPhase(renderCooldown ? 'cooldown' : 'summary');
-  };
   // The part's outcome from the current marks (shared by summary and onPartDone).
-  const partResult = (secs: number): PartResult => {
+  const partResult = (secs: number, roundsDone: number): PartResult => {
     const list = Object.values(marks);
     const isStrength = session.format === 'strength';
     const tonnage = list.reduce((sum, m) => sum + (m.reps || 0) * (m.loadKg || 0), 0);
     const repVolume = list.reduce((sum, m) => sum + (m.reps || 0), 0);
     const volume = isStrength ? tonnage : repVolume;
-    const roundsCompleted = session.mode === 'amrap' ? Math.max(0, round - 1) : null;
     return {
       format: session.format,
       durationSeconds: secs,
-      roundsCompleted,
+      roundsCompleted: session.mode === 'amrap' ? roundsDone : null,
       totalVolume: volume || null,
       results: list.map((m, i) => ({
         exerciseId: m.exerciseId,
@@ -511,65 +478,46 @@ function Player({
       marks: list.map((m) => ({ name: m.name, value: m.display, prev: m.prevDisplay, improved: m.improved })),
     };
   };
-  const finishRef = useRef(finish);
-  useEffect(() => {
-    finishRef.current = finish;
-  });
 
-  // Global cap countdown (AMRAP): tick, and end the session when it hits zero.
-  useEffect(() => {
-    if (session.capSeconds == null || phase !== 'active') return;
-    const t = setInterval(() => {
-      capRef.current = Math.max(0, capRef.current - 1);
-      setCapRemaining(capRef.current);
-      if (capRef.current === 0) {
-        clearInterval(t);
-        finishRef.current();
-      }
-    }, 1000);
-    return () => clearInterval(t);
-  }, [session.capSeconds, phase]);
-
-  const advance = () => {
-    const nextI = stepIndex + 1;
-    if (nextI >= session.steps.length) {
-      if (session.mode === 'amrap' && capRemaining > 0) {
-        setRound((r) => r + 1);
-        setStepIndex(0);
-      } else {
-        finish();
-      }
-    } else {
-      setStepIndex(nextI);
+  const finish = (secs: number, roundsDone: number) => {
+    setElapsed(secs);
+    setRounds(roundsDone);
+    if (onPartDone) {
+      onPartDone(partResult(secs, roundsDone));
+      return;
     }
+    setPhase(renderCooldown ? 'cooldown' : 'summary');
   };
 
-  const logExercise = (
-    s: ExerciseStep,
-    opts: { reps?: number; seconds?: number; distanceMeters?: number; loadKg?: number; display: string },
-  ) => {
+  const logExercise = (s: ExerciseStep, r: StepResult, round: number) => {
     // loadKg is stored as decimal kg, so the lb/kg conversion is kept exact.
-    const loadKg = opts.loadKg ?? s.loadKg ?? null;
+    const loadKg = r.loadKg ?? s.loadKg ?? null;
+    let display: string;
     // "Beat your last": weighted reps compare volume (reps × kg); else raw measure.
     let prevDisplay: string | null = null;
     let improved = false;
     if (s.measure === 'time') {
+      const secs = r.seconds ?? 0;
+      display = secs >= 60 ? mmss(secs) : `${secs} s`;
       const last = s.last?.seconds ?? null;
       prevDisplay = last != null ? (last >= 60 ? mmss(last) : `${last} s`) : null;
-      improved = last != null && opts.seconds != null && opts.seconds > last;
+      improved = last != null && r.seconds != null && r.seconds > last;
     } else if (s.measure === 'distance') {
+      display = formatDistance(r.distanceMeters ?? 0, units.distance);
       const last = s.last?.distanceMeters ?? null;
       prevDisplay = last != null ? formatDistance(last, units.distance) : null;
-      improved = last != null && opts.distanceMeters != null && opts.distanceMeters > last;
+      improved = last != null && r.distanceMeters != null && r.distanceMeters > last;
     } else {
+      const reps = r.reps ?? 0;
+      display = r.loadKg ? `${reps} × ${formatWeight(r.loadKg, units.weight)}` : `${reps} reps`;
       const lastReps = s.last?.reps ?? null;
       const lastLoad = s.last?.loadKg ?? null;
       if (lastReps != null && lastLoad != null && loadKg != null) {
         prevDisplay = `${lastReps} × ${formatWeight(lastLoad, units.weight)}`;
-        improved = opts.reps != null && opts.reps * loadKg > lastReps * lastLoad;
+        improved = r.reps != null && r.reps * loadKg > lastReps * lastLoad;
       } else if (lastReps != null) {
         prevDisplay = `${lastReps} reps`;
-        improved = opts.reps != null && opts.reps > lastReps;
+        improved = r.reps != null && r.reps > lastReps;
       }
     }
     setMarks((m) => ({
@@ -580,11 +528,11 @@ function Player({
         measure: s.measure,
         round,
         setNumber: s.set,
-        reps: opts.reps ?? null,
-        seconds: opts.seconds ?? null,
-        distanceMeters: opts.distanceMeters ?? null,
+        reps: r.reps ?? null,
+        seconds: r.seconds ?? null,
+        distanceMeters: r.distanceMeters ?? null,
         loadKg,
-        display: opts.display,
+        display,
         prevDisplay,
         improved,
       },
@@ -613,40 +561,16 @@ function Player({
   }
 
   if (phase === 'summary') {
-    const list = Object.values(marks);
-    // Strength scores tonnage (Σ reps × kg); everything else scores total reps.
-    const isStrength = session.format === 'strength';
-    const tonnage = list.reduce((sum, m) => sum + (m.reps || 0) * (m.loadKg || 0), 0);
-    const repVolume = list.reduce((sum, m) => sum + (m.reps || 0), 0);
-    const volume = isStrength ? tonnage : repVolume;
-    const roundsCompleted = session.mode === 'amrap' ? Math.max(0, round - 1) : null;
+    const r = partResult(elapsed, rounds);
     const stats: { k: string; v: string }[] = [];
-    if (session.mode === 'amrap') stats.push({ k: 'Rondas', v: String(roundsCompleted) });
+    if (r.roundsCompleted != null) stats.push({ k: 'Rondas', v: String(r.roundsCompleted) });
     stats.push({ k: 'Tiempo', v: mmss(elapsed) });
-    stats.push({ k: 'Ejercicios', v: String(list.length) });
-    if (volume > 0)
-      stats.push({ k: 'Volumen', v: isStrength ? formatWeight(volume, units.weight) : `${volume}` });
-    const markRows: MarkRow[] = list.map((m) => ({
-      name: m.name,
-      value: m.display,
-      prev: m.prevDisplay,
-      improved: m.improved,
-    }));
+    stats.push({ k: 'Ejercicios', v: String(r.results.length) });
+    if (r.totalVolume)
+      stats.push({ k: 'Volumen', v: session.format === 'strength' ? formatWeight(r.totalVolume, units.weight) : `${r.totalVolume}` });
 
     const save = () => {
       setSaveError(null);
-      const results: SetResultInput[] = list.map((m, i) => ({
-        exerciseId: m.exerciseId,
-        exerciseName: m.name,
-        position: i,
-        round: m.round,
-        setNumber: m.setNumber,
-        measure: m.measure,
-        reps: m.reps,
-        seconds: m.seconds,
-        distanceMeters: m.distanceMeters,
-        loadKg: m.loadKg,
-      }));
       saveMutation.mutate({
         workoutId: session.workoutId,
         workoutName: session.name,
@@ -655,9 +579,9 @@ function Player({
         startedAt: startRef.current ? new Date(startRef.current).toISOString() : null,
         completedAt: new Date().toISOString(),
         durationSeconds: elapsed,
-        roundsCompleted,
-        totalVolume: volume || null,
-        results,
+        roundsCompleted: r.roundsCompleted,
+        totalVolume: r.totalVolume,
+        results: r.results,
       });
     };
 
@@ -665,7 +589,7 @@ function Player({
       <SummaryScreen
         name={workout.name}
         stats={stats}
-        marks={markRows}
+        marks={r.marks}
         onSave={save}
         saving={saveMutation.isPending}
         error={saveError}
@@ -673,106 +597,14 @@ function Player({
     );
   }
 
-  if (!step) return <Loading />;
-
-  const navFor = (s: Step): Nav => {
-    if (s.type !== 'exercise') return { exercisePos: 0, exerciseTotal: exerciseSteps.length, segIndex: 0, segCount: 1 };
-    const blockEx = exerciseSteps.filter((e) => e.blockIndex === s.blockIndex);
-    return {
-      exercisePos: exerciseSteps.indexOf(s) + 1,
-      exerciseTotal: exerciseSteps.length,
-      segIndex: blockEx.indexOf(s),
-      segCount: blockEx.length,
-    };
-  };
-
-  if (step.type === 'rest') {
-    return (
-      <RestScreen
-        key={step.key}
-        step={step}
-        onExit={() => router.back()}
-        onDone={advance}
-        onSkip={advance}
-      />
-    );
-  }
-
-  if (step.measure === 'time') {
-    return (
-      <TimeScreen
-        key={step.key}
-        step={step}
-        session={session}
-        round={round}
-        nav={navFor(step)}
-        onExit={() => router.back()}
-        onDone={() => {
-          const secs = step.targetSeconds ?? 0;
-          logExercise(step, { seconds: secs, display: secs >= 60 ? mmss(secs) : `${secs} s` });
-          advance();
-        }}
-        onSkip={advance}
-      />
-    );
-  }
-
-  if (step.measure === 'distance') {
-    return (
-      <DistanceScreen
-        key={step.key}
-        step={step}
-        session={session}
-        round={round}
-        nav={navFor(step)}
-        onExit={() => router.back()}
-        onDone={(meters) => {
-          logExercise(step, { distanceMeters: meters, display: formatDistance(meters, units.distance) });
-          advance();
-        }}
-        onSkip={advance}
-      />
-    );
-  }
-
-  if (session.format === 'strength' && step.measure === 'reps') {
-    const strengthNav: Nav = {
-      exercisePos: distinctItems.indexOf(step.itemId) + 1,
-      exerciseTotal: distinctItems.length,
-      segIndex: (step.set ?? 1) - 1,
-      segCount: step.totalSets ?? 1,
-    };
-    return (
-      <StrengthSetScreen
-        key={step.key}
-        step={step}
-        session={session}
-        nav={strengthNav}
-        onExit={() => router.back()}
-        onDone={(reps, loadKg) => {
-          const display = loadKg > 0 ? `${reps} × ${formatWeight(loadKg, units.weight)}` : `${reps} reps`;
-          logExercise(step, { reps, loadKg, display });
-          advance();
-        }}
-        onSkip={advance}
-      />
-    );
-  }
-
   return (
-    <RepsScreen
-      key={step.key}
-      step={step}
+    <StepPlayer
       session={session}
-      round={round}
-      nav={navFor(step)}
-      capRemaining={session.capSeconds != null ? capRemaining : null}
+      section={partCount && partCount > 1 ? `Rutina · Parte ${partIndex}/${partCount}` : 'Rutina'}
+      track
+      onStepDone={logExercise}
+      onFinish={finish}
       onExit={() => router.back()}
-      onDone={(mark) => {
-        logExercise(step, { reps: mark, display: `${mark} reps` });
-        advance();
-      }}
-      onSkip={advance}
     />
   );
 }

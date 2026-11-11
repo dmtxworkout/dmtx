@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { RepsScreen, RestScreen, TimeScreen, DistanceScreen, type Nav } from './player';
+import { StepPlayer } from './step-player';
 import { CircuitView } from './circuit-view';
-import { buildSession, type ExerciseStep, type Step } from '../lib/session';
+import { buildSession } from '../lib/session';
 import { mmss } from '../lib/format';
 import type { WorkoutDetail } from '../lib/types';
 import { CloseIcon } from './icons';
@@ -118,6 +118,7 @@ export function CooldownFlow({
     <SegmentPlayer
       key={`c${idx}`}
       workout={part}
+      section="Estiramiento"
       onComplete={() => (idx + 1 < list.length ? setIdx(idx + 1) : onDone())}
       onExit={onDone}
     />
@@ -131,17 +132,20 @@ export function CooldownFlow({
  */
 export function SegmentPlayer({
   workout,
+  section,
   onComplete,
   onExit,
 }: {
   workout: WorkoutDetail;
+  /** «Calentamiento» or «Estiramiento». */
+  section: string;
   onComplete: () => void;
   onExit: () => void;
 }) {
   if (workout.format === 'amrap') {
     return <GuidedAmrap workout={workout} onComplete={onComplete} onExit={onExit} />;
   }
-  return <GuidedPlayer workout={workout} onComplete={onComplete} onExit={onExit} />;
+  return <GuidedPlayer workout={workout} section={section} onComplete={onComplete} onExit={onExit} />;
 }
 
 /**
@@ -222,86 +226,22 @@ export function GuidedAmrap({
 }
 
 /**
- * Guided walk-through of a section's exercises (warmup / cooldown). Steps through
- * the work with the same screens as the main player, but records nothing and
- * calls onComplete when finished.
+ * Guided walk-through of a section's exercises (warmup / cooldown), in the same
+ * player as the main work, but it records nothing and calls onComplete when
+ * finished.
  */
 export function GuidedPlayer({
   workout,
+  section,
   onComplete,
   onExit,
 }: {
   workout: WorkoutDetail;
+  section: string;
   onComplete: () => void;
   onExit: () => void;
 }) {
   const session = useMemo(() => buildSession(workout), [workout]);
-  const exerciseSteps = useMemo(
-    () => session.steps.filter((s): s is ExerciseStep => s.type === 'exercise'),
-    [session],
-  );
-  const [i, setI] = useState(0);
-  const step: Step | undefined = session.steps[i];
-
-  const advance = () => {
-    if (i + 1 >= session.steps.length) onComplete();
-    else setI(i + 1);
-  };
-
-  if (!step) return null;
-
-  const navFor = (s: Step): Nav => {
-    if (s.type !== 'exercise') return { exercisePos: 0, exerciseTotal: exerciseSteps.length, segIndex: 0, segCount: 1 };
-    return {
-      exercisePos: exerciseSteps.indexOf(s) + 1,
-      exerciseTotal: exerciseSteps.length,
-      segIndex: 0,
-      segCount: 1,
-    };
-  };
-
-  if (step.type === 'rest') {
-    return <RestScreen key={step.key} step={step} onExit={onExit} onDone={advance} onSkip={advance} />;
-  }
-  if (step.measure === 'time') {
-    return (
-      <TimeScreen
-        key={step.key}
-        step={step}
-        session={session}
-        round={1}
-        nav={navFor(step)}
-        onExit={onExit}
-        onDone={advance}
-        onSkip={advance}
-      />
-    );
-  }
-  if (step.measure === 'distance') {
-    return (
-      <DistanceScreen
-        key={step.key}
-        step={step}
-        session={session}
-        round={1}
-        nav={navFor(step)}
-        onExit={onExit}
-        onDone={advance}
-        onSkip={advance}
-      />
-    );
-  }
-  return (
-    <RepsScreen
-      key={step.key}
-      step={step}
-      session={session}
-      round={1}
-      nav={navFor(step)}
-      capRemaining={null}
-      onExit={onExit}
-      onDone={advance}
-      onSkip={advance}
-    />
-  );
+  if (!session.steps.length) return null;
+  return <StepPlayer session={session} section={section} track={false} onFinish={onComplete} onExit={onExit} />;
 }
