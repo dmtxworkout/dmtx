@@ -12,7 +12,8 @@ import { formatDistance, formatWeight, weightToKg } from '../lib/units';
 import type { DistanceUnit } from '../lib/units';
 import type { WorkoutDetail, WorkoutItem } from '../lib/types';
 import type { PartResult } from '../app/(app)/entrenar/[id]';
-import { CloseIcon } from './icons';
+import { ChevronRightIcon, CloseIcon } from './icons';
+import { ExerciseSheet } from './exercise-sheet';
 import { useColors } from '../theme';
 
 const loadKgOf = (it: WorkoutItem): number | null => {
@@ -96,6 +97,8 @@ export function AmrapPlayer({
     { kind: 'rounds' } | { kind: 'partial'; id: string; name: string; target: number } | null
   >(null);
   const [elapsed, setElapsed] = useState(0);
+  // An exercise up close (the clock keeps running: it is an AMRAP).
+  const [detail, setDetail] = useState<WorkoutItem | null>(null);
   const startRef = useRef(0);
   const [saveError, setSaveError] = useState<string | null>(null);
   useEffect(() => {
@@ -256,7 +259,7 @@ export function AmrapPlayer({
                     </Text>
                   </View>
                 ) : (
-                  <View key={it.id} className="flex-row items-center gap-3 border-b border-line-2 py-2">
+                  <Pressable key={it.id} onPress={() => setDetail(it)} className="flex-row items-center gap-3 border-b border-line-2 py-2 active:opacity-60">
                     <Text className="w-14 font-mono-semibold text-[15px] text-accent">
                       {targetText(it, units.distance)}
                     </Text>
@@ -268,7 +271,8 @@ export function AmrapPlayer({
                         {formatWeight(loadKgOf(it), units.weight)}
                       </Text>
                     ) : null}
-                  </View>
+                    <ChevronRightIcon size={16} color={colors.ink4} />
+                  </Pressable>
                 ),
               )}
             </View>
@@ -285,6 +289,14 @@ export function AmrapPlayer({
           </Pressable>
         </View>
 
+        {detail?.exercise ? (
+          <ExerciseSheet
+            exercise={detail.exercise}
+            lines={[targetText(detail, units.distance) + (detail.measure !== 'time' && detail.measure !== 'distance' && detail.reps != null ? ' reps' : ''), loadKgOf(detail) != null ? formatWeight(loadKgOf(detail), units.weight) : ''].filter(Boolean)}
+            notes={detail.notes}
+            onClose={() => setDetail(null)}
+          />
+        ) : null}
         {pad?.kind === 'rounds' ? (
           <NumPad
             initial={rounds}

@@ -1,6 +1,9 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { flattenBlocks } from '../lib/blocks';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { ExerciseSheet } from './exercise-sheet';
+import { ChevronRightIcon } from './icons';
+import { useColors } from '../theme';
 import { mmss, pluralName } from '../lib/format';
 import { useUnits } from '../lib/units-context';
 import { formatDistance, formatWeight, weightToKg } from '../lib/units';
@@ -40,11 +43,14 @@ function targetText(it: WorkoutItem, du: DistanceUnit): string {
 }
 
 /**
- * Read-only reference of the work to do: blocks (with their round count) and the
- * exercises/rests inside. Shared by the AMRAP and EMOM players.
+ * Reference of the work to do: blocks (with their round count) and the
+ * exercises/rests inside; tapping an exercise opens its detail. Shared by the
+ * section intros and the AMRAP and EMOM players.
  */
 export function CircuitView({ workout }: { workout: WorkoutDetail }) {
+  const colors = useColors();
   const { units } = useUnits();
+  const [open, setOpen] = useState<WorkoutItem | null>(null);
   const du: DistanceUnit = units.distance;
   const wu: WeightUnit = units.weight;
   // Parts (a format holding blocks) flatten to a header plus their blocks.
@@ -91,7 +97,7 @@ export function CircuitView({ workout }: { workout: WorkoutDetail }) {
               </Text>
             </View>
           ) : (
-            <View key={it.id} className="flex-row items-center gap-3 border-b border-line-2 py-2">
+            <Pressable key={it.id} onPress={() => setOpen(it)} className="flex-row items-center gap-3 border-b border-line-2 py-2 active:opacity-60">
               <Text className="w-14 font-mono-semibold text-[15px] text-accent">
                 {targetText(it, du)}
               </Text>
@@ -108,7 +114,8 @@ export function CircuitView({ workout }: { workout: WorkoutDetail }) {
                   {formatWeight(loadKgOf(it), wu)}
                 </Text>
               ) : null}
-            </View>
+              <ChevronRightIcon size={16} color={colors.ink4} />
+            </Pressable>
           ),
         );
         return (
@@ -141,6 +148,17 @@ export function CircuitView({ workout }: { workout: WorkoutDetail }) {
           </View>
         );
       })}
+      {open?.exercise ? (
+        <ExerciseSheet
+          exercise={open.exercise}
+          lines={[
+            open.measure === 'reps' && open.reps != null ? `${open.reps} reps${open.perSide ? '/lado' : ''}` : targetText(open, du),
+            loadKgOf(open) != null ? formatWeight(loadKgOf(open), wu) : '',
+          ].filter(Boolean)}
+          notes={open.notes}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
     </>
   );
 }
