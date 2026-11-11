@@ -20,7 +20,18 @@ const VIEWS: { view: BodyView; label: string }[] = [
   { view: 'back', label: 'Espalda' },
 ];
 
-export function BodyMap({ primary, secondary, compact = false }: { primary: BodyPart[]; secondary: BodyPart[]; compact?: boolean }) {
+export function BodyMap({
+  primary,
+  secondary,
+  compact = false,
+  height = 64,
+}: {
+  primary: BodyPart[];
+  secondary: BodyPart[];
+  compact?: boolean;
+  /** The compact figures' height. */
+  height?: number;
+}) {
   const colors = useColors();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const figure = figureOf(me.data?.profile);
@@ -30,11 +41,11 @@ export function BodyMap({ primary, secondary, compact = false }: { primary: Body
   // Small, front and back side by side, nothing else: for a row of facts.
   if (compact) {
     return (
-      <View className="flex-row gap-1" accessibilityLabel="Qué trabaja">
+      <View className="flex-row gap-2" accessibilityLabel="Qué trabaja">
         {VIEWS.map(({ view }) => {
           const f = BODY_FIGURES[figure][view];
           return (
-            <Svg key={view} width={30} height={64} viewBox={f.viewBox}>
+            <Svg key={view} width={Math.round(height * 0.47)} height={height} viewBox={f.viewBox}>
               {f.base.map((d, i) => (
                 <Path key={i} d={d} fill={tone.base} />
               ))}

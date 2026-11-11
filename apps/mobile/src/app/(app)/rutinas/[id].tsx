@@ -150,6 +150,7 @@ export default function RutinaDetalle() {
   const classMode = tab?.mode === 'class';
   const bodyParts = [...(w.bodyParts?.primary ?? []), ...(w.bodyParts?.secondary ?? [])];
   const stats = [
+    { k: 'Formato', v: classMode ? 'Video' : w.isGuided ? formatLabel(w.format) || 'Guiada' : 'Video' },
     { k: 'Duración', v: classMode && w.videoDurationSeconds ? durationLabel(w.videoDurationSeconds) : w.estimatedDurationSeconds ? mmss(w.estimatedDurationSeconds) : '—' },
     { k: 'Nivel', v: difficultyLabel(w.difficulty, true) || '—' },
   ];
@@ -233,21 +234,29 @@ export default function RutinaDetalle() {
         <View className="gap-4 px-5 pt-3">
           <Text className="font-extrabold text-[26px] leading-tight tracking-tight text-ink">{base.name}</Text>
 
-          {/* Its length and level, and what it works on a small body */}
-          <View className="flex-row items-center border-y border-line-2">
-            {stats.map((s) => (
-              <View key={s.k} className="flex-1 gap-1 py-3">
-                <Text className="font-mono-medium text-[9px] uppercase tracking-widest text-ink-3">{s.k}</Text>
-                <Text className="font-bold text-[17px] tracking-tight text-ink">{s.v}</Text>
+          {/* Its format, length and level; with what it works, stacked beside the body */}
+          {bodyParts.length ? (
+            <View className="flex-row items-center border-y border-line-2 py-3">
+              <View className="flex-1 gap-3">
+                {stats.map((s) => (
+                  <View key={s.k} className="gap-0.5">
+                    <Text className="font-mono-medium text-[9px] uppercase tracking-widest text-ink-3">{s.k}</Text>
+                    <Text className="font-bold text-[17px] tracking-tight text-ink">{s.v}</Text>
+                  </View>
+                ))}
               </View>
-            ))}
-            {bodyParts.length ? (
-              <View className="flex-1 flex-row items-center gap-2 py-2">
-                <Text className="font-mono-medium text-[9px] uppercase leading-[13px] tracking-widest text-ink-3">{'Qué\ntrabaja'}</Text>
-                <BodyMap compact primary={w.bodyParts!.primary} secondary={w.bodyParts!.secondary} />
-              </View>
-            ) : null}
-          </View>
+              <BodyMap compact height={150} primary={w.bodyParts!.primary} secondary={w.bodyParts!.secondary} />
+            </View>
+          ) : (
+            <View className="flex-row border-y border-line-2">
+              {stats.map((s) => (
+                <View key={s.k} className="flex-1 gap-1 py-3">
+                  <Text className="font-mono-medium text-[9px] uppercase tracking-widest text-ink-3">{s.k}</Text>
+                  <Text className="font-bold text-[17px] tracking-tight text-ink">{s.v}</Text>
+                </View>
+              ))}
+            </View>
+          )}
 
           {base.description ? <Markdown text={base.description} /> : null}
 
