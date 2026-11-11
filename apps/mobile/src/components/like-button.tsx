@@ -36,13 +36,12 @@ export function LikeButton({ kind, id, liked, variant = 'square' }: { kind: Cont
       hitSlop={6}
       accessibilityRole="button"
       accessibilityLabel={on ? 'Quitar de Me gusta' : 'Me gusta'}
-      className={
-        variant === 'round'
-          ? 'h-10 w-10 items-center justify-center rounded-full bg-black/60'
-          : 'h-[52px] w-[52px] items-center justify-center rounded-xl bg-surface-2'
-      }
+      className={`items-center justify-center ${variant === 'round' ? 'h-10 w-10 rounded-full' : 'h-[52px] w-[52px] rounded-xl'} ${
+        on ? 'bg-accent' : variant === 'round' ? 'bg-black/60' : 'bg-surface-2'
+      }`}
     >
-      <HeartIcon size={variant === 'round' ? 21 : 24} color={on ? colors.accent : variant === 'round' ? colors.white : colors.ink} filled={on} />
+      {/* Liked: a white heart on the accent. */}
+      <HeartIcon size={variant === 'round' ? 21 : 24} color={on || variant === 'round' ? colors.white : colors.ink} filled={on} />
     </Pressable>
   );
 }
