@@ -108,13 +108,12 @@ export function DownloadIcon({ size = 24, color }: IconProps) {
   );
 }
 
-/** A phone with a check: the rutina is on this device. */
+/** The download arrow in white on a filled circle: the rutina is on this device. */
 export function DownloadedIcon({ size = 24, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Rect x={6} y={2.5} width={12} height={19} rx={2.5} {...line(color)} />
-      <Path d="M9 12.2l2.2 2.2 4-4.4" {...line(color)} />
-      <Path d="M10.5 18.5h3" {...line(color)} />
+      <Circle cx={12} cy={12} r={10} fill={color} />
+      <Path d="M12 6.8v9M8.3 12.4l3.7 3.7 3.7-3.7" {...line('#ffffff')} strokeWidth={2.2} />
     </Svg>
   );
 }
