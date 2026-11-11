@@ -5,28 +5,15 @@ import { useQuery } from '@tanstack/react-query';
 import { Loading } from '../../../components/ui';
 import { Row } from '../../../components/content';
 import { api } from '../../../lib/api';
-import { CloseIcon, FilterIcon, SearchIcon } from '../../../components/icons';
+import { CheckIcon, CloseIcon, FilterIcon, SearchIcon } from '../../../components/icons';
 import { useColors } from '../../../theme';
 
-const CHIPS = [
+const TYPES = [
   { label: 'Todo', value: 'all' },
   { label: 'Rutinas', value: 'workout' },
   { label: 'Programas', value: 'program' },
   { label: 'Habilidades', value: 'skill' },
 ] as const;
-
-function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      className={`rounded-full px-3.5 py-2 ${active ? 'bg-ink' : 'bg-surface-2'}`}
-    >
-      <Text className={`font-semibold text-[13px] ${active ? 'text-bg' : 'text-ink-2'}`}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
 
 export default function Explorar() {
   const colors = useColors();
@@ -39,10 +26,8 @@ export default function Explorar() {
   const [zones, setZones] = useState<string[]>([]);
   const [muscles, setMuscles] = useState<string[]>([]);
   const [fullBody, setFullBody] = useState(false);
-  // The sheet with the filters below the type chips.
+  // The sheet with the filters, behind the button by the search.
   const [sheet, setSheet] = useState(false);
-  // The zone whose muscles show under it in the sheet, to narrow it to one.
-  const [open, setOpen] = useState<string | null>(null);
   // Rutinas only: equipment, and how the rutina is done (a video class, guided; a rutina may be both).
   const [equipment, setEquipment] = useState<string | null>(null);
   const [video, setVideo] = useState(false);
@@ -82,17 +67,9 @@ export default function Explorar() {
     setZones((zs) => zs.filter((z) => z !== zone));
     setMuscles((ms) => ms.filter((m) => !musclesOf(zone).some((x) => x.slug === m)));
   };
-  // A zone: on (and open, to narrow it); tapped again while open, off.
-  const tapZone = (zone: string) => {
-    if (!zoneOn(zone)) {
-      setZones((zs) => [...zs, zone]);
-      setOpen(musclesOf(zone).length > 1 ? zone : null);
-    } else if (open !== zone && musclesOf(zone).length > 1) setOpen(zone);
-    else {
-      clearZone(zone);
-      setOpen(null);
-    }
-  };
+  // A zone checked is all of it; its muscles show under it to narrow it.
+  const tapZone = (zone: string) =>
+    zoneOn(zone) ? clearZone(zone) : setZones((zs) => [...zs, zone]);
   // A muscle narrows its zone: the zone as a whole gives way to the muscles picked.
   const tapMuscle = (zone: string, slug: string) => {
     const next = muscles.includes(slug) ? muscles.filter((m) => m !== slug) : [...muscles, slug];
@@ -102,87 +79,20 @@ export default function Explorar() {
       anyLeft ? zs.filter((z) => z !== zone) : zs.includes(zone) ? zs : [...zs, zone],
     );
   };
-  const bodyChips = [
-    ...(filters.data?.fullBody
-      ? [
-          {
-            key: 'b:full',
-            label: 'Cuerpo completo',
-            active: fullBody,
-            onPress: () => setFullBody(!fullBody),
-          },
-        ]
-      : []),
-    ...zoneList.map((z) => {
-      const narrowed = picked(z.zone);
-      return {
-        key: `z:${z.zone}`,
-        label: narrowed.length ? `${z.name} · ${narrowed.map((m) => m.name).join(', ')}` : z.name,
-        active: zoneOn(z.zone),
-        onPress: () => tapZone(z.zone),
-      };
-    }),
-  ];
-  const openZone = open ? zoneList.find((z) => z.zone === open) : undefined;
-  const muscleChips = openZone
-    ? [
-        {
-          key: 'm:all',
-          label: `Todo ${openZone.name.toLowerCase()}`,
-          active: zones.includes(openZone.zone),
-          onPress: () => {
-            setMuscles((ms) => ms.filter((m) => !openZone.muscles.some((x) => x.slug === m)));
-            setZones((zs) => (zs.includes(openZone.zone) ? zs : [...zs, openZone.zone]));
-          },
-        },
-        ...openZone.muscles.map((m) => ({
-          key: `m:${m.slug}`,
-          label: m.name,
-          active: muscles.includes(m.slug),
-          onPress: () => tapMuscle(openZone.zone, m.slug),
-        })),
-      ]
-    : [];
-
-  // What is on, as pills under the type chips: a tap takes one off.
-  const active = [
-    ...(fullBody
-      ? [{ key: 'b:full', label: 'Cuerpo completo', off: () => setFullBody(false) }]
-      : []),
-    ...zoneList.flatMap((z) => [
-      ...(zones.includes(z.zone)
-        ? [{ key: `z:${z.zone}`, label: z.name, off: () => clearZone(z.zone) }]
-        : []),
-      ...picked(z.zone).map((m) => ({
-        key: `m:${m.slug}`,
-        label: m.name,
-        off: () => tapMuscle(z.zone, m.slug),
-      })),
-    ]),
-    ...(showTags && video
-      ? [{ key: 'k:video', label: 'Con video', off: () => setVideo(false) }]
-      : []),
-    ...(showTags && guided
-      ? [{ key: 'k:guided', label: 'Guiada', off: () => setGuided(false) }]
-      : []),
-    ...(showTags && equipment
-      ? [
-          {
-            key: `e:${equipment}`,
-            label: filters.data?.equipment.find((e) => e.slug === equipment)?.name ?? equipment,
-            off: () => setEquipment(null),
-          },
-        ]
-      : []),
-  ];
+  // How many filters are on, on the button.
+  const count =
+    (type !== 'all' ? 1 : 0) +
+    (fullBody ? 1 : 0) +
+    zoneList.filter((z) => zoneOn(z.zone)).length +
+    (showTags ? (video ? 1 : 0) + (guided ? 1 : 0) + (equipment ? 1 : 0) : 0);
   const clearAll = () => {
     setZones([]);
     setMuscles([]);
     setFullBody(false);
-    setOpen(null);
     setEquipment(null);
     setVideo(false);
     setGuided(false);
+    setType('all');
   };
 
   return (
@@ -206,51 +116,16 @@ export default function Explorar() {
           <Pressable
             onPress={() => setSheet(true)}
             accessibilityLabel="Filtros"
-            className={`h-11 w-11 items-center justify-center rounded-xl ${active.length ? 'bg-ink' : 'bg-surface-2'}`}
+            className={`h-11 w-11 items-center justify-center rounded-xl ${count ? 'bg-ink' : 'bg-surface-2'}`}
           >
-            <FilterIcon size={20} color={active.length ? colors.bg : colors.ink} />
-            {active.length ? (
+            <FilterIcon size={20} color={count ? colors.bg : colors.ink} />
+            {count ? (
               <View className="absolute -right-1.5 -top-1.5 h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1">
-                <Text className="font-mono-semibold text-[11px] text-white">{active.length}</Text>
+                <Text className="font-mono-semibold text-[11px] text-white">{count}</Text>
               </View>
             ) : null}
           </Pressable>
         </View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerClassName="gap-2"
-        >
-          {CHIPS.map((c) => (
-            <Chip
-              key={c.value}
-              label={c.label}
-              active={c.value === type}
-              onPress={() => setType(c.value)}
-            />
-          ))}
-        </ScrollView>
-        {active.length ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerClassName="items-center gap-2"
-          >
-            {active.map((a) => (
-              <Pressable
-                key={a.key}
-                onPress={a.off}
-                className="flex-row items-center gap-1.5 rounded-full border border-line py-1.5 pl-3 pr-2"
-              >
-                <Text className="font-semibold text-[13px] text-ink">{a.label}</Text>
-                <CloseIcon size={14} color={colors.ink3} />
-              </Pressable>
-            ))}
-            <Pressable onPress={clearAll} hitSlop={8} className="px-1">
-              <Text className="font-semibold text-[13px] text-accent">Limpiar</Text>
-            </Pressable>
-          </ScrollView>
-        ) : null}
       </View>
 
       {browse.isLoading ? (
@@ -287,34 +162,58 @@ export default function Explorar() {
               <CloseIcon size={18} color={colors.ink} />
             </Pressable>
           </View>
-          <ScrollView contentContainerClassName="gap-7 px-5 pb-8 pt-3">
-            {bodyChips.length > 0 ? (
+          <ScrollView contentContainerClassName="gap-6 px-5 pb-8 pt-3">
+            <Section title="Mostrar">
+              {TYPES.map((t) => (
+                <Check
+                  key={t.value}
+                  label={t.label}
+                  on={t.value === type}
+                  onPress={() => setType(t.value)}
+                  round
+                />
+              ))}
+            </Section>
+            {zoneList.length > 0 || filters.data?.fullBody ? (
               <Section title="Zona del cuerpo">
-                {bodyChips.map((c) => (
-                  <Chip key={c.key} label={c.label} active={c.active} onPress={c.onPress} />
-                ))}
-                {muscleChips.length > 0 ? (
-                  <View className="w-full flex-row flex-wrap gap-2 rounded-2xl bg-surface p-3">
-                    {muscleChips.map((c) => (
-                      <Chip key={c.key} label={c.label} active={c.active} onPress={c.onPress} />
-                    ))}
-                  </View>
+                {filters.data?.fullBody ? (
+                  <Check
+                    label="Cuerpo completo"
+                    on={fullBody}
+                    onPress={() => setFullBody(!fullBody)}
+                  />
                 ) : null}
+                {zoneList.map((z) => (
+                  <View key={z.zone}>
+                    <Check label={z.name} on={zoneOn(z.zone)} onPress={() => tapZone(z.zone)} />
+                    {zoneOn(z.zone) && z.muscles.length > 1
+                      ? z.muscles.map((m) => (
+                          <Check
+                            key={m.slug}
+                            label={m.name}
+                            on={muscles.includes(m.slug)}
+                            onPress={() => tapMuscle(z.zone, m.slug)}
+                            inset
+                          />
+                        ))
+                      : null}
+                  </View>
+                ))}
               </Section>
             ) : null}
             {showTags ? (
               <Section title="Tipo de rutina">
-                <Chip label="Con video" active={video} onPress={() => setVideo(!video)} />
-                <Chip label="Guiada" active={guided} onPress={() => setGuided(!guided)} />
+                <Check label="Con video" on={video} onPress={() => setVideo(!video)} />
+                <Check label="Guiada" on={guided} onPress={() => setGuided(!guided)} />
               </Section>
             ) : null}
             {showTags && (filters.data?.equipment ?? []).length > 0 ? (
               <Section title="Equipo">
                 {(filters.data?.equipment ?? []).map((e) => (
-                  <Chip
+                  <Check
                     key={e.slug}
                     label={e.name}
-                    active={equipment === e.slug}
+                    on={equipment === e.slug}
                     onPress={() => setEquipment(equipment === e.slug ? null : e.slug)}
                   />
                 ))}
@@ -346,9 +245,46 @@ export default function Explorar() {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <View className="gap-3">
+    <View className="gap-1">
       <Text className="font-bold text-[16px] text-ink">{title}</Text>
-      <View className="flex-row flex-wrap gap-2">{children}</View>
+      <View>{children}</View>
     </View>
+  );
+}
+
+/**
+ * A filter in the sheet: its name and a box, checked when it is on. A muscle
+ * sits in under its zone; `round` is one choice of several (what to show).
+ */
+function Check({
+  label,
+  on,
+  onPress,
+  inset = false,
+  round = false,
+}: {
+  label: string;
+  on: boolean;
+  onPress: () => void;
+  inset?: boolean;
+  round?: boolean;
+}) {
+  const colors = useColors();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole={round ? 'radio' : 'checkbox'}
+      accessibilityState={{ checked: on }}
+      className={`flex-row items-center gap-3 py-2.5 ${inset ? 'pl-9' : ''}`}
+    >
+      <View
+        className={`h-[22px] w-[22px] items-center justify-center ${round ? 'rounded-full' : 'rounded-md'} ${on ? 'bg-ink' : 'border-2 border-line'}`}
+      >
+        {on ? <CheckIcon size={14} color={colors.bg} /> : null}
+      </View>
+      <Text className={`flex-1 font-sans text-[15px] ${inset ? 'text-ink-2' : 'text-ink'}`}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }

@@ -2,8 +2,6 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { Thumb } from './ui';
 import type { ContentCard, ContentRow } from '../lib/types';
-import { ChevronRightIcon } from './icons';
-import { useColors } from '../theme';
 
 export function hrefForCard(item: ContentCard): Href {
   switch (item.kind) {
@@ -22,19 +20,21 @@ const LAYOUT: Record<ContentRow['layout'], { w: number; aspect: string }> = {
   poster: { w: 124, aspect: 'aspect-[9/16]' },
 };
 
-export function Card({
-  item,
-  layout,
-}: {
-  item: ContentCard;
-  layout: ContentRow['layout'];
-}) {
+export function Card({ item, layout }: { item: ContentCard; layout: ContentRow['layout'] }) {
   const router = useRouter();
   const { w, aspect } = LAYOUT[layout];
   return (
-    <Pressable style={{ width: w }} className="gap-1.5" onPress={() => router.push(hrefForCard(item))}>
+    <Pressable
+      style={{ width: w }}
+      className="gap-1.5"
+      onPress={() => router.push(hrefForCard(item))}
+    >
       <View className={`relative overflow-hidden rounded-[10px] ${aspect}`}>
-        <Thumb uri={layout === 'poster' ? (item.posterUrl ?? item.thumbnailUrl) : item.thumbnailUrl} className="h-full w-full" radius={10} />
+        <Thumb
+          uri={layout === 'poster' ? (item.posterUrl ?? item.thumbnailUrl) : item.thumbnailUrl}
+          className="h-full w-full"
+          radius={10}
+        />
         <View className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-[3px]">
           <Text className="font-mono-semibold text-[9px] uppercase tracking-wide text-white/85">
             {item.tag}
@@ -64,14 +64,10 @@ export function Card({
 }
 
 export function Row({ row }: { row: ContentRow }) {
-  const colors = useColors();
   return (
     <View className="gap-2.5">
       <View className="flex-row items-baseline gap-2 px-5">
         <Text className="font-bold text-[16px] tracking-tight text-ink">{row.title}</Text>
-        <View className="ml-auto self-center">
-          <ChevronRightIcon color={colors.ink4} />
-        </View>
       </View>
       <ScrollView
         horizontal
