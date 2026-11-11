@@ -40,7 +40,7 @@ export function DownloadButton({ workout }: { workout: WorkoutDetail }) {
   }
 
   const label =
-    !d ? '↓' : d.status === 'done' ? '✓' : d.status === 'error' ? '!' : d.status === 'queued' ? '…' : `${Math.round(d.fraction * 100)}`;
+    !d ? '↓' : d.status === 'done' ? '✓' : d.status === 'error' ? '!' : d.status === 'queued' ? '…' : `${Math.round(d.fraction * 100)}%`;
   const hint = !d
     ? 'Descargar'
     : d.status === 'done'
