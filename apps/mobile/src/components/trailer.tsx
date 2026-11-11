@@ -3,7 +3,6 @@ import { Modal, Pressable, View, useWindowDimensions } from 'react-native';
 import { VideoPhase } from './video-phase';
 import { Fade, Thumb } from './ui';
 import { PlayIcon } from './icons';
-import { useColors } from '../theme';
 
 /** What a program or a skill gives the top of its screen. */
 export interface Trailered {
@@ -24,7 +23,6 @@ export interface Trailered {
  * Without a cover the trailer's own poster frame stands in.
  */
 export function Trailer({ item: p }: { item: Trailered }) {
-  const colors = useColors();
   const { width } = useWindowDimensions();
   const [playing, setPlaying] = useState(false);
   const picture = p.posterUrl ?? p.thumbnailUrl ?? p.trailerPosterUrl;
