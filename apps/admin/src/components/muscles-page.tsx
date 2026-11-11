@@ -139,7 +139,13 @@ export function MusclesPage() {
           ) : q || open ? (
             <>
               <div className="flex items-center justify-between gap-3 border-b border-line-3 px-5 py-3.5">
-                <h2 className="truncate text-[15px] font-semibold text-ink">{q ? `Resultados para «${search.trim()}»` : zoneLabel(open!)}</h2>
+                <h2 className="truncate text-[15px] font-semibold text-ink">{q ? (
+                  <>
+                    Resultados para <strong>{search.trim()}</strong>
+                  </>
+                ) : (
+                  zoneLabel(open!)
+                )}</h2>
                 <Button type="button" size="sm" onClick={() => startEditing({ muscle: null })}>
                   + Agregar
                 </Button>

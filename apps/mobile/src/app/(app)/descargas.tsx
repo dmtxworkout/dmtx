@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Alert, FlatList, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +13,7 @@ import {
 } from '../../lib/downloads';
 import { durationLabel } from '../../lib/format';
 import { BackIcon } from '../../components/icons';
+import { Bold, ConfirmDialog } from '../../components/confirm';
 import { useColors } from '../../theme';
 
 function statusLine(d: Download): string {
@@ -35,20 +37,10 @@ export default function Descargas() {
   const downloads = useDownloads();
   const total = downloads.reduce((n, d) => n + (d.status === 'done' ? (d.bytes ?? 0) : 0), 0);
 
-  function onAction(d: Download) {
-    if (d.status === 'error') {
-      Alert.alert('No se pudo descargar', d.error ?? 'Inténtalo de nuevo.', [
-        { text: 'Quitar', style: 'destructive', onPress: () => void removeDownloadEntry(d.id) },
-        { text: 'Reintentar', onPress: () => retryDownload(d.id) },
-      ]);
-      return;
-    }
-    const inFlight = d.status !== 'done';
-    Alert.alert(inFlight ? 'Cancelar descarga' : 'Eliminar descarga', `«${d.name}»${d.bytes && !inFlight ? ` · ${formatBytes(d.bytes)}` : ''}`, [
-      { text: 'Volver', style: 'cancel' },
-      { text: inFlight ? 'Cancelar descarga' : 'Eliminar', style: 'destructive', onPress: () => void removeDownloadEntry(d.id) },
-    ]);
-  }
+  // The download whose button was tapped: asked about before acting.
+  const [asking, setAsking] = useState<Download | null>(null);
+  const onAction = (d: Download) => setAsking(d);
+  const inFlight = asking ? asking.status !== 'done' : false;
 
   return (
     <View className="flex-1 bg-bg" style={{ paddingTop: insets.top }}>
@@ -111,6 +103,34 @@ export default function Descargas() {
           </Pressable>
         )}
       />
+      {asking ? (
+        <ConfirmDialog
+          visible
+          title={asking.status === 'error' ? 'No se pudo descargar' : inFlight ? 'Cancelar descarga' : 'Eliminar descarga'}
+          message={
+            asking.status === 'error' ? (
+              (asking.error ?? 'Inténtalo de nuevo.')
+            ) : (
+              <>
+                <Bold>{asking.name}</Bold>
+                {asking.bytes && !inFlight ? ` · ${formatBytes(asking.bytes)}` : ''}
+              </>
+            )
+          }
+          actions={
+            asking.status === 'error'
+              ? [
+                  { label: 'Quitar', style: 'destructive', onPress: () => void removeDownloadEntry(asking.id) },
+                  { label: 'Reintentar', onPress: () => retryDownload(asking.id) },
+                ]
+              : [
+                  { label: 'Volver', style: 'cancel' },
+                  { label: inFlight ? 'Cancelar descarga' : 'Eliminar', style: 'destructive', onPress: () => void removeDownloadEntry(asking.id) },
+                ]
+          }
+          onClose={() => setAsking(null)}
+        />
+      ) : null}
     </View>
   );
 }

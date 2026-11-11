@@ -1,5 +1,6 @@
 'use client';
 
+import { Emph } from './emph';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -326,7 +327,7 @@ export function ExerciseForm({
       <div className="min-h-0 flex-1 overflow-y-auto">
         {serverError && (
           <p className={cn('mt-5 rounded-md bg-red-50 px-3 py-2 text-sm text-accent-dark', embedded ? 'mx-5' : 'mx-8')}>
-            {serverError}
+            <Emph text={serverError} />
           </p>
         )}
 

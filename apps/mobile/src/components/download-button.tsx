@@ -1,4 +1,6 @@
-import { Alert, Pressable, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { Bold, ConfirmDialog } from './confirm';
 import { enqueueDownload, formatBytes, removeDownloadEntry, retryDownload, sectionVideos, useDownload } from '../lib/downloads';
 import type { WorkoutDetail } from '../lib/types';
 import { DownloadedIcon, DownloadIcon } from './icons';
@@ -14,30 +16,50 @@ export function DownloadButton({ workout }: { workout: WorkoutDetail }) {
   const d = useDownload(workout.id);
   const disabled = !sectionVideos(workout).length && !d;
 
+  // What the button asks before acting on a download that exists.
+  const [ask, setAsk] = useState(false);
   function onPress() {
-    if (!d) {
-      enqueueDownload(workout);
-      return;
-    }
-    if (d.status === 'done') {
-      Alert.alert('Eliminar descarga', `«${d.name}» dejará de estar disponible sin conexión${d.bytes ? ` (${formatBytes(d.bytes)})` : ''}.`, [
-        { text: 'Cancelar', style: 'cancel' },
-        { text: 'Eliminar', style: 'destructive', onPress: () => void removeDownloadEntry(d.id) },
-      ]);
-      return;
-    }
-    if (d.status === 'error') {
-      Alert.alert('No se pudo descargar', d.error ?? 'Inténtalo de nuevo.', [
-        { text: 'Quitar', style: 'destructive', onPress: () => void removeDownloadEntry(d.id) },
-        { text: 'Reintentar', onPress: () => retryDownload(d.id) },
-      ]);
-      return;
-    }
-    Alert.alert('Cancelar descarga', `Se detendrá la descarga de «${d.name}».`, [
-      { text: 'Seguir descargando', style: 'cancel' },
-      { text: 'Cancelar descarga', style: 'destructive', onPress: () => void removeDownloadEntry(d.id) },
-    ]);
+    if (!d) enqueueDownload(workout);
+    else setAsk(true);
   }
+  const size = d?.bytes ? ` (${formatBytes(d.bytes)})` : '';
+  const question =
+    d?.status === 'done'
+      ? {
+          title: 'Eliminar descarga',
+          message: (
+            <>
+              <Bold>{d.name}</Bold> dejará de estar disponible sin conexión{size}.
+            </>
+          ),
+          actions: [
+            { label: 'Cancelar', style: 'cancel' as const },
+            { label: 'Eliminar', style: 'destructive' as const, onPress: () => void removeDownloadEntry(d.id) },
+          ],
+        }
+      : d?.status === 'error'
+        ? {
+            title: 'No se pudo descargar',
+            message: d.error ?? 'Inténtalo de nuevo.',
+            actions: [
+              { label: 'Quitar', style: 'destructive' as const, onPress: () => void removeDownloadEntry(d.id) },
+              { label: 'Reintentar', onPress: () => retryDownload(d.id) },
+            ],
+          }
+        : d
+          ? {
+              title: 'Cancelar descarga',
+              message: (
+                <>
+                  Se detendrá la descarga de <Bold>{d.name}</Bold>.
+                </>
+              ),
+              actions: [
+                { label: 'Seguir', style: 'cancel' as const },
+                { label: 'Cancelar descarga', style: 'destructive' as const, onPress: () => void removeDownloadEntry(d.id) },
+              ],
+            }
+          : null;
 
   const label =
     !d ? '↓' : d.status === 'done' ? '✓' : d.status === 'error' ? '!' : d.status === 'queued' ? '…' : `${Math.round(d.fraction * 100)}%`;
@@ -67,10 +89,11 @@ export function DownloadButton({ workout }: { workout: WorkoutDetail }) {
       ) : !d ? (
         <DownloadIcon color={colors.ink} />
       ) : d.status === 'done' ? (
-        <DownloadedIcon size={30} color={colors.white} />
+        <DownloadedIcon color={colors.white} />
       ) : (
         <Text className={`text-[19px] ${d.status === 'error' ? 'text-accent' : 'text-ink'}`}>{label}</Text>
       )}
+      {question ? <ConfirmDialog visible={ask} title={question.title} message={question.message} actions={question.actions} onClose={() => setAsk(false)} /> : null}
     </Pressable>
   );
 }

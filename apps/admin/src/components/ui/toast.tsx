@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { Emph } from '@/components/emph';
 
 type Variant = 'success' | 'error';
 type Toast = { id: number; message: ReactNode; variant: Variant };
@@ -52,7 +53,7 @@ export function Toaster() {
           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/20 text-[13px] font-bold">
             {t.variant === 'success' ? '✓' : '!'}
           </span>
-          <span className="text-[14px] font-semibold leading-snug">{t.message}</span>
+          <span className="text-[14px] font-semibold leading-snug"><Emph text={t.message} /></span>
         </div>
       ))}
     </div>

@@ -4,6 +4,7 @@
 // field shows the chosen tags and an "Agregar" button that opens a popover
 // where existing tags are searched and ticked, and a name that doesn't exist
 // yet is created right there ("Agregar «…»").
+import { Emph } from './emph';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -205,7 +206,7 @@ export function TagPopover({ addLabel, placeholder, sections, selected, onToggle
                   Agregar <strong className="font-semibold">{query.trim()}</strong>
                 </button>
               )}
-              {refused && <p className="px-2.5 py-2 text-[13px] text-accent-dark">{refused}</p>}
+              {refused && <p className="px-2.5 py-2 text-[13px] text-accent-dark"><Emph text={refused} /></p>}
               {total === 0 && !canCreate && !refused && <p className="px-2.5 py-2 text-[13px] text-muted">Sin resultados.</p>}
               {total === 0 && canCreate && <p className="px-2.5 pb-1 pt-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-muted">0 resultados</p>}
               {visible.map((s, i) => (

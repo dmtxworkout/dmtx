@@ -199,7 +199,7 @@ export function useCaptionsEditor({ asset, iframe, open }: { asset: MediaAsset |
                 />
               </li>
             ))}
-            {!shown.length && <li className="px-1 py-2 text-[12.5px] text-muted">Ninguna frase dice «{filter.trim()}».</li>}
+            {!shown.length && <li className="px-1 py-2 text-[12.5px] text-muted">Ninguna frase dice <strong className="font-semibold text-ink-2">{filter.trim()}</strong>.</li>}
           </ol>
         </>
       )}

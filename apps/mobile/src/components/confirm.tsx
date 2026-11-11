@@ -1,0 +1,62 @@
+import type { ReactNode } from 'react';
+import { Modal, Pressable, Text, View } from 'react-native';
+
+export interface ConfirmAction {
+  label: string;
+  /** `cancel` just closes; `destructive` is drawn in the accent. */
+  style?: 'cancel' | 'destructive' | 'default';
+  onPress?: () => void;
+}
+
+/**
+ * A question before doing something, in place of the system alert (which can't
+ * set a name in bold): a title, a message that may hold <Bold> parts, and its
+ * buttons side by side.
+ */
+export function ConfirmDialog({
+  visible,
+  title,
+  message,
+  actions,
+  onClose,
+}: {
+  visible: boolean;
+  title: string;
+  message?: ReactNode;
+  actions: ConfirmAction[];
+  onClose: () => void;
+}) {
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable className="flex-1 items-center justify-center bg-black/60 px-8" onPress={onClose}>
+        <Pressable className="w-full max-w-[340px] gap-4 rounded-3xl bg-surface-2 p-6" onPress={() => undefined}>
+          <View className="gap-2">
+            <Text className="text-center font-bold text-[18px] text-ink">{title}</Text>
+            {message ? <Text className="text-center font-sans text-[14px] leading-6 text-ink-2">{message}</Text> : null}
+          </View>
+          <View className="flex-row gap-3">
+            {actions.map((a) => (
+              <Pressable
+                key={a.label}
+                onPress={() => {
+                  onClose();
+                  a.onPress?.();
+                }}
+                className={`h-12 flex-1 items-center justify-center rounded-xl px-2 active:opacity-80 ${a.style === 'cancel' ? 'bg-surface-3' : 'bg-surface'}`}
+              >
+                <Text numberOfLines={1} adjustsFontSizeToFit className={`font-bold text-[15px] ${a.style === 'destructive' ? 'text-accent' : 'text-ink'}`}>
+                  {a.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+/** A name inside a message, in bold. */
+export function Bold({ children }: { children: ReactNode }) {
+  return <Text className="font-bold text-ink">{children}</Text>;
+}
