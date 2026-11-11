@@ -39,7 +39,7 @@ export default function MeGusta() {
           refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} tintColor={colors.ink3} />}
           ListEmptyComponent={
             <Text className="pt-10 text-center font-sans text-[14px] leading-6 text-ink-3">
-              Toca el corazón en una rutina, un programa o una habilidad para tenerlo aquí.
+              Toca el corazón en una rutina, un programa o un skill para tenerlo aquí.
             </Text>
           }
           renderItem={({ item }) => <Card item={item} layout="row" />}

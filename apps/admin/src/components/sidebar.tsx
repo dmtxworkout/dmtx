@@ -17,7 +17,7 @@ const groups = [
       { href: '/bloques', label: es.nav.reusableBlocks },
       { href: '/ejercicios', label: es.nav.exercises },
       { href: '/programas', label: es.nav.programs },
-      { href: '/habilidades', label: es.nav.skills },
+      { href: '/skills', label: es.nav.skills },
     ],
   },
   {

@@ -8,7 +8,7 @@ export function hrefForCard(item: ContentCard): Href {
     case 'program':
       return `/(app)/programas/${item.id}`;
     case 'skill':
-      return `/(app)/habilidades/${item.id}`;
+      return `/(app)/skills/${item.id}`;
     default:
       return `/(app)/rutinas/${item.id}`;
   }
@@ -51,7 +51,7 @@ export function Card({ item, layout }: { item: ContentCard; layout: ContentRow['
       </Text>
       {item.partOf ? (
         <Text numberOfLines={1} className="font-mono text-[10px] text-accent">
-          {item.partOf.kind === 'program' ? 'Programa' : 'Habilidad'} · {item.partOf.name}
+          {item.partOf.kind === 'program' ? 'Programa' : 'Skill'} · {item.partOf.name}
         </Text>
       ) : null}
     </Pressable>

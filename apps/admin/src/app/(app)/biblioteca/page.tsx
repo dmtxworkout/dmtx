@@ -174,7 +174,7 @@ function Biblioteca() {
     exercise: 'ejercicio',
     workout: 'rutina',
     program: 'programa',
-    skill: 'habilidad',
+    skill: 'skill',
     skillLevel: 'nivel',
   };
 

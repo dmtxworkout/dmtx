@@ -421,7 +421,7 @@ export function RutinaForm({
   // same editor and preview, one tab (no warmup/cooldown), no versions,
   // settings or status.
   const blockMode = block !== undefined;
-  // A skill ("habilidad") is a rutina per level: the version tabs become the
+  // A skill is a rutina per level: the version tabs become the
   // levels, each one with an extra "Objetivo" section whose lines are the
   // marks that unlock the next level.
   const skillMode = skill !== undefined;
@@ -430,7 +430,7 @@ export function RutinaForm({
   // strip above the editor. Each day's rutina is saved as a workout owned by
   // the program.
   const programMode = program !== undefined;
-  const basePath = blockMode ? '/bloques' : skillMode ? '/habilidades' : programMode ? '/programas' : '/rutinas';
+  const basePath = blockMode ? '/bloques' : skillMode ? '/skills' : programMode ? '/programas' : '/rutinas';
   const listTitle = blockMode ? es.reusableBlocks.title : skillMode ? es.skills.title : programMode ? es.programs.title : es.workouts.title;
   const newLabel = blockMode ? 'Nuevo bloque' : skillMode ? es.skills.new : programMode ? es.programs.new : es.workouts.new;
   const isNew = blockMode ? !block : skillMode ? !skill : programMode ? !program : !workout;
@@ -1060,7 +1060,7 @@ export function RutinaForm({
       qc.setQueryData(['skill', saved.id], saved);
       qc.invalidateQueries({ queryKey: ['skills'] });
       qc.invalidateQueries({ queryKey: ['workouts'] });
-      toast('Habilidad guardada');
+      toast('Skill guardado');
       if (!skill) router.replace(`${basePath}/${saved.id}`);
     },
     onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
@@ -1676,7 +1676,7 @@ export function RutinaForm({
                       'inline-flex h-7 items-center gap-1.5 rounded-md px-2 font-mono text-[11px] hover:bg-surface-3 disabled:opacity-40',
                       versionOpen ? 'bg-surface-3 text-ink' : 'text-ink-2',
                     )}
-                    title={skillMode ? 'Nivel de la habilidad' : 'Versión de la rutina (sus tres pestañas)'}
+                    title={skillMode ? 'Nivel del skill' : 'Versión de la rutina (sus tres pestañas)'}
                   >
                     {!skillMode && <span className="text-muted">Versión</span>}
                     <span className="font-semibold text-ink">{versionList[activeTab]?.label || 'Sin nombre'}</span>
@@ -1938,7 +1938,7 @@ export function RutinaForm({
                       'inline-flex h-7 items-center gap-1.5 rounded-md px-2 font-mono text-[11px] hover:bg-surface-3 disabled:opacity-40',
                       versionOpen ? 'bg-surface-3 text-ink' : 'text-ink-2',
                     )}
-                    title={skillMode ? 'Nivel de la habilidad' : 'Versión de la rutina (sus tres pestañas)'}
+                    title={skillMode ? 'Nivel del skill' : 'Versión de la rutina (sus tres pestañas)'}
                   >
                     {!skillMode && <span className="text-muted">Versión</span>}
                     <span className="font-semibold text-ink">{versionList[activeTab]?.label || 'Sin nombre'}</span>

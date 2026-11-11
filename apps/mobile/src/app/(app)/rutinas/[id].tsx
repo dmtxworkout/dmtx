@@ -238,11 +238,11 @@ export default function RutinaDetalle() {
             {/* A day of a program or a level of a skill: back to it */}
             {base.partOf ? (
               <Pressable
-                onPress={() => router.push(base.partOf!.kind === 'program' ? `/(app)/programas/${base.partOf!.id}` : `/(app)/habilidades/${base.partOf!.id}`)}
+                onPress={() => router.push(base.partOf!.kind === 'program' ? `/(app)/programas/${base.partOf!.id}` : `/(app)/skills/${base.partOf!.id}`)}
                 className="flex-row items-center gap-1 self-start active:opacity-60"
               >
                 <Text className="font-sans text-[14px] text-ink-3">
-                  {base.partOf.label ? `${base.partOf.label} de ` : base.partOf.kind === 'program' ? 'Del programa ' : 'De la habilidad '}
+                  {base.partOf.label ? `${base.partOf.label} de ` : base.partOf.kind === 'program' ? 'Del programa ' : 'Del skill '}
                   <Text className="font-semibold text-accent">{base.partOf.name}</Text>
                 </Text>
                 <ChevronRightIcon size={15} color={colors.accent} />

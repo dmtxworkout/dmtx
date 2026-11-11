@@ -57,7 +57,7 @@ export function Paywall({
           <Text className="text-center font-sans text-[15px] leading-6 text-ink-3">
             {trialEnded
               ? 'Suscríbete para seguir entrenando con todas las rutinas y programas.'
-              : 'Con tu suscripción tienes todas las rutinas, programas y habilidades, con sus videos.'}
+              : 'Con tu suscripción tienes todas las rutinas, programas y skills, con sus videos.'}
           </Text>
           {trialEnded && endDate ? (
             <Text className="mt-0.5 font-mono text-[12px] text-ink-4">Terminó el {endDate}</Text>

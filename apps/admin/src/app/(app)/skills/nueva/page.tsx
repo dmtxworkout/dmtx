@@ -2,6 +2,6 @@
 
 import { RutinaForm } from '@/components/rutina-form';
 
-export default function NuevaHabilidadPage() {
+export default function NuevoSkillPage() {
   return <RutinaForm skill={null} />;
 }

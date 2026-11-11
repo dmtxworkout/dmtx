@@ -165,10 +165,10 @@ export function SkillGoals({
   return (
     <div className="h-full overflow-y-auto px-6 py-5">
       <div className="max-w-2xl">
-        <h2 className="text-[15px] font-bold text-ink">{isLast ? 'Meta final de la habilidad' : 'Para pasar al siguiente nivel'}</h2>
+        <h2 className="text-[15px] font-bold text-ink">{isLast ? 'Meta final del skill' : 'Para pasar al siguiente nivel'}</h2>
         <p className="mt-1 text-[13px] leading-relaxed text-ink-3">
           {isLast
-            ? 'Es el último nivel: no desbloquea otro. Si quieres, marca la meta que corona la habilidad; es opcional.'
+            ? 'Es el último nivel: no desbloquea otro. Si quieres, marca la meta que corona el skill; es opcional.'
             : 'Marca los ejercicios de la rutina de este nivel que el usuario tiene que lograr, y la marca a alcanzar. Para desbloquear el siguiente nivel tiene que cumplirlos todos en una misma sesión de esta rutina.'}
         </p>
 

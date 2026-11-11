@@ -35,7 +35,7 @@ export const publishedItems = [
   { kind: 'Rutina', name: 'Full body express', when: 'hoy' },
   { kind: 'Programa', name: 'Verano corto · 21 días', when: 'ayer' },
   { kind: 'Rutina', name: 'Movilidad matutina', when: 'ayer' },
-  { kind: 'Habilidad', name: 'Muscle-up · Nivel 2', when: 'lun' },
+  { kind: 'Skill', name: 'Muscle-up · Nivel 2', when: 'lun' },
   { kind: 'Rutina', name: 'Sprint & core', when: 'lun' },
 ];
 
@@ -83,7 +83,7 @@ export const programaCards: Card[] = [
   { name: 'Reto core 14 días', meta: 'Playlist · 14 videos', format: 'PLAYLIST', dur: '14 vid', badge: 'Publicado', tone: 'published', ago: '2 sem' },
 ];
 
-// --- Habilidades -------------------------------------------------------------
+// --- Skills ----------------------------------------------------------------
 type Level = { n: number; name: string; workout: string; goal: string; done: boolean };
 export const skills: { name: string; meta: string; badge: string; tone: BadgeTone; levels: Level[] }[] = [
   {

@@ -181,7 +181,7 @@ const CONTENT_LABEL: Record<string, string> = {
   view_workout: 'Rutina',
   start_workout: 'Rutina',
   view_program: 'Programa',
-  view_skill: 'Habilidad',
+  view_skill: 'Skill',
 };
 
 type HistoryRow = {

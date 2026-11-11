@@ -9,7 +9,7 @@ Code identifiers are English; UI copy is Spanish. All Spanish strings live in `a
 | exercise | ejercicio |
 | workout | rutina |
 | program | programa |
-| skill | habilidad |
+| skill | skill (el skill, los skills) |
 | muscle / muscle group | músculo / grupo muscular |
 | equipment | equipo |
 | subscription | suscripción |

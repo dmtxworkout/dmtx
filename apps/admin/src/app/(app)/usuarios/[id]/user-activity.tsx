@@ -16,7 +16,7 @@ import { Loader } from '@/components/ui/gorilla-loader';
 const CONTENT = {
   workout: { label: 'Rutina', href: '/rutinas' },
   program: { label: 'Programa', href: '/programas' },
-  skill: { label: 'Habilidad', href: '/habilidades' },
+  skill: { label: 'Skill', href: '/skills' },
 } as const;
 
 const TIMELINE_LABEL = { session: 'Terminó', start: 'Empezó', view: 'Abrió', search: 'Buscó' } as const;
@@ -108,12 +108,12 @@ function Done({ data }: { data: Activity }) {
           <Progress done={p.daysDone} total={p.daysTotal} label={`${p.daysDone} de ${plural(p.daysTotal, 'día', 'días')}`} />
         </Row>
       ))}
-      {data.skills.length > 0 && <Subhead>Habilidades</Subhead>}
+      {data.skills.length > 0 && <Subhead>Skills</Subhead>}
       {data.skills.map((s) => (
         <Row
           key={s.id}
           name={s.name}
-          href={`/habilidades/${s.id}`}
+          href={`/skills/${s.id}`}
           meta={[plural(s.sessions, 'sesión', 'sesiones'), s.lastAt && ago(s.lastAt)].filter(Boolean).join(' · ')}
         >
           <Progress done={s.level} total={s.levels} label={`Nivel ${s.level} de ${s.levels}`} />

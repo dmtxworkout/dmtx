@@ -887,7 +887,7 @@ For time cap 20 min
     out.splice(7, 0, {
       id: 'goal',
       title: 'Objetivo: qué desbloquea el siguiente nivel',
-      keywords: 'objetivo nivel desbloquear marca habilidad',
+      keywords: 'objetivo nivel desbloquear marca habilidad skill',
       body: (
         <>
           <p className="text-[13px] leading-relaxed text-ink-2">
@@ -898,7 +898,7 @@ For time cap 20 min
           </p>
           <p className="text-[13px] leading-relaxed text-ink-2">
             Si quitas de la rutina un ejercicio que era objetivo, aparece tachado con «Ya no está en la rutina de este nivel» y no
-            se puede guardar hasta quitarlo. En el último nivel el objetivo es opcional: la meta final de la habilidad.
+            se puede guardar hasta quitarlo. En el último nivel el objetivo es opcional: la meta final del skill.
           </p>
         </>
       ),

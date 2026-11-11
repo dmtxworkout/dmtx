@@ -6,7 +6,7 @@ import { RutinaForm } from '@/components/rutina-form';
 import { es } from '@/i18n/es';
 import { Loader } from '@/components/ui/gorilla-loader';
 
-export function EditHabilidad({ id }: { id: string }) {
+export function EditSkill({ id }: { id: string }) {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['skill', id],
     queryFn: () => api.skills.get(id),

@@ -19,7 +19,7 @@ const RANGES = [7, 30, 90];
 const CONTENT = {
   workout: { label: 'Rutina', href: '/rutinas' },
   program: { label: 'Programa', href: '/programas' },
-  skill: { label: 'Habilidad', href: '/habilidades' },
+  skill: { label: 'Skill', href: '/skills' },
 } as const;
 
 function Ranking({

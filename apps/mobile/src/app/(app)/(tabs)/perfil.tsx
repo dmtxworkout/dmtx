@@ -190,7 +190,7 @@ export default function Perfil() {
         <HeartIcon color={colors.like} filled />
         <View className="flex-1">
           <Text className="font-semibold text-[15px] text-ink">Me gusta</Text>
-          <Text className="font-sans text-[12px] text-ink-3">Las rutinas, programas y habilidades que guardaste</Text>
+          <Text className="font-sans text-[12px] text-ink-3">Las rutinas, programas y skills que guardaste</Text>
         </View>
         <ChevronRightIcon size={18} color={colors.ink4} />
       </Pressable>

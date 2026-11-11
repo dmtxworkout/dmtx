@@ -17,7 +17,7 @@ import { Loader } from '@/components/ui/gorilla-loader';
 
 const COLS = 'grid-cols-[74px_minmax(0,1.4fr)_90px_minmax(0,1.6fr)_120px_104px_150px] gap-3.5 px-[18px]';
 
-export default function HabilidadesPage() {
+export default function SkillsPage() {
   const [search, setSearch] = useState('');
   const router = useRouter();
 
@@ -32,9 +32,9 @@ export default function HabilidadesPage() {
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <PageHeader
         title={es.skills.title}
-        subtitle={data ? `${data.total} habilidad${data.total === 1 ? '' : 'es'}` : es.skills.title}
+        subtitle={data ? `${data.total} skill${data.total === 1 ? '' : 's'}` : es.skills.title}
         actions={
-          <Link href="/habilidades/nueva">
+          <Link href="/skills/nueva">
             <Button>{es.skills.new}</Button>
           </Link>
         }
@@ -44,7 +44,7 @@ export default function HabilidadesPage() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar habilidad"
+            placeholder="Buscar skill"
             className="h-full flex-1 bg-transparent text-sm text-ink placeholder:text-muted-2 focus:outline-none"
           />
         </div>
@@ -75,7 +75,7 @@ export default function HabilidadesPage() {
               return (
                 <div
                   key={sk.id}
-                  onClick={() => router.push(`/habilidades/${sk.id}`)}
+                  onClick={() => router.push(`/skills/${sk.id}`)}
                   className={`grid min-w-[1060px] cursor-pointer ${COLS} items-center border-b border-line-4 py-2.5 last:border-0 hover:bg-surface-2/60`}
                 >
                   {sk.thumbnailAssetId ? (

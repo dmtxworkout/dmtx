@@ -128,7 +128,7 @@ function skillCard(s: SkillRow, covers: Covers, levels: number, unlocked = 1) {
     difficulty: s.difficulty,
     levelCount: levels,
     ...covers,
-    tag: 'HABILIDAD',
+    tag: 'SKILL',
     meta: levels ? `${levels} nivel${levels === 1 ? '' : 'es'}` : '',
     // Levels passed (the current one is in progress): 2 of 5 unlocked → 1 done.
     progressPct: levels > 1 ? Math.round(((unlocked - 1) / levels) * 100) : 0,
@@ -773,7 +773,7 @@ function rowsOf(cat: Catalog) {
   return [
     { title: 'Rutinas', layout: 'row', items: cat.workouts },
     { title: 'Programas', layout: shape(cat.programs), items: cat.programs },
-    { title: 'Habilidades', layout: shape(cat.skills), items: cat.skills },
+    { title: 'Skills', layout: shape(cat.skills), items: cat.skills },
   ].filter((r) => r.items.length > 0);
 }
 

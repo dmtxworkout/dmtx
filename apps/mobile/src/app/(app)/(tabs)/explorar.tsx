@@ -27,7 +27,7 @@ const toggle = (list: string[], v: string) =>
 const TYPES = [
   { label: 'Rutinas', value: 'workout' },
   { label: 'Programas', value: 'program' },
-  { label: 'Habilidades', value: 'skill' },
+  { label: 'Skills', value: 'skill' },
 ] as const;
 
 export default function Explorar() {

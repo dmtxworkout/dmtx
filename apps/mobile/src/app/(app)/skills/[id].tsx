@@ -33,7 +33,7 @@ function bestLabel(g: SkillGoal & { best: number | null }): string {
   return `${g.best} de ${g.value}`;
 }
 
-export default function HabilidadDetalle() {
+export default function SkillDetalle() {
   const colors = useColors();
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();

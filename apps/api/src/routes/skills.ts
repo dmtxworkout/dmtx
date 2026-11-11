@@ -144,7 +144,7 @@ skillsRoute.openapi(
     request: { query: paginationQuerySchema },
     responses: {
       200: {
-        description: 'Lista de habilidades (con niveles)',
+        description: 'Lista de skills (con niveles)',
         content: { 'application/json': { schema: paginated(skillSchema) } },
       },
     },
@@ -182,7 +182,7 @@ skillsRoute.openapi(
     tags: ['skills'],
     request: { params: idParam },
     responses: {
-      200: { description: 'Habilidad', content: { 'application/json': { schema: skillSchema } } },
+      200: { description: 'Skill', content: { 'application/json': { schema: skillSchema } } },
       404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
     },
   }),
@@ -228,7 +228,7 @@ skillsRoute.openapi(
         trailerAssetId: input.trailerAssetId ?? null,
       })
       .returning();
-    if (!row) throw new Error('No se pudo crear la habilidad');
+    if (!row) throw new Error('No se pudo crear el skill');
     await syncLevels(db, row, input.levels);
     return c.json(await loadFull(db, row), 201);
   },
