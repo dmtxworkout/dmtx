@@ -67,7 +67,6 @@ export function VideoPhase({
   const landscape = width > height;
   const player = useVideoPlayer({ uri, contentType: 'hls' }, (p) => {
     p.timeUpdateEventInterval = 0.25;
-    if (preview) p.play();
   });
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
   const { muted } = useEvent(player, 'mutedChange', { muted: player.muted, oldMuted: undefined });
@@ -111,6 +110,20 @@ export function VideoPhase({
     }, 1000);
     return () => clearTimeout(t);
   }, [count, player, resumeKey, aspect]);
+
+  // A trailer starts on its own: play() before the stream has loaded can be
+  // dropped, so it is asked again once the player says it is ready.
+  useEffect(() => {
+    if (!preview) return;
+    player.play();
+    const sub = player.addListener('statusChange', ({ status }) => {
+      if (status === 'readyToPlay') {
+        player.play();
+        sub.remove();
+      }
+    });
+    return () => sub.remove();
+  }, [player, preview]);
 
   useEffect(() => {
     if (!hint) return;
