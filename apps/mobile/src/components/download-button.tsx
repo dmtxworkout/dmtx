@@ -6,7 +6,7 @@ import { useColors } from '../theme';
 
 /**
  * Square control next to «Empezar rutina» for a video rutina: an arrow to
- * download, the percentage while it goes (tap to cancel), the arrow in a filled green circle once it is
+ * download, the percentage while it goes (tap to cancel), the button turns green with a white arrow once it is
  * on the device (tap to delete), a «!» if it failed (tap to retry).
  */
 export function DownloadButton({ workout }: { workout: WorkoutDetail }) {
@@ -55,7 +55,7 @@ export function DownloadButton({ workout }: { workout: WorkoutDetail }) {
       onPress={onPress}
       disabled={disabled}
       accessibilityLabel={hint}
-      className={`h-[52px] w-[52px] items-center justify-center rounded-xl bg-surface-2 ${disabled ? 'opacity-40' : ''}`}
+      className={`h-[52px] w-[52px] items-center justify-center rounded-xl ${d?.status === 'done' ? 'bg-success' : 'bg-surface-2'} ${disabled ? 'opacity-40' : ''}`}
     >
       {d?.status === 'downloading' ? (
         <View className="items-center">
@@ -67,7 +67,7 @@ export function DownloadButton({ workout }: { workout: WorkoutDetail }) {
       ) : !d ? (
         <DownloadIcon color={colors.ink} />
       ) : d.status === 'done' ? (
-        <DownloadedIcon size={24} color={colors.success} />
+        <DownloadedIcon size={30} color={colors.white} />
       ) : (
         <Text className={`text-[19px] ${d.status === 'error' ? 'text-accent' : 'text-ink'}`}>{label}</Text>
       )}

@@ -108,12 +108,11 @@ export function DownloadIcon({ size = 24, color }: IconProps) {
   );
 }
 
-/** The download arrow in white on a filled circle: the rutina is on this device. */
+/** The download arrow alone, bold: drawn white on the green button once the rutina is on this device. */
 export function DownloadedIcon({ size = 24, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Circle cx={12} cy={12} r={10} fill={color} />
-      <Path d="M12 6.8v9M8.3 12.4l3.7 3.7 3.7-3.7" {...line('#ffffff')} strokeWidth={2.2} />
+      <Path d="M12 4.5v14M6 12.5l6 6 6-6" {...line(color)} strokeWidth={2.6} />
     </Svg>
   );
 }
