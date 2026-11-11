@@ -371,8 +371,12 @@ function SeekBar({ value, max, onSeek }: { value: number; max: number; onSeek: (
     .minDistance(0)
     .onBegin((e) => setDrag(at(e.x)))
     .onUpdate((e) => setDrag(at(e.x)))
-    .onEnd((e) => onSeek(at(e.x)))
-    .onFinalize(() => setDrag(null))
+    // On release, whether it was a drag or a quick tap: a tap that never moves
+    // doesn't activate the pan, so it never reaches onEnd.
+    .onFinalize((e) => {
+      onSeek(at(e.x));
+      setDrag(null);
+    })
     .runOnJS(true);
   const pct = max > 0 ? Math.min(1, (drag ?? value) / max) : 0;
   return (
