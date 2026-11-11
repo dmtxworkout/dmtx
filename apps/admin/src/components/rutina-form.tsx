@@ -463,8 +463,8 @@ export function RutinaForm({
   const [thumbnailCrop, setThumbnailCrop] = useState<CoverCrop | null>(workout?.thumbnailCrop ?? skill?.thumbnailCrop ?? program?.thumbnailCrop ?? null);
   const [posterCrop, setPosterCrop] = useState<CoverCrop | null>(workout?.posterCrop ?? skill?.posterCrop ?? program?.posterCrop ?? null);
   const [featured, setFeatured] = useState(workout?.featured ?? skill?.featured ?? program?.featured ?? false);
-  // A program's optional trailer, and whether members may start it from any day.
-  const [trailerAssetId, setTrailerAssetId] = useState<string | null>(program?.trailerAssetId ?? null);
+  // A program's or a skill's optional trailer, and whether members may start a program from any day.
+  const [trailerAssetId, setTrailerAssetId] = useState<string | null>(program?.trailerAssetId ?? skill?.trailerAssetId ?? null);
   const [startAnyDay, setStartAnyDay] = useState(program?.startAnyDay ?? true);
   // Program days: a new program starts with one empty week.
   const [days, setDays] = useState<DayState[]>(() =>
@@ -1046,7 +1046,7 @@ export function RutinaForm({
         levelPayload(baseLevelId, baseLabel, sections ?? EMPTY_SECTIONS, 0),
         ...tabs.map((t, i) => levelPayload(t.id, t.label, t.sections, i + 1)),
       ];
-      const input = { name: name.trim(), description: description || null, difficulty, status, thumbnailAssetId, posterAssetId, thumbnailCrop, posterCrop, featured, levels };
+      const input = { name: name.trim(), description: description || null, difficulty, status, thumbnailAssetId, posterAssetId, thumbnailCrop, posterCrop, featured, trailerAssetId, levels };
       return skill ? api.skills.update(skill.id, input) : api.skills.create(input);
     },
     onSuccess: (saved) => {
@@ -1390,9 +1390,9 @@ export function RutinaForm({
             </div>
           </section>
 
-          {programMode && (
+          {(programMode || skillMode) && (
             <section className={card}>
-              {cardTitle(es.fields.trailer, 'Opcional. Se abre con «play» arriba en la pantalla del programa.')}
+              {cardTitle(es.fields.trailer, `Opcional. Se abre con «play» arriba en la pantalla ${skillMode ? 'del skill' : 'del programa'}.`)}
               <MediaField hideLabel kind="video" label={es.fields.trailer} value={trailerAssetId} onChange={setTrailerAssetId} />
             </section>
           )}

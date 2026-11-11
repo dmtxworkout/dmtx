@@ -54,6 +54,8 @@ export const createSkillSchema = z.object({
   posterCrop: coverCropSchema.nullish(),
   /** Featured: leads the app's home (the newest featured piece wins). */
   featured: z.boolean().optional(),
+  /** A trailer video, played over the cover in the app; optional. */
+  trailerAssetId: uuidSchema.nullish(),
   levels: z.array(skillLevelInputSchema).default([]),
 });
 export type CreateSkillInput = z.infer<typeof createSkillSchema>;
@@ -85,6 +87,7 @@ export const skillSchema = z.object({
   thumbnailCrop: coverCropSchema.nullable(),
   posterCrop: coverCropSchema.nullable(),
   featured: z.boolean(),
+  trailerAssetId: uuidSchema.nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   levels: z.array(skillLevelSchema),

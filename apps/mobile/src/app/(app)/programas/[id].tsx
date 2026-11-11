@@ -1,17 +1,17 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { VideoPhase } from '../../../components/video-phase';
-import { Button, Loading, Fade, Thumb } from '../../../components/ui';
+import { Trailer } from '../../../components/trailer';
+import { Button, Loading, Thumb } from '../../../components/ui';
 import { Markdown } from '../../../components/markdown';
 import { LikeButton } from '../../../components/like-button';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
 import { addDays, isoDay, relativeDay, today } from '../../../lib/program';
 import { difficultyLabel, es } from '../../../i18n';
-import { BackIcon, ChevronRightIcon, PlayIcon } from '../../../components/icons';
+import { BackIcon, ChevronRightIcon } from '../../../components/icons';
 import { useColors } from '../../../theme';
 import type { ProgramDetail, Range } from '../../../lib/types';
 
@@ -49,7 +49,7 @@ export default function ProgramaDetalle() {
   return (
     <View className="flex-1 bg-bg">
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}>
-        <Trailer program={p} />
+        <Trailer item={p} />
         <Pressable
           onPress={() => router.back()}
           hitSlop={10}
@@ -147,53 +147,6 @@ function Stat({ value, label }: { value: string; label: string }) {
     <View className="flex-1 items-center gap-0.5 rounded-2xl border border-line bg-surface px-2 py-3">
       <Text className="font-extrabold text-[20px] text-ink">{value}</Text>
       <Text className="text-center font-sans text-[11px] leading-4 text-ink-3">{label}</Text>
-    </View>
-  );
-}
-
-/**
- * The top of the screen, edge to edge under the status bar: the vertical cover
- * cut square (like a poster on a program page) or, without one, the horizontal
- * cover at its 16:9. With a trailer, a play button over it opens the trailer
- * full screen in our player (upright or sideways, whatever its shape).
- * Without a cover the trailer's own poster frame stands in.
- */
-function Trailer({ program: p }: { program: ProgramDetail }) {
-  const colors = useColors();
-  const { width } = useWindowDimensions();
-  const [playing, setPlaying] = useState(false);
-  const picture = p.posterUrl ?? p.thumbnailUrl ?? p.trailerPosterUrl;
-  const height = p.posterUrl ? width : Math.round((width * 9) / 16);
-  return (
-    <View className="relative w-full bg-black" style={{ height }}>
-      <Thumb uri={picture} className="absolute inset-0 h-full w-full" radius={0} />
-      <Fade className="absolute inset-x-0 bottom-0 h-20" />
-      {p.trailerUrl ? (
-        <Pressable
-          onPress={() => setPlaying(true)}
-          accessibilityRole="button"
-          accessibilityLabel="Ver el tráiler"
-          className="absolute inset-0 items-center justify-center"
-        >
-          <View className="h-16 w-16 items-center justify-center rounded-full bg-white/90">
-            <PlayIcon size={26} color={colors.bg} />
-          </View>
-        </Pressable>
-      ) : null}
-      {playing && p.trailerUrl ? (
-        <Modal visible animationType="fade" presentationStyle="fullScreen" supportedOrientations={['portrait', 'landscape']} onRequestClose={() => setPlaying(false)}>
-          <VideoPhase
-            preview
-            name={p.name}
-            uri={p.trailerUrl}
-            offline={false}
-            durationSeconds={null}
-            aspect={p.trailerAspect}
-            captions={p.trailerCaptions}
-            onExit={() => setPlaying(false)}
-          />
-        </Modal>
-      ) : null}
     </View>
   );
 }

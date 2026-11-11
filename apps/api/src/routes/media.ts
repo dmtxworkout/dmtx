@@ -169,9 +169,14 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
         ),
       ),
     db
-      .select({ id: skills.id, name: skills.name, thumb: skills.thumbnailAssetId, poster: skills.posterAssetId })
+      .select({ id: skills.id, name: skills.name, thumb: skills.thumbnailAssetId, poster: skills.posterAssetId, trailer: skills.trailerAssetId })
       .from(skills)
-      .where(and(isNull(skills.deletedAt), or(inArray(skills.thumbnailAssetId, ids), inArray(skills.posterAssetId, ids)))),
+      .where(
+        and(
+          isNull(skills.deletedAt),
+          or(inArray(skills.thumbnailAssetId, ids), inArray(skills.posterAssetId, ids), inArray(skills.trailerAssetId, ids)),
+        ),
+      ),
     db.select({ id: skillLevels.skillId, name: skillLevels.name, thumb: skillLevels.thumbnailAssetId }).from(skillLevels).where(inArray(skillLevels.thumbnailAssetId, ids)),
   ]);
   for (const r of ex) {
@@ -192,7 +197,10 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
     for (const t of [r.thumb, r.poster]) add(t, { type: 'program', id: r.id, name: r.name, field: 'thumbnail' });
     add(r.trailer, { type: 'program', id: r.id, name: r.name, field: 'video' });
   }
-  for (const r of sk) for (const t of [r.thumb, r.poster]) add(t, { type: 'skill', id: r.id, name: r.name, field: 'thumbnail' });
+  for (const r of sk) {
+    for (const t of [r.thumb, r.poster]) add(t, { type: 'skill', id: r.id, name: r.name, field: 'thumbnail' });
+    add(r.trailer, { type: 'skill', id: r.id, name: r.name, field: 'video' });
+  }
   for (const r of lv) add(r.thumb, { type: 'skillLevel', id: r.id, name: r.name, field: 'thumbnail' });
   return map;
 }

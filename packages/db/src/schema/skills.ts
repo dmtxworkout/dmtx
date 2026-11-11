@@ -24,6 +24,8 @@ export const skills = pgTable('skills', {
   /** The part of each cover shown (framed in the portal); null shows it centred. */
   thumbnailCrop: jsonb().$type<CoverCrop>(),
   posterCrop: jsonb().$type<CoverCrop>(),
+  /** An optional trailer video, played over the cover at the top of the skill's screen. */
+  trailerAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   /** Set when an admin features it: the newest featured piece leads the app's home. */
   featuredAt: timestamp({ withTimezone: true }),
   status: contentStatusEnum().notNull().default('draft'),

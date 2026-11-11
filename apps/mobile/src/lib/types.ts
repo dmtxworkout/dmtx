@@ -295,6 +295,12 @@ export interface SkillDetail {
   description: string | null;
   difficulty: Difficulty | null;
   thumbnailUrl: string | null;
+  posterUrl: string | null;
+  /** An optional trailer (HLS), played over the cover. */
+  trailerUrl: string | null;
+  trailerPosterUrl: string | null;
+  trailerAspect: number | null;
+  trailerCaptions: boolean;
   /** The member has no subscription. */
   locked: boolean;
   liked: boolean;

@@ -1546,6 +1546,8 @@ appRoute.get('/skills/:id', async (c) => {
 
   const media = await resolveMediaUrls(db, c.env, [
     s.thumbnailAssetId,
+    s.posterAssetId,
+    s.trailerAssetId,
     ...levels.map((l) => l.thumbnailAssetId),
     ...wRows.map((w) => w.thumbnailAssetId),
   ]);
@@ -1560,6 +1562,11 @@ appRoute.get('/skills/:id', async (c) => {
     description: s.description,
     difficulty: s.difficulty,
     thumbnailUrl: cover(media, s.thumbnailAssetId, s.thumbnailCrop),
+    posterUrl: cover(media, s.posterAssetId, s.posterCrop),
+    trailerUrl: url(media, s.trailerAssetId),
+    trailerPosterUrl: s.trailerAssetId ? (media.get(s.trailerAssetId)?.poster ?? null) : null,
+    trailerAspect: aspect(media, s.trailerAssetId),
+    trailerCaptions: captions(media, s.trailerAssetId),
     locked: !c.get('access'),
     liked: await isLiked(db, userId, 'skill', s.id),
     unlockedLevels: unlocked,

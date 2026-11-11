@@ -2,7 +2,8 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import { Loading, Fade, Thumb } from '../../../components/ui';
+import { Button, Loading, Thumb } from '../../../components/ui';
+import { Trailer } from '../../../components/trailer';
 import { Markdown } from '../../../components/markdown';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
@@ -10,7 +11,7 @@ import { difficultyLabel, es } from '../../../i18n';
 import type { SkillGoal } from '@dmtx/schemas';
 import { pluralName } from '../../../lib/format';
 import { LikeButton } from '../../../components/like-button';
-import { BackIcon } from '../../../components/icons';
+import { BackIcon, ChevronRightIcon } from '../../../components/icons';
 import { useColors } from '../../../theme';
 
 const seconds = (s: number) => (s % 60 === 0 ? `${s / 60} min` : s > 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s} s`);
@@ -50,86 +51,129 @@ export default function HabilidadDetalle() {
   }
 
   const s = q.data;
+  const meta = difficultyLabel(s.difficulty, true);
+  // The level being trained: the last one open.
+  const currentIndex = Math.max(0, Math.min(s.unlockedLevels, s.levels.length) - 1);
+  const current = s.levels[currentIndex];
+  const passed = s.levels.filter((l) => l.completed).length;
+
   return (
     <View className="flex-1 bg-bg">
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerClassName="pb-10">
-        {/* The cover at its own shape (16:9), never cropped. */}
-        <View className="relative aspect-video w-full">
-          <Thumb uri={s.thumbnailUrl} className="absolute inset-0 h-full w-full" radius={0} />
-          <View className="absolute inset-0 bg-black/45" />
-          <Fade className="absolute inset-x-0 bottom-0 h-28" />
-          <Pressable
-            onPress={() => router.back()}
-            hitSlop={10}
-            className="absolute left-5 h-10 w-10 items-center justify-center rounded-full bg-black/60"
-            style={{ top: insets.top + 6 }}
-          >
-            <BackIcon size={22} color={colors.white} />
-          </Pressable>
-          <View className="absolute right-5" style={{ top: insets.top + 6 }}>
-            <LikeButton kind="skill" id={s.id} liked={s.liked} variant="round" />
-          </View>
-          <View className="absolute inset-x-0 bottom-0 gap-2 px-5 pb-4">
-            <Text className="font-extrabold text-[28px] leading-tight tracking-tight text-ink">
-              {s.name}
-            </Text>
-            <Text className="font-mono text-[12px] text-ink-2">
-              {[difficultyLabel(s.difficulty, true), `${s.levels.length} niveles`]
-                .filter(Boolean)
-                .join(' · ')}
-            </Text>
-          </View>
-        </View>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}>
+        <Trailer item={s} />
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={10}
+          className="absolute left-5 h-10 w-10 items-center justify-center rounded-full bg-black/60"
+          style={{ top: insets.top + 6 }}
+        >
+          <BackIcon size={22} color={colors.white} />
+        </Pressable>
 
-        <View className="gap-3 px-5 pt-4">
-          {s.description ? (
-            <Markdown text={s.description} />
-          ) : null}
-          <Text className="pt-2 font-mono-medium text-[11px] uppercase tracking-wider text-ink-3">
-            Niveles
-          </Text>
-          {s.levels.map((l, i) => (
-            <Pressable
-              key={l.id}
-              disabled={!l.workout || l.locked}
-              onPress={() => l.workout && !l.locked && router.push(`/(app)/rutinas/${l.workout.id}`)}
-              className={`gap-2 rounded-xl border border-line bg-surface p-3 ${l.locked ? 'opacity-50' : ''}`}
-            >
-              <View className="flex-row items-center gap-3">
-                <View className={`h-8 w-8 items-center justify-center rounded-full ${l.completed ? 'bg-ink' : l.locked ? 'bg-surface-2' : 'bg-accent'}`}>
-                  <Text className={`font-bold text-[13px] ${l.locked ? 'text-ink-3' : 'text-white'}`}>{l.completed ? '✓' : l.locked ? '🔒' : i + 1}</Text>
-                </View>
-                <View className="min-w-0 flex-1">
-                  <Text numberOfLines={1} className="font-semibold text-[15px] text-ink">
-                    {l.name}
-                  </Text>
-                  <Text numberOfLines={1} className="font-mono text-[10px] text-ink-3">
-                    {l.locked ? 'Se desbloquea al cumplir el objetivo del nivel anterior' : l.completed ? 'Superado' : 'Nivel actual'}
-                  </Text>
-                </View>
-              </View>
-              {l.unlockGoals.length && !l.locked ? (
-                <View className="gap-1 border-t border-line pt-2">
-                  <Text className="font-mono-medium text-[10px] uppercase tracking-wider text-ink-3">
-                    {i === s.levels.length - 1 ? 'Objetivo' : 'Para pasar al siguiente nivel'}
-                  </Text>
-                  {l.completed ? null : (
-                    <Text className="font-sans text-[12px] text-ink-3">
-                      {l.unlockGoals.length > 1 ? 'Cúmplelos todos en una misma sesión de este nivel.' : 'Cúmplelo en una sesión de este nivel.'}
-                    </Text>
-                  )}
-                  {l.unlockGoals.map((g, j) => (
-                    <View key={j} className="flex-row items-center justify-between gap-3">
-                      <Text className={`font-sans text-[13px] ${g.met ? 'text-ink-3 line-through' : 'text-ink'}`}>{goalLabel(g)}</Text>
-                      <Text className={`font-mono-semibold text-[11px] ${g.met ? 'text-accent' : 'text-ink-3'}`}>{g.met ? '✓' : bestLabel(g)}</Text>
+        <View className="gap-5 px-5 pt-4">
+          <View className="gap-1.5">
+            <Text className="font-extrabold text-[28px] leading-tight tracking-tight text-ink">{s.name}</Text>
+            {meta ? <Text className="font-mono text-[12px] text-ink-3">{meta}</Text> : null}
+          </View>
+
+          {/* Where the member is */}
+          <View className="flex-row gap-2.5">
+            <Stat value={String(s.levels.length)} label={s.levels.length === 1 ? 'nivel' : 'niveles'} />
+            <Stat value={s.levels.length ? String(currentIndex + 1) : '—'} label="nivel actual" />
+            <Stat value={String(passed)} label={passed === 1 ? 'superado' : 'superados'} />
+          </View>
+
+          {s.description ? <Markdown text={s.description} /> : null}
+
+          {/* Level by level, like a program's days */}
+          <View>
+            <Text className="border-b border-line-2 pb-2 font-bold text-[17px] text-ink">Niveles</Text>
+            {s.levels.map((l, i) => {
+              const open = !!l.workout && !l.locked;
+              return (
+                <View key={l.id} className={`border-b border-line-2 py-3 ${l.locked ? 'opacity-50' : ''}`}>
+                  <Pressable
+                    disabled={!open}
+                    onPress={() => l.workout && router.push(`/(app)/rutinas/${l.workout.id}`)}
+                    className="flex-row items-center gap-3"
+                  >
+                    <View>
+                      <Thumb uri={l.thumbnailUrl ?? l.workout?.thumbnailUrl ?? null} className="h-14 w-14" radius={28} />
+                      {l.completed || l.locked ? (
+                        <View className={`absolute inset-0 items-center justify-center rounded-full ${l.completed ? 'bg-black/55' : 'bg-black/40'}`}>
+                          <Text className="text-[16px] text-white">{l.completed ? '✓' : '🔒'}</Text>
+                        </View>
+                      ) : null}
                     </View>
-                  ))}
+                    <View className="min-w-0 flex-1 gap-0.5">
+                      <Text className={`font-mono-semibold text-[10px] uppercase tracking-wider ${l.locked ? 'text-ink-4' : 'text-accent'}`}>
+                        Nivel {i + 1}
+                        {i === currentIndex && !l.locked ? ' · actual' : l.completed ? ' · superado' : ''}
+                      </Text>
+                      <Text numberOfLines={2} className="font-semibold text-[15px] text-ink">
+                        {l.name}
+                      </Text>
+                      {l.locked ? (
+                        <Text numberOfLines={1} className="font-mono text-[11px] text-ink-3">
+                          Se desbloquea al superar el nivel anterior
+                        </Text>
+                      ) : l.workout?.meta ? (
+                        <Text className="font-mono text-[11px] text-ink-3">{l.workout.meta}</Text>
+                      ) : null}
+                    </View>
+                    {open ? <ChevronRightIcon size={18} color={colors.ink4} /> : null}
+                  </Pressable>
+
+                  {/* What opens the next level */}
+                  {l.unlockGoals.length && !l.locked ? (
+                    <View className="ml-[68px] mt-2.5 gap-1 rounded-xl bg-surface p-3">
+                      <Text className="font-mono-medium text-[10px] uppercase tracking-wider text-ink-3">
+                        {i === s.levels.length - 1 ? 'Objetivo' : 'Para pasar al siguiente nivel'}
+                      </Text>
+                      {l.completed ? null : (
+                        <Text className="font-sans text-[12px] text-ink-3">
+                          {l.unlockGoals.length > 1 ? 'Cúmplelos todos en una misma sesión de este nivel.' : 'Cúmplelo en una sesión de este nivel.'}
+                        </Text>
+                      )}
+                      {l.unlockGoals.map((g, j) => (
+                        <View key={j} className="flex-row items-center justify-between gap-3">
+                          <Text className={`font-sans text-[13px] ${g.met ? 'text-ink-3 line-through' : 'text-ink'}`}>{goalLabel(g)}</Text>
+                          <Text className={`font-mono-semibold text-[11px] ${g.met ? 'text-accent' : 'text-ink-3'}`}>{g.met ? '✓' : bestLabel(g)}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
                 </View>
-              ) : null}
-            </Pressable>
-          ))}
+              );
+            })}
+          </View>
         </View>
       </ScrollView>
+
+      {/* Train the level the member is on */}
+      <View className="absolute inset-x-0 bottom-0 flex-row gap-2.5 border-t border-line-2 bg-bg px-5 pt-3" style={{ paddingBottom: insets.bottom + 10 }}>
+        <LikeButton kind="skill" id={s.id} liked={s.liked} />
+        {s.locked ? (
+          <Button label="Suscríbete para empezar" variant="primary" className="flex-1" onPress={() => router.push('/(app)/suscripcion')} />
+        ) : (
+          <Button
+            label={current ? `Entrenar nivel ${currentIndex + 1}` : 'Entrenar'}
+            variant="primary"
+            className="flex-1"
+            disabled={!current?.workout}
+            onPress={() => current?.workout && router.push(`/(app)/rutinas/${current.workout.id}`)}
+          />
+        )}
+      </View>
+    </View>
+  );
+}
+
+function Stat({ value, label }: { value: string; label: string }) {
+  return (
+    <View className="flex-1 items-center gap-0.5 rounded-2xl border border-line bg-surface px-2 py-3">
+      <Text className="font-extrabold text-[20px] text-ink">{value}</Text>
+      <Text className="text-center font-sans text-[11px] leading-4 text-ink-3">{label}</Text>
     </View>
   );
 }

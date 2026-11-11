@@ -36,6 +36,7 @@ function base(s: SkillRow) {
     thumbnailCrop: s.thumbnailCrop ?? null,
     posterCrop: s.posterCrop ?? null,
     featured: s.featuredAt !== null,
+    trailerAssetId: s.trailerAssetId,
     createdAt: s.createdAt.toISOString(),
     updatedAt: s.updatedAt.toISOString(),
   };
@@ -224,6 +225,7 @@ skillsRoute.openapi(
         thumbnailCrop: input.thumbnailCrop ?? null,
         posterCrop: input.posterCrop ?? null,
         featuredAt: input.featured ? new Date() : null,
+        trailerAssetId: input.trailerAssetId ?? null,
       })
       .returning();
     if (!row) throw new Error('No se pudo crear la habilidad');
@@ -258,6 +260,7 @@ skillsRoute.openapi(
     if (input.status !== undefined) set.status = input.status;
     if (input.thumbnailAssetId !== undefined) set.thumbnailAssetId = input.thumbnailAssetId ?? null;
     if (input.posterAssetId !== undefined) set.posterAssetId = input.posterAssetId ?? null;
+    if (input.trailerAssetId !== undefined) set.trailerAssetId = input.trailerAssetId ?? null;
     if (input.thumbnailCrop !== undefined) set.thumbnailCrop = input.thumbnailCrop ?? null;
     if (input.posterCrop !== undefined) set.posterCrop = input.posterCrop ?? null;
     // Featuring keeps the date it was first featured: saving it again doesn't put it back on top.
