@@ -33,7 +33,7 @@ Create the first admin: sign up via the app, then set that user's `role` to `adm
 
 **Media setup**: with `CF_ACCOUNT_ID` and `CF_API_TOKEN` in `.dev.vars`, run `pnpm --filter @dmtx/api cf:setup`. It turns on Images' flexible variants, discovers the Images account hash and the Stream customer code, creates a Stream signing key and appends the four `CF_*` values to `.dev.vars`. In production, run it again with `--webhook https://api.dmtxworkout.com/api/webhooks/stream` to register Stream's "video ready" webhook (locally the API polls Stream instead), and `wrangler secret put` each `CF_*` name.
 
-**`apps/api/wrangler.toml` `[vars]`** (non-secret): `BETTER_AUTH_URL`, `ADMIN_ORIGIN`, `EMAIL_FROM`.
+**`apps/api/wrangler.toml` `[vars]`** (non-secret): `BETTER_AUTH_URL`, `ADMIN_ORIGIN`, `EMAIL_FROM`, and optionally `CHECKOUT_ORIGIN` (where the members' subscription pages live; defaults to `ADMIN_ORIGIN`).
 
 **`packages/db/.env`**: `DATABASE_URL` (for `drizzle-kit`).
 

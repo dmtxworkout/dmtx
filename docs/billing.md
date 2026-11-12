@@ -9,6 +9,17 @@ Stripe is only the **payment rail** (Customers, saved cards, PaymentIntents). Ou
 - **`payments`** — ledger, one row per charge attempt: `amount`, `status` (pending|succeeded|failed|requires_action|refunded), `stripe_payment_intent_id`, `period_start/end`, `attempt`, `idempotency_key` (unique per `subscription+period`), failure info. **Basis for all revenue reporting.**
 - **`webhook_events`** — processed Stripe `event.id` for idempotent handling.
 
+## Subscribing from the app (in-app browser)
+
+The app never takes a card. «Suscribirme» opens the subscription page on the web in an in-app browser that closes by itself when done, so the member is back where they were, with access:
+
+1. The app POSTs `/api/auth/web-handoff/create` `{ path: '/pagar', returnUrl: 'dmtx://suscripcion-lista' }` and gets a link with a one-time code (5 minutes, single use, only its hash kept in Better Auth's `verification` table). Plugin: `packages/auth/src/web-handoff.ts`.
+2. It opens it with `WebBrowser.openAuthSessionAsync(url, returnUrl, { preferEphemeralSession: true })` (`apps/mobile/src/lib/web-checkout.ts`).
+3. `/web-handoff/redeem` spends the code, opens a separate web session (cookie), remembers the return link in `dmtx_app_return` and redirects to `CHECKOUT_ORIGIN + path` — the admin's `/pagar` for now (`apps/admin/src/app/pagar`), the members' web later.
+4. When done, the page goes to `/api/auth/web-handoff/return?status=…`, which 302s to the app's link (iOS only closes the sheet on a server redirect). The app then rereads `/me`; access comes from the DB, never from the redirect.
+
+Only `/pagar` and `/cuenta` can be handed to, and only `dmtx://` return links (`exp://` too outside production).
+
 ## The charge loop (to build)
 
 1. **Signup (web):** create a Stripe Customer, save the card via a **SetupIntent** (`usage: 'off_session'`, with mandate text), store `default_payment_method_id`.

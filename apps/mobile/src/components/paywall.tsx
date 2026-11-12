@@ -13,17 +13,24 @@ function fmtDate(iso: string | null): string | null {
 /**
  * The subscription screen, opened over the catalog when a member without an
  * active entitlement (trial lapsed or no subscription) wants to train.
- * Subscriptions are sold on the web, so this points there and offers a
- * re-check.
+ * Subscriptions are sold on the web: «Suscribirme» opens the subscription page
+ * in an in-app browser that closes by itself when done (lib/web-checkout.ts).
  */
 export function Paywall({
   entitlement,
   checking,
+  opening,
+  problem,
+  onSubscribe,
   onRetry,
   onClose,
 }: {
   entitlement: Entitlement;
   checking: boolean;
+  /** The subscription page is being opened. */
+  opening: boolean;
+  problem: string | null;
+  onSubscribe: () => void;
   onRetry: () => void;
   onClose: () => void;
 }) {
@@ -65,18 +72,21 @@ export function Paywall({
         </View>
         <View className="mt-1 w-full rounded-2xl bg-surface p-4">
           <Text className="text-center font-sans text-[13px] leading-5 text-ink-3">
-            Las suscripciones se gestionan en la web. Suscríbete en{' '}
-            <Text className="font-semibold text-ink-2">dmtxworkout.com</Text> y vuelve a la app.
+            Se abre una página segura para agregar tu tarjeta. Al terminar vuelves aquí.
           </Text>
         </View>
       </View>
 
+      {problem ? <Text className="mb-3 text-center font-medium text-[13px] text-accent">{problem}</Text> : null}
       <Pressable
-        onPress={onRetry}
-        disabled={checking}
+        onPress={onSubscribe}
+        disabled={opening || checking}
         className="h-[54px] items-center justify-center rounded-xl bg-accent active:opacity-80"
       >
-        <Text className="font-bold text-[16px] text-white">{checking ? 'Revisando…' : 'Ya me suscribí · Revisar'}</Text>
+        <Text className="font-bold text-[16px] text-white">{opening ? 'Abriendo…' : 'Suscribirme'}</Text>
+      </Pressable>
+      <Pressable onPress={onRetry} disabled={checking} hitSlop={8} className="mt-4 items-center">
+        <Text className="font-semibold text-[14px] text-ink-3">{checking ? 'Revisando…' : 'Ya me suscribí · Revisar'}</Text>
       </Pressable>
     </View>
   );

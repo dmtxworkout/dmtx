@@ -5,6 +5,8 @@ export interface Env {
   BETTER_AUTH_URL: string;
   TRUSTED_ORIGINS?: string;
   ADMIN_ORIGIN?: string;
+  /** Where the members' subscription pages live (`/pagar`); defaults to ADMIN_ORIGIN. */
+  CHECKOUT_ORIGIN?: string;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
   // Mobile app / consumer entitlement

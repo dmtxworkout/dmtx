@@ -7,6 +7,7 @@ import { createDb } from '@dmtx/db';
 import { WEAK_PASSWORD_MESSAGE, passwordIsStrong } from '@dmtx/schemas';
 import { Resend } from 'resend';
 import { ac, roles } from './permissions';
+import { webHandoff } from './web-handoff';
 
 const DEFAULT_FROM = 'DMTX <no-reply@dmtxworkout.com>';
 
@@ -32,6 +33,8 @@ export interface AuthEnv {
   APP_ORIGIN?: string;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
+  /** Where the subscription pages live (`/pagar`, `/cuenta`); the admin's origin until the members' web exists. */
+  CHECKOUT_ORIGIN?: string;
 }
 
 /**
@@ -132,6 +135,11 @@ export function createAuth(env: AuthEnv) {
         storeOTP: 'hashed',
         disableSignUp: true,
         sendVerificationOTP: async () => {},
+      }),
+      // The app's member handed to the subscription pages on the web and back (see web-handoff.ts).
+      webHandoff({
+        webOrigin: env.CHECKOUT_ORIGIN ?? env.ADMIN_ORIGIN ?? 'http://localhost:3001',
+        production: env.BETTER_AUTH_URL.startsWith('https://'),
       }),
     ],
   });
