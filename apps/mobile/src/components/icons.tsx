@@ -236,6 +236,14 @@ export function GearIcon({ size = 24, color }: IconProps) {
   );
 }
 
+export function TrashIcon({ size = 20, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M4 7h16M10 3.5h4M6 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5L18 7" {...line(color)} />
+    </Svg>
+  );
+}
+
 export function StarIcon({ size = 22, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">

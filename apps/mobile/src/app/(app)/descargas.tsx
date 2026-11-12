@@ -1,18 +1,17 @@
 import { useState } from 'react';
-import { Alert, FlatList, Pressable, Text, View } from 'react-native';
+import { FlatList, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Thumb } from '../../components/ui';
 import {
   formatBytes,
-  removeAllDownloads,
   removeDownloadEntry,
   retryDownload,
   useDownloads,
   type Download,
 } from '../../lib/downloads';
 import { durationLabel } from '../../lib/format';
-import { BackIcon } from '../../components/icons';
+import { CloseIcon, TrashIcon } from '../../components/icons';
+import { ScreenHeader } from '../../components/settings';
 import { Bold, ConfirmDialog } from '../../components/confirm';
 import { useColors } from '../../theme';
 
@@ -31,13 +30,11 @@ function statusLine(d: Download): string {
   }
 }
 
-/** Everything saved for offline use, with its size, and a way to delete one or all. */
+/** Everything saved for offline use, with its size, and a way to delete each. */
 export default function Descargas() {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
   const router = useRouter();
   const downloads = useDownloads();
-  const total = downloads.reduce((n, d) => n + (d.status === 'done' ? (d.bytes ?? 0) : 0), 0);
 
   // The download whose button was tapped: asked about before acting.
   const [asking, setAsking] = useState<Download | null>(null);
@@ -45,33 +42,8 @@ export default function Descargas() {
   const inFlight = asking ? asking.status !== 'done' : false;
 
   return (
-    <View className="flex-1 bg-bg" style={{ paddingTop: insets.top }}>
-      <View className="flex-row items-center gap-3 px-5 pb-3 pt-2">
-        <Pressable onPress={() => router.back()} hitSlop={10} className="h-10 w-10 items-center justify-center rounded-full bg-surface-2">
-          <BackIcon size={22} color={colors.ink} />
-        </Pressable>
-        <View className="flex-1">
-          <Text className="font-extrabold text-[22px] tracking-tight text-ink">Descargas</Text>
-          <Text className="font-mono text-[11px] text-ink-3">
-            {downloads.length === 0
-              ? 'Nada guardado todavía'
-              : `${downloads.length} rutina${downloads.length === 1 ? '' : 's'}${total ? ` · ${formatBytes(total)} en el dispositivo` : ''}`}
-          </Text>
-        </View>
-        {downloads.length > 0 ? (
-          <Pressable
-            onPress={() =>
-              Alert.alert('Eliminar todas las descargas', `Se liberarán ${formatBytes(total) || '0 MB'}.`, [
-                { text: 'Volver', style: 'cancel' },
-                { text: 'Eliminar todo', style: 'destructive', onPress: () => void removeAllDownloads() },
-              ])
-            }
-            hitSlop={8}
-          >
-            <Text className="font-semibold text-[13px] text-accent">Eliminar todo</Text>
-          </Pressable>
-        ) : null}
-      </View>
+    <View className="flex-1 bg-bg">
+      <ScreenHeader title="Descargas" />
       <FlatList
         data={downloads}
         keyExtractor={(d) => d.id}
@@ -100,7 +72,13 @@ export default function Descargas() {
               ) : null}
             </View>
             <Pressable onPress={() => onAction(d)} hitSlop={10} className="h-9 w-9 items-center justify-center rounded-full bg-surface-2">
-              <Text className={`text-[15px] ${d.status === 'done' ? 'text-ink-3' : 'text-ink'}`}>{d.status === 'done' ? '🗑' : d.status === 'error' ? '!' : '✕'}</Text>
+              {d.status === 'done' ? (
+                <TrashIcon size={18} color={colors.ink3} />
+              ) : d.status === 'error' ? (
+                <Text className="font-bold text-[15px] text-accent">!</Text>
+              ) : (
+                <CloseIcon size={18} color={colors.ink} />
+              )}
             </Pressable>
           </Pressable>
         )}
