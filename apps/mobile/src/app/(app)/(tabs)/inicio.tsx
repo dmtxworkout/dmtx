@@ -1,17 +1,11 @@
-import {
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Center, Loading, LogoMark, Fade, Thumb } from '../../../components/ui';
 import { Row, hrefForCard } from '../../../components/content';
 import { TodaySection } from '../../../components/calendar';
+import { RefreshGorilla, usePullRefresh } from '../../../components/pull-refresh';
 import { useMyProgram } from '../../../lib/program';
 import { api } from '../../../lib/api';
 import { es } from '../../../i18n';
@@ -28,6 +22,9 @@ export default function Inicio() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const home = useQuery({ queryKey: ['home'], queryFn: api.home });
   const myProgram = useMyProgram();
+  const pull = usePullRefresh(() =>
+    Promise.all([home.refetch(), me.refetch(), myProgram.refetch()]),
+  );
 
   // The whole screen at once: the rows and the program of the day together.
   if (home.isLoading || myProgram.isLoading) return <Loading />;
@@ -80,18 +77,7 @@ export default function Inicio() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerClassName="pb-6"
-        refreshControl={
-          <RefreshControl
-            refreshing={home.isRefetching}
-            onRefresh={() => {
-              home.refetch();
-              me.refetch();
-              myProgram.refetch();
-            }}
-            tintColor={colors.ink}
-            colors={[colors.accent]}
-          />
-        }
+        refreshControl={pull.control}
       >
         {/* Hero */}
         <View
@@ -177,6 +163,8 @@ export default function Inicio() {
           )}
         </View>
       </ScrollView>
+      {/* Below the status bar, in the space the pull opens above the top bar. */}
+      <RefreshGorilla visible={pull.refreshing} top={insets.top + 8} />
     </View>
   );
 }

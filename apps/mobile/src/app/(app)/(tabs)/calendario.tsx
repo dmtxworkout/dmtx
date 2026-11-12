@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Loading } from '../../../components/ui';
 import { DayContent, WeekStrip } from '../../../components/calendar';
+import { RefreshGorilla, usePullRefresh } from '../../../components/pull-refresh';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from '../../../components/icons';
 import {
   addDays,
@@ -28,6 +29,7 @@ export default function CalendarioTab() {
   const router = useRouter();
   const params = useLocalSearchParams<{ date?: string }>();
   const q = useMyProgram();
+  const pull = usePullRefresh(() => q.refetch());
   const [selected, setSelected] = useState(() => (params.date ? parseDay(params.date) : today()));
   // A day opened from Inicio (a new `?date=`) becomes the picked day.
   const [openedDate, setOpenedDate] = useState(params.date);
@@ -105,27 +107,20 @@ export default function CalendarioTab() {
         <WeekStrip start={start} selected={selected} program={program} onSelect={setSelected} />
       </View>
 
-      <ScrollView
-        contentContainerClassName="gap-3 px-5 pb-8 pt-5"
-        refreshControl={
-          <RefreshControl
-            refreshing={q.isRefetching}
-            onRefresh={() => q.refetch()}
-            tintColor={colors.ink}
-            colors={[colors.accent]}
-          />
-        }
-      >
-        <Text className="font-bold text-[16px] tracking-tight text-ink">{dayLabel}</Text>
-        <DayContent program={program} date={selected} />
-        <Pressable
-          onPress={() => router.push(`/(app)/programas/${program.id}`)}
-          className="flex-row items-center gap-1 self-start py-2"
-        >
-          <Text className="font-semibold text-[13px] text-ink-2">Ver {program.name}</Text>
-          <ChevronRightIcon size={16} color={colors.ink3} />
-        </Pressable>
-      </ScrollView>
+      <View className="flex-1">
+        <ScrollView contentContainerClassName="gap-3 px-5 pb-8 pt-5" refreshControl={pull.control}>
+          <Text className="font-bold text-[16px] tracking-tight text-ink">{dayLabel}</Text>
+          <DayContent program={program} date={selected} />
+          <Pressable
+            onPress={() => router.push(`/(app)/programas/${program.id}`)}
+            className="flex-row items-center gap-1 self-start py-2"
+          >
+            <Text className="font-semibold text-[13px] text-ink-2">Ver {program.name}</Text>
+            <ChevronRightIcon size={16} color={colors.ink3} />
+          </Pressable>
+        </ScrollView>
+        <RefreshGorilla visible={pull.refreshing} />
+      </View>
     </View>
   );
 }
