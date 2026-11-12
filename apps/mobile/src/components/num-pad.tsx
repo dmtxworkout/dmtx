@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BackspaceIcon } from './icons';
+import { useColors } from '../theme';
 
 /**
  * In-app numeric keypad (bottom sheet). Numbers-only entry without the system
@@ -24,6 +26,7 @@ export function NumPad({
   onSubmit: (value: number) => void;
 }) {
   const insets = useSafeAreaInsets();
+  const colors = useColors();
   const [text, setText] = useState(() => {
     const s = Number.isFinite(initial) && initial !== 0 ? String(initial) : '';
     return s;
@@ -63,13 +66,13 @@ export function NumPad({
           className="rounded-t-3xl bg-surface px-4 pt-4"
           style={{ paddingBottom: insets.bottom + 10 }}
         >
-          <View className="mb-3 flex-row items-center justify-between px-2">
+          <View className="mb-7 mt-3 items-center gap-3">
             <Text className="font-mono-medium text-[11px] uppercase tracking-widest text-ink-3">
               {label}
             </Text>
             <View className="flex-row items-baseline gap-1.5">
-              <Text className="font-extrabold text-[32px] leading-none text-ink">{text || '0'}</Text>
-              <Text className="font-semibold text-[15px] text-ink-2">{unit}</Text>
+              <Text className="font-extrabold text-[40px] leading-none text-ink">{text || '0'}</Text>
+              <Text className="font-semibold text-[17px] text-ink-2">{unit}</Text>
             </View>
           </View>
 
@@ -83,7 +86,11 @@ export function NumPad({
                     onPress={() => (k === 'back' ? backspace() : digit(k))}
                     className="h-14 items-center justify-center rounded-xl bg-surface-2 active:opacity-60"
                   >
-                    <Text className="font-semibold text-[22px] text-ink">{k === 'back' ? '⌫' : k}</Text>
+                    {k === 'back' ? (
+                      <BackspaceIcon size={26} color={colors.ink} />
+                    ) : (
+                      <Text className="font-semibold text-[22px] text-ink">{k}</Text>
+                    )}
                   </Pressable>
                 )}
               </View>
