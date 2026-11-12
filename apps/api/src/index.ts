@@ -13,6 +13,7 @@ import { skillsRoute } from './routes/skills';
 import { subscriptionsRoute } from './routes/subscriptions';
 import { appRoute } from './routes/app';
 import { webhooksRoute } from './routes/webhooks';
+import { billingRoute } from './routes/billing';
 import { filesRoute } from './routes/files';
 import { reportsRoute } from './routes/reports';
 import { rollupActivity } from './lib/activity-rollup';
@@ -65,6 +66,8 @@ app.route('/api/programs', programsRoute);
 app.route('/api/skills', skillsRoute);
 app.route('/api/subscriptions', subscriptionsRoute);
 app.route('/api/reports', reportsRoute);
+// The member's billing (the subscription page on the web).
+app.route('/api/app/me/billing', billingRoute);
 // Consumer / mobile-app API (read published content, entitlement-gated).
 app.route('/api/app', appRoute);
 

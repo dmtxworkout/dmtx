@@ -81,8 +81,23 @@ export interface EntitlementResult {
   currentPeriodEnd: string | null;
 }
 
+/** The plan new subscribers get (price in cents). */
+export interface PlanSettings {
+  amountCents: number;
+  currency: 'usd';
+  intervalUnit: 'day' | 'week' | 'month' | 'year';
+  intervalCount: number;
+  trialDays: number;
+}
+
 export function subscriptionsApi(http: Http) {
   return {
+    plan(): Promise<PlanSettings> {
+      return http.request('/api/subscriptions/plan');
+    },
+    savePlan(plan: PlanSettings): Promise<PlanSettings> {
+      return http.request('/api/subscriptions/plan', { method: 'PATCH', body: JSON.stringify(plan) });
+    },
     users(search?: string): Promise<{ data: AdminUser[] }> {
       const qs = search ? `?search=${encodeURIComponent(search)}` : '';
       return http.request(`/api/subscriptions/users${qs}`);

@@ -37,7 +37,9 @@ Create the first admin: sign up via the app, then set that user's `role` to `adm
 
 **`packages/db/.env`**: `DATABASE_URL` (for `drizzle-kit`).
 
-**`apps/admin/.env.local`**: `NEXT_PUBLIC_API_URL` (default `http://localhost:8787`).
+**`apps/admin/.env.local`**: `NEXT_PUBLIC_API_URL` (default `http://localhost:8787`), `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (`pk_test_…` locally; the card form on `/pagar`).
+
+**Stripe (API secrets):** `STRIPE_SECRET_KEY` (`sk_test_…` locally), `STRIPE_WEBHOOK_SECRET` (from `stripe listen` locally; from the dashboard endpoint in production). See docs/billing.md.
 
 ## Production notes
 

@@ -6,6 +6,9 @@ import { createApp } from '../lib/openapi';
 import { resolveEntitlement } from '../lib/entitlement';
 import { HISTORY_TYPES, loadUserActivity, loadUserHistory, type HistoryType } from '../lib/user-activity';
 import { requireAdmin } from '../middleware/auth';
+import { getPlan, savePlan } from '../lib/billing';
+import { BILLING_INTERVAL_UNIT } from '@dmtx/schemas';
+import { z } from 'zod';
 
 const DAY_MS = 86_400_000;
 const LIVE = [...LIVE_SUBSCRIPTION_STATUS];
@@ -56,6 +59,25 @@ const parseHistoryCursor = (raw: string) => {
 
 export const subscriptionsRoute = createApp();
 subscriptionsRoute.use('*', requireAdmin);
+
+/** GET /api/subscriptions/plan — the plan new subscribers get. */
+subscriptionsRoute.get('/plan', async (c) => c.json(await getPlan(c.get('db'), c.env)));
+
+const planBody = z.object({
+  amountCents: z.number().int().min(50).max(1_000_000),
+  currency: z.enum(['usd']),
+  intervalUnit: z.enum(BILLING_INTERVAL_UNIT),
+  intervalCount: z.number().int().min(1).max(12),
+  trialDays: z.number().int().min(0).max(90),
+});
+
+/** PATCH /api/subscriptions/plan — set it; applies to the next subscribers, not to who's paying. */
+subscriptionsRoute.patch('/plan', async (c) => {
+  const body = planBody.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: 'Revisa el precio y los días de prueba' }, 400);
+  await savePlan(c.get('db'), body.data);
+  return c.json(await getPlan(c.get('db'), c.env));
+});
 
 /** GET /api/subscriptions/users?search= — members + their access status. */
 subscriptionsRoute.get('/users', async (c) => {

@@ -36,6 +36,7 @@ export const es = {
     equipment: 'Equipos',
     media: 'Biblioteca',
     users: 'Usuarios',
+    plan: 'Plan y precio',
     subscriptions: 'Suscripciones',
     reports: 'Reportes',
     sections: {

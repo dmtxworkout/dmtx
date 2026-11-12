@@ -37,6 +37,7 @@ export type { Paginated, ExerciseListItem } from './exercises';
 export type {
   AdminUser,
   UserSubscription,
+  PlanSettings,
   SubscriptionHistoryItem,
   EntitlementResult,
   UserActivity,

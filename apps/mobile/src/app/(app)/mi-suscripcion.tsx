@@ -1,9 +1,10 @@
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loading } from '../../components/ui';
 import { Group, Row, ScreenHeader } from '../../components/settings';
 import { api } from '../../lib/api';
+import { openOnWeb } from '../../lib/web-checkout';
 import type { Entitlement } from '../../lib/types';
 
 const DAY_MS = 86_400_000;
@@ -43,6 +44,14 @@ function headline(e: Entitlement): {
   line: string;
   tone: 'accent' | 'success' | 'muted';
 } {
+  if (e.source === 'trial' && e.trialEndsAt && e.plan) {
+    const n = daysLeft(e.trialEndsAt);
+    return {
+      title: 'Suscrito',
+      line: `Prueba gratis · ${n} día${n === 1 ? '' : 's'} hasta el primer cobro`,
+      tone: 'success',
+    };
+  }
   if (e.source === 'trial' && e.trialEndsAt) {
     const n = daysLeft(e.trialEndsAt);
     return {
@@ -82,6 +91,7 @@ const TONE = {
 /** «Suscripción»: what the member has (trial, subscription or grant), its dates and price, and where to manage it. */
 export default function MiSuscripcion() {
   const router = useRouter();
+  const qc = useQueryClient();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const e = me.data?.entitlement;
 
@@ -96,7 +106,16 @@ export default function MiSuscripcion() {
 
   const h = headline(e);
   const plan = e.plan ?? null;
-  const canSubscribe = !e.active || e.source === 'trial';
+  // Subscribed during the trial counts: the first charge is already set.
+  const canSubscribe = !plan && (!e.active || e.source === 'trial');
+  // The card and the plan are on the web (the subscription page shows the card and changes it).
+  const manage = async () => {
+    try {
+      await openOnWeb('/pagar');
+    } finally {
+      void qc.invalidateQueries({ queryKey: ['me'] });
+    }
+  };
 
   return (
     <>
@@ -117,6 +136,13 @@ export default function MiSuscripcion() {
           <Group>
             {e.startedAt ? <Row label="Empezó" value={fmtDate(e.startedAt) ?? ''} /> : null}
             <Row label="Termina" value={fmtDate(e.trialEndsAt) ?? ''} />
+            {plan ? <Row label="Plan" value={price(plan)} /> : null}
+            {plan ? (
+              <Row
+                label="Primer cobro"
+                value={fmtDate(plan.nextChargeDate ?? e.trialEndsAt) ?? '—'}
+              />
+            ) : null}
           </Group>
         ) : null}
 
@@ -148,7 +174,7 @@ export default function MiSuscripcion() {
           </Group>
         ) : null}
 
-        <Group note="Las suscripciones se gestionan en la web, en dmtxworkout.com. Los cambios se ven aquí al volver a la app.">
+        <Group note="Se abre una página segura de DMTX. Los cambios se ven aquí al volver.">
           {canSubscribe ? (
             <Pressable
               onPress={() => router.push('/(app)/suscripcion')}
@@ -156,8 +182,10 @@ export default function MiSuscripcion() {
             >
               <Text className="font-semibold text-[15px] text-accent">Suscribirme</Text>
             </Pressable>
+          ) : plan ? (
+            <Row label="Tarjeta y pago" onPress={() => void manage()} />
           ) : (
-            <Row label="Gestionar en la web" value="dmtxworkout.com" />
+            <Row label="Acceso de cortesía" value="Sin cobros" />
           )}
         </Group>
       </ScrollView>

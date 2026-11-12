@@ -20,6 +20,18 @@ The app never takes a card. «Suscribirme» opens the subscription page on the w
 
 Only `/pagar` and `/cuenta` can be handed to, and only `dmtx://` return links (`exp://` too outside production).
 
+**On the page** (`/pagar`): `GET /api/app/me/billing` (price, trial end, saved card) → `POST …/setup-intent` → Stripe's Payment Element confirms the SetupIntent (`usage: 'off_session'`, cards only) → `POST …/subscribe { setupIntentId }` (`subscribeWithSetupIntent` in `apps/api/src/lib/billing.ts`):
+
+- **In the free trial:** the card and the plan's price go on the trial row; `next_charge_date` = the trial's end. Nothing is charged now.
+- **Already subscribed:** only the card changes.
+- **No trial left:** the first period is charged now (PaymentIntent `off_session`, idempotency key `subscribe-<setupIntentId>`), a new `active` episode starts, and a `payments` row records it.
+
+The `setup_intent.succeeded` webhook runs the same function, so a closed sheet still subscribes; it's safe to run twice (same card → nothing to do; the one-live-per-user index and Stripe's idempotency key keep it to one episode and one charge).
+
+**The plan** (`plan_settings`, one row) is set in the admin's «Plan y precio»: price, interval, trial days. A subscription copies the price when it starts; a change applies to the next subscribers.
+
+**Webhook** `POST /api/webhooks/stripe` (events on your account): `setup_intent.succeeded`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.requires_action`, `charge.refunded`, `charge.dispute.created`. Locally: `stripe listen --api-key $STRIPE_SECRET_KEY --forward-to localhost:8787/api/webhooks/stripe` (its `whsec_` goes in `STRIPE_WEBHOOK_SECRET`).
+
 ## The charge loop (to build)
 
 1. **Signup (web):** create a Stripe Customer, save the card via a **SetupIntent** (`usage: 'off_session'`, with mandate text), store `default_payment_method_id`.

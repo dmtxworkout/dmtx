@@ -47,6 +47,21 @@ export const profiles = pgTable('profiles', {
   ...timestamps,
 });
 
+/**
+ * The plan new subscribers get (one row, id `default`), set in the admin. A
+ * subscription copies the price when it starts, so a change here applies to
+ * the next ones; who's already paying keeps theirs until an admin changes it.
+ */
+export const planSettings = pgTable('plan_settings', {
+  id: text('id').primaryKey().default('default'),
+  amountCents: integer().notNull(),
+  currency: text().notNull().default('usd'),
+  intervalUnit: billingIntervalUnitEnum().notNull().default('month'),
+  intervalCount: integer().notNull().default(1),
+  trialDays: integer().notNull().default(7),
+  ...timestamps,
+});
+
 /** Reusable coupon that can be applied to a subscription or a segment. */
 export const discounts = pgTable('discounts', {
   id: primaryId(),
@@ -79,6 +94,11 @@ export const subscriptions = pgTable(
     .references(() => user.id, { onDelete: 'cascade' }),
   stripeCustomerId: text().notNull(),
   defaultPaymentMethodId: text(),
+  // The saved card, to show (never charged from here; Stripe holds it).
+  cardBrand: text(),
+  cardLast4: text(),
+  cardExpMonth: integer(),
+  cardExpYear: integer(),
   // custom per-user price
   unitAmount: integer().notNull(), // minor units (cents)
   currency: text().notNull().default('usd'),
