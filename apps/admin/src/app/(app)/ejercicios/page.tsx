@@ -44,7 +44,7 @@ export default function ExercisesPage() {
     placeholderData: keepPreviousData,
   });
   const rows = useMemo(() => data?.data ?? [], [data]);
-  const { data: taxonomy } = useTaxonomy();
+  const { data: taxonomy, isLoading: taxonomyLoading } = useTaxonomy();
   const muscleName = (id: string) => taxonomy?.muscles.find((m) => m.id === id)?.name ?? '';
 
   const pageIds = rows.map((r) => r.id);
@@ -103,6 +103,10 @@ export default function ExercisesPage() {
       else next.delete(id);
       return next;
     });
+
+  // The first load shows only the loader, until the rows and their muscle names are both in;
+  // searching or filtering keeps the previous rows meanwhile.
+  if (isLoading || taxonomyLoading) return <Loader className="flex-1" />;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -204,9 +208,7 @@ export default function ExercisesPage() {
             ))}
           </div>
 
-          {isLoading ? (
-            <Loader onSurface />
-          ) : isError ? (
+          {isError ? (
             <div className="p-8 text-center text-sm text-accent-dark">{es.app.error}</div>
           ) : rows.length === 0 ? (
             <div className="p-10 text-center text-sm text-muted">{es.exercises.empty}</div>

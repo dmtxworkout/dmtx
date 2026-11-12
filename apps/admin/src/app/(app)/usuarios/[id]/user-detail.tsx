@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -15,7 +15,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/toast';
 import { ACTIVITY_LEVEL_LABEL, ageOn } from '@dmtx/schemas';
 import { metabolicRates } from '@dmtx/core';
-import { UserActivity, useUserActivity } from './user-activity';
+import { UserActivity, useUserActivity, useUserActivityLoading } from './user-activity';
 import { Loader } from '@/components/ui/gorilla-loader';
 
 function Fact({ label, value }: { label: string; value: string }) {
@@ -31,6 +31,7 @@ export function UserDetail({ id }: { id: string }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['admin-user', id], queryFn: () => api.subscriptions.user(id) });
   const activity = useUserActivity(id);
+  const activityLoading = useUserActivityLoading(id);
   const profile = activity.data?.profile;
   const rates = profile ? metabolicRates(profile) : null;
 
@@ -41,14 +42,13 @@ export function UserDetail({ id }: { id: string }) {
   const [untilDate, setUntilDate] = useState('');
   const [confirmRevoke, setConfirmRevoke] = useState(false);
 
-  const loadedId = q.data?.id;
-  useEffect(() => {
-    if (q.data) {
-      setName(q.data.name ?? '');
-      setEmail(q.data.email ?? '');
-    }
-    // Re-seed the form only when a different user loads.
-  }, [loadedId]);
+  // Re-seed the form only when a different user loads, while rendering so it never shows empty first.
+  const [seededId, setSeededId] = useState<string>();
+  if (q.data && q.data.id !== seededId) {
+    setSeededId(q.data.id);
+    setName(q.data.name ?? '');
+    setEmail(q.data.email ?? '');
+  }
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['admin-user', id] });
@@ -101,6 +101,9 @@ export function UserDetail({ id }: { id: string }) {
   const a = q.data ? access(q.data.subscription) : null;
   const dirty = q.data ? name.trim() !== (q.data.name ?? '') || email.trim() !== (q.data.email ?? '') : false;
 
+  // One loader until the user and their whole activity column are in, then the page at once.
+  if (q.isLoading || activityLoading) return <Loader className="flex-1" />;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <header className="border-b border-line bg-surface px-7 pb-4 pt-5">
@@ -118,13 +121,11 @@ export function UserDetail({ id }: { id: string }) {
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
-        {q.isLoading ? (
-          <Loader />
-        ) : q.isError || !q.data ? (
+        {q.isError || !q.data ? (
           <div className="p-10 text-center text-sm text-accent-dark">Usuario no encontrado.</div>
         ) : (
           <div className="mx-auto grid w-full max-w-[1280px] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-            <UserActivity userId={id} data={activity.data} isLoading={activity.isLoading} isError={activity.isError} />
+            <UserActivity userId={id} data={activity.data} isError={activity.isError} />
 
             <div className="flex min-w-0 flex-col gap-5">
             {/* Datos */}

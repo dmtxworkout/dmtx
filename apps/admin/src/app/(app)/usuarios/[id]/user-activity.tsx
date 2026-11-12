@@ -4,14 +4,13 @@
 // without doing it, what they search for, and all of it in order.
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { UserActivity as Activity, UserHistoryPage, UserHistoryType } from '@dmtx/api-client';
 import { api } from '@/lib/api';
 import { cn, formatDateEs } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { MonoLabel } from '@/components/ui/mono-label';
 import { StatCard } from '@/components/ui/stat-card';
-import { Loader } from '@/components/ui/gorilla-loader';
 
 const CONTENT = {
   workout: { label: 'Rutina', href: '/rutinas' },
@@ -140,13 +139,15 @@ function useHistory(userId: string, type: UserHistoryType, limit: number) {
     queryFn: ({ pageParam }) => api.subscriptions.activityHistory(userId, { type, cursor: pageParam, limit }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
+    // Another filter keeps the current rows until its own arrive.
+    placeholderData: keepPreviousData,
   });
 }
 
-/** Loading, empty and error states, the rows, and «Ver más» while there's more. */
+/** Empty and error states, the rows, and «Ver más» while there's more. The page waits for the first load. */
 function Paged({ query, empty, children }: { query: ReturnType<typeof useHistory>; empty: string; children: (items: UserHistoryPage['items']) => ReactNode }) {
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
-  if (query.isLoading) return <Loader onSurface className="p-6" />;
+  if (query.isLoading) return null;
   if (query.isError) return <p className="text-[13px] text-accent-dark">No se pudo cargar.</p>;
   if (items.length === 0) return <Empty>{empty}</Empty>;
   return (
@@ -219,8 +220,7 @@ function Timeline({ userId }: { userId: string }) {
   );
 }
 
-export function UserActivity({ userId, data, isLoading, isError }: { userId: string; data?: Activity; isLoading: boolean; isError: boolean }) {
-  if (isLoading) return <Loader />;
+export function UserActivity({ userId, data, isError }: { userId: string; data?: Activity; isError: boolean }) {
   if (isError || !data) return <div className="p-10 text-center text-sm text-accent-dark">No se pudo cargar la actividad.</div>;
   const { summary } = data;
   return (
@@ -261,3 +261,11 @@ export function UserActivity({ userId, data, isLoading, isError }: { userId: str
 }
 
 export const useUserActivity = (id: string) => useQuery({ queryKey: ['admin-user-activity', id], queryFn: () => api.subscriptions.activity(id) });
+
+/** True while the column's first paint still waits on something: the summary, or the first page of «Qué busca» or «Historial». */
+export function useUserActivityLoading(userId: string): boolean {
+  const activity = useUserActivity(userId);
+  const searches = useHistory(userId, 'search', PAGE.searches);
+  const timeline = useHistory(userId, 'all', PAGE.history);
+  return activity.isLoading || searches.isLoading || timeline.isLoading;
+}

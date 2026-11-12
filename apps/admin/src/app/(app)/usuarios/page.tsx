@@ -33,6 +33,9 @@ export default function UsuariosPage() {
   });
   const users = data?.data ?? [];
 
+  // The first load shows only the loader; searching keeps the previous rows meanwhile.
+  if (isLoading) return <Loader className="flex-1" />;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <PageHeader
@@ -51,9 +54,7 @@ export default function UsuariosPage() {
       </PageHeader>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-[22px]">
-        {isLoading ? (
-          <Loader />
-        ) : isError ? (
+        {isError ? (
           <div className="p-10 text-center text-sm text-accent-dark">Ocurrió un error.</div>
         ) : users.length === 0 ? (
           <div className="p-10 text-center text-sm text-muted">No hay usuarios.</div>

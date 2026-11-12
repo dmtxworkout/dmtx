@@ -4,7 +4,7 @@
 // video big on the left, and on the right its information (name and alt text
 // editable), the details, where it is used and, for a video, its subtitles
 // (to correct), with Eliminar at the top.
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -65,13 +65,14 @@ export function MediaViewer({ id }: { id: string }) {
       if (replaceRef.current) replaceRef.current.value = '';
     }
   }
-  // The form follows the asset until the admin edits it.
+  // The form follows the asset until the admin edits it (set while rendering, so it never shows empty first).
   const a = asset.data;
-  useEffect(() => {
-    if (!a) return;
+  const [seeded, setSeeded] = useState<MediaAsset>();
+  if (a && a !== seeded) {
+    setSeeded(a);
     setName(a.name);
     setAltText(a.altText ?? '');
-  }, [a]);
+  }
   const dirty = !!a && (name.trim() !== a.name || (altText.trim() || null) !== (a.altText ?? null));
 
   const save = useMutation({
@@ -149,7 +150,8 @@ export function MediaViewer({ id }: { id: string }) {
     }
   }
 
-  if (asset.isLoading) return <Loader className="flex-1" />;
+  // One loader until the file, where it's used and (a video's) subtitles are all in.
+  if (asset.isLoading || usage.isLoading || captions.loading) return <Loader className="flex-1" />;
   if (!a) return <p className="p-8 text-sm text-muted">{es.app.error}</p>;
 
   const used = usage.data?.items ?? [];

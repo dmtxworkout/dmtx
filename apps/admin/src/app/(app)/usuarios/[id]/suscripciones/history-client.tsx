@@ -12,6 +12,9 @@ export function SubscriptionHistory({ userId }: { userId: string }) {
   const q = useQuery({ queryKey: ['admin-user', userId], queryFn: () => api.subscriptions.user(userId) });
   const history = q.data?.history ?? [];
 
+  // The breadcrumb names the user, so the page waits for them whole.
+  if (q.isLoading) return <Loader className="flex-1" />;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <header className="border-b border-line bg-surface px-7 pb-4 pt-5">
@@ -30,9 +33,7 @@ export function SubscriptionHistory({ userId }: { userId: string }) {
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
-        {q.isLoading ? (
-          <Loader />
-        ) : q.isError || !q.data ? (
+        {q.isError || !q.data ? (
           <div className="p-10 text-center text-sm text-accent-dark">No encontrado.</div>
         ) : history.length === 0 ? (
           <div className="p-10 text-center text-sm text-muted">Sin suscripciones.</div>

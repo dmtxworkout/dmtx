@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MediaFolder, MediaUsageItem } from '@dmtx/api-client';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
@@ -11,7 +11,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { ActionsMenu } from '@/components/ui/actions-menu';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { MediaBrowser } from '@/components/media-library';
+import { MediaBrowser, mediaListQuery } from '@/components/media-library';
 import { FolderPicker, folderPath } from '@/components/folder-picker';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
@@ -33,6 +33,9 @@ function Biblioteca() {
   const params = useSearchParams();
   const folderId = params.get('carpeta');
   const foldersQ = useQuery({ queryKey: ['media-folders'], queryFn: () => api.media.folders() });
+  // The list the browser below opens with: the page waits for it and the folders, then shows at once.
+  // Later folders keep this one ready (the browser shows its own wait for them).
+  const firstList = useQuery({ ...mediaListQuery('all', '', folderId ?? 'root'), placeholderData: keepPreviousData });
   const folders = foldersQ.data?.items ?? [];
   const path = folderPath(folders, folderId);
   const openFolder = (id: string | null) =>
@@ -177,6 +180,8 @@ function Biblioteca() {
     skill: 'skill',
     skillLevel: 'nivel',
   };
+
+  if (foldersQ.isLoading || firstList.isLoading) return <Loader className="flex-1" />;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">

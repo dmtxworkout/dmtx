@@ -15,11 +15,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     if (!isPending && !session) router.replace('/login');
   }, [isPending, session, router]);
 
-  if (isPending) {
-    return (
-<Loader className="min-h-screen" />
-    );
-  }
+  // Centered where the page's own loader will stand (beside the 244px sidebar), so
+  // the one hands over to the other without the gorilla moving.
+  if (isPending) return <Loader className="min-h-screen pl-[244px]" />;
   if (!session) return null;
 
   const role = (session.user as { role?: string | null }).role;

@@ -133,9 +133,11 @@ summary {
 }
 .gorilla-body {
   animation: gorilla-bob calc(var(--gorilla-period) / 2) infinite;
+  animation-delay: var(--gorilla-offset, 0ms);
 }
 .gorilla-head {
   animation: gorilla-tilt calc(var(--gorilla-period) / 2) cubic-bezier(0.42, 0, 0.58, 1) infinite;
+  animation-delay: var(--gorilla-offset, 0ms);
 }
 .gorilla-limb {
   animation: gorilla-stride var(--gorilla-period) infinite;

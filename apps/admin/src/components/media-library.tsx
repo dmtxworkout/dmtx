@@ -6,7 +6,7 @@
 // by the Biblioteca page (multi-select, delete) and by the picker dialog
 // (single select, Listo).
 import { type DragEvent, type RefObject, useImperativeHandle, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MediaAsset, MediaFolder } from '@dmtx/api-client';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
@@ -215,6 +215,22 @@ const UploadIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
+/** The library's list: one folder's files (`folderKey`: its id, 'root', or undefined for every file), or a search across all of them. */
+export const mediaListQuery = (kind: MediaKindFilter, search: string, folderKey: string | undefined) =>
+  queryOptions({
+    queryKey: ['media', kind, search, folderKey ?? 'all'],
+    queryFn: () =>
+      api.media.list({
+        kind: kind === 'all' ? undefined : kind,
+        search: search || undefined,
+        folder: search ? undefined : folderKey,
+        pageSize: 200,
+      }),
+    // While Stream encodes a video, the list asks again until it is ready.
+    refetchInterval: (q) =>
+      q.state.data?.data.some((m) => m.status === 'processing') ? 5000 : false,
+  });
+
 export function MediaBrowser({
   kind,
   onKindChange,
@@ -271,17 +287,10 @@ export function MediaBrowser({
   // Inside a folder the list is that folder's; a search spans the whole library.
   const folderKey = folder ? (folder.id ?? 'root') : undefined;
   const { data, isLoading } = useQuery({
-    queryKey: ['media', kind, search, folderKey ?? 'all'],
-    queryFn: () =>
-      api.media.list({
-        kind: kind === 'all' ? undefined : kind,
-        search: search || undefined,
-        folder: search ? undefined : folderKey,
-        pageSize: 200,
-      }),
-    // While Stream encodes a video, the list asks again until it is ready.
-    refetchInterval: (q) =>
-      q.state.data?.data.some((m) => m.status === 'processing') ? 5000 : false,
+    ...mediaListQuery(kind, search, folderKey),
+    // Typing a search keeps the rows on screen until the new ones arrive; another folder or kind starts clean.
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[1] === kind && prevQuery.queryKey[3] === (folderKey ?? 'all') ? prev : undefined,
   });
   const items = data?.data ?? [];
 

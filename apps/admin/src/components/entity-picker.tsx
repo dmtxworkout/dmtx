@@ -1,7 +1,7 @@
 'use client';
 
 import { type ReactNode, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { es } from '@/i18n/es';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -31,6 +31,8 @@ export function EntityPicker<T extends { id: string }>({
     queryKey: [queryKey, search],
     queryFn: () => load(search),
     enabled: open,
+    // Typing keeps the current results until the new ones arrive.
+    placeholderData: keepPreviousData,
   });
   const items = data ?? [];
 

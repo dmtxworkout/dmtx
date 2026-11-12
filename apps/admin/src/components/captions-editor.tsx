@@ -242,6 +242,8 @@ export function useCaptionsEditor({ asset, iframe, open }: { asset: MediaAsset |
 
   return {
     enabled,
+    /** The first load of the subtitles, for a page that shows itself only once they're in. */
+    loading: q.isLoading,
     section,
     count: data?.status === 'ready' ? cues.length : null,
     dirty,

@@ -61,6 +61,9 @@ export function MusclesPage() {
   const lit = focus ? [focus] : editing || preview ? [] : partsOf(shownZone);
   const refresh = () => qc.invalidateQueries({ queryKey: ['taxonomy'] });
 
+  // Nothing of the page until the muscles are in: the body's zone counts need them too.
+  if (isLoading) return <Loader className="flex-1" />;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <PageHeader title="Músculos" subtitle={data ? `${all.length} en total` : undefined}>
@@ -132,8 +135,6 @@ export function MusclesPage() {
                 setEditing(null);
               }}
             />
-          ) : isLoading ? (
-            <Loader onSurface />
           ) : isError ? (
             <div className="p-8 text-center text-sm text-accent-dark">{es.app.error}</div>
           ) : q || open ? (

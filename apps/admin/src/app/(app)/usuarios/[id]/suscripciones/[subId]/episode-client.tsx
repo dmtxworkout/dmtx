@@ -25,6 +25,9 @@ export function EpisodeDetail({ userId, subId }: { userId: string; subId: string
   const ep = q.data?.history?.find((h) => h.id === subId) ?? null;
   const d = (s: string | null) => (s ? formatDateEs(s) : '—');
 
+  // The breadcrumb names the user, so the page waits for them whole.
+  if (q.isLoading) return <Loader className="flex-1" />;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <header className="border-b border-line bg-surface px-7 pb-4 pt-5">
@@ -50,9 +53,7 @@ export function EpisodeDetail({ userId, subId }: { userId: string; subId: string
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
-        {q.isLoading ? (
-          <Loader />
-        ) : !ep ? (
+        {!ep ? (
           <div className="p-10 text-center text-sm text-accent-dark">Episodio no encontrado.</div>
         ) : (
           <div className="mx-auto w-full max-w-2xl">

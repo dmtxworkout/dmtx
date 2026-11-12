@@ -5,7 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { DIFFICULTY, difficultySchema } from '@dmtx/schemas';
 import type { CreateExerciseInput, Exercise } from '@dmtx/schemas';
@@ -485,12 +485,21 @@ export function ExerciseForm({
   );
 }
 
+const alternativesQuery = queryOptions({
+  queryKey: ['exercises', 'all-for-alternatives'],
+  queryFn: () => api.exercises.list({ pageSize: 500 }),
+});
+
+/** True while what the form names on first paint (the muscles, the alternatives) is still loading: a page shows it only once they're in. */
+export function useExerciseFormLoading(): boolean {
+  const taxonomy = useTaxonomy();
+  const alternatives = useQuery(alternativesQuery);
+  return taxonomy.isLoading || alternatives.isLoading;
+}
+
 /** The exercises a member may swap this one for, picked from the catalog (in the order added). */
 function AlternativesPicker({ selfId, value, onChange }: { selfId: string | null; value: string[]; onChange: (v: string[]) => void }) {
-  const { data } = useQuery({
-    queryKey: ['exercises', 'all-for-alternatives'],
-    queryFn: () => api.exercises.list({ pageSize: 500 }),
-  });
+  const { data } = useQuery(alternativesQuery);
   const items = (data?.data ?? []).filter((e) => e.id !== selfId).map((e) => ({ id: e.id, name: e.name, aliases: e.aliases }));
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
   return (

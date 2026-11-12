@@ -1484,6 +1484,10 @@ export function RutinaForm({
     </div>
   );
 
+  // Until the editor can open (the catalog and any variants are in), only the loader: then the whole page at once.
+  // A new rutina's «create» dialog shows meanwhile instead.
+  if (!editorReady && !createOpen) return <Loader className="flex-1" />;
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {unsavedBar}
@@ -1843,9 +1847,7 @@ export function RutinaForm({
               </div>
             )}
             <div ref={editorHost} data-tour="editor" className="min-h-0 flex-1">
-              {!editorReady ? (
-                <Loader onSurface />
-              ) : (
+              {!editorReady ? null : (
                 <RutinaTextEditor
                   key={`${programMode ? `day-${activeDay}-v${activeTab}` : activeTab === 0 ? 'base' : (activeVariant?.id ?? `new-${activeTab}`)}-${activeSection}`}
                   value={value}
@@ -2105,9 +2107,7 @@ export function RutinaForm({
               </div>
             )}
             <div ref={editorHost} data-tour="editor" className="min-h-0 flex-1">
-              {!editorReady ? (
-                <Loader onSurface />
-              ) : skillMode && activeSection === 'goal' ? (
+              {!editorReady ? null : skillMode && activeSection === 'goal' ? (
                 // A level's goal is picked from the exercises its rutina uses, not written.
                 <SkillGoals
                   parsed={parsed}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, type CSSProperties } from 'react';
+import { useId, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { GORILLA_GAIT, GORILLA_PATHS, GORILLA_PIECES, GORILLA_VIEWBOX, type GorillaPiece } from '@dmtx/core';
 import { cn } from '@/lib/utils';
 
@@ -13,7 +13,7 @@ const limbStyle = (piece: keyof typeof LIMBS) => {
     transformOrigin: `${limb.origin[0]}px ${limb.origin[1]}px`,
     '--swing': `${limb.swing}deg`,
     '--lift': limb.lift,
-    animationDelay: `${-limb.phase * GORILLA_GAIT.period}ms`,
+    animationDelay: `calc(var(--gorilla-offset, 0ms) - ${limb.phase * GORILLA_GAIT.period}ms)`,
   } as CSSProperties;
 };
 
@@ -24,6 +24,12 @@ const limbStyle = (piece: keyof typeof LIMBS) => {
  */
 export function GorillaWalk({ className }: { className?: string }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  // In step with the clock: when one loader hands over to another (the session's,
+  // then the page's) the walk carries on instead of starting over.
+  const ref = useRef<SVGSVGElement>(null);
+  useLayoutEffect(() => {
+    ref.current?.style.setProperty('--gorilla-offset', `${-(Date.now() % GORILLA_GAIT.period)}ms`);
+  }, []);
 
   const piece = (name: GorillaPiece) => {
     const d = GORILLA_PATHS[name];
@@ -52,6 +58,7 @@ export function GorillaWalk({ className }: { className?: string }) {
 
   return (
     <svg
+      ref={ref}
       viewBox={`${x} ${y} ${width} ${height}`}
       className={cn('gorilla-walk', className)}
       style={{ '--gorilla-period': `${GORILLA_GAIT.period}ms`, '--gorilla-bob': `${-GORILLA_GAIT.bob}px` } as CSSProperties}

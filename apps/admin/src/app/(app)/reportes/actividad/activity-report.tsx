@@ -3,7 +3,7 @@
 // What all members search for, open and train: read from the daily summary.
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ActivityReportItem } from '@dmtx/api-client';
 import { api } from '@/lib/api';
 import { formatDateEs } from '@/lib/utils';
@@ -74,13 +74,16 @@ function Ranking({
 export function ActivityReportPage() {
   const qc = useQueryClient();
   const [days, setDays] = useState(30);
-  const q = useQuery({ queryKey: ['activity-report', days], queryFn: () => api.reports.activity(days) });
+  // Another range keeps the current report on screen until its own arrives.
+  const q = useQuery({ queryKey: ['activity-report', days], queryFn: () => api.reports.activity(days), placeholderData: keepPreviousData });
   const refresh = useMutation({
     mutationFn: () => api.reports.refreshActivity(),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['activity-report'] }),
     onError: (e) => toast(e instanceof Error ? e.message : 'No se pudo actualizar', 'error'),
   });
   const typeOf = new Map(q.data?.opened.map((o) => [o.key, o.type]));
+
+  if (q.isLoading) return <Loader className="flex-1" />;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -104,9 +107,7 @@ export function ActivityReportPage() {
       </PageHeader>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-[22px]">
-        {q.isLoading ? (
-          <Loader />
-        ) : q.isError || !q.data ? (
+        {q.isError || !q.data ? (
           <div className="p-10 text-center text-sm text-accent-dark">No se pudo cargar el reporte.</div>
         ) : (
           <div className="mx-auto grid w-full max-w-[1280px] items-start gap-5 lg:grid-cols-2">

@@ -121,6 +121,8 @@ export function TagTable({ kind }: { kind: Kind }) {
     },
   });
 
+  if (isLoading) return <Loader className="flex-1" />;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <PageHeader title={kind.title}>
@@ -214,9 +216,7 @@ export function TagTable({ kind }: { kind: Kind }) {
             </div>
           ))}
 
-          {isLoading ? (
-            <Loader onSurface />
-          ) : isError ? (
+          {isError ? (
             <div className="p-8 text-center text-sm text-accent-dark">{es.app.error}</div>
           ) : rows.length === 0 && adding.length === 0 ? (
             <div className="p-10 text-center text-sm text-muted">
