@@ -20,6 +20,8 @@ interface UnitsContextValue {
   setWeight: (u: WeightUnit) => void;
   setDistance: (u: DistanceUnit) => void;
   setHeight: (u: HeightUnit) => void;
+  /** All three at once. */
+  setUnits: (u: Units) => void;
 }
 
 const UnitsContext = createContext<UnitsContextValue>({
@@ -27,6 +29,7 @@ const UnitsContext = createContext<UnitsContextValue>({
   setWeight: () => {},
   setDistance: () => {},
   setHeight: () => {},
+  setUnits: () => {},
 });
 
 export function UnitsProvider({ children }: { children: ReactNode }) {
@@ -65,6 +68,7 @@ export function UnitsProvider({ children }: { children: ReactNode }) {
         setWeight: (w) => persist({ ...units, weight: w }),
         setDistance: (d) => persist({ ...units, distance: d }),
         setHeight: (h) => persist({ ...units, height: h }),
+        setUnits: persist,
       }}
     >
       {children}

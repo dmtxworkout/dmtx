@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -11,7 +11,7 @@ import {
 } from '@dmtx/schemas';
 import { metabolicRates } from '@dmtx/core';
 import { Loading } from '../../components/ui';
-import { Group, MiniSegmented, Row, ScreenHeader } from '../../components/settings';
+import { EditHeader, Group, MiniSegmented, Row, ScreenHeader } from '../../components/settings';
 import { QUESTIONS, allAnswers, draftOf, type Draft } from '../../components/profile-questions';
 import { Calendar, type Day } from '../../components/date-picker';
 import { NumPad } from '../../components/num-pad';
@@ -79,30 +79,7 @@ function Form({ profile }: { profile: Profile }) {
     <View className="flex-1">
       <Stack.Screen options={{ gestureEnabled: !dirty }} />
       {dirty ? (
-        <ScreenHeader
-          start={
-            <Pressable
-              onPress={cancel}
-              disabled={save.isPending}
-              className="h-10 items-center justify-center rounded-full bg-surface-2 px-5 active:opacity-80"
-            >
-              <Text className="font-semibold text-[15px] text-ink">Cancelar</Text>
-            </Pressable>
-          }
-          end={
-            <Pressable
-              onPress={submit}
-              disabled={save.isPending}
-              className="h-10 min-w-[96px] items-center justify-center rounded-full bg-accent px-5 active:opacity-80"
-            >
-              {save.isPending ? (
-                <ActivityIndicator color={colors.white} size="small" />
-              ) : (
-                <Text className="font-semibold text-[15px] text-white">Guardar</Text>
-              )}
-            </Pressable>
-          }
-        />
+        <EditHeader onCancel={cancel} onSave={submit} saving={save.isPending} />
       ) : (
         <ScreenHeader title="Tus datos" />
       )}

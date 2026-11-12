@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BackIcon, ChevronRightIcon } from './icons';
@@ -159,8 +159,49 @@ export function ScreenHeader({
           <BackIcon size={22} color={colors.ink} />
         </Pressable>
       )}
-      <Text className="flex-1 font-extrabold text-[22px] tracking-tight text-ink">{title ?? ''}</Text>
+      <Text className="flex-1 font-extrabold text-[22px] tracking-tight text-ink">
+        {title ?? ''}
+      </Text>
       {end}
     </View>
+  );
+}
+
+/** The header of a settings screen with unsaved changes: «Cancelar» and «Guardar» in place of the back button and title. */
+export function EditHeader({
+  onCancel,
+  onSave,
+  saving = false,
+}: {
+  onCancel: () => void;
+  onSave: () => void;
+  saving?: boolean;
+}) {
+  const colors = useColors();
+  return (
+    <ScreenHeader
+      start={
+        <Pressable
+          onPress={onCancel}
+          disabled={saving}
+          className="h-10 items-center justify-center rounded-full bg-surface-2 px-5 active:opacity-80"
+        >
+          <Text className="font-semibold text-[15px] text-ink">Cancelar</Text>
+        </Pressable>
+      }
+      end={
+        <Pressable
+          onPress={onSave}
+          disabled={saving}
+          className="h-10 min-w-[96px] items-center justify-center rounded-full bg-accent px-5 active:opacity-80"
+        >
+          {saving ? (
+            <ActivityIndicator color={colors.white} size="small" />
+          ) : (
+            <Text className="font-semibold text-[15px] text-white">Guardar</Text>
+          )}
+        </Pressable>
+      }
+    />
   );
 }
