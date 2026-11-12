@@ -163,8 +163,8 @@ export default function Inicio() {
           )}
         </View>
       </ScrollView>
-      {/* Below the status bar, in the space the pull opens above the top bar. */}
-      <RefreshSpinner visible={pull.refreshing} top={insets.top + 8} />
+      {/* Between the status bar and the top bar, which the pull pushes down. */}
+      <RefreshSpinner visible={pull.refreshing} top={insets.top} height={68} />
     </View>
   );
 }

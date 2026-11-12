@@ -31,13 +31,29 @@ export function usePullRefresh(refresh: () => Promise<unknown>) {
   return { refreshing, control };
 }
 
-/** The spinner over the top of a list while it refreshes; `top` from that list's top edge. */
-export function RefreshSpinner({ visible, top = 12 }: { visible: boolean; top?: number }) {
+/**
+ * The spinner centered in the space the pull opens at the top of a list (iOS
+ * holds the list about 60 pt down while refreshing); `top` is where that space
+ * starts, `height` how tall it is.
+ */
+export function RefreshSpinner({
+  visible,
+  top = 0,
+  height = 64,
+}: {
+  visible: boolean;
+  top?: number;
+  height?: number;
+}) {
   const colors = useColors();
   if (!visible) return null;
   return (
-    <View pointerEvents="none" className="absolute inset-x-0 items-center" style={{ top }}>
-      <ActivityIndicator color={colors.ink} />
+    <View
+      pointerEvents="none"
+      className="absolute inset-x-0 items-center justify-center"
+      style={{ top, height }}
+    >
+      <ActivityIndicator size="large" color={colors.ink} />
     </View>
   );
 }
