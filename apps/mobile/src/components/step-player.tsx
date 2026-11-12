@@ -215,12 +215,24 @@ export function StepPlayer({
   );
 }
 
-/** The demo, looping (or the exercise's picture when the video is off or missing). */
+/**
+ * The demo, looping (or the exercise's picture when the video is off, missing,
+ * or can't load: say the connection dropped and it isn't downloaded).
+ */
 function Demo({ step, settings, running }: { step: ExerciseStep | null; settings: PlayerSettings; running: boolean }) {
-  const uri = settings.showVideo ? (step?.demoVideoUrl ?? null) : null;
+  const wanted = settings.showVideo ? (step?.demoVideoUrl ?? null) : null;
+  // The demo that failed to load, so the picture stands in for it.
+  const [failed, setFailed] = useState<string | null>(null);
+  const uri = wanted && wanted !== failed ? wanted : null;
   const player = useVideoPlayer(uri ? { uri, contentType: 'hls' } : null, (p) => {
     p.loop = true;
   });
+  useEffect(() => {
+    const sub = player.addListener('statusChange', ({ status }) => {
+      if (status === 'error' && uri) setFailed(uri);
+    });
+    return () => sub.remove();
+  }, [player, uri]);
   useEffect(() => {
     setMuted(player, settings.muteVideo);
   }, [player, settings.muteVideo]);
