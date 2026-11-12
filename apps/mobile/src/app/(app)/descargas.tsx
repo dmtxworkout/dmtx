@@ -104,7 +104,7 @@ export default function Descargas() {
                   { label: 'Reintentar', onPress: () => retryDownload(asking.id) },
                 ]
               : [
-                  { label: 'Volver', style: 'cancel' },
+                  { label: inFlight ? 'Seguir' : 'Cancelar', style: 'cancel' },
                   { label: inFlight ? 'Cancelar descarga' : 'Eliminar', style: 'destructive', onPress: () => void removeDownloadEntry(asking.id) },
                 ]
           }
