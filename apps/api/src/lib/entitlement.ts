@@ -110,12 +110,19 @@ export async function resolveEntitlement(
 
   let active = false;
   let source: EntitlementSource = 'none';
-  if (sub.status === 'trialing' && trialEndsAt !== null && trialEndsAt > now) {
+  const paid = Boolean(sub.defaultPaymentMethodId) && sub.unitAmount > 0;
+  if (sub.status === 'trialing' && trialEndsAt !== null && (trialEndsAt > now || paid)) {
+    // A trial with a card stays open past its end until the day's charge runs.
     active = true;
     source = 'trial';
-  } else if (sub.status === 'active' && (periodEnd === null || periodEnd > now)) {
+  } else if (sub.status === 'active' && (paid || periodEnd === null || periodEnd > now)) {
+    // A paid subscription lasts until the charge run renews or ends it; a grant until its date.
     active = true;
     source = sub.unitAmount === 0 ? 'grant' : 'subscription';
+  } else if (sub.status === 'past_due' && paid) {
+    // Access stays while a failed charge is retried (charges.ts).
+    active = true;
+    source = 'subscription';
   }
 
   return {

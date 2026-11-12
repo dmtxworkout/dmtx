@@ -160,6 +160,9 @@ importers:
       hono:
         specifier: ^4.12.32
         version: 4.12.32
+      resend:
+        specifier: ^6.18.0
+        version: 6.18.0
       stripe:
         specifier: ^23.1.0
         version: 23.1.0(@types/node@22.20.1)

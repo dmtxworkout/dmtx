@@ -32,7 +32,18 @@ The `setup_intent.succeeded` webhook runs the same function, so a closed sheet s
 
 **Webhook** `POST /api/webhooks/stripe` (events on your account): `setup_intent.succeeded`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.requires_action`, `charge.refunded`, `charge.dispute.created`. Locally: `stripe listen --api-key $STRIPE_SECRET_KEY --forward-to localhost:8787/api/webhooks/stripe` (its `whsec_` goes in `STRIPE_WEBHOOK_SECRET`).
 
-## The charge loop (to build)
+## The charge loop (built: `apps/api/src/lib/charges.ts`)
+
+What runs today: a second daily cron (`0 14 * * *`, `CHARGE_CRON` in `src/index.ts`) calls `chargeDue`, which charges up to 500 due subscriptions, 5 at a time, inline (the Queue below is for when one run isn't enough). Admins can run it now with `POST /api/subscriptions/charge-due`.
+
+- **Due** = live (`trialing`/`active`/`past_due`), a card on file, a price, `next_charge_date <= today`.
+- **Period** paid = from `current_period_end` (renewal) or `trial_end` (first charge) for one interval; payment idempotency key `{subscription}:{period_start}:{attempt}`, and a period already paid is never charged again.
+- **Success** → `active`, periods advance, `failed_attempts = 0`; Stripe emails the receipt (`receipt_email`).
+- **Failure** → `past_due`, retried 1, 3 and 5 days after the first failure (Resend email each time); after the third retry → `canceled`. **Access stays while it retries.**
+- `cancel_at_period_end` → ends when the paid time does, no charge.
+- Entitlement: a trial with a card stays open past its end, and a paid subscription past its period end, until the day's run renews or ends them.
+
+Original design notes:
 
 1. **Signup (web):** create a Stripe Customer, save the card via a **SetupIntent** (`usage: 'off_session'`, with mandate text), store `default_payment_method_id`.
 2. **Daily cron** — a Cloudflare **Cron Trigger** on the API Worker (`scheduled()` handler) selects `subscriptions WHERE status IN ('active','past_due') AND next_charge_date <= today` and **enqueues each to a Cloudflare Queue** (don't charge inline — Worker CPU + Stripe rate limits). Queue consumers charge in parallel with backoff.

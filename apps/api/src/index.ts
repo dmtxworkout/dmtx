@@ -17,6 +17,7 @@ import { billingRoute } from './routes/billing';
 import { filesRoute } from './routes/files';
 import { reportsRoute } from './routes/reports';
 import { rollupActivity } from './lib/activity-rollup';
+import { chargeDue } from './lib/charges';
 import type { Env } from './env';
 
 const app = createApp();
@@ -77,10 +78,18 @@ app.doc('/doc', {
   info: { title: 'DMTX API', version: '0.0.0', description: 'Admin API para DMTX' },
 });
 
+/** Must match the second cron in wrangler.toml: 14:00 UTC, morning in the Americas. */
+const CHARGE_CRON = '0 14 * * *';
+
 export default {
   fetch: app.fetch,
-  // Daily: adds up what members did for the reports (wrangler.toml [triggers]).
-  scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(rollupActivity(createDb(env.DATABASE_URL)));
+  // Daily (wrangler.toml [triggers]): the reports' rollup, and the subscription charges.
+  scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    const db = createDb(env.DATABASE_URL);
+    if (event.cron === CHARGE_CRON) {
+      ctx.waitUntil(chargeDue(db, env).then((r) => console.log('charges', r)));
+    } else {
+      ctx.waitUntil(rollupActivity(db));
+    }
   },
 };

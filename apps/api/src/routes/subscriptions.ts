@@ -7,6 +7,7 @@ import { resolveEntitlement } from '../lib/entitlement';
 import { HISTORY_TYPES, loadUserActivity, loadUserHistory, type HistoryType } from '../lib/user-activity';
 import { requireAdmin } from '../middleware/auth';
 import { getPlan, savePlan } from '../lib/billing';
+import { chargeDue } from '../lib/charges';
 import { BILLING_INTERVAL_UNIT } from '@dmtx/schemas';
 import { z } from 'zod';
 
@@ -59,6 +60,9 @@ const parseHistoryCursor = (raw: string) => {
 
 export const subscriptionsRoute = createApp();
 subscriptionsRoute.use('*', requireAdmin);
+
+/** POST /api/subscriptions/charge-due — run today's charges now (the daily cron does it by itself). */
+subscriptionsRoute.post('/charge-due', async (c) => c.json(await chargeDue(c.get('db'), c.env)));
 
 /** GET /api/subscriptions/plan — the plan new subscribers get. */
 subscriptionsRoute.get('/plan', async (c) => c.json(await getPlan(c.get('db'), c.env)));
