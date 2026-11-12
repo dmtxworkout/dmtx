@@ -95,20 +95,27 @@ function Form({ profile }: { profile: Profile }) {
       <Stack.Screen options={{ gestureEnabled: !dirty }} />
       {dirty ? (
         <ScreenHeader
-          title="Tus datos"
           start={
-            <Pressable onPress={cancel} hitSlop={10} disabled={save.isPending}>
-              <Text className="font-medium text-[16px] text-ink-2">Cancelar</Text>
+            <Pressable
+              onPress={cancel}
+              disabled={save.isPending}
+              className="h-10 items-center justify-center rounded-full bg-surface-2 px-5 active:opacity-80"
+            >
+              <Text className="font-semibold text-[15px] text-ink">Cancelar</Text>
             </Pressable>
           }
           end={
-            save.isPending ? (
-              <ActivityIndicator color={colors.accent} />
-            ) : (
-              <Pressable onPress={submit} hitSlop={10}>
-                <Text className="font-bold text-[16px] text-accent">Guardar</Text>
-              </Pressable>
-            )
+            <Pressable
+              onPress={submit}
+              disabled={save.isPending}
+              className="h-10 min-w-[96px] items-center justify-center rounded-full bg-accent px-5 active:opacity-80"
+            >
+              {save.isPending ? (
+                <ActivityIndicator color={colors.white} size="small" />
+              ) : (
+                <Text className="font-semibold text-[15px] text-white">Guardar</Text>
+              )}
+            </Pressable>
           }
         />
       ) : (

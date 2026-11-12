@@ -130,13 +130,13 @@ export function MiniSegmented<T extends string | number>({
   );
 }
 
-/** The top of a pushed settings screen: the back button (or `start` in its place) and the title. */
+/** The top of a pushed settings screen: the back button (or `start` in its place), the title (if any) and `end`. */
 export function ScreenHeader({
   title,
   start,
   end,
 }: {
-  title: string;
+  title?: string;
   start?: React.ReactNode;
   end?: React.ReactNode;
 }) {
@@ -159,7 +159,7 @@ export function ScreenHeader({
           <BackIcon size={22} color={colors.ink} />
         </Pressable>
       )}
-      <Text className="flex-1 font-extrabold text-[22px] tracking-tight text-ink">{title}</Text>
+      <Text className="flex-1 font-extrabold text-[22px] tracking-tight text-ink">{title ?? ''}</Text>
       {end}
     </View>
   );
