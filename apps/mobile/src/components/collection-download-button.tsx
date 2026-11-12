@@ -16,7 +16,7 @@ import { useColors } from '../theme';
 
 /**
  * The download button of a program or a skill: it downloads every rutina in it
- * with a video. Green only once all of them are on the device; until then it
+ * (its videos, or its exercises' demos when guided). Green only once all of them are on the device; until then it
  * downloads the ones missing (and tries the failed ones again). While they go,
  * the share done (tap to cancel the ones not finished); once all are in, tap to
  * delete them.
@@ -34,7 +34,7 @@ export function CollectionDownloadButton({
   // Each rutina once (a program may repeat one on several days).
   const wanted = [
     ...new Map(
-      workouts.filter((w): w is WorkoutSummary => !!w?.hasVideo).map((w) => [w.id, w]),
+      workouts.filter((w): w is WorkoutSummary => !!w && (w.hasVideo || w.isGuided)).map((w) => [w.id, w]),
     ).values(),
   ];
   const mine = wanted.map((w) => all.find((d) => d.id === w.id));

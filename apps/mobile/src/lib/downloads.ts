@@ -6,6 +6,9 @@
 // «done» when all of them are. One video downloads at a time across the
 // whole queue, so several rutinas get through on their own. Each entry keeps
 // the rutina as it was when queued, so its page and its player open offline.
+// A guided rutina downloads too: its exercises' demos are videos of the entry
+// (`demo:<exercise id>`, at 480p), and one without any is done at once (the
+// copy of the rutina is all it needs).
 import { useEffect, useState } from 'react';
 import { File, Paths } from 'expo-file-system';
 import {
@@ -17,7 +20,7 @@ import {
   startDownload,
 } from '../../modules/hls-downloads/src';
 import { api } from './api';
-import type { WorkoutDetail } from './types';
+import type { PlayerExercise, WorkoutBlock, WorkoutDetail } from './types';
 
 export type DownloadQuality = 480 | 720 | 1080;
 export const QUALITIES: { value: DownloadQuality; label: string; hint: string }[] = [
@@ -27,8 +30,12 @@ export const QUALITIES: { value: DownloadQuality; label: string; hint: string }[
   { value: 1080, label: 'Alta', hint: '1080p · unos 350 MB por cada 30 min' },
 ];
 export type DownloadStatus = 'queued' | 'downloading' | 'done' | 'error';
-export type VideoSection = 'warmup' | 'main' | 'cooldown';
-const SECTION_LABEL: Record<VideoSection, string> = { warmup: 'Calentamiento', main: 'Rutina', cooldown: 'Estiramiento' };
+/** A section's video, or an exercise's demo. */
+export type VideoSection = 'warmup' | 'main' | 'cooldown' | `demo:${string}`;
+const SECTION_LABEL: Record<string, string> = { warmup: 'Calentamiento', main: 'Rutina', cooldown: 'Estiramiento' };
+const sectionLabel = (s: VideoSection) => SECTION_LABEL[s] ?? 'Demostración';
+/** Demos are short loops: the lowest quality is plenty. */
+const DEMO_QUALITY: DownloadQuality = 480;
 
 export interface DownloadVideo {
   section: VideoSection;
@@ -77,8 +84,9 @@ const parseNativeId = (native: string): { id: string; section: VideoSection } | 
   const at = native.lastIndexOf('#');
   if (at < 0) return null;
   const section = native.slice(at + 1);
-  if (section !== 'warmup' && section !== 'main' && section !== 'cooldown') return null;
-  return { id: native.slice(0, at), section };
+  if (section === 'warmup' || section === 'main' || section === 'cooldown') return { id: native.slice(0, at), section };
+  if (section.startsWith('demo:')) return { id: native.slice(0, at), section: section as `demo:${string}` };
+  return null;
 };
 
 /** The videos a rutina has, by section, with their (signed) manifests. */
@@ -88,6 +96,45 @@ export function sectionVideos(w: WorkoutDetail): { section: VideoSection; url: s
   if (w.videoUrl) out.push({ section: 'main', url: w.videoUrl });
   if (w.cooldownVideoUrl) out.push({ section: 'cooldown', url: w.cooldownVideoUrl });
   return out;
+}
+
+/** Every exercise in the rutina's blocks (parts included), each once. */
+function exercisesOf(w: WorkoutDetail): PlayerExercise[] {
+  const out = new Map<string, PlayerExercise>();
+  const walk = (blocks: WorkoutBlock[]) => {
+    for (const b of blocks) {
+      for (const it of b.items) if (it.exercise) out.set(it.exercise.id, it.exercise);
+      walk(b.blocks ?? []);
+    }
+  };
+  walk(w.blocks ?? []);
+  return [...out.values()];
+}
+
+/** What a download fetches: the section videos and every exercise's demo. */
+function downloadableVideos(w: WorkoutDetail): { section: VideoSection; url: string }[] {
+  const demos = exercisesOf(w)
+    .filter((e) => e.demoVideoUrl)
+    .map((e) => ({ section: `demo:${e.id}` as const, url: e.demoVideoUrl! }));
+  return [...sectionVideos(w), ...demos];
+}
+
+/** A rutina can be saved for offline use: it has a video, or the app guides it. */
+export const canDownload = (w: WorkoutDetail): boolean => !w.locked && (sectionVideos(w).length > 0 || (w.blocks ?? []).length > 0);
+
+/**
+ * The rutina with its demos pointing at the downloaded copies (the others
+ * stream as before), for the player.
+ */
+export function withLocalDemos(w: WorkoutDetail, d: Download | undefined): WorkoutDetail {
+  if (!d) return w;
+  const local = (e: PlayerExercise | null): PlayerExercise | null => {
+    const uri = e ? localVideoUri(d, `demo:${e.id}`) : null;
+    return e && uri ? { ...e, demoVideoUrl: uri } : e;
+  };
+  const walk = (blocks: WorkoutBlock[]): WorkoutBlock[] =>
+    blocks.map((b) => ({ ...b, items: b.items.map((it) => ({ ...it, exercise: local(it.exercise) })), blocks: walk(b.blocks ?? []) }));
+  return { ...w, blocks: walk(w.blocks ?? []) };
 }
 
 function save() {
@@ -122,7 +169,7 @@ function rollup(d: Download): Download {
       : d.videos.some((v) => v.status === 'downloading')
         ? 'downloading'
         : 'queued';
-  const fraction = d.videos.length ? d.videos.reduce((n, v) => n + (v.status === 'done' ? 1 : v.fraction), 0) / d.videos.length : 0;
+  const fraction = d.videos.length ? d.videos.reduce((n, v) => n + (v.status === 'done' ? 1 : v.fraction), 0) / d.videos.length : 1;
   const known = d.videos.filter((v) => v.bytes != null);
   const bytes = known.length ? known.reduce((n, v) => n + (v.bytes ?? 0), 0) : null;
   return { ...d, status, fraction, bytes, error: failed?.error };
@@ -152,7 +199,7 @@ async function pump() {
   } catch {
     // Offline or the API is down: try with what we have.
   }
-  const url = sectionVideos(workout).find((v) => v.section === video.section)?.url;
+  const url = downloadableVideos(workout).find((v) => v.section === video.section)?.url;
   if (!url) {
     patchVideo(next.id, video.section, { status: 'error', error: 'El video no está listo' });
     save();
@@ -160,7 +207,8 @@ async function pump() {
     return;
   }
   try {
-    await startDownload(nativeId(next.id, video.section), url, next.quality, `${next.name} · ${SECTION_LABEL[video.section]}`);
+    const q = video.section.startsWith('demo:') ? Math.min(next.quality, DEMO_QUALITY) : next.quality;
+    await startDownload(nativeId(next.id, video.section), url, q, `${next.name} · ${sectionLabel(video.section)}`);
   } catch (e) {
     patchVideo(next.id, video.section, { status: 'error', error: e instanceof Error ? e.message : 'No se pudo empezar la descarga' });
     save();
@@ -209,11 +257,10 @@ export async function initDownloads() {
   void pump();
 }
 
-/** Queue a rutina's videos for offline use at the current quality. */
+/** Queue a rutina (its videos and its exercises' demos) for offline use at the current quality. */
 export function enqueueDownload(workout: WorkoutDetail) {
-  if (items.some((d) => d.id === workout.id)) return;
-  const videos = sectionVideos(workout);
-  if (!videos.length) return;
+  if (items.some((d) => d.id === workout.id) || !canDownload(workout)) return;
+  const videos = downloadableVideos(workout);
   items = [
     ...items,
     rollup({

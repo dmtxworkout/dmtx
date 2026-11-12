@@ -1,20 +1,20 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Bold, ConfirmDialog } from './confirm';
-import { enqueueDownload, formatBytes, removeDownloadEntry, retryDownload, sectionVideos, useDownload } from '../lib/downloads';
+import { enqueueDownload, formatBytes, removeDownloadEntry, retryDownload, canDownload, useDownload } from '../lib/downloads';
 import type { WorkoutDetail } from '../lib/types';
 import { DownloadedIcon, DownloadIcon } from './icons';
 import { useColors } from '../theme';
 
 /**
- * Square control next to «Empezar rutina» for a video rutina: an arrow to
+ * Square control next to «Empezar rutina» for a rutina with a video or one the app guides: an arrow to
  * download, the percentage while it goes (tap to cancel), the button turns green with a white arrow once it is
  * on the device (tap to delete), a «!» if it failed (tap to retry).
  */
 export function DownloadButton({ workout }: { workout: WorkoutDetail }) {
   const colors = useColors();
   const d = useDownload(workout.id);
-  const disabled = !sectionVideos(workout).length && !d;
+  const disabled = !canDownload(workout) && !d;
 
   // What the button asks before acting on a download that exists.
   const [ask, setAsk] = useState(false);

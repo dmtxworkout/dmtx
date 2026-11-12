@@ -12,9 +12,10 @@ import { EmomPlayer } from '../../../components/player-emom';
 import { CooldownFlow, SectionIntro, SegmentPlayer } from '../../../components/player-guided';
 import { VideoPhase } from '../../../components/video-phase';
 import { ModeChoice } from '../../../components/mode-choice';
-import { localVideoUri, useDownload } from '../../../lib/downloads';
+import { localVideoUri, useDownload, withLocalDemos } from '../../../lib/downloads';
 import type { WorkoutDetail } from '../../../lib/types';
 import { api } from '../../../lib/api';
+import { saveLog } from '../../../lib/pending-logs';
 import { useTrackActivity } from '../../../lib/activity';
 import { applySwaps, useSwaps } from '../../../lib/swaps';
 import { buildSession, type ExerciseStep, type StepMeasure } from '../../../lib/session';
@@ -43,12 +44,17 @@ export default function Entrenar() {
   const { id, mode } = useLocalSearchParams<{ id: string; mode?: TrainingMode }>();
   const q = useQuery({ queryKey: ['workout', id], queryFn: () => api.workout(id) });
   useTrackActivity('start_workout', id);
+  // Saved for offline use: without the API it plays from the copy kept with
+  // the download, and the demos play from the phone either way.
+  const download = useDownload(id);
+  const saved = download?.status === 'done' ? download : undefined;
+  const loaded = q.data ?? saved?.workout;
   // The exercises the member swapped for an alternative on the rutina screen.
   const swaps = useSwaps(id);
-  const workout = useMemo(() => (q.data ? applySwaps(q.data, swaps) : null), [q.data, swaps]);
+  const workout = useMemo(() => (loaded ? applySwaps(withLocalDemos(loaded, saved), swaps) : null), [loaded, saved, swaps]);
 
-  if (q.isLoading) return <Loading />;
-  if (q.isError || !workout) {
+  if (q.isLoading && !saved) return <Loading />;
+  if (!workout) {
     return (
       <View className="flex-1 items-center justify-center bg-bg px-8">
         <Text className="text-center font-sans text-[15px] text-ink-3">{es.common.error}</Text>
@@ -194,12 +200,12 @@ function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode
   const exit = () => router.back();
 
   const saveMutation = useMutation({
-    mutationFn: (payload: CreateWorkoutLogInput) => api.saveLog(payload),
+    mutationFn: (payload: CreateWorkoutLogInput) => saveLog(payload),
     onSuccess: exit,
     onError: (e) => setSaveError(e instanceof Error ? e.message : 'No se pudo guardar'),
   });
   // A class has no marks, but finishing it is still a session: logged as soon as the finish screen shows.
-  const classLog = useMutation({ mutationFn: (payload: CreateWorkoutLogInput) => api.saveLog(payload) });
+  const classLog = useMutation({ mutationFn: (payload: CreateWorkoutLogInput) => saveLog(payload) });
   const classLogged = useRef(false);
   useEffect(() => {
     if (phase !== 'finished' || classLogged.current) return;
@@ -445,7 +451,7 @@ function Player({
   }, []);
 
   const saveMutation = useMutation({
-    mutationFn: (payload: CreateWorkoutLogInput) => api.saveLog(payload),
+    mutationFn: (payload: CreateWorkoutLogInput) => saveLog(payload),
     onSuccess: () => (onFinish ? onFinish() : router.back()),
     onError: (e) => setSaveError(e instanceof Error ? e.message : 'No se pudo guardar'),
   });

@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation } from '@tanstack/react-query';
 import type { CreateWorkoutLogInput } from '@dmtx/schemas';
-import { api } from '../lib/api';
+import { saveLog } from '../lib/pending-logs';
 import { mmss } from '../lib/format';
 import { CircuitView } from './circuit-view';
 import type { WorkoutDetail, WorkoutItem } from '../lib/types';
@@ -117,7 +117,7 @@ export function EmomPlayer({
   }, [phase, intervalSec, totalIntervals]);
 
   const saveMutation = useMutation({
-    mutationFn: (payload: CreateWorkoutLogInput) => api.saveLog(payload),
+    mutationFn: (payload: CreateWorkoutLogInput) => saveLog(payload),
     onSuccess: () => (onFinish ? onFinish() : router.back()),
     onError: (e) => setSaveError(e instanceof Error ? e.message : 'No se pudo guardar'),
   });

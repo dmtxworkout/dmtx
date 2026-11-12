@@ -1598,6 +1598,25 @@ appRoute.post('/logs', async (c) => {
   if (!parsed.success) return c.json({ error: 'Datos inválidos' }, 400);
   const input = parsed.data;
 
+  // The app sends a session again when it was saved offline and the answer
+  // never came back: the same rutina started and finished at the same moments
+  // is that session, kept once.
+  if (input.startedAt && input.completedAt) {
+    const [same] = await db
+      .select({ id: workoutLogs.id })
+      .from(workoutLogs)
+      .where(
+        and(
+          eq(workoutLogs.userId, user.id),
+          eq(workoutLogs.workoutId, input.workoutId),
+          eq(workoutLogs.startedAt, new Date(input.startedAt)),
+          eq(workoutLogs.completedAt, new Date(input.completedAt)),
+        ),
+      )
+      .limit(1);
+    if (same) return c.json({ id: same.id }, 201);
+  }
+
   const [log] = await db
     .insert(workoutLogs)
     .values({

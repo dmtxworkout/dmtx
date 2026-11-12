@@ -11,7 +11,7 @@ import { useTrackActivity } from '../../../lib/activity';
 import { DownloadButton } from '../../../components/download-button';
 import { LikeButton } from '../../../components/like-button';
 import { api } from '../../../lib/api';
-import { sectionVideos, useDownload } from '../../../lib/downloads';
+import { canDownload, useDownload } from '../../../lib/downloads';
 import { difficultyLabel, es, formatLabel } from '../../../i18n';
 import { durationLabel, loadLabel, mmss, pluralName, targetLabel, tempoDash } from '../../../lib/format';
 import { useUnits } from '../../../lib/units-context';
@@ -369,7 +369,7 @@ export default function RutinaDetalle() {
       {/* Bottom bar */}
       <View className="absolute inset-x-0 bottom-0 flex-row gap-2.5 bg-bg px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
         <LikeButton kind="workout" id={base.id} liked={!!base.liked} />
-        {sectionVideos(w).length ? <DownloadButton workout={w} /> : null}
+        {canDownload(w) ? <DownloadButton workout={w} /> : null}
         {w.locked ? (
           <Button label="Suscríbete para empezar" className="flex-1" onPress={() => router.push('/(app)/suscripcion')} />
         ) : (

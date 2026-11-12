@@ -22,6 +22,7 @@ import {
 } from '@expo-google-fonts/ibm-plex-mono';
 import { useSession } from '../lib/auth';
 import { initDownloads } from '../lib/downloads';
+import { initPendingLogs } from '../lib/pending-logs';
 import { UnitsProvider } from '../lib/units-context';
 import { useColors } from '../theme';
 
@@ -92,6 +93,8 @@ export default function RootLayout() {
   // Downloads left queued or running when the app last closed pick up again.
   useEffect(() => {
     void initDownloads();
+    // Sessions finished offline go to the API once it can be reached.
+    initPendingLogs(queryClient);
   }, []);
 
   if (!fontsLoaded) return null;

@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation } from '@tanstack/react-query';
 import type { CreateWorkoutLogInput, SetResultInput } from '@dmtx/schemas';
-import { api } from '../lib/api';
+import { saveLog } from '../lib/pending-logs';
 import { NumPad } from './num-pad';
 import { mmss } from '../lib/format';
 import { useUnits } from '../lib/units-context';
@@ -139,7 +139,7 @@ export function AmrapPlayer({
   }, [repsItems, rounds, partial]);
 
   const saveMutation = useMutation({
-    mutationFn: (payload: CreateWorkoutLogInput) => api.saveLog(payload),
+    mutationFn: (payload: CreateWorkoutLogInput) => saveLog(payload),
     onSuccess: () => (onFinish ? onFinish() : router.back()),
     onError: (e) => setSaveError(e instanceof Error ? e.message : 'No se pudo guardar'),
   });
