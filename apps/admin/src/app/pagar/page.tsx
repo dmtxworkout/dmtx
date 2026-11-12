@@ -7,6 +7,7 @@ import { useSession } from '@/lib/auth-client';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Loader } from '@/components/ui/gorilla-loader';
+import { Logo } from '@/components/ui/logo';
 import { returnToApp } from './return-url';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8787';
@@ -18,7 +19,12 @@ interface Billing {
   price: { amountCents: number; currency: string; intervalUnit: string; intervalCount: number };
   trialEndsAt: string | null;
   subscribed: boolean;
-  card: { brand: string | null; last4: string; expMonth: number | null; expYear: number | null } | null;
+  card: {
+    brand: string | null;
+    last4: string;
+    expMonth: number | null;
+    expYear: number | null;
+  } | null;
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -41,12 +47,16 @@ const UNIT: Record<string, [string, string]> = {
 };
 
 function priceLine(p: Billing['price']): string {
-  const amount = new Intl.NumberFormat('es-US', { style: 'currency', currency: p.currency.toUpperCase() }).format(p.amountCents / 100);
+  const amount = new Intl.NumberFormat('es-US', {
+    style: 'currency',
+    currency: p.currency.toUpperCase(),
+  }).format(p.amountCents / 100);
   const [one, many] = UNIT[p.intervalUnit] ?? [p.intervalUnit, p.intervalUnit];
   return p.intervalCount === 1 ? `${amount} ${one}` : `${amount} cada ${p.intervalCount} ${many}`;
 }
 
-const longDate = (iso: string) => new Date(iso).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' });
+const longDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' });
 
 /**
  * Subscribing, opened from the app in an in-app browser with the member signed
@@ -84,9 +94,11 @@ export default function Pagar() {
 
   if (!isPending && !session) {
     return (
-      <Card className="px-6 py-7 text-center">
+      <Card className="mt-8 px-6 py-7 text-center">
         <h1 className="text-[20px] font-bold tracking-[-0.02em]">Abre esta página desde la app</h1>
-        <p className="mt-2 text-sm text-ink-3">Para suscribirte, toca «Suscribirme» en la app de DMTX.</p>
+        <p className="mt-2 text-sm text-ink-3">
+          Para suscribirte, toca «Suscribirme» en la app de DMTX.
+        </p>
       </Card>
     );
   }
@@ -98,13 +110,22 @@ export default function Pagar() {
 
   return (
     <>
-      {firstLoad ? <Loader className="min-h-[50dvh]" /> : null}
-      <div className={firstLoad ? 'pointer-events-none invisible absolute inset-x-5' : 'flex flex-col gap-4'}>
+      {firstLoad ? <Loader className="min-h-[80dvh]" /> : null}
+      <div
+        className={
+          firstLoad ? 'pointer-events-none invisible absolute inset-x-5' : 'flex flex-col gap-4'
+        }
+      >
         {billing ? (
           <>
+            <Logo className="mx-auto mb-4 h-12" />
             <Card className="px-6 py-6">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-ink-3">Suscripción DMTX</p>
-              <h1 className="mt-2 text-[26px] font-bold tracking-[-0.02em]">{priceLine(billing.price)}</h1>
+              <p className="font-mono text-[11px] uppercase tracking-wider text-ink-3">
+                Suscripción DMTX
+              </p>
+              <h1 className="mt-2 text-[26px] font-bold tracking-[-0.02em]">
+                {priceLine(billing.price)}
+              </h1>
               <p className="mt-1.5 text-sm leading-6 text-ink-3">
                 {billing.subscribed
                   ? 'Ya estás suscrito. Tienes acceso a todas las rutinas, programas y skills.'
@@ -139,9 +160,23 @@ export default function Pagar() {
                     <CardForm
                       clientSecret={clientSecret}
                       onReady={() => setFormReady(true)}
-                      onLoadError={() => setProblem('No pudimos cargar el formulario de la tarjeta. Cierra y vuelve a intentarlo.')}
-                      label={billing.subscribed ? 'Guardar tarjeta' : billing.trialEndsAt ? 'Suscribirme' : 'Pagar y suscribirme'}
-                      onDone={() => window.location.assign(returnToApp(billing.subscribed ? 'tarjeta' : 'suscrito'))}
+                      onLoadError={() =>
+                        setProblem(
+                          'No pudimos cargar el formulario de la tarjeta. Cierra y vuelve a intentarlo.',
+                        )
+                      }
+                      label={
+                        billing.subscribed
+                          ? 'Guardar tarjeta'
+                          : billing.trialEndsAt
+                            ? 'Suscribirme'
+                            : 'Pagar y suscribirme'
+                      }
+                      onDone={() =>
+                        window.location.assign(
+                          returnToApp(billing.subscribed ? 'tarjeta' : 'suscrito'),
+                        )
+                      }
                     />
                   ) : null}
                 </Card>
@@ -149,7 +184,10 @@ export default function Pagar() {
                 <p className="text-center text-sm text-accent-dark">Falta configurar Stripe.</p>
               )
             ) : (
-              <Button className="w-full" onClick={() => window.location.assign(returnToApp('listo'))}>
+              <Button
+                className="w-full"
+                onClick={() => window.location.assign(returnToApp('listo'))}
+              >
                 Volver a la app
               </Button>
             )}
@@ -182,7 +220,12 @@ function CardForm({
         locale: 'es',
         appearance: {
           theme: 'stripe',
-          variables: { colorPrimary: '#d1502a', colorText: '#1a1a17', borderRadius: '10px', fontFamily: 'Archivo, system-ui, sans-serif' },
+          variables: {
+            colorPrimary: '#d1502a',
+            colorText: '#1a1a17',
+            borderRadius: '10px',
+            fontFamily: 'Archivo, system-ui, sans-serif',
+          },
         },
       }}
     >
@@ -223,7 +266,10 @@ function Form({
       return;
     }
     try {
-      await call('/subscribe', { method: 'POST', body: JSON.stringify({ setupIntentId: setupIntent.id }) });
+      await call('/subscribe', {
+        method: 'POST',
+        body: JSON.stringify({ setupIntentId: setupIntent.id }),
+      });
       onDone();
     } catch (err) {
       setProblem(err instanceof Error ? err.message : 'Algo salió mal.');
@@ -236,13 +282,18 @@ function Form({
       <PaymentElement
         onReady={onReady}
         onLoadError={onLoadError}
-        options={{ layout: 'tabs', wallets: { applePay: 'never', googlePay: 'never', link: 'never' } }}
+        options={{
+          layout: 'tabs',
+          wallets: { applePay: 'never', googlePay: 'never', link: 'never' },
+        }}
       />
       {problem ? <p className="text-sm text-accent-dark">{problem}</p> : null}
       <Button type="submit" className="w-full" disabled={!stripe || busy}>
         {busy ? 'Procesando…' : label}
       </Button>
-      <p className="text-center text-xs leading-5 text-ink-3">Pago seguro con Stripe. DMTX no guarda los datos de tu tarjeta.</p>
+      <p className="text-center text-xs leading-5 text-ink-3">
+        Pago seguro con Stripe. DMTX no guarda los datos de tu tarjeta.
+      </p>
     </form>
   );
 }
