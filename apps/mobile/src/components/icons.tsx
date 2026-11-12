@@ -236,6 +236,14 @@ export function GearIcon({ size = 24, color }: IconProps) {
   );
 }
 
+export function StarIcon({ size = 22, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" {...line(color)} />
+    </Svg>
+  );
+}
+
 export function FilterIcon({ size = 22, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">

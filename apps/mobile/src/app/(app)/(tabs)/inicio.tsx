@@ -10,17 +10,9 @@ import { api } from '../../../lib/api';
 import { difficultyLabel, es } from '../../../i18n';
 import { SearchIcon } from '../../../components/icons';
 import { LikeButton } from '../../../components/like-button';
+import { initials } from '../../../lib/profile';
 import { useColors } from '../../../theme';
 
-function initials(name: string): string {
-  return name
-    .split(' ')
-    .map((p) => p[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
-}
 
 export default function Inicio() {
   const colors = useColors();
@@ -121,11 +113,17 @@ export default function Inicio() {
               >
                 <SearchIcon size={24} color={colors.ink} />
               </Pressable>
-              <View className="h-10 w-10 items-center justify-center rounded-full bg-accent">
+              <Pressable
+                onPress={() => router.push('/(app)/(tabs)/perfil')}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Perfil"
+                className="h-10 w-10 items-center justify-center rounded-full bg-accent active:opacity-80"
+              >
                 <Text className="font-bold text-[13px] text-white">
                   {me.data ? initials(me.data.user.name) : ''}
                 </Text>
-              </View>
+              </Pressable>
             </View>
           </View>
 
