@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Center, Loading, LogoMark, Fade, Thumb } from '../../../components/ui';
 import { Row, hrefForCard } from '../../../components/content';
 import { TodaySection } from '../../../components/calendar';
-import { RefreshGorilla, usePullRefresh } from '../../../components/pull-refresh';
+import { RefreshSpinner, usePullRefresh } from '../../../components/pull-refresh';
 import { useMyProgram } from '../../../lib/program';
 import { api } from '../../../lib/api';
 import { es } from '../../../i18n';
@@ -164,7 +164,7 @@ export default function Inicio() {
         </View>
       </ScrollView>
       {/* Below the status bar, in the space the pull opens above the top bar. */}
-      <RefreshGorilla visible={pull.refreshing} top={insets.top + 8} />
+      <RefreshSpinner visible={pull.refreshing} top={insets.top + 8} />
     </View>
   );
 }

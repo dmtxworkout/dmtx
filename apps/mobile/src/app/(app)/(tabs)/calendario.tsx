@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Loading } from '../../../components/ui';
 import { DayContent, WeekStrip } from '../../../components/calendar';
-import { RefreshGorilla, usePullRefresh } from '../../../components/pull-refresh';
+import { RefreshSpinner, usePullRefresh } from '../../../components/pull-refresh';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from '../../../components/icons';
 import {
   addDays,
@@ -119,7 +119,7 @@ export default function CalendarioTab() {
             <ChevronRightIcon size={16} color={colors.ink3} />
           </Pressable>
         </ScrollView>
-        <RefreshGorilla visible={pull.refreshing} />
+        <RefreshSpinner visible={pull.refreshing} />
       </View>
     </View>
   );

@@ -4,7 +4,7 @@ import { api } from '../../lib/api';
 import { Card } from '../../components/content';
 import { Loading } from '../../components/ui';
 import { ScreenHeader } from '../../components/settings';
-import { RefreshGorilla, usePullRefresh } from '../../components/pull-refresh';
+import { RefreshSpinner, usePullRefresh } from '../../components/pull-refresh';
 
 /** «Me gusta»: every rutina, program and skill the member gave a heart, latest first. */
 export default function MeGusta() {
@@ -31,7 +31,7 @@ export default function MeGusta() {
           }
           renderItem={({ item }) => <Card item={item} layout="row" />}
         />
-        <RefreshGorilla visible={pull.refreshing} />
+        <RefreshSpinner visible={pull.refreshing} />
       </View>
     </View>
   );
