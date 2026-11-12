@@ -33,14 +33,7 @@ export default function TusDatos() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const profile = me.data?.profile;
   // A fresh form once the saved profile comes back, so it starts clean again.
-  return profile ? (
-    <Form key={JSON.stringify(profile)} profile={profile} />
-  ) : (
-    <>
-      <ScreenHeader title="Tus datos" />
-      <Loading />
-    </>
-  );
+  return profile ? <Form key={JSON.stringify(profile)} profile={profile} /> : <Loading />;
 }
 
 function Form({ profile }: { profile: Profile }) {

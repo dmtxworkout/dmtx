@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Loading } from '../../../components/ui';
 import { Row } from '../../../components/content';
 import { api } from '../../../lib/api';
@@ -77,6 +77,8 @@ export default function Explorar() {
         video: showTags && video,
         guided: showTags && guided,
       }),
+    // Typing or changing a filter keeps the results on screen until the new ones are in.
+    placeholderData: keepPreviousData,
   });
 
   const zoneList = filters.data?.zones ?? [];
@@ -117,6 +119,8 @@ export default function Explorar() {
     setLevels([]);
   };
 
+  // The first time, one loader for the whole screen (the search and the results come together).
+  if (browse.isLoading || filters.isLoading) return <Loading />;
   return (
     <View className="flex-1 bg-bg" style={{ paddingTop: insets.top }}>
       <View className="gap-3.5 px-5 pb-3 pt-2">
@@ -150,22 +154,15 @@ export default function Explorar() {
         </View>
       </View>
 
-      {browse.isLoading ? (
-        <Loading />
-      ) : (
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerClassName="gap-5 pb-6 pt-1"
-        >
-          {(browse.data?.rows ?? []).length === 0 ? (
-            <Text className="px-5 pt-10 text-center font-sans text-[15px] text-ink-3">
-              Sin resultados.
-            </Text>
-          ) : (
-            browse.data?.rows.map((row) => <Row key={row.title} row={row} />)
-          )}
-        </ScrollView>
-      )}
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerClassName="gap-5 pb-6 pt-1">
+        {(browse.data?.rows ?? []).length === 0 ? (
+          <Text className="px-5 pt-10 text-center font-sans text-[15px] text-ink-3">
+            Sin resultados.
+          </Text>
+        ) : (
+          browse.data?.rows.map((row) => <Row key={row.title} row={row} />)
+        )}
+      </ScrollView>
 
       <Modal
         visible={sheet}

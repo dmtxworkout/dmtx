@@ -23,7 +23,8 @@ export default function Inicio() {
   const home = useQuery({ queryKey: ['home'], queryFn: api.home });
   const myProgram = useMyProgram();
 
-  if (home.isLoading) return <Loading />;
+  // The whole screen at once: the rows and the program of the day together.
+  if (home.isLoading || myProgram.isLoading) return <Loading />;
   if (home.isError || !home.data) {
     return (
       <Center>

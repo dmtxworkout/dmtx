@@ -96,12 +96,7 @@ export default function MiSuscripcion() {
   const e = me.data?.entitlement;
 
   if (!e) {
-    return (
-      <>
-        <ScreenHeader title="Suscripción" />
-        <Loading />
-      </>
-    );
+    return <Loading />;
   }
 
   const h = headline(e);

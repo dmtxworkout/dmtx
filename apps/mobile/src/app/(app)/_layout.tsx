@@ -2,6 +2,7 @@ import { Stack } from 'expo-router';
 import { View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
+import { useMyProgram } from '../../lib/program';
 import { Loading } from '../../components/ui';
 import { EmailCode } from '../../components/email-code';
 import { Onboarding } from '../../components/onboarding';
@@ -13,8 +14,13 @@ export default function AppLayout() {
   // the trial lapses: the catalog stays open and what needs a subscription
   // opens the subscription screen (`suscripcion`).
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const ready = Boolean(me.data?.user.emailVerified && me.data.profile.onboardingCompletedAt);
+  // What Inicio shows, loaded under the opening gorilla: the app opens whole,
+  // with one loader, instead of a second one on Inicio.
+  const home = useQuery({ queryKey: ['home'], queryFn: api.home, enabled: ready });
+  const myProgram = useMyProgram();
 
-  if (me.isLoading) {
+  if (me.isLoading || (ready && (home.isLoading || myProgram.isLoading))) {
     return (
       <View className="flex-1 bg-bg">
         <Loading boot />
@@ -22,7 +28,8 @@ export default function AppLayout() {
     );
   }
   if (me.data && !me.data.user.emailVerified) return <EmailCode email={me.data.user.email} />;
-  if (me.data && !me.data.profile.onboardingCompletedAt) return <Onboarding profile={me.data.profile} />;
+  if (me.data && !me.data.profile.onboardingCompletedAt)
+    return <Onboarding profile={me.data.profile} />;
 
   return (
     <Stack
