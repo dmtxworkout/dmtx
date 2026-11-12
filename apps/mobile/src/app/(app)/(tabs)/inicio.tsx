@@ -1,4 +1,11 @@
-import { Pressable, RefreshControl, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
@@ -12,7 +19,6 @@ import { SearchIcon } from '../../../components/icons';
 import { LikeButton } from '../../../components/like-button';
 import { initials } from '../../../lib/profile';
 import { useColors } from '../../../theme';
-
 
 export default function Inicio() {
   const colors = useColors();
@@ -47,12 +53,24 @@ export default function Inicio() {
       <Text className="font-extrabold text-[30px] leading-[1.05] text-ink">{hero.name}</Text>
       <View className="flex-row gap-2.5 pt-1">
         <Button
-          label={hero.kind === 'program' ? 'Ver programa' : hero.kind === 'skill' ? 'Ver skill' : 'Ver rutina'}
+          label={
+            hero.kind === 'program'
+              ? 'Ver programa'
+              : hero.kind === 'skill'
+                ? 'Ver skill'
+                : 'Ver rutina'
+          }
           variant="light"
           className="flex-1"
           onPress={() => router.push(hrefForCard(hero))}
         />
-        <LikeButton kind={hero.kind} id={hero.id} liked={hero.liked} size={54} idle="bg-surface-3" />
+        <LikeButton
+          kind={hero.kind}
+          id={hero.id}
+          liked={hero.liked}
+          size={54}
+          idle="bg-surface-3"
+        />
       </View>
     </>
   ) : null;
@@ -70,7 +88,8 @@ export default function Inicio() {
               me.refetch();
               myProgram.refetch();
             }}
-            tintColor={colors.ink3}
+            tintColor={colors.ink}
+            colors={[colors.accent]}
           />
         }
       >
@@ -78,7 +97,11 @@ export default function Inicio() {
         <View
           className="relative"
           style={
-            hero && !poster ? { paddingTop: pictureHeight - 24 } : hero ? { paddingTop: insets.top + 60 } : { height: insets.top + 60 }
+            hero && !poster
+              ? { paddingTop: pictureHeight - 24 }
+              : hero
+                ? { paddingTop: insets.top + 60 }
+                : { height: insets.top + 60 }
           }
         >
           {hero && !poster ? (
@@ -121,7 +144,10 @@ export default function Inicio() {
 
           {/* Hero content */}
           {hero && poster ? (
-            <View className="mx-5 overflow-hidden rounded-2xl bg-surface" style={{ height: cardHeight }}>
+            <View
+              className="mx-5 overflow-hidden rounded-2xl bg-surface"
+              style={{ height: cardHeight }}
+            >
               <Thumb uri={poster} className="h-full w-full" radius={0} />
               <Fade className="absolute inset-x-0 bottom-0 h-3/5" />
               <View className="absolute inset-x-0 bottom-0 gap-3 px-5 pb-5">{heroBody}</View>

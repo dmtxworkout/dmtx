@@ -26,7 +26,8 @@ export default function MeGusta() {
           <RefreshControl
             refreshing={q.isRefetching}
             onRefresh={() => void q.refetch()}
-            tintColor={colors.ink3}
+            tintColor={colors.ink}
+            colors={[colors.accent]}
           />
         }
         ListEmptyComponent={

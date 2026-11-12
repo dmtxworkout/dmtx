@@ -5,7 +5,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Loading } from '../../../components/ui';
 import { DayContent, WeekStrip } from '../../../components/calendar';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from '../../../components/icons';
-import { addDays, daysBetween, monthLabel, parseDay, relativeDay, today, useMyProgram, weekStart } from '../../../lib/program';
+import {
+  addDays,
+  daysBetween,
+  monthLabel,
+  parseDay,
+  relativeDay,
+  today,
+  useMyProgram,
+  weekStart,
+} from '../../../lib/program';
 import { useColors } from '../../../theme';
 
 /**
@@ -39,11 +48,17 @@ export default function CalendarioTab() {
           <View className="h-16 w-16 items-center justify-center rounded-2xl bg-surface-2">
             <CalendarIcon size={30} color={colors.ink3} />
           </View>
-          <Text className="text-center font-bold text-[18px] text-ink">Aún no sigues un programa</Text>
+          <Text className="text-center font-bold text-[18px] text-ink">
+            Aún no sigues un programa
+          </Text>
           <Text className="max-w-[280px] text-center font-sans text-[14px] leading-6 text-ink-3">
             Empieza un programa y sus rutinas aparecerán aquí, día por día.
           </Text>
-          <Button label="Explorar programas" variant="surface" onPress={() => router.push('/(app)/(tabs)/explorar')} />
+          <Button
+            label="Explorar programas"
+            variant="surface"
+            onPress={() => router.push('/(app)/(tabs)/explorar')}
+          />
         </View>
       </View>
     );
@@ -57,7 +72,11 @@ export default function CalendarioTab() {
       <View className="flex-row items-center px-5 pt-2">
         <Text className="font-extrabold text-[26px] tracking-tight text-ink">Calendario</Text>
         {!isToday ? (
-          <Pressable onPress={() => setSelected(today())} hitSlop={8} className="ml-auto rounded-full bg-surface-2 px-3 py-1.5">
+          <Pressable
+            onPress={() => setSelected(today())}
+            hitSlop={8}
+            className="ml-auto rounded-full bg-surface-2 px-3 py-1.5"
+          >
             <Text className="font-semibold text-[13px] text-ink">Hoy</Text>
           </Pressable>
         ) : null}
@@ -65,11 +84,21 @@ export default function CalendarioTab() {
 
       <View className="gap-3 border-b border-line-2 px-5 pb-4 pt-3">
         <View className="flex-row items-center">
-          <Pressable onPress={() => setSelected(addDays(selected, -7))} hitSlop={10} className="h-8 w-8 items-center justify-center">
+          <Pressable
+            onPress={() => setSelected(addDays(selected, -7))}
+            hitSlop={10}
+            className="h-8 w-8 items-center justify-center"
+          >
             <ChevronLeftIcon color={colors.ink2} />
           </Pressable>
-          <Text className="flex-1 text-center font-semibold text-[14px] capitalize text-ink">{monthLabel(start)}</Text>
-          <Pressable onPress={() => setSelected(addDays(selected, 7))} hitSlop={10} className="h-8 w-8 items-center justify-center">
+          <Text className="flex-1 text-center font-semibold text-[14px] capitalize text-ink">
+            {monthLabel(start)}
+          </Text>
+          <Pressable
+            onPress={() => setSelected(addDays(selected, 7))}
+            hitSlop={10}
+            className="h-8 w-8 items-center justify-center"
+          >
             <ChevronRightIcon color={colors.ink2} />
           </Pressable>
         </View>
@@ -78,11 +107,21 @@ export default function CalendarioTab() {
 
       <ScrollView
         contentContainerClassName="gap-3 px-5 pb-8 pt-5"
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} tintColor={colors.ink3} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={q.isRefetching}
+            onRefresh={() => q.refetch()}
+            tintColor={colors.ink}
+            colors={[colors.accent]}
+          />
+        }
       >
         <Text className="font-bold text-[16px] tracking-tight text-ink">{dayLabel}</Text>
         <DayContent program={program} date={selected} />
-        <Pressable onPress={() => router.push(`/(app)/programas/${program.id}`)} className="flex-row items-center gap-1 self-start py-2">
+        <Pressable
+          onPress={() => router.push(`/(app)/programas/${program.id}`)}
+          className="flex-row items-center gap-1 self-start py-2"
+        >
           <Text className="font-semibold text-[13px] text-ink-2">Ver {program.name}</Text>
           <ChevronRightIcon size={16} color={colors.ink3} />
         </Pressable>
