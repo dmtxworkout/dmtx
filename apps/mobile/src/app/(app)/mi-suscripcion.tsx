@@ -44,6 +44,14 @@ function headline(e: Entitlement): {
   line: string;
   tone: 'accent' | 'success' | 'muted';
 } {
+  if (e.active && e.plan?.cancelAtPeriodEnd) {
+    const until = e.source === 'trial' ? e.trialEndsAt : e.currentPeriodEnd;
+    return {
+      title: 'Cancelada',
+      line: until ? `Tienes acceso hasta el ${fmtDate(until)}` : 'No se renovará',
+      tone: 'muted',
+    };
+  }
   if (e.source === 'trial' && e.trialEndsAt && e.plan) {
     const n = daysLeft(e.trialEndsAt);
     return {
@@ -106,7 +114,7 @@ export default function MiSuscripcion() {
   // The card and the plan are on the web (the subscription page shows the card and changes it).
   const manage = async () => {
     try {
-      await openOnWeb('/pagar');
+      await openOnWeb('/cuenta');
     } finally {
       void qc.invalidateQueries({ queryKey: ['me'] });
     }

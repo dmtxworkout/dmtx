@@ -32,6 +32,7 @@ const groups = [
     label: es.nav.sections.negocio,
     items: [
       { href: '/usuarios', label: es.nav.users },
+      { href: '/cobros', label: es.nav.payments },
       { href: '/plan', label: es.nav.plan },
       { href: '/reportes', label: es.nav.reports },
     ],

@@ -81,6 +81,36 @@ export interface EntitlementResult {
   currentPeriodEnd: string | null;
 }
 
+/** One charge attempt (amount in cents). */
+export interface Payment {
+  id: string;
+  userId: string;
+  amount: number;
+  currency: string;
+  status: 'pending' | 'succeeded' | 'failed' | 'requires_action' | 'refunded';
+  attempt: number;
+  failureReason: string | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  createdAt: string;
+}
+
+export interface PaymentsPage {
+  data: (Payment & { name: string; email: string })[];
+  hasMore: boolean;
+  /** This month so far (cents and counts). */
+  month: { revenue: number; refunded: number; failed: number; from: string };
+  subscribers: { paying: number; pastDue: number; trialWithCard: number };
+}
+
+export interface ChargeRun {
+  due: number;
+  charged: number;
+  failed: number;
+  canceled: number;
+  ended: number;
+}
+
 /** The plan new subscribers get (price in cents). */
 export interface PlanSettings {
   amountCents: number;
@@ -92,6 +122,19 @@ export interface PlanSettings {
 
 export function subscriptionsApi(http: Http) {
   return {
+    payments(opts?: { status?: string; before?: string }): Promise<PaymentsPage> {
+      const p = new URLSearchParams();
+      if (opts?.status) p.set('status', opts.status);
+      if (opts?.before) p.set('before', opts.before);
+      const qs = p.toString();
+      return http.request(`/api/subscriptions/payments${qs ? `?${qs}` : ''}`);
+    },
+    userPayments(id: string): Promise<{ data: Payment[] }> {
+      return http.request(`/api/subscriptions/users/${id}/payments`);
+    },
+    chargeDue(): Promise<ChargeRun> {
+      return http.request('/api/subscriptions/charge-due', { method: 'POST' });
+    },
     plan(): Promise<PlanSettings> {
       return http.request('/api/subscriptions/plan');
     },

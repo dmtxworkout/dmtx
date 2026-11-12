@@ -110,7 +110,9 @@ export async function resolveEntitlement(
 
   let active = false;
   let source: EntitlementSource = 'none';
-  const paid = Boolean(sub.defaultPaymentMethodId) && sub.unitAmount > 0;
+  // Subscribed and renewing: covered past its dates until the day's charge run.
+  // Canceled ones (cancelAtPeriodEnd) last exactly until their dates.
+  const paid = Boolean(sub.defaultPaymentMethodId) && sub.unitAmount > 0 && !sub.cancelAtPeriodEnd;
   if (sub.status === 'trialing' && trialEndsAt !== null && (trialEndsAt > now || paid)) {
     // A trial with a card stays open past its end until the day's charge runs.
     active = true;

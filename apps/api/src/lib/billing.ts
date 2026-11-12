@@ -145,8 +145,9 @@ export async function subscribeWithSetupIntent(db: Database, env: Env, userId: s
         : { kind: 'card-updated' };
   }
 
-  // Paying already (or subscribed during the trial): a new card, nothing else.
-  if (live?.defaultPaymentMethodId && (live.status === 'active' || live.status === 'trialing') && live.unitAmount > 0) {
+  // Paying already, subscribed during the trial, or a charge pending: a new card,
+  // nothing else here (the route retries a pending charge right away).
+  if (live?.defaultPaymentMethodId && ['active', 'trialing', 'past_due'].includes(live.status) && live.unitAmount > 0) {
     await db.update(subscriptions).set(card).where(eq(subscriptions.id, live.id));
     return { kind: 'card-updated' };
   }

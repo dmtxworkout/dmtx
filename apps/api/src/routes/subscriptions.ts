@@ -1,5 +1,5 @@
-import { and, desc, eq, ilike, inArray, or } from 'drizzle-orm';
-import { subscriptions, user } from '@dmtx/db';
+import { and, desc, eq, gte, ilike, inArray, lt, or, sql } from 'drizzle-orm';
+import { payments, subscriptions, user } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import { LIVE_SUBSCRIPTION_STATUS } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
@@ -63,6 +63,87 @@ subscriptionsRoute.use('*', requireAdmin);
 
 /** POST /api/subscriptions/charge-due — run today's charges now (the daily cron does it by itself). */
 subscriptionsRoute.post('/charge-due', async (c) => c.json(await chargeDue(c.get('db'), c.env)));
+
+const paymentRow = {
+  id: payments.id,
+  userId: payments.userId,
+  amount: payments.amount,
+  currency: payments.currency,
+  status: payments.status,
+  attempt: payments.attempt,
+  failureReason: payments.failureReason,
+  periodStart: payments.periodStart,
+  periodEnd: payments.periodEnd,
+  createdAt: payments.createdAt,
+};
+const paymentDto = <T extends { periodStart: Date | null; periodEnd: Date | null; createdAt: Date }>(p: T) => ({
+  ...p,
+  periodStart: iso(p.periodStart),
+  periodEnd: iso(p.periodEnd),
+  createdAt: p.createdAt.toISOString(),
+});
+
+/**
+ * GET /api/subscriptions/payments?status=&before= — every charge attempt, newest
+ * first (50 a page; `before` is the last row's createdAt), with who it was for,
+ * and this month's numbers.
+ */
+subscriptionsRoute.get('/payments', async (c) => {
+  const db = c.get('db');
+  const status = c.req.query('status');
+  const before = c.req.query('before');
+  const where = and(
+    status && ['succeeded', 'failed', 'requires_action', 'refunded', 'pending'].includes(status)
+      ? eq(payments.status, status as 'succeeded')
+      : undefined,
+    before && !Number.isNaN(Date.parse(before)) ? lt(payments.createdAt, new Date(before)) : undefined,
+  );
+  const monthStart = new Date();
+  monthStart.setUTCDate(1);
+  monthStart.setUTCHours(0, 0, 0, 0);
+  const [rows, [month], [subs]] = await Promise.all([
+    db
+      .select({ ...paymentRow, name: user.name, email: user.email })
+      .from(payments)
+      .innerJoin(user, eq(user.id, payments.userId))
+      .where(where)
+      .orderBy(desc(payments.createdAt))
+      .limit(51),
+    db
+      .select({
+        revenue: sql<number>`coalesce(sum(${payments.amount}) filter (where ${payments.status} = 'succeeded'), 0)::int`,
+        refunded: sql<number>`coalesce(sum(${payments.amount}) filter (where ${payments.status} = 'refunded'), 0)::int`,
+        failed: sql<number>`count(*) filter (where ${payments.status} in ('failed', 'requires_action'))::int`,
+      })
+      .from(payments)
+      .where(gte(payments.createdAt, monthStart)),
+    db
+      .select({
+        paying: sql<number>`count(*) filter (where ${subscriptions.status} = 'active' and ${subscriptions.unitAmount} > 0)::int`,
+        pastDue: sql<number>`count(*) filter (where ${subscriptions.status} = 'past_due')::int`,
+        trialWithCard: sql<number>`count(*) filter (where ${subscriptions.status} = 'trialing' and ${subscriptions.defaultPaymentMethodId} is not null)::int`,
+      })
+      .from(subscriptions),
+  ]);
+  return c.json({
+    data: rows.slice(0, 50).map((r) => ({ ...paymentDto(r), name: r.name, email: r.email })),
+    hasMore: rows.length > 50,
+    month: { ...month!, from: monthStart.toISOString() },
+    subscribers: subs!,
+  });
+});
+
+/** GET /api/subscriptions/users/:id/payments — one member's charges, newest first. */
+subscriptionsRoute.get('/users/:id/payments', async (c) => {
+  const rows = await c
+    .get('db')
+    .select(paymentRow)
+    .from(payments)
+    .where(eq(payments.userId, c.req.param('id')))
+    .orderBy(desc(payments.createdAt))
+    .limit(100);
+  return c.json({ data: rows.map(paymentDto) });
+});
 
 /** GET /api/subscriptions/plan — the plan new subscribers get. */
 subscriptionsRoute.get('/plan', async (c) => c.json(await getPlan(c.get('db'), c.env)));

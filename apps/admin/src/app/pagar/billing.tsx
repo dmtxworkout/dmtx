@@ -1,0 +1,175 @@
+'use client';
+
+// What the subscription pages (/pagar, /cuenta) share: the member's billing
+// from the API, how a price reads, and Stripe's card form.
+import { useState, type FormEvent } from 'react';
+import { loadStripe } from '@stripe/stripe-js';
+import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
+import { Button } from '@/components/ui/button';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8787';
+export const stripePromise = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+  ? loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)
+  : null;
+
+export interface Billing {
+  price: { amountCents: number; currency: string; intervalUnit: string; intervalCount: number };
+  trialEndsAt: string | null;
+  subscribed: boolean;
+  status: string | null;
+  nextChargeDate: string | null;
+  /** Canceled: when access ends. */
+  endsAt: string | null;
+  card: {
+    brand: string | null;
+    last4: string;
+    expMonth: number | null;
+    expYear: number | null;
+  } | null;
+  payments: {
+    id: string;
+    amount: number;
+    currency: string;
+    status: string;
+    at: string;
+    periodEnd: string | null;
+  }[];
+}
+
+export async function billingCall<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_URL}/api/app/me/billing${path}`, {
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    ...init,
+  });
+  const body = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(body.error ?? 'Algo salió mal. Intenta de nuevo.');
+  return body;
+}
+
+export const money = (cents: number, currency: string) =>
+  new Intl.NumberFormat('es-US', { style: 'currency', currency: currency.toUpperCase() }).format(
+    cents / 100,
+  );
+
+// [each one, every N]: «$9.99 al mes», «$49.99 cada 6 meses».
+const UNIT: Record<string, [string, string]> = {
+  day: ['al día', 'días'],
+  week: ['a la semana', 'semanas'],
+  month: ['al mes', 'meses'],
+  year: ['al año', 'años'],
+};
+
+export function priceLine(p: Billing['price']): string {
+  const amount = money(p.amountCents, p.currency);
+  const [one, many] = UNIT[p.intervalUnit] ?? [p.intervalUnit, p.intervalUnit];
+  return p.intervalCount === 1 ? `${amount} ${one}` : `${amount} cada ${p.intervalCount} ${many}`;
+}
+
+/** «18 de noviembre de 2026»; a bare date (YYYY-MM-DD) reads as that day wherever you are. */
+export const longDate = (iso: string) =>
+  new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString('es', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+/** Stripe's card form on a SetupIntent; `onReady` once it has drawn. */
+export function CardForm({
+  clientSecret,
+  label,
+  onReady,
+  onLoadError,
+  onDone,
+}: {
+  clientSecret: string;
+  label: string;
+  onReady: () => void;
+  onLoadError: () => void;
+  onDone: () => void;
+}) {
+  return (
+    <Elements
+      stripe={stripePromise}
+      options={{
+        clientSecret,
+        locale: 'es',
+        appearance: {
+          theme: 'stripe',
+          variables: {
+            colorPrimary: '#d1502a',
+            colorText: '#1a1a17',
+            borderRadius: '10px',
+            fontFamily: 'Archivo, system-ui, sans-serif',
+          },
+        },
+      }}
+    >
+      <Form label={label} onReady={onReady} onLoadError={onLoadError} onDone={onDone} />
+    </Elements>
+  );
+}
+
+function Form({
+  label,
+  onReady,
+  onLoadError,
+  onDone,
+}: {
+  label: string;
+  onReady: () => void;
+  onLoadError: () => void;
+  onDone: () => void;
+}) {
+  const stripe = useStripe();
+  const elements = useElements();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!stripe || !elements) return;
+    setBusy(true);
+    setProblem(null);
+    const { error, setupIntent } = await stripe.confirmSetup({
+      elements,
+      confirmParams: { return_url: window.location.href },
+      redirect: 'if_required',
+    });
+    if (error || !setupIntent) {
+      setProblem(error?.message ?? 'No pudimos guardar la tarjeta.');
+      setBusy(false);
+      return;
+    }
+    try {
+      await billingCall('/subscribe', {
+        method: 'POST',
+        body: JSON.stringify({ setupIntentId: setupIntent.id }),
+      });
+      onDone();
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : 'Algo salió mal.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-5">
+      <PaymentElement
+        onReady={onReady}
+        onLoadError={onLoadError}
+        options={{
+          layout: 'tabs',
+          wallets: { applePay: 'never', googlePay: 'never', link: 'never' },
+        }}
+      />
+      {problem ? <p className="text-sm text-accent-dark">{problem}</p> : null}
+      <Button type="submit" className="w-full" disabled={!stripe || busy}>
+        {busy ? 'Procesando…' : label}
+      </Button>
+      <p className="text-center text-xs leading-5 text-ink-3">
+        Pago seguro con Stripe. DMTX no guarda los datos de tu tarjeta.
+      </p>
+    </form>
+  );
+}

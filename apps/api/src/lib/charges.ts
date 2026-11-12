@@ -47,9 +47,16 @@ export async function chargeDue(db: Database, env: Env, now = new Date()): Promi
   // over when there are more than one run can handle (docs/billing.md).
   for (let i = 0; i < due.length; i += 5) {
     const outcomes = await Promise.all(due.slice(i, i + 5).map((s) => chargeOne(db, env, s, now).catch((e) => (console.error('charge', s.id, e), 'error' as const))));
-    for (const o of outcomes) if (o !== 'error') result[o] += 1;
+    for (const o of outcomes) if (o !== 'error' && o !== 'waiting') result[o] += 1;
   }
   return result;
+}
+
+/** Charge one subscription now (a member with a pending charge just changed the card). */
+export async function chargeNow(db: Database, env: Env, subscriptionId: string) {
+  const [s] = await db.select().from(subscriptions).where(eq(subscriptions.id, subscriptionId)).limit(1);
+  if (!s) return 'error' as const;
+  return chargeOne(db, env, s, new Date());
 }
 
 /** The period a charge pays for: from the trial's end, or from where the last paid one ended. */
@@ -64,9 +71,11 @@ function amountOf(s: Sub): number {
   return Math.max(0, s.unitAmount - off);
 }
 
-async function chargeOne(db: Database, env: Env, s: Sub, now: Date): Promise<'charged' | 'failed' | 'canceled' | 'ended'> {
-  // Canceled by the member: it ends when the paid time does, nothing charged.
+async function chargeOne(db: Database, env: Env, s: Sub, now: Date): Promise<'charged' | 'failed' | 'canceled' | 'ended' | 'waiting'> {
+  // Canceled by the member: it ends when the paid time (or the trial) does, nothing charged.
   if (s.cancelAtPeriodEnd) {
+    const until = s.currentPeriodEnd ?? s.trialEnd;
+    if (until && until > now) return 'waiting'; // later today: tomorrow's run ends it
     await db.update(subscriptions).set({ status: 'canceled', endedAt: now, nextChargeDate: null }).where(eq(subscriptions.id, s.id));
     return 'ended';
   }

@@ -28,6 +28,10 @@ Only `/pagar` and `/cuenta` can be handed to, and only `dmtx://` return links (`
 
 The `setup_intent.succeeded` webhook runs the same function, so a closed sheet still subscribes; it's safe to run twice (same card → nothing to do; the one-live-per-user index and Stripe's idempotency key keep it to one episode and one charge).
 
+**Managing it** (`/cuenta`, from the app's «Tarjeta y pago»): the price, the next charge (or when a canceled one ends), the card with «Cambiar» (a new SetupIntent; with a charge pending it's retried at once), the charges so far, and «Cancelar suscripción» (`POST …/cancel` sets `cancel_at_period_end`: access lasts until the paid period or the trial ends, then the daily run ends it without charging) / «Reanudar» (`POST …/resume`). `/pagar` sends who's subscribed to `/cuenta`, and `/cuenta` sends who isn't to `/pagar`.
+
+**In the admin:** «Cobros» lists every charge attempt with this month's revenue, paying subscribers, trials with a card and pending charges, and «Cobrar ahora» runs today's charges; each user's page lists their charges and next charge date.
+
 **The plan** (`plan_settings`, one row) is set in the admin's «Plan y precio»: price, interval, trial days. A subscription copies the price when it starts; a change applies to the next subscribers.
 
 **Webhook** `POST /api/webhooks/stripe` (events on your account): `setup_intent.succeeded`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.requires_action`, `charge.refunded`, `charge.dispute.created`. Locally: `stripe listen --api-key $STRIPE_SECRET_KEY --forward-to localhost:8787/api/webhooks/stripe` (its `whsec_` goes in `STRIPE_WEBHOOK_SECRET`).

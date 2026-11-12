@@ -37,6 +37,7 @@ export const es = {
     media: 'Biblioteca',
     users: 'Usuarios',
     plan: 'Plan y precio',
+    payments: 'Cobros',
     subscriptions: 'Suscripciones',
     reports: 'Reportes',
     sections: {

@@ -1,41 +1,67 @@
-// The member's own billing, from the subscription page on the web (signed in
-// through the app's handoff, packages/auth/src/web-handoff.ts).
-import { and, eq, inArray } from 'drizzle-orm';
+// The member's own billing, from the subscription pages on the web (signed in
+// through the app's handoff, packages/auth/src/web-handoff.ts): /pagar to
+// subscribe, /cuenta to see it, change the card, cancel or resume.
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { subscriptions } from '@dmtx/db';
+import { payments, subscriptions } from '@dmtx/db';
+import type { Database } from '@dmtx/db';
 import { LIVE_SUBSCRIPTION_STATUS } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
 import { resolveEntitlement } from '../lib/entitlement';
 import { createSetupIntent, getPlan, subscribeWithSetupIntent } from '../lib/billing';
+import { chargeNow } from '../lib/charges';
 import { requireUser } from '../middleware/auth';
 
 export const billingRoute = createApp();
 billingRoute.use('*', requireUser);
 
-/** GET /api/app/me/billing — what the page shows: the price, the trial, the saved card. */
-billingRoute.get('/', async (c) => {
-  const db = c.get('db');
-  const userId = c.get('user')!.id;
-  const [entitlement, plan, [live]] = await Promise.all([
-    resolveEntitlement(db, c.env, userId),
-    getPlan(db, c.env),
-    db
+const liveOf = async (db: Database, userId: string) =>
+  (
+    await db
       .select()
       .from(subscriptions)
       .where(and(eq(subscriptions.userId, userId), inArray(subscriptions.status, [...LIVE_SUBSCRIPTION_STATUS])))
-      .limit(1),
+      .limit(1)
+  )[0];
+
+/** GET /api/app/me/billing — the price, the trial, the saved card, what's next and the charges so far. */
+billingRoute.get('/', async (c) => {
+  const db = c.get('db');
+  const userId = c.get('user')!.id;
+  const [entitlement, plan, live, history] = await Promise.all([
+    resolveEntitlement(db, c.env, userId),
+    getPlan(db, c.env),
+    liveOf(db, userId),
+    db
+      .select({
+        id: payments.id,
+        amount: payments.amount,
+        currency: payments.currency,
+        status: payments.status,
+        at: payments.createdAt,
+        periodEnd: payments.periodEnd,
+      })
+      .from(payments)
+      .where(eq(payments.userId, userId))
+      .orderBy(desc(payments.createdAt))
+      .limit(24),
   ]);
-  // Who's paying sees their own price; everyone else, the plan's.
-  const paying = live?.defaultPaymentMethodId && live.unitAmount > 0;
+  // Who's subscribed sees their own price; everyone else, the plan's.
+  const subscribed = Boolean(live?.defaultPaymentMethodId && live.unitAmount > 0);
   return c.json({
-    price: paying
-      ? { amountCents: live.unitAmount, currency: live.currency, intervalUnit: live.intervalUnit, intervalCount: live.intervalCount }
+    price: subscribed
+      ? { amountCents: live!.unitAmount, currency: live!.currency, intervalUnit: live!.intervalUnit, intervalCount: live!.intervalCount }
       : { amountCents: plan.amountCents, currency: plan.currency, intervalUnit: plan.intervalUnit, intervalCount: plan.intervalCount },
     trialEndsAt: entitlement.source === 'trial' ? entitlement.trialEndsAt : null,
-    subscribed: Boolean(paying),
+    subscribed,
+    status: live?.status ?? null,
+    nextChargeDate: subscribed && !live!.cancelAtPeriodEnd ? live!.nextChargeDate : null,
+    // Canceled: when access ends (the trial's end, or the paid period's).
+    endsAt: subscribed && live!.cancelAtPeriodEnd ? (live!.currentPeriodEnd ?? live!.trialEnd)?.toISOString() ?? null : null,
     card: live?.cardLast4
       ? { brand: live.cardBrand, last4: live.cardLast4, expMonth: live.cardExpMonth, expYear: live.cardExpYear }
       : null,
+    payments: history.map((p) => ({ ...p, at: p.at.toISOString(), periodEnd: p.periodEnd?.toISOString() ?? null })),
   });
 });
 
@@ -49,7 +75,35 @@ billingRoute.post('/setup-intent', async (c) => {
 billingRoute.post('/subscribe', async (c) => {
   const body = z.object({ setupIntentId: z.string().startsWith('seti_') }).safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.json({ error: 'Falta la tarjeta' }, 400);
-  const result = await subscribeWithSetupIntent(c.get('db'), c.env, c.get('user')!.id, body.data.setupIntentId);
+  const db = c.get('db');
+  const userId = c.get('user')!.id;
+  const result = await subscribeWithSetupIntent(db, c.env, userId, body.data.setupIntentId);
   if (result.kind === 'failed') return c.json({ error: result.message, result }, 402);
+  // A charge was pending: try it now with the new card.
+  const live = await liveOf(db, userId);
+  if (result.kind === 'card-updated' && live?.status === 'past_due') {
+    const outcome = await chargeNow(db, c.env, live.id);
+    if (outcome !== 'charged') {
+      return c.json({ error: 'Guardamos la tarjeta, pero el cobro pendiente no pasó. Prueba con otra.', result }, 402);
+    }
+  }
   return c.json({ result });
 });
+
+/**
+ * POST /api/app/me/billing/cancel — stop renewing: access lasts until the paid
+ * period (or the trial) ends, then the daily run ends it without charging.
+ * POST /api/app/me/billing/resume — changed their mind before then.
+ */
+for (const [path, cancel] of [['/cancel', true], ['/resume', false]] as const) {
+  billingRoute.post(path, async (c) => {
+    const db = c.get('db');
+    const live = await liveOf(db, c.get('user')!.id);
+    if (!live?.defaultPaymentMethodId || live.unitAmount <= 0) return c.json({ error: 'No tienes una suscripción para cambiar' }, 409);
+    await db
+      .update(subscriptions)
+      .set({ cancelAtPeriodEnd: cancel, canceledAt: cancel ? new Date() : null })
+      .where(eq(subscriptions.id, live.id));
+    return c.json({ ok: true });
+  });
+}
