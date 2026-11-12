@@ -23,6 +23,8 @@ function statusLine(d: Download): string {
     case 'downloading':
       return `Descargando ${Math.round(d.fraction * 100)} %${d.bytes ? ` · ${formatBytes(d.bytes)}` : ''}`;
     case 'done':
+      // A guided rutina keeps only its demos (or nothing to fetch at all).
+      if (!d.videos.some((v) => !v.section.startsWith('demo:'))) return ['Guiada', formatBytes(d.bytes)].filter(Boolean).join(' · ');
       return `${formatBytes(d.bytes)} · ${d.quality}p`;
     case 'error':
       return d.error ?? 'No se pudo descargar';
