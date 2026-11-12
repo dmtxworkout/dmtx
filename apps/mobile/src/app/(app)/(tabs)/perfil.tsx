@@ -62,9 +62,7 @@ export default function Perfil() {
 
   return (
     <ScrollView className="flex-1 bg-bg" contentContainerClassName="px-5 pb-12" style={{ paddingTop: insets.top }}>
-      <Text className="pt-2 font-extrabold text-[26px] tracking-tight text-ink">Perfil</Text>
-
-      <View className="mt-6 items-center">
+      <View className="mt-8 items-center">
         <View className="h-20 w-20 items-center justify-center rounded-full bg-accent">
           <Text className="font-bold text-[30px] text-white">{user?.name ? initials(user.name) : '·'}</Text>
         </View>

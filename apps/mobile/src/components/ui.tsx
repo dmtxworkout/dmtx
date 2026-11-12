@@ -15,6 +15,7 @@ import { useColors } from '../theme';
 import { GorillaWalk } from './gorilla-walk';
 
 const whiteLogo = require('../../assets/images/logo-white.png');
+const logoMark = require('../../assets/images/logo-mark.png');
 
 /** Full DMTX logo (gorilla + wordmark), white — for dark backgrounds. */
 export function Logo({ height = 28 }: { height?: number }) {
@@ -27,6 +28,14 @@ export function Logo({ height = 28 }: { height?: number }) {
       contentFit="contain"
       tintColor={colors.ink}
     />
+  );
+}
+
+/** The gorilla alone, without the wordmark, in the page's ink. */
+export function LogoMark({ height = 32 }: { height?: number }) {
+  const colors = useColors();
+  return (
+    <Image source={logoMark} style={{ height, width: height * (466 / 356) }} contentFit="contain" tintColor={colors.ink} />
   );
 }
 

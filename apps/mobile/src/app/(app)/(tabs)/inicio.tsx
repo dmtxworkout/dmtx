@@ -2,12 +2,12 @@ import { Pressable, RefreshControl, ScrollView, Text, View, useWindowDimensions 
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Center, Loading, Logo, Fade, Thumb } from '../../../components/ui';
+import { Button, Center, Loading, LogoMark, Fade, Thumb } from '../../../components/ui';
 import { Row, hrefForCard } from '../../../components/content';
 import { TodaySection } from '../../../components/calendar';
 import { useMyProgram } from '../../../lib/program';
 import { api } from '../../../lib/api';
-import { difficultyLabel, es } from '../../../i18n';
+import { es } from '../../../i18n';
 import { SearchIcon } from '../../../components/icons';
 import { LikeButton } from '../../../components/like-button';
 import { initials } from '../../../lib/profile';
@@ -34,9 +34,6 @@ export default function Inicio() {
   }
 
   const { hero, rows } = home.data;
-  const heroMeta = hero
-    ? [hero.meta, difficultyLabel(hero.difficulty, true)].filter(Boolean).join(' · ')
-    : '';
   // With a vertical cover the hero is a card like Netflix's: the poster cut to
   // 4:5 (so the rows still start on the first screen), the text over it.
   // Without one, the horizontal cover at its 16:9 under the top bar, the text below.
@@ -46,13 +43,7 @@ export default function Inicio() {
 
   const heroBody = hero ? (
     <>
-      <View className="self-start rounded bg-accent px-2 py-1">
-        <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-white">
-          {hero.label}
-        </Text>
-      </View>
       <Text className="font-extrabold text-[30px] leading-[1.05] text-ink">{hero.name}</Text>
-      {heroMeta ? <Text className="font-mono text-[12px] text-ink-2">{heroMeta}</Text> : null}
       <View className="flex-row gap-2.5 pt-1">
         <Button
           label={hero.kind === 'program' ? 'Ver programa' : hero.kind === 'skill' ? 'Ver skill' : 'Ver rutina'}
@@ -102,7 +93,7 @@ export default function Inicio() {
             className="absolute inset-x-0 flex-row items-center gap-3 px-5"
             style={{ top: insets.top + 6 }}
           >
-            <Logo height={26} />
+            <LogoMark height={34} />
             <View className="ml-auto flex-row items-center gap-2">
               <Pressable
                 onPress={() => router.push('/(app)/(tabs)/explorar')}
