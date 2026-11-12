@@ -92,6 +92,14 @@ export function PlusIcon({ size = 24, color }: IconProps) {
   );
 }
 
+export function MinusIcon({ size = 24, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M5 12h14" {...line(color)} strokeWidth={2.2} />
+    </Svg>
+  );
+}
+
 export function CheckIcon({ size = 16, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">

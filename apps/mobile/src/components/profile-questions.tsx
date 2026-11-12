@@ -64,8 +64,6 @@ export function useDraft(profile: Profile) {
   return useState<Draft>(() => draftOf(profile, units));
 }
 
-export { maskBirth };
-
 /** Every answer at once, for Tus datos. */
 export const allAnswers = (d: Draft, u: Units): UpdateProfileInput =>
   Object.assign({}, ...QUESTIONS.map((q) => q.answer(d, u))) as UpdateProfileInput;
