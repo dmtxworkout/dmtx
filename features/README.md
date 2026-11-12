@@ -10,6 +10,7 @@ this folder is the longer-horizon reference.
 ## Index
 
 - [coach-marketplace.md](coach-marketplace.md) — coaches publish their own programs and earn commissions
+- [billing-followups.md](billing-followups.md) — charges through a Cloudflare Queue, per-member price in the admin, refunds from the admin
 
 ## Adding a feature
 
