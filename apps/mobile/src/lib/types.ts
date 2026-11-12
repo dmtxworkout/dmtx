@@ -12,6 +12,16 @@ export interface Entitlement {
   source: 'trial' | 'subscription' | 'grant' | 'none';
   trialEndsAt: string | null;
   currentPeriodEnd: string | null;
+  // Newer API: missing until it's deployed.
+  startedAt?: string | null;
+  plan?: {
+    amountCents: number;
+    currency: string;
+    intervalUnit: string;
+    intervalCount: number;
+    nextChargeDate: string | null;
+    cancelAtPeriodEnd: boolean;
+  } | null;
 }
 
 export interface Me {

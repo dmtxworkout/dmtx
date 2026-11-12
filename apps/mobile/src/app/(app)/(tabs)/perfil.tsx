@@ -73,18 +73,12 @@ export default function Perfil() {
       </View>
 
       {entitlement ? (
-        <Group
-          note={
-            entitlement.source === 'trial'
-              ? 'Suscríbete en la web para mantener el acceso cuando termine tu prueba.'
-              : undefined
-          }
-        >
+        <Group>
           <Row
             icon={<StarIcon size={18} color={colors.accent} />}
             label="Suscripción"
             detail={accessLine(entitlement)}
-            onPress={entitlement.active ? undefined : () => router.push('/(app)/suscripcion')}
+            onPress={() => router.push('/(app)/mi-suscripcion')}
           />
         </Group>
       ) : null}

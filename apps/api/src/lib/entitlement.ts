@@ -15,6 +15,17 @@ export interface Entitlement {
   source: EntitlementSource;
   trialEndsAt: string | null;
   currentPeriodEnd: string | null;
+  /** When this episode (trial, subscription or grant) began. */
+  startedAt: string | null;
+  /** What a paid subscription costs and when it charges next; null otherwise. */
+  plan: {
+    amountCents: number;
+    currency: string;
+    intervalUnit: string;
+    intervalCount: number;
+    nextChargeDate: string | null;
+    cancelAtPeriodEnd: boolean;
+  } | null;
 }
 
 const DAY_MS = 86_400_000;
@@ -83,7 +94,15 @@ export async function resolveEntitlement(
   // (terminal) episode so `status`/`trialEndsAt` still describe what lapsed.
   const sub = rows.find((r) => LIVE.has(r.status)) ?? rows[0];
   if (!sub) {
-    return { active: false, status: 'none', source: 'none', trialEndsAt: null, currentPeriodEnd: null };
+    return {
+      active: false,
+      status: 'none',
+      source: 'none',
+      trialEndsAt: null,
+      currentPeriodEnd: null,
+      startedAt: null,
+      plan: null,
+    };
   }
 
   const now = Date.now();
@@ -106,5 +125,17 @@ export async function resolveEntitlement(
     source,
     trialEndsAt: sub.trialEnd ? sub.trialEnd.toISOString() : null,
     currentPeriodEnd: sub.currentPeriodEnd ? sub.currentPeriodEnd.toISOString() : null,
+    startedAt: (sub.startedAt ?? sub.createdAt)?.toISOString() ?? null,
+    plan:
+      sub.unitAmount > 0 && sub.status !== 'trialing'
+        ? {
+            amountCents: sub.unitAmount,
+            currency: sub.currency,
+            intervalUnit: sub.intervalUnit,
+            intervalCount: sub.intervalCount,
+            nextChargeDate: sub.nextChargeDate ?? null,
+            cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+          }
+        : null,
   };
 }
