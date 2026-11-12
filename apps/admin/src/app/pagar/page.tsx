@@ -41,7 +41,7 @@ const UNIT: Record<string, [string, string]> = {
 };
 
 function priceLine(p: Billing['price']): string {
-  const amount = new Intl.NumberFormat('es', { style: 'currency', currency: p.currency.toUpperCase() }).format(p.amountCents / 100);
+  const amount = new Intl.NumberFormat('es-US', { style: 'currency', currency: p.currency.toUpperCase() }).format(p.amountCents / 100);
   const [one, many] = UNIT[p.intervalUnit] ?? [p.intervalUnit, p.intervalUnit];
   return p.intervalCount === 1 ? `${amount} ${one}` : `${amount} cada ${p.intervalCount} ${many}`;
 }
@@ -53,12 +53,19 @@ const longDate = (iso: string) => new Date(iso).toLocaleDateString('es', { day: 
  * in. Stripe's card form saves the card (a SetupIntent); the API then subscribes:
  * in the free trial nothing is charged until it ends, otherwise the first period
  * is charged now. Done, it goes back to the app, which closes this sheet.
+ *
+ * One loader while the session, the price, the SetupIntent and Stripe's form
+ * all get ready; then the page shows whole.
  */
 export default function Pagar() {
   const { data: session, isPending } = useSession();
   const [billing, setBilling] = useState<Billing | null>(null);
+  const [clientSecret, setClientSecret] = useState<string | null>(null);
+  const [formReady, setFormReady] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
+
+  const showForm = billing ? !billing.subscribed || changing : false;
 
   useEffect(() => {
     if (!session) return;
@@ -67,8 +74,15 @@ export default function Pagar() {
       .catch((e: Error) => setProblem(e.message));
   }, [session]);
 
-  if (isPending || (session && !billing && !problem)) return <Loader className="min-h-[50dvh]" />;
-  if (!session) {
+  // The SetupIntent only when there's a card to enter.
+  useEffect(() => {
+    if (!showForm || clientSecret) return;
+    call<{ clientSecret: string }>('/setup-intent', { method: 'POST' })
+      .then((r) => setClientSecret(r.clientSecret))
+      .catch((e: Error) => setProblem(e.message));
+  }, [showForm, clientSecret]);
+
+  if (!isPending && !session) {
     return (
       <Card className="px-6 py-7 text-center">
         <h1 className="text-[20px] font-bold tracking-[-0.02em]">Abre esta página desde la app</h1>
@@ -76,72 +90,90 @@ export default function Pagar() {
       </Card>
     );
   }
-  if (!billing) return <p className="text-center text-sm text-accent-dark">{problem}</p>;
+  if (problem) return <p className="text-center text-sm text-accent-dark">{problem}</p>;
 
-  const showForm = !billing.subscribed || changing;
+  // The first load waits for everything; «Cambiar» later only waits for the form, in place.
+  const ready = Boolean(billing) && (!showForm || formReady);
+  const firstLoad = !ready && !changing;
+
   return (
-    <div className="flex flex-col gap-4">
-      <Card className="px-6 py-6">
-        <p className="font-mono text-[11px] uppercase tracking-wider text-ink-3">Suscripción DMTX</p>
-        <h1 className="mt-2 text-[26px] font-bold tracking-[-0.02em]">{priceLine(billing.price)}</h1>
-        <p className="mt-1.5 text-sm leading-6 text-ink-3">
-          {billing.subscribed
-            ? 'Ya estás suscrito. Tienes acceso a todas las rutinas, programas y skills.'
-            : billing.trialEndsAt
-              ? `Hoy no se cobra nada. Tu primer cobro será el ${longDate(billing.trialEndsAt)}, cuando termine tu prueba gratis.`
-              : 'Se cobra hoy y se renueva solo. Cancela cuando quieras.'}
-        </p>
-      </Card>
-
-      {billing.subscribed && billing.card && !changing ? (
-        <Card className="flex items-center justify-between px-6 py-5">
-          <div>
-            <p className="text-sm font-semibold capitalize">
-              {billing.card.brand} •••• {billing.card.last4}
-            </p>
-            {billing.card.expMonth ? (
-              <p className="text-xs text-ink-3">
-                Vence {String(billing.card.expMonth).padStart(2, '0')}/{billing.card.expYear}
+    <>
+      {firstLoad ? <Loader className="min-h-[50dvh]" /> : null}
+      <div className={firstLoad ? 'pointer-events-none invisible absolute inset-x-5' : 'flex flex-col gap-4'}>
+        {billing ? (
+          <>
+            <Card className="px-6 py-6">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-ink-3">Suscripción DMTX</p>
+              <h1 className="mt-2 text-[26px] font-bold tracking-[-0.02em]">{priceLine(billing.price)}</h1>
+              <p className="mt-1.5 text-sm leading-6 text-ink-3">
+                {billing.subscribed
+                  ? 'Ya estás suscrito. Tienes acceso a todas las rutinas, programas y skills.'
+                  : billing.trialEndsAt
+                    ? `Hoy no se cobra nada. Tu primer cobro será el ${longDate(billing.trialEndsAt)}, cuando termine tu prueba gratis.`
+                    : 'Se cobra hoy y se renueva solo. Cancela cuando quieras.'}
               </p>
-            ) : null}
-          </div>
-          <Button variant="outline" onClick={() => setChanging(true)}>
-            Cambiar
-          </Button>
-        </Card>
-      ) : null}
+            </Card>
 
-      {showForm ? (
-        stripePromise ? (
-          <CardForm
-            label={billing.subscribed ? 'Guardar tarjeta' : billing.trialEndsAt ? 'Suscribirme' : `Pagar y suscribirme`}
-            onDone={() => window.location.assign(returnToApp(billing.subscribed ? 'tarjeta' : 'suscrito'))}
-          />
-        ) : (
-          <p className="text-center text-sm text-accent-dark">Falta configurar Stripe.</p>
-        )
-      ) : (
-        <Button className="w-full" onClick={() => window.location.assign(returnToApp('listo'))}>
-          Volver a la app
-        </Button>
-      )}
-    </div>
+            {billing.subscribed && billing.card && !changing ? (
+              <Card className="flex items-center justify-between px-6 py-5">
+                <div>
+                  <p className="text-sm font-semibold capitalize">
+                    {billing.card.brand} •••• {billing.card.last4}
+                  </p>
+                  {billing.card.expMonth ? (
+                    <p className="text-xs text-ink-3">
+                      Vence {String(billing.card.expMonth).padStart(2, '0')}/{billing.card.expYear}
+                    </p>
+                  ) : null}
+                </div>
+                <Button variant="outline" onClick={() => setChanging(true)}>
+                  Cambiar
+                </Button>
+              </Card>
+            ) : null}
+
+            {showForm ? (
+              stripePromise ? (
+                <Card className="min-h-[280px] px-6 py-6">
+                  {clientSecret ? (
+                    <CardForm
+                      clientSecret={clientSecret}
+                      onReady={() => setFormReady(true)}
+                      onLoadError={() => setProblem('No pudimos cargar el formulario de la tarjeta. Cierra y vuelve a intentarlo.')}
+                      label={billing.subscribed ? 'Guardar tarjeta' : billing.trialEndsAt ? 'Suscribirme' : 'Pagar y suscribirme'}
+                      onDone={() => window.location.assign(returnToApp(billing.subscribed ? 'tarjeta' : 'suscrito'))}
+                    />
+                  ) : null}
+                </Card>
+              ) : (
+                <p className="text-center text-sm text-accent-dark">Falta configurar Stripe.</p>
+              )
+            ) : (
+              <Button className="w-full" onClick={() => window.location.assign(returnToApp('listo'))}>
+                Volver a la app
+              </Button>
+            )}
+          </>
+        ) : null}
+      </div>
+    </>
   );
 }
 
-/** Stripe's card form on a fresh SetupIntent. */
-function CardForm({ label, onDone }: { label: string; onDone: () => void }) {
-  const [clientSecret, setClientSecret] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-
-  useEffect(() => {
-    call<{ clientSecret: string }>('/setup-intent', { method: 'POST' })
-      .then((r) => setClientSecret(r.clientSecret))
-      .catch((e: Error) => setProblem(e.message));
-  }, []);
-
-  if (problem) return <p className="text-center text-sm text-accent-dark">{problem}</p>;
-  if (!clientSecret) return <Loader className="min-h-[200px]" />;
+/** Stripe's card form on the SetupIntent; `onReady` once it has drawn. */
+function CardForm({
+  clientSecret,
+  label,
+  onReady,
+  onLoadError,
+  onDone,
+}: {
+  clientSecret: string;
+  label: string;
+  onReady: () => void;
+  onLoadError: () => void;
+  onDone: () => void;
+}) {
   return (
     <Elements
       stripe={stripePromise}
@@ -154,12 +186,22 @@ function CardForm({ label, onDone }: { label: string; onDone: () => void }) {
         },
       }}
     >
-      <Form label={label} onDone={onDone} />
+      <Form label={label} onReady={onReady} onLoadError={onLoadError} onDone={onDone} />
     </Elements>
   );
 }
 
-function Form({ label, onDone }: { label: string; onDone: () => void }) {
+function Form({
+  label,
+  onReady,
+  onLoadError,
+  onDone,
+}: {
+  label: string;
+  onReady: () => void;
+  onLoadError: () => void;
+  onDone: () => void;
+}) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
@@ -190,15 +232,17 @@ function Form({ label, onDone }: { label: string; onDone: () => void }) {
   };
 
   return (
-    <Card className="px-6 py-6">
-      <form onSubmit={submit} className="flex flex-col gap-5">
-        <PaymentElement options={{ layout: 'tabs', wallets: { applePay: 'never', googlePay: 'never', link: 'never' } }} />
-        {problem ? <p className="text-sm text-accent-dark">{problem}</p> : null}
-        <Button type="submit" className="w-full" disabled={!stripe || busy}>
-          {busy ? 'Procesando…' : label}
-        </Button>
-        <p className="text-center text-xs leading-5 text-ink-3">Pago seguro con Stripe. DMTX no guarda los datos de tu tarjeta.</p>
-      </form>
-    </Card>
+    <form onSubmit={submit} className="flex flex-col gap-5">
+      <PaymentElement
+        onReady={onReady}
+        onLoadError={onLoadError}
+        options={{ layout: 'tabs', wallets: { applePay: 'never', googlePay: 'never', link: 'never' } }}
+      />
+      {problem ? <p className="text-sm text-accent-dark">{problem}</p> : null}
+      <Button type="submit" className="w-full" disabled={!stripe || busy}>
+        {busy ? 'Procesando…' : label}
+      </Button>
+      <p className="text-center text-xs leading-5 text-ink-3">Pago seguro con Stripe. DMTX no guarda los datos de tu tarjeta.</p>
+    </form>
   );
 }
