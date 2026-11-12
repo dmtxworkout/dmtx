@@ -44,22 +44,27 @@ const maskBirth = (text: string) => {
   return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join('/');
 };
 
+/** The saved answers as a draft, in the member's units. */
+export function draftOf(profile: Profile, units: Units): Draft {
+  const [year, month, day] = profile.dateOfBirth?.split('-') ?? [];
+  const height = profile.heightCm ? cmToFeetInches(profile.heightCm) : null;
+  return {
+    birth: year ? `${day}/${month}/${year}` : '',
+    gender: profile.gender,
+    weight: profile.weightKg ? String(Math.round(kgToWeight(profile.weightKg, units.weight) * 10) / 10) : '',
+    cm: profile.heightCm ? String(profile.heightCm) : '',
+    feet: height ? String(height.feet) : '',
+    inches: height ? String(height.inches) : '',
+    activityLevel: profile.activityLevel,
+  };
+}
+
 export function useDraft(profile: Profile) {
   const { units } = useUnits();
-  return useState<Draft>(() => {
-    const [year, month, day] = profile.dateOfBirth?.split('-') ?? [];
-    const height = profile.heightCm ? cmToFeetInches(profile.heightCm) : null;
-    return {
-      birth: year ? `${day}/${month}/${year}` : '',
-      gender: profile.gender,
-      weight: profile.weightKg ? String(Math.round(kgToWeight(profile.weightKg, units.weight) * 10) / 10) : '',
-      cm: profile.heightCm ? String(profile.heightCm) : '',
-      feet: height ? String(height.feet) : '',
-      inches: height ? String(height.inches) : '',
-      activityLevel: profile.activityLevel,
-    };
-  });
+  return useState<Draft>(() => draftOf(profile, units));
 }
+
+export { maskBirth };
 
 /** Every answer at once, for Tus datos. */
 export const allAnswers = (d: Draft, u: Units): UpdateProfileInput =>

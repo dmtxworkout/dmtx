@@ -8,12 +8,22 @@ import { useColors } from '../theme';
 // Lists like the iPhone's Settings: rounded groups of rows split by thin lines,
 // an optional small title above and a note below.
 
-export function Group({ title, note, children }: { title?: string; note?: string; children: React.ReactNode }) {
+export function Group({
+  title,
+  note,
+  children,
+}: {
+  title?: string;
+  note?: string;
+  children: React.ReactNode;
+}) {
   const rows = (Array.isArray(children) ? children : [children]).flat().filter(Boolean);
   return (
     <View className="mt-7">
       {title ? (
-        <Text className="mb-2 px-4 font-mono-medium text-[11px] uppercase tracking-wider text-ink-3">{title}</Text>
+        <Text className="mb-2 px-4 font-mono-medium text-[11px] uppercase tracking-wider text-ink-3">
+          {title}
+        </Text>
       ) : null}
       <View className="overflow-hidden rounded-2xl bg-surface">
         {rows.map((row, i) => (
@@ -23,14 +33,17 @@ export function Group({ title, note, children }: { title?: string; note?: string
           </Fragment>
         ))}
       </View>
-      {note ? <Text className="mt-2 px-4 font-sans text-[12px] leading-5 text-ink-3">{note}</Text> : null}
+      {note ? (
+        <Text className="mt-2 px-4 font-sans text-[12px] leading-5 text-ink-3">{note}</Text>
+      ) : null}
     </View>
   );
 }
 
 /**
  * One row: an optional icon on a small tile, the label (and a line under it),
- * then a value or a control at the right. With `onPress` it ends in a chevron.
+ * then a value or a control at the right. With `onPress` it ends in a chevron
+ * (unless `plain`); `inset` pushes it in, as an option under the row above.
  */
 export function Row({
   icon,
@@ -40,6 +53,8 @@ export function Row({
   end,
   onPress,
   destructive = false,
+  plain = false,
+  inset = false,
 }: {
   icon?: React.ReactNode;
   label: string;
@@ -48,13 +63,21 @@ export function Row({
   end?: React.ReactNode;
   onPress?: () => void;
   destructive?: boolean;
+  plain?: boolean;
+  inset?: boolean;
 }) {
   const colors = useColors();
   const body = (
-    <View className="min-h-[52px] flex-row items-center gap-3 px-4 py-2.5">
-      {icon ? <View className="h-8 w-8 items-center justify-center rounded-lg bg-surface-2">{icon}</View> : null}
+    <View
+      className={`min-h-[52px] flex-row items-center gap-3 py-2.5 pr-4 ${inset ? 'pl-8' : 'pl-4'}`}
+    >
+      {icon ? (
+        <View className="h-8 w-8 items-center justify-center rounded-lg bg-surface-2">{icon}</View>
+      ) : null}
       <View className="flex-1">
-        <Text className={`font-medium text-[15px] ${destructive ? 'text-accent' : 'text-ink'}`}>{label}</Text>
+        <Text className={`font-medium text-[15px] ${destructive ? 'text-accent' : 'text-ink'}`}>
+          {label}
+        </Text>
         {detail ? (
           <Text numberOfLines={1} className="mt-0.5 font-sans text-[12px] text-ink-3">
             {detail}
@@ -63,7 +86,9 @@ export function Row({
       </View>
       {value ? <Text className="font-sans text-[15px] text-ink-3">{value}</Text> : null}
       {end}
-      {onPress && !destructive ? <ChevronRightIcon size={18} color={colors.ink4} /> : null}
+      {onPress && !destructive && !plain ? (
+        <ChevronRightIcon size={18} color={colors.ink4} />
+      ) : null}
     </View>
   );
   return onPress ? (
@@ -81,7 +106,7 @@ export function MiniSegmented<T extends string | number>({
   options,
   onChange,
 }: {
-  value: T;
+  value: T | null;
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
 }) {
@@ -95,7 +120,9 @@ export function MiniSegmented<T extends string | number>({
             onPress={() => onChange(o.value)}
             className={`min-w-[44px] items-center rounded-md px-2.5 py-1.5 ${active ? 'bg-accent' : ''}`}
           >
-            <Text className={`font-semibold text-[13px] ${active ? 'text-white' : 'text-ink-3'}`}>{o.label}</Text>
+            <Text className={`font-semibold text-[13px] ${active ? 'text-white' : 'text-ink-3'}`}>
+              {o.label}
+            </Text>
           </Pressable>
         );
       })}
@@ -103,22 +130,35 @@ export function MiniSegmented<T extends string | number>({
   );
 }
 
-/** The top of a pushed settings screen: the back button and the title. */
-export function ScreenHeader({ title, end }: { title: string; end?: React.ReactNode }) {
+/** The top of a pushed settings screen: the back button (or `start` in its place) and the title. */
+export function ScreenHeader({
+  title,
+  start,
+  end,
+}: {
+  title: string;
+  start?: React.ReactNode;
+  end?: React.ReactNode;
+}) {
   const colors = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   return (
-    <View className="flex-row items-center gap-3 px-5 pb-1 pt-2" style={{ marginTop: insets.top }}>
-      <Pressable
-        onPress={() => router.back()}
-        hitSlop={10}
-        accessibilityRole="button"
-        accessibilityLabel="Volver"
-        className="h-10 w-10 items-center justify-center rounded-full bg-surface-2"
-      >
-        <BackIcon size={22} color={colors.ink} />
-      </Pressable>
+    <View
+      className="min-h-[56px] flex-row items-center gap-3 px-5 pb-1 pt-2"
+      style={{ marginTop: insets.top }}
+    >
+      {start ?? (
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Volver"
+          className="h-10 w-10 items-center justify-center rounded-full bg-surface-2"
+        >
+          <BackIcon size={22} color={colors.ink} />
+        </Pressable>
+      )}
       <Text className="flex-1 font-extrabold text-[22px] tracking-tight text-ink">{title}</Text>
       {end}
     </View>
