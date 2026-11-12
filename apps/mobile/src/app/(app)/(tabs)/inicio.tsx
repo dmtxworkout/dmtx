@@ -8,7 +8,7 @@ import { TodaySection } from '../../../components/calendar';
 import { useMyProgram } from '../../../lib/program';
 import { api } from '../../../lib/api';
 import { difficultyLabel, es } from '../../../i18n';
-import { SearchIcon, PlayIcon } from '../../../components/icons';
+import { SearchIcon } from '../../../components/icons';
 import { LikeButton } from '../../../components/like-button';
 import { useColors } from '../../../theme';
 
@@ -63,8 +63,7 @@ export default function Inicio() {
       {heroMeta ? <Text className="font-mono text-[12px] text-ink-2">{heroMeta}</Text> : null}
       <View className="flex-row gap-2.5 pt-1">
         <Button
-          label="Empezar"
-          icon={<PlayIcon size={18} color={colors.bg} />}
+          label={hero.kind === 'program' ? 'Ver programa' : hero.kind === 'skill' ? 'Ver skill' : 'Ver rutina'}
           variant="light"
           className="flex-1"
           onPress={() => router.push(hrefForCard(hero))}
