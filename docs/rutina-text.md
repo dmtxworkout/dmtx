@@ -92,7 +92,7 @@ the fix as its suggestion. Real exercise names are never flagged.
 | `tempo 0-3-1-1` · `@0311` | `tempoOverride` — **hold arriba · negativa · hold abajo · positiva** (glossary order; `X` = explosive) |
 | `c/lado` · `por lado` · `each side` | `perSide` |
 | `desc 90s` · `descanso 1 min` (inline) | `restBetweenSeconds` |
-| `intervalo 1:` · `min 1:` · `1)` prefix | `intervalIndex` (EMOM only; stripped elsewhere) |
+| `intervalo 1:` · `min 1:` · `min 1 10 flexiones` (no colon after the word) · `1)` prefix | `intervalIndex` (EMOM only; stripped elsewhere) |
 | `intervalo 2:` on its own line (EMOM) | A group holding that interval's work (the lines indented under it); the player rotates over such slots. `min 2:` is accepted too |
 | `intervalo N:` outside an EMOM | Ignored, with an `interval_outside_emom` warning |
 | `// nota` (trailing) | `notes`, shown to the athlete |
@@ -122,7 +122,9 @@ holding the marks that unlock the next level — one exercise line each, with an
 amount: `3 Dominadas`, `Plancha 60s`, `400 m Carrera`, `Sentadilla 1x5 @100 kg`.
 It is not typed by hand: the admin's goal panel (`skill-goals.tsx`) writes it with
 `goalLine(goal)` from the exercises the level's rutina uses, and it is not offered
-by autocomplete. Formats, rondas and descansos are errors there (`goal_structure`),
+by autocomplete. What a goal measures is decided by the rutina's line, never picked:
+an exercise with a load is always reps at a weight (`5 reps @80 kg`), else its
+reps, time or distance; when the line changes, the panel offers «Ajustar». Formats, rondas and descansos are errors there (`goal_structure`),
 as is a line without an amount (`goal_needs_amount`). `goalsFrom(parsed)` turns
 them into `SkillGoal[]` (metric reps / time_seconds / distance_meters / load_kg
 with reps); `toWorkoutInput` leaves the section out of the blocks.

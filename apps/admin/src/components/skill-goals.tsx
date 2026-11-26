@@ -16,6 +16,13 @@ const METRIC_LABEL: Record<SkillGoalMetric, string> = {
   reps: 'repeticiones',
   time_seconds: 'segundos',
   distance_meters: 'metros',
+  load_kg: 'peso',
+};
+/** After the number: «12 reps», «45 seg», «800 m», «80 kg». */
+const UNIT: Record<SkillGoalMetric, string> = {
+  reps: 'reps',
+  time_seconds: 'seg',
+  distance_meters: 'm',
   load_kg: 'kg',
 };
 
@@ -31,9 +38,16 @@ function metricsOf(it: ParsedItem): SkillGoalMetric[] {
   return [it.measure === 'time' ? 'time_seconds' : it.measure === 'distance' ? 'distance_meters' : 'reps'];
 }
 
+/**
+ * What the goal measures: the rutina decides. An exercise with a load is always
+ * reps at a weight (reps alone would be met with any weight); else its reps,
+ * time or distance.
+ */
+const goalMetric = (metrics: SkillGoalMetric[]): SkillGoalMetric => (metrics.includes('load_kg') ? 'load_kg' : metrics[0]!);
+
 /** A first guess at the goal for an exercise, from how the rutina prescribes it. */
 function suggestion(it: ParsedItem): Pick<SkillGoal, 'metric' | 'value' | 'reps'> {
-  const metric = metricsOf(it)[0]!;
+  const metric = goalMetric(metricsOf(it));
   if (metric === 'time_seconds') return { metric, value: it.workSeconds ?? 30, reps: null };
   if (metric === 'distance_meters') return { metric, value: it.distanceMeters ?? 100, reps: null };
   if (metric === 'load_kg') return { metric, ...loadGoal(it) };
@@ -83,9 +97,10 @@ export function goalProblem(g: SkillGoal, exercises: RutinaExercise[]): string |
   return null;
 }
 
-/** The goal when the admin switches its unit: the rutina's own number for that unit. */
-function switchTo(e: RutinaExercise, metric: SkillGoalMetric): Pick<SkillGoal, 'metric' | 'value' | 'reps'> {
+/** The goal brought back to what the rutina measures now (after the line changed): the rutina's own numbers. */
+function refit(e: RutinaExercise): Pick<SkillGoal, 'metric' | 'value' | 'reps'> {
   const it = e.item;
+  const metric = goalMetric(e.metrics);
   if (metric === 'load_kg') return { metric, ...loadGoal(it) };
   if (metric === 'time_seconds') return { metric, value: it.workSeconds ?? 30, reps: null };
   if (metric === 'distance_meters') return { metric, value: it.distanceMeters ?? 100, reps: null };
@@ -192,50 +207,38 @@ export function SkillGoals({
                   </button>
                   {g && (
                     <div className="flex items-center gap-2 text-[12.5px] text-ink-3">
-                      al menos
-                      <NumberField
-                        label={`Marca de ${e.exerciseName}`}
-                        value={g.value}
-                        integer={g.metric !== 'load_kg'}
-                        onChange={(value) => update(e.exerciseId, { value })}
-                      />
-                      {e.metrics.length > 1 || !e.metrics.includes(g.metric) ? (
-                        <select
-                          aria-label={`Unidad de ${e.exerciseName}`}
-                          value={g.metric}
-                          onChange={(ev) => update(e.exerciseId, switchTo(e, ev.target.value as SkillGoalMetric))}
-                          className={cn(
-                            'h-8 rounded-md border bg-surface px-2 text-[12.5px] text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20',
-                            e.metrics.includes(g.metric) ? 'border-line-2' : 'border-accent',
-                          )}
-                        >
-                          {/* Only the marks the rutina measures this exercise by (plus a stale one, to switch away from). */}
-                          {[...e.metrics, ...(e.metrics.includes(g.metric) ? [] : [g.metric])].map((m) => (
-                            <option key={m} value={m} disabled={!e.metrics.includes(m)}>
-                              {METRIC_LABEL[m]}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="text-ink-2">{METRIC_LABEL[g.metric]}</span>
-                      )}
-                      {g.metric === 'load_kg' && (
+                      {/* The mark, as the athlete reads it: «5 reps @ 80 kg», «12 reps», «45 seg», «800 m». */}
+                      {g.metric === 'load_kg' ? (
                         <>
-                          ×
                           <NumberField
                             label={`Repeticiones con esa carga en ${e.exerciseName}`}
                             value={g.reps ?? 1}
                             integer
                             onChange={(reps) => update(e.exerciseId, { reps })}
                           />
-                          rep.
+                          reps @
+                          <NumberField label={`Carga de ${e.exerciseName}`} value={g.value} onChange={(value) => update(e.exerciseId, { value })} />
+                          kg
+                        </>
+                      ) : (
+                        <>
+                          <NumberField label={`Marca de ${e.exerciseName}`} value={g.value} integer onChange={(value) => update(e.exerciseId, { value })} />
+                          {UNIT[g.metric]}
                         </>
                       )}
                     </div>
                   )}
-                  {g && !e.metrics.includes(g.metric) && (
-                    <p className="w-full pl-8 text-[12px] font-medium text-accent-dark">
-                      La rutina ya no lo mide en {METRIC_LABEL[g.metric]}: elige otra unidad.
+                  {/* The rutina's line changed since (it no longer measures what the goal says): one click brings the goal along. */}
+                  {g && g.metric !== goalMetric(e.metrics) && (
+                    <p className="flex w-full items-center gap-2 pl-8 text-[12px] font-medium text-accent-dark">
+                      La rutina ya no lo mide en {METRIC_LABEL[g.metric]}, sino en {METRIC_LABEL[goalMetric(e.metrics)]}.
+                      <button
+                        type="button"
+                        onClick={() => update(e.exerciseId, refit(e))}
+                        className="rounded-md border border-accent/40 px-2 py-0.5 font-semibold hover:bg-accent-tint"
+                      >
+                        Ajustar
+                      </button>
                     </p>
                   )}
                 </li>
