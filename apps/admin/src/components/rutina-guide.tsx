@@ -691,7 +691,7 @@ function sections(skillMode: boolean, programMode: boolean): Section[] {
           <Reference
             rows={[
               { k: 'AMRAP 12 min', v: 'máximas rondas en el tiempo' },
-              { k: 'EMOM 10 min · EMOM 10 x 90s · E2MOM 10', v: 'cada intervalo un ejercicio o un grupo "intervalo N:"; rotan hasta acabar' },
+              { k: 'EMOM 10 min · EMOM 10 x 90s · E2MOM 10', v: 'cada intervalo lo mismo, o distinto por minuto: "min 1: 10 flexiones" en cada línea, o "min 2:" como bloque; rotan hasta acabar' },
               { k: 'Tabata 8 x 20/10', v: 'rondas × trabajo/descanso (los ejercicios no llevan cantidad)' },
               { k: 'For time · For time cap 20 min', v: 'lo más rápido posible, con tope opcional' },
               { k: 'For time 5 rondas', v: 'rondas del total' },
@@ -755,7 +755,8 @@ For time cap 20 min
             { k: '3 rondas, descanso 1 min', v: 'descanso al final de cada ronda' },
             { k: 'descanso 90s · rest 2 min', v: 'un descanso suelto, solo en su línea' },
             { k: 'Superserie · Superserie 3 rondas', v: 'bloque tipo superserie' },
-            { k: 'intervalo 2:', v: 'en un EMOM, el grupo de ese intervalo (indentado debajo); los intervalos rotan' },
+            { k: 'intervalo 2: · min 2:', v: 'en un EMOM, el grupo de ese intervalo (indentado debajo); los intervalos rotan' },
+            { k: 'min 2: 15 sentadillas · min 2 15 sentadillas', v: 'en un EMOM, ese ejercicio en ese intervalo (los dos puntos son opcionales)' },
           ]}
         />
       ),

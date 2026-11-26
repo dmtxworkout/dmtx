@@ -53,8 +53,7 @@ function mask(s: string, re: RegExp): { m: RegExpMatchArray | null; s: string } 
 }
 
 const SECTION_RE =
-  /^\s*(calentamiento|warm ?-?up|estiramientos?|stretch(?:ing)?|enfriamiento|cool ?-?down|vuelta a la calma|principal|main|rutina|wod|objetivo|objetivos|goal|goals)\s*:?\s*$/;
-const SECTION_OF: Record<string, BlockSection> = {
+  /^\s*(calentamiento|warm ?-?up|estiramientos?|stretch(?:ing)?|enfriamiento|cool ?-?down|vuelta a la calma|principal|main|rutina|wod|objetivo|objetivos|goal|goals)\s*:?\s*$/;const SECTION_OF: Record<string, BlockSection> = {
   objetivo: 'goal',
   objetivos: 'goal',
   goal: 'goal',
@@ -315,7 +314,8 @@ const DIST_RE = new RegExp(String.raw`(?<![\w.,])${DIST}`);
 const LEAD_COUNT_RE = /^\s*(\d+)\s+(?=\S)/;
 const TRAIL_COUNT_RE = /\s+[x×]?\s*(\d+)\s*$/;
 const MAX_RE = /\b(?:max|maximas?|maximo|al fallo|failure|amrap)\b/;
-const INTERVAL_RE = /^\s*(?:(?:min(?:uto)?|intervalo)\.?\s*)?(\d+)\s*[:).\]]\s+/;
+// "min 1: 10 flexiones" (the colon is optional after the word: "min 1 10 flexiones"), "intervalo 1:", or just "1)".
+const INTERVAL_RE = /^\s*(?:(?:min(?:uto)?|intervalo)\.?\s*(\d+)\s*(?:[:).\]·]\s*|\s+)|(\d+)\s*[:).\]]\s+)/;
 // Trailing markers: "# texto" is an internal comment (dropped, always to the end
 // of the line); "// texto" before it is a note the athlete sees.
 const COMMENT_RE = /#.*$/;
@@ -341,7 +341,7 @@ export function parseItemLine(
   r = mask(s, INTERVAL_RE);
   s = r.s;
   if (r.m) {
-    if (opts.format === 'emom') it.intervalIndex = Math.max(0, Number(r.m[1]) - 1);
+    if (opts.format === 'emom') it.intervalIndex = Math.max(0, Number(r.m[1] ?? r.m[2]) - 1);
     else intervalOutsideEmom(ctx, line, original, r.m[0]);
   }
 
