@@ -96,7 +96,7 @@ export function useImageEditor({
   const [future, setFuture] = useState<ImageBitmap[]>([]);
   const [current, setCurrent] = useState<ImageBitmap | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [tool, setTool] = useState<'info' | 'usage' | 'subtitles' | 'crop' | 'resize'>('info');
+  const [tool, setTool] = useState<'info' | 'usage' | 'subtitles' | 'poster' | 'crop' | 'resize'>('info');
   // Crop tool state (in image pixels) and aspect.
   const [aspectId, setAspectId] = useState('original');
   const [crop, setCrop] = useState<Rect | null>(null);
@@ -319,7 +319,7 @@ export function useImageEditor({
 
   const px = (n: number) => Math.round(n * scale);
   const sideClass = 'rounded-xl border border-line-2 bg-surface';
-  const sectionBtn = (id: 'info' | 'usage' | 'subtitles' | 'crop' | 'resize', label: string, icon: ReactNode, extra?: ReactNode) => (
+  const sectionBtn = (id: 'info' | 'usage' | 'subtitles' | 'poster' | 'crop' | 'resize', label: string, icon: ReactNode, extra?: ReactNode) => (
     <button
       type="button"
       onClick={() => setTool(id)}

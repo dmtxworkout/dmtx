@@ -168,12 +168,15 @@ export async function streamToken(env: Env, uid: string, ttlSeconds = 24 * 3600)
   return `${header}.${payload}.${b64url(sig)}`;
 }
 
-export function streamUrls(env: Env, token: string) {
+/** `posterSeconds`: the moment of the video the poster frame is taken from (the admin picks it; one second in by default). */
+export function streamUrls(env: Env, token: string, posterSeconds: number | null = null) {
   const base = `https://customer-${env.CF_STREAM_CUSTOMER_CODE}.cloudflarestream.com/${token}`;
+  const thumbnail = `${base}/thumbnails/thumbnail.jpg?time=${posterSeconds ?? 1}s&width=800`;
   return {
     hls: `${base}/manifest/video.m3u8`,
-    thumbnail: `${base}/thumbnails/thumbnail.jpg?time=1s&width=800`,
-    iframe: `${base}/iframe`,
+    thumbnail,
+    // The player opens on the same frame the poster is taken from (Stream's own default is the video's first second).
+    iframe: `${base}/iframe?poster=${encodeURIComponent(thumbnail)}`,
   };
 }
 

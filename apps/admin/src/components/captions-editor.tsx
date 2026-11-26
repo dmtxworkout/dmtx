@@ -19,14 +19,16 @@ import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
 import { addCaptionJob } from '@/lib/caption-jobs';
-import { MediaPreview } from '@/components/media-preview';
 
 const stamp = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 // Stream's player SDK drives the embedded player: read its time, seek, play.
 interface StreamPlayer {
   currentTime: number;
+  muted: boolean;
+  paused: boolean;
   play(): Promise<void>;
+  pause(): void;
   addEventListener(event: 'timeupdate', fn: () => void): void;
   removeEventListener(event: 'timeupdate', fn: () => void): void;
 }
@@ -50,6 +52,12 @@ function loadSdk(): Promise<void> {
     document.head.appendChild(s);
   });
   return sdk;
+}
+
+/** The moment the embedded player is at (whole seconds), for «usar este momento». */
+export async function playerSeconds(iframe: HTMLIFrameElement): Promise<number> {
+  await loadSdk();
+  return Math.floor(window.Stream!(iframe).currentTime);
 }
 
 /** The embedded player's time, and a way to play it from a moment. */
@@ -251,40 +259,4 @@ export function useCaptionsEditor({ asset, iframe, open }: { asset: MediaAsset |
     save: () => save.mutateAsync(),
     discard: () => setDraft(null),
   };
-}
-
-/**
- * A video seen big with its subtitles beside it — the media field's «Vista
- * previa». The subtitles belong to the video, so generating, showing or
- * correcting them here holds everywhere the video is used.
- */
-export function VideoPreviewWithCaptions({ asset, onClose }: { asset: MediaAsset; onClose: () => void }) {
-  const iframe = useRef<HTMLIFrameElement>(null);
-  const captions = useCaptionsEditor({ asset, iframe, open: true });
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 px-5 pb-5 pt-4 md:flex-row">
-      <MediaPreview asset={asset} iframeRef={iframe} className="min-h-[260px] min-w-0 flex-1" />
-      {captions.enabled && (
-        <div className="flex min-h-0 w-full flex-col overflow-hidden rounded-lg border border-line-2 md:w-[380px] md:flex-none">
-          <p className="border-b border-line-3 px-4 py-2.5 text-[13.5px] font-semibold text-ink">Subtítulos</p>
-          <div className="flex min-h-0 flex-1 flex-col">{captions.section}</div>
-          {captions.dirty && (
-            <div className="flex items-center justify-end gap-2 border-t border-line-3 px-4 py-2.5">
-              <Button type="button" variant="outline" size="sm" onClick={captions.discard} disabled={captions.saving}>
-                Descartar
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={captions.saving}
-                onClick={() => void captions.save().then(onClose, () => undefined)}
-              >
-                {captions.saving ? es.app.saving : 'Guardar subtítulos'}
-              </Button>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
 }

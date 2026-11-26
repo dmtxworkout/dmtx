@@ -7,8 +7,7 @@ import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { cn } from '@/lib/utils';
 import { MediaPicker } from '@/components/media-picker';
-import { MediaPreview } from '@/components/media-preview';
-import { VideoPreviewWithCaptions } from '@/components/captions-editor';
+import { MediaViewer } from '@/components/media-viewer';
 import { Dialog } from '@/components/ui/dialog';
 import { FadeImg } from '@/components/ui/fade-img';
 import { CoverFrameDialog, FramedImage, fitsAspect, type CoverAspect } from '@/components/cover-crop';
@@ -38,6 +37,8 @@ export function MediaField({
   onCropChange,
   hideLabel = false,
   help,
+  fallbackSrc = null,
+  fallbackNote,
 }: {
   kind: 'image' | 'video';
   label: string;
@@ -56,6 +57,9 @@ export function MediaField({
   hideLabel?: boolean;
   /** What the field is for: an info icon beside the label shows it on hover. */
   help?: string;
+  /** Image only: what the app shows while the field is empty (e.g. a frame of the video), and a line saying so. */
+  fallbackSrc?: string | null;
+  fallbackNote?: string;
 }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   // The field's asset while its bytes are still travelling (from the global queue).
@@ -142,6 +146,8 @@ export function MediaField({
     if (justPicked.current && misfit) setCropOpen(true);
     justPicked.current = false;
   }, [ready, misfit]);
+  // Empty, but the app has something to show in its place: the field shows it, marked as automatic.
+  const fallback = !value && !inFlight ? fallbackSrc : null;
   const remove = () => {
     onCropChange?.(null);
     onChange(null);
@@ -190,18 +196,9 @@ export function MediaField({
       {framable && ready && (
         <CoverFrameDialog asset={ready} aspect={aspect!} crop={crop} open={cropOpen} onClose={() => setCropOpen(false)} onSave={(c) => onCropChange!(c)} />
       )}
-      <Dialog
-        open={previewOpen && !!ready}
-        onClose={() => setPreviewOpen(false)}
-        title="Vista previa"
-        className={cn(kind === 'video' ? 'max-w-6xl' : 'max-w-4xl', 'md:h-[min(85vh,44rem)]')}
-      >
-        {ready &&
-          (kind === 'video' ? (
-            <VideoPreviewWithCaptions asset={ready} onClose={() => setPreviewOpen(false)} />
-          ) : (
-            <MediaPreview asset={ready} className="min-h-0 flex-1 px-5 pb-5 pt-4" />
-          ))}
+      {/* «Vista previa»: the file as the library opens it (its viewer, with every tool), in a dialog. */}
+      <Dialog open={previewOpen && !!ready} onClose={() => setPreviewOpen(false)} className="h-[88vh] max-h-[88vh] max-w-[1280px]">
+        {ready && <MediaViewer id={ready.id} onClose={() => setPreviewOpen(false)} />}
       </Dialog>
     </>
   );
@@ -519,9 +516,21 @@ export function MediaField({
             ? 'border-accent bg-accent-tint/40'
             : poster
               ? 'border-line bg-black'
-              : 'border-dashed border-line-2 bg-surface-3 hover:bg-surface-2',
+              : fallback
+                ? 'border-dashed border-line-3 bg-black'
+                : 'border-dashed border-line-2 bg-surface-3 hover:bg-surface-2',
         )}
       >
+        {fallback && (
+          <>
+            <FadeImg src={fallback} className="opacity-80" />
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-3 pb-2.5 pt-8 text-left text-[11.5px] leading-4 text-white/80">
+              <span className="font-semibold text-white">{fallbackNote ?? 'Automática'}</span>
+              <br />
+              Haz clic o arrastra una imagen para usar otra.
+            </div>
+          </>
+        )}
         {poster && (crop && framable ? <FramedImage src={poster} crop={crop} /> : <FadeImg src={poster} className={kind === 'video' ? 'opacity-90' : undefined} />)}
         {ready && kind === 'video' && ccBadge && <span className="absolute left-2 top-2 z-10">{ccBadge}</span>}
         {ready && kind === 'video' && (
@@ -531,7 +540,7 @@ export function MediaField({
             </svg>
           </span>
         )}
-        {!value && !inFlight && (
+        {!value && !inFlight && !fallback && (
           <div className="px-4 text-xs text-muted">
             <svg
               viewBox="0 0 24 24"

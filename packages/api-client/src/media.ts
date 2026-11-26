@@ -25,6 +25,8 @@ export interface MediaAsset {
   thumbnailUrl: string | null;
   /** Video only: Stream's player, for an iframe. */
   embedUrl: string | null;
+  /** Video: the second its poster frame is taken from (null: one second in); `thumbnailUrl` already points at it. */
+  posterSeconds: number | null;
   createdAt: string;
   /** The content that references the asset (present in lists and `view`). */
   usage?: MediaUsageItem[];
@@ -249,7 +251,7 @@ export function mediaApi(http: Http) {
     move(ids: string[], folderId: string | null): Promise<{ moved: number }> {
       return http.request('/api/media/move', { method: 'POST', body: JSON.stringify({ ids, folderId }) });
     },
-    update(id: string, input: { name?: string; altText?: string | null; folderId?: string | null }): Promise<MediaAsset> {
+    update(id: string, input: { name?: string; altText?: string | null; folderId?: string | null; posterSeconds?: number | null }): Promise<MediaAsset> {
       return http.request(`/api/media/${id}`, { method: 'PATCH', body: JSON.stringify(input) });
     },
     usage(id: string): Promise<{ items: MediaUsageItem[] }> {

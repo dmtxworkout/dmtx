@@ -16,7 +16,7 @@ export async function serializeAsset(env: Env, r: MediaRow) {
     viewUrl = imageUrl(env, r.externalId, { w: 1600, fit: 'scale-down' });
     thumbnailUrl = imageUrl(env, r.externalId, { w: 400, h: 400, fit: 'cover' });
   } else if (ready) {
-    const s = streamUrls(env, await streamToken(env, r.externalId));
+    const s = streamUrls(env, await streamToken(env, r.externalId), r.posterSeconds);
     viewUrl = s.hls;
     thumbnailUrl = s.thumbnail;
     embedUrl = s.iframe;
@@ -33,6 +33,7 @@ export async function serializeAsset(env: Env, r: MediaRow) {
     width: r.width,
     height: r.height,
     status: r.processingStatus,
+    posterSeconds: r.posterSeconds,
     createdAt: r.createdAt.toISOString(),
     viewUrl,
     thumbnailUrl,
@@ -109,6 +110,7 @@ export async function resolveMediaUrls(
       width: mediaAssets.width,
       height: mediaAssets.height,
       captionsEnabled: mediaAssets.captionsEnabled,
+      posterSeconds: mediaAssets.posterSeconds,
     })
     .from(mediaAssets)
     .where(and(inArray(mediaAssets.id, unique), isNull(mediaAssets.deletedAt), eq(mediaAssets.processingStatus, 'ready')));
@@ -116,7 +118,7 @@ export async function resolveMediaUrls(
     rows.map(async (r): Promise<[string, ResolvedMedia]> => {
       const aspect = r.width && r.height ? Math.round((r.width / r.height) * 1000) / 1000 : null;
       if (r.kind === 'image') return [r.id, { url: imageUrl(env, r.externalId, { w: 1200, fit: 'scale-down' }), durationSeconds: null, aspect, poster: null, captions: false }];
-      const s = streamUrls(env, await streamToken(env, r.externalId));
+      const s = streamUrls(env, await streamToken(env, r.externalId), r.posterSeconds);
       return [r.id, { url: s.hls, durationSeconds: r.durationSeconds, aspect, poster: s.thumbnail, captions: r.captionsEnabled }];
     }),
   );

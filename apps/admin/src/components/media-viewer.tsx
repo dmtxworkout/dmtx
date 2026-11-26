@@ -2,9 +2,11 @@
 
 // One file of the library, the way Shopify opens a file: the image or the
 // video big on the left, and on the right its information (name and alt text
-// editable), the details, where it is used and, for a video, its subtitles
-// (to correct), with Eliminar at the top.
-import { useRef, useState } from 'react';
+// editable), the details, where it is used, a video's poster frame (any second
+// of it) and its subtitles (to correct), with Eliminar at the top. The library
+// page shows it full width; a media field's «Vista previa» shows the same in a
+// dialog (`onClose`).
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -28,7 +30,7 @@ import { Loader } from '@/components/ui/gorilla-loader';
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-export function MediaViewer({ id }: { id: string }) {
+export function MediaViewer({ id, onClose }: { id: string; onClose?: () => void }) {
   const router = useRouter();
   const qc = useQueryClient();
   const asset = useQuery({
@@ -68,11 +70,40 @@ export function MediaViewer({ id }: { id: string }) {
   // The form follows the asset until the admin edits it (set while rendering, so it never shows empty first).
   const a = asset.data;
   const [seeded, setSeeded] = useState<MediaAsset>();
+  // A video's poster frame: the second it is taken from, as the admin moves it before choosing.
+  const [posterSec, setPosterSec] = useState(1);
+  const [frameSec, setFrameSec] = useState(1);
   if (a && a !== seeded) {
     setSeeded(a);
     setName(a.name);
     setAltText(a.altText ?? '');
+    setPosterSec(a.posterSeconds ?? 1);
+    setFrameSec(a.posterSeconds ?? 1);
   }
+  // The still follows the slider a moment after it stops (Stream renders each frame on request); the previous
+  // frame stays up meanwhile, so the box is never black.
+  useEffect(() => {
+    const t = window.setTimeout(() => setFrameSec(posterSec), 120);
+    return () => window.clearTimeout(t);
+  }, [posterSec]);
+  const frameAt = (sec: number) => (a?.thumbnailUrl && a.kind === 'video' ? a.thumbnailUrl.replace(/([?&])time=\d+s/, `$1time=${sec}s`).replace(/width=\d+/, 'width=640') : null);
+  const frameUrl = frameAt(frameSec);
+  const [shownFrame, setShownFrame] = useState<string | null>(null);
+  const frameLoading = !!frameUrl && shownFrame !== frameUrl;
+  const setPoster = useMutation({
+    mutationFn: (seconds: number | null) => api.media.update(id, { posterSeconds: seconds }),
+    onSuccess: (updated: MediaAsset) => {
+      qc.setQueryData(['media-view', id], updated);
+      qc.invalidateQueries({ queryKey: ['media'] });
+      toast('Portada del video actualizada');
+    },
+    onError: () => toast(es.app.error, 'error'),
+  });
+  /** Back to the frame that is saved. */
+  const cancelPoster = () => {
+    setPosterSec(a?.posterSeconds ?? 1);
+    setFrameSec(a?.posterSeconds ?? 1);
+  };
   const dirty = !!a && (name.trim() !== a.name || (altText.trim() || null) !== (a.altText ?? null));
 
   const save = useMutation({
@@ -88,7 +119,8 @@ export function MediaViewer({ id }: { id: string }) {
     mutationFn: () => api.media.remove(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['media'] });
-      router.push('/biblioteca');
+      if (onClose) onClose();
+      else router.push('/biblioteca');
     },
     onError: (e) => {
       // Someone attached it since the page loaded: show where.
@@ -110,6 +142,22 @@ export function MediaViewer({ id }: { id: string }) {
   // A video's subtitles, corrected in the side column against the player.
   const iframe = useRef<HTMLIFrameElement>(null);
   const captions = useCaptionsEditor({ asset: a ?? null, iframe, open: editor.section === 'subtitles' });
+  // Some sixty frames spread over the video are asked for as soon as the section opens, so landing on one of them
+  // shows it at once; any other second renders on request.
+  const posterStep = Math.max(1, Math.ceil((a?.durationSeconds ?? 1) / 60));
+  const posterOpen = editor.section === 'poster' && a?.kind === 'video' && a.status === 'ready';
+  useEffect(() => {
+    if (!posterOpen || !a?.durationSeconds) return;
+    const imgs: HTMLImageElement[] = [];
+    for (let sec = 0; sec < a.durationSeconds; sec += posterStep) {
+      const url = frameAt(sec);
+      if (!url) continue;
+      const img = new Image();
+      img.src = url;
+      imgs.push(img);
+    }
+    return () => imgs.forEach((img) => (img.src = ''));
+  }, [posterOpen, a?.id, a?.thumbnailUrl, posterStep]);
 
   const anyDirty = dirty || editor.dirty || captions.dirty;
   const savingAll = save.isPending || editor.savingLabel !== null || captions.saving;
@@ -136,7 +184,7 @@ export function MediaViewer({ id }: { id: string }) {
       toast('Imagen guardada como nueva');
       setName(a.name);
       setAltText(a.altText ?? '');
-      router.push(`/biblioteca/${newId}`);
+      if (!onClose) router.push(`/biblioteca/${newId}`);
     } catch {
       // Already shown by the editor (or the admin declined a duplicate name).
     }
@@ -170,25 +218,39 @@ export function MediaViewer({ id }: { id: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <header className="flex flex-none items-center gap-3 border-b border-line bg-surface px-6 py-3">
-        <Link
-          href="/biblioteca"
-          className="flex h-8 w-8 items-center justify-center rounded-md text-ink-3 hover:bg-surface-2 hover:text-ink"
-          aria-label="Volver a la biblioteca"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.75}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="h-4.5 w-4.5"
-            aria-hidden="true"
+        {onClose ? (
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-8 w-8 items-center justify-center rounded-md text-ink-3 hover:bg-surface-2 hover:text-ink"
+            aria-label="Cerrar"
           >
-            <path d="M19 12H5" />
-            <path d="m12 19-7-7 7-7" />
-          </svg>
-        </Link>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className="h-4.5 w-4.5" aria-hidden="true">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        ) : (
+          <Link
+            href="/biblioteca"
+            className="flex h-8 w-8 items-center justify-center rounded-md text-ink-3 hover:bg-surface-2 hover:text-ink"
+            aria-label="Volver a la biblioteca"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.75}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-4.5 w-4.5"
+              aria-hidden="true"
+            >
+              <path d="M19 12H5" />
+              <path d="m12 19-7-7 7-7" />
+            </svg>
+          </Link>
+        )}
         <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink" title={a.name}>
           {a.name}
         </h1>
@@ -284,9 +346,9 @@ export function MediaViewer({ id }: { id: string }) {
 
         <aside
           className={cn(
-            'flex min-h-0 flex-none flex-col gap-4',
-            // Subtitles open: the column stays put and only their list scrolls.
-            editor.section === 'subtitles' ? 'w-[420px] overflow-hidden' : 'w-[340px] overflow-y-auto',
+            'flex min-h-0 w-[380px] flex-none flex-col gap-4',
+            // One width whatever is open; with the subtitles open the column stays put and only their list scrolls.
+            editor.section === 'subtitles' ? 'overflow-hidden' : 'overflow-y-auto',
           )}
         >
           <section className="rounded-xl border border-line-2 bg-surface">
@@ -331,6 +393,66 @@ export function MediaViewer({ id }: { id: string }) {
               </div>
             </div>
           </section>
+          {a.kind === 'video' && a.status === 'ready' && (
+            <section className="rounded-xl border border-line-2 bg-surface">
+              {editor.sectionBtn(
+                'poster',
+                'Portada',
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-ink-3" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="2" />
+                  <circle cx="9" cy="9" r="2" />
+                  <path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21" />
+                </svg>,
+                <span className="ml-auto font-mono text-[11px] text-muted">{mmss(a.posterSeconds ?? 1)}</span>,
+              )}
+              <div className={cn('flex flex-col gap-3 p-4', editor.section !== 'poster' && 'hidden')}>
+                <div className="relative aspect-video overflow-hidden rounded-lg bg-black">
+                  {/* The last frame that arrived stays up while the next one renders. */}
+                  {shownFrame && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={shownFrame} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                  )}
+                  {frameUrl && frameLoading && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={frameUrl} alt="" onLoad={() => setShownFrame(frameUrl)} className="absolute inset-0 h-full w-full object-cover opacity-0" />
+                  )}
+                  {frameLoading && (
+                    <span className="absolute bottom-2 right-2 flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-1 font-mono text-[10px] text-white/80">
+                      <span className="h-2.5 w-2.5 animate-spin rounded-full border-2 border-white/30 border-t-white" aria-hidden />
+                      {mmss(frameSec)}
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0, (a.durationSeconds ?? 1) - 1)}
+                  step={1}
+                  value={posterSec}
+                  onChange={(e) => setPosterSec(Number(e.target.value))}
+                  className="w-full accent-ink"
+                  aria-label="Segundo del video para la portada"
+                />
+                <div className="flex items-center justify-between font-mono text-[12.5px]">
+                  <span className="text-ink">{mmss(posterSec)}</span>
+                  <span className="text-muted">de {mmss(a.durationSeconds ?? 0)}</span>
+                </div>
+                <p className="text-[12px] leading-4 text-ink-3">
+                  Es la imagen del video donde no hay una portada propia: los días de un programa, la cabecera de la rutina y sus tarjetas. Por defecto, el segundo 1.
+                </p>
+                {posterSec !== (a.posterSeconds ?? 1) && (
+                  <div className="flex gap-2">
+                    <Button type="button" size="sm" disabled={setPoster.isPending} onClick={() => setPoster.mutate(posterSec)}>
+                      {setPoster.isPending ? es.app.saving : 'Usar como portada'}
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" disabled={setPoster.isPending} onClick={cancelPoster}>
+                      {es.app.cancel}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
           <section className="rounded-xl border border-line-2 bg-surface">
             {editor.sectionBtn(
               'usage',
@@ -377,9 +499,6 @@ export function MediaViewer({ id }: { id: string }) {
                           <span className="block text-[11.5px] text-muted">
                             {USAGE_LABEL[u.type]} · como {usageFieldLabel(u.field)}
                           </span>
-                        </span>
-                        <span aria-hidden className="text-[14px] text-faint group-hover/use:text-ink">
-                          →
                         </span>
                       </Link>
                     </li>
