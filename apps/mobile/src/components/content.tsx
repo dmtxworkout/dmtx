@@ -35,11 +35,6 @@ export function Card({ item, layout }: { item: ContentCard; layout: ContentRow['
           className="h-full w-full"
           radius={10}
         />
-        <View className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-[3px]">
-          <Text className="font-mono-semibold text-[9px] uppercase tracking-wide text-white/85">
-            {item.tag}
-          </Text>
-        </View>
         {item.progressPct > 0 ? (
           <View className="absolute inset-x-0 bottom-0 h-1 bg-line">
             <View className="h-full bg-accent" style={{ width: `${item.progressPct}%` }} />

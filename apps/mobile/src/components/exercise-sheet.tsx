@@ -3,32 +3,67 @@ import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Thumb } from './ui';
 import { Markdown } from './markdown';
-import { BackIcon, CheckIcon, CloseIcon } from './icons';
+import { VideoPhase } from './video-phase';
+import { BackIcon, CheckIcon, CloseIcon, PlayIcon } from './icons';
 import { useColors } from '../theme';
 import type { PlayerExercise } from '../lib/types';
 
-/** The exercise's demo, looping and silent (or its picture when it has no video). */
+/**
+ * The exercise's demo at the top of the sheet: its first frame, still, filling
+ * the box (a vertical demo gets a square box, a horizontal one its 16:9), and
+ * the play button opens it full screen in our player — upright or sideways,
+ * whatever its shape, like a trailer. Its picture stands in when it has no video.
+ */
 function Demo({ exercise }: { exercise: PlayerExercise }) {
+  const [playing, setPlaying] = useState(false);
+  // Loaded but not played: the view shows the first frame.
   const player = useVideoPlayer(
     exercise.demoVideoUrl ? { uri: exercise.demoVideoUrl, contentType: 'hls' } : null,
     (p) => {
-      p.loop = true;
       p.muted = true;
-      p.play();
     },
   );
+  const vertical = exercise.demoVideoAspect != null && exercise.demoVideoAspect < 1;
   return (
-    <View className="aspect-video w-full bg-black">
+    <View className={`w-full bg-black ${vertical ? 'aspect-square' : 'aspect-video'}`}>
       {exercise.demoVideoUrl ? (
-        <VideoView
-          player={player}
-          style={{ flex: 1 }}
-          contentFit="contain"
-          nativeControls={false}
-        />
+        <>
+          <VideoView player={player} style={{ flex: 1 }} contentFit="cover" nativeControls={false} />
+          <Pressable
+            onPress={() => setPlaying(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Ver la demostración"
+            className="absolute inset-0 items-center justify-center"
+          >
+            <View className="h-16 w-16 items-center justify-center rounded-full bg-white/90">
+              {/* Dark on the white disc in both modes. */}
+              <PlayIcon size={26} color="#0d0d0f" />
+            </View>
+          </Pressable>
+        </>
       ) : (
         <Thumb uri={exercise.thumbnailUrl} className="h-full w-full" radius={0} />
       )}
+      {playing && exercise.demoVideoUrl ? (
+        <Modal
+          visible
+          animationType="fade"
+          presentationStyle="fullScreen"
+          supportedOrientations={['portrait', 'landscape']}
+          onRequestClose={() => setPlaying(false)}
+        >
+          <VideoPhase
+            preview
+            name={exercise.name}
+            uri={exercise.demoVideoUrl}
+            offline={exercise.demoVideoUrl.startsWith('file:')}
+            durationSeconds={null}
+            aspect={exercise.demoVideoAspect ?? null}
+            captions={false}
+            onExit={() => setPlaying(false)}
+          />
+        </Modal>
+      ) : null}
     </View>
   );
 }
@@ -102,11 +137,14 @@ function ExerciseView({
         {exercise.cues.length ? (
           <View className="gap-2">
             <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-ink-3">
-              Claves
+              Indicaciones
             </Text>
             {exercise.cues.map((c, i) => (
               <View key={i} className="flex-row gap-2.5">
-                <Text className="font-mono-semibold text-[13px] text-accent">{i + 1}</Text>
+                {/* The bullet sits in a box as tall as one line of the text, so it centres on the first line. */}
+                <View className="h-6 w-2 items-center justify-center">
+                  <View className="h-1.5 w-1.5 rounded-full bg-accent" />
+                </View>
                 <Text className="flex-1 font-sans text-[14px] leading-6 text-ink-2">{c}</Text>
               </View>
             ))}

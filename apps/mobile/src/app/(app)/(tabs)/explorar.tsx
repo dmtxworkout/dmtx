@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLocalSearchParams } from 'expo-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Loading } from '../../../components/ui';
 import { Row } from '../../../components/content';
@@ -119,8 +120,12 @@ export default function Explorar() {
     setLevels([]);
   };
 
-  // The first time, one loader for the whole screen (the search and the results come together).
-  if (browse.isLoading || filters.isLoading) return <Loading />;
+  // Opened from Inicio's magnifier: the search box takes the keyboard at once (a new value each time).
+  const { focus } = useLocalSearchParams<{ focus?: string }>();
+  const input = useRef<TextInput>(null);
+  useEffect(() => {
+    if (focus) input.current?.focus();
+  }, [focus]);
   return (
     <View className="flex-1 bg-bg" style={{ paddingTop: insets.top }}>
       <View className="gap-3.5 px-5 pb-3 pt-2">
@@ -129,6 +134,7 @@ export default function Explorar() {
           <View className="h-11 flex-1 flex-row items-center gap-2.5 rounded-xl bg-surface-2 px-3.5">
             <SearchIcon size={18} color={colors.ink3} />
             <TextInput
+              ref={input}
               className="h-full flex-1 font-sans text-[15px] text-ink"
               placeholder="Buscar"
               placeholderTextColor={colors.ink3}
@@ -155,7 +161,12 @@ export default function Explorar() {
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerClassName="gap-5 pb-6 pt-1">
-        {(browse.data?.rows ?? []).length === 0 ? (
+        {/* The screen is up at once; the first results come behind the loader. */}
+        {browse.isLoading ? (
+          <View className="pt-24">
+            <Loading />
+          </View>
+        ) : (browse.data?.rows ?? []).length === 0 ? (
           <Text className="px-5 pt-10 text-center font-sans text-[15px] text-ink-3">
             Sin resultados.
           </Text>
@@ -258,15 +269,15 @@ export default function Explorar() {
           >
             <Pressable
               onPress={clearAll}
-              className="h-[52px] flex-1 items-center justify-center rounded-xl bg-surface-2"
+              className="h-12 flex-1 items-center justify-center rounded-xl bg-surface-2"
             >
-              <Text className="font-bold text-[16px] text-ink">Limpiar</Text>
+              <Text className="font-bold text-[15px] text-ink">Limpiar</Text>
             </Pressable>
             <Pressable
               onPress={() => setSheet(false)}
-              className="h-[52px] flex-[2] items-center justify-center rounded-xl bg-ink"
+              className="h-12 flex-[2] items-center justify-center rounded-xl bg-ink"
             >
-              <Text className="font-bold text-[16px] text-bg">Ver resultados</Text>
+              <Text className="font-bold text-[15px] text-bg">Ver resultados</Text>
             </Pressable>
           </View>
         </View>
