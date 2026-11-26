@@ -20,7 +20,7 @@ import {
   startDownload,
 } from '../../modules/hls-downloads/src';
 import { api } from './api';
-import type { PlayerExercise, WorkoutBlock, WorkoutDetail } from './types';
+import type { PlayerExercise, ProgramDetail, SkillDetail, WorkoutBlock, WorkoutDetail } from './types';
 
 export type DownloadQuality = 480 | 720 | 1080;
 export const QUALITIES: { value: DownloadQuality; label: string; hint: string }[] = [
@@ -48,6 +48,20 @@ export interface DownloadVideo {
   error?: string;
 }
 
+/**
+ * Who asked for a download: the member from the rutina's own page (`self`), or
+ * a program's / a skill's download button (`program:<id>`, `skill:<id>`, with
+ * its name for the messages). A rutina shared by two programs is on the phone
+ * once, and goes only when no owner is left.
+ */
+export interface DownloadOwner {
+  key: string;
+  name: string | null;
+  /** The collection's cover, for the downloads list when offline. */
+  thumbnailUrl?: string | null;
+}
+export const SELF_OWNER: DownloadOwner = { key: 'self', name: null };
+
 export interface Download {
   /** The rutina's id. */
   id: string;
@@ -55,6 +69,8 @@ export interface Download {
   thumbnailUrl: string | null;
   durationSeconds: number | null;
   quality: DownloadQuality;
+  /** Who wants it on the phone; an entry from before this field counts as the member's own. */
+  owners?: DownloadOwner[];
   /** Of the whole entry: done when every video is, error when any failed. */
   status: DownloadStatus;
   fraction: number;
@@ -257,9 +273,29 @@ export async function initDownloads() {
   void pump();
 }
 
-/** Queue a rutina (its videos and its exercises' demos) for offline use at the current quality. */
-export function enqueueDownload(workout: WorkoutDetail) {
-  if (items.some((d) => d.id === workout.id) || !canDownload(workout)) return;
+/** A download's owners (an entry from before the field is the member's own). */
+export const ownersOf = (d: Download): DownloadOwner[] => (d.owners?.length ? d.owners : [SELF_OWNER]);
+/** The owners of a download other than `key`: who else keeps it on the phone. */
+export const otherOwners = (d: Download, key: string): DownloadOwner[] => ownersOf(d).filter((o) => o.key !== key);
+
+function addOwner(id: string, owner: DownloadOwner) {
+  const d = items.find((x) => x.id === id);
+  if (!d || ownersOf(d).some((o) => o.key === owner.key)) return;
+  patchItem(id, { owners: [...ownersOf(d), owner] });
+  save();
+}
+
+/**
+ * Queue a rutina (its videos and its exercises' demos) for offline use at the
+ * current quality, for `owner`. Already on the phone (or on its way), it just
+ * gains the owner.
+ */
+export function enqueueDownload(workout: WorkoutDetail, owner: DownloadOwner = SELF_OWNER) {
+  if (items.some((d) => d.id === workout.id)) {
+    addOwner(workout.id, owner);
+    return;
+  }
+  if (!canDownload(workout)) return;
   const videos = downloadableVideos(workout);
   items = [
     ...items,
@@ -269,6 +305,7 @@ export function enqueueDownload(workout: WorkoutDetail) {
       thumbnailUrl: workout.thumbnailUrl,
       durationSeconds: workout.estimatedDurationSeconds ?? workout.videoDurationSeconds,
       quality,
+      owners: [owner],
       status: 'queued',
       fraction: 0,
       bytes: null,
@@ -298,6 +335,7 @@ export async function removeDownloadEntry(id: string) {
   items = items.filter((x) => x.id !== id);
   emit();
   save();
+  pruneCollections();
   for (const v of d.videos) {
     try {
       if (v.status === 'downloading' || v.status === 'queued') await cancelDownload(nativeId(id, v.section));
@@ -313,11 +351,120 @@ export async function removeAllDownloads() {
   for (const d of [...items]) await removeDownloadEntry(d.id);
 }
 
+/**
+ * `owner` no longer wants this download: it is removed when nobody else does,
+ * and only loses that owner otherwise (a rutina shared with another program,
+ * or one the member also downloaded on their own, stays).
+ */
+export async function releaseDownload(id: string, ownerKey: string) {
+  const d = items.find((x) => x.id === id);
+  if (!d) return;
+  // An entry from before owners were kept may well be this collection's: it goes as it always did.
+  const left = d.owners?.length ? otherOwners(d, ownerKey) : [];
+  if (!left.length) await removeDownloadEntry(id);
+  else {
+    patchItem(id, { owners: left });
+    save();
+    pruneCollections();
+  }
+}
+
+/** The quality for the next downloads; a rutina still waiting in the queue takes it too. */
 export function setDownloadQuality(q: DownloadQuality) {
   quality = q;
+  items = items.map((d) => (d.videos.every((v) => v.status === 'queued') ? { ...d, quality: q } : d));
   emit();
   save();
 }
+
+/**
+ * The finished downloads that would come out different at `q`. Demos are
+ * always fetched at the lowest quality, so a rutina with only demos is not one.
+ */
+export const downloadsToRedo = (q: DownloadQuality): Download[] =>
+  items.filter((d) => d.status === 'done' && d.quality !== q && d.videos.some((v) => !v.section.startsWith('demo:')));
+
+/** Fetch these rutinas again at the current quality: the old copies go and they join the queue, with the same owners. */
+export async function redownload(ids: string[]) {
+  for (const id of ids) {
+    const d = items.find((x) => x.id === id);
+    if (!d) continue;
+    const [first, ...rest] = ownersOf(d);
+    await removeDownloadEntry(id);
+    enqueueDownload(d.workout, first);
+    rest.forEach((o) => addOwner(id, o));
+  }
+}
+
+// --- The collections behind the downloads --------------------------------------
+// A program or skill downloaded from its page is kept whole (its weeks, days,
+// levels, covers: a few KB in `collections.json`), so its screen opens without
+// network and shows which of its rutinas are on the phone. Refreshed whenever
+// the screen loads online; dropped when no download names the collection.
+
+type Collection = ProgramDetail | SkillDetail;
+let collections: Record<string, Collection> = {};
+let collectionsLoaded = false;
+const collectionsFile = () => new File(Paths.document, 'collections.json');
+
+function loadCollections() {
+  if (collectionsLoaded) return;
+  collectionsLoaded = true;
+  try {
+    const f = collectionsFile();
+    if (f.exists) collections = JSON.parse(f.textSync()) as Record<string, Collection>;
+  } catch {
+    // Unreadable: start empty.
+  }
+}
+function saveCollections() {
+  try {
+    const f = collectionsFile();
+    if (!f.exists) f.create({ intermediates: true });
+    f.write(JSON.stringify(collections));
+  } catch {
+    // Disk trouble: the cache lives on in memory for this session.
+  }
+}
+/** Any download names this owner. */
+export const hasDownloadsFor = (key: string) => items.some((d) => ownersOf(d).some((o) => o.key === key));
+
+/** Keep (or refresh) a collection's detail for offline use — only while some download is its. */
+export function rememberCollection(key: string, detail: Collection) {
+  loadCollections();
+  if (!hasDownloadsFor(key)) return;
+  collections = { ...collections, [key]: detail };
+  saveCollections();
+  emit();
+}
+/** Forget the collections no download names any more. */
+function pruneCollections() {
+  loadCollections();
+  const keep = Object.fromEntries(Object.entries(collections).filter(([key]) => hasDownloadsFor(key)));
+  if (Object.keys(keep).length === Object.keys(collections).length) return;
+  collections = keep;
+  saveCollections();
+  emit();
+}
+/** The collection as last seen online, for its screen when the API cannot be reached. */
+export const useCachedCollection = <T extends Collection>(key: string): T | undefined =>
+  useStore(() => {
+    loadCollections();
+    return collections[key] as T | undefined;
+  });
+
+// MB per 30 minutes at each quality, measured on Stream's encodes (see `QUALITIES`).
+const RATE: Record<DownloadQuality, number> = { 480: 100, 720: 180, 1080: 350 };
+
+/**
+ * Roughly what these downloads would take at `q`: each one's real size scaled
+ * by the ratio of the rates (a download with no size yet counts from its length).
+ */
+export const estimateBytesAt = (downloads: Download[], q: DownloadQuality): number =>
+  downloads.reduce((n, d) => {
+    if (d.bytes != null) return n + (d.bytes * RATE[q]) / RATE[d.quality];
+    return n + ((d.durationSeconds ?? 0) / 1800) * RATE[q] * 1048576;
+  }, 0);
 
 /** The `file://` URI of a section's finished download, for expo-video. */
 export const localVideoUri = (d: Download | undefined, section: VideoSection = 'main'): string | null => {

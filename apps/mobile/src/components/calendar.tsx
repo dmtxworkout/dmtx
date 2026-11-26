@@ -76,7 +76,7 @@ export function DayCard({ day, program }: { day: ProgramDay; program: string }) 
   const router = useRouter();
   const w = day.workout!;
   return (
-    <Pressable onPress={() => router.push(`/(app)/rutinas/${w.id}`)} className="relative aspect-video w-full overflow-hidden rounded-2xl bg-surface">
+    <Pressable onPress={() => router.push({ pathname: '/(app)/rutinas/[id]', params: { id: w.id, day: day.id } })} className="relative aspect-video w-full overflow-hidden rounded-2xl bg-surface">
       <Thumb uri={w.thumbnailUrl} className="absolute inset-0 h-full w-full" radius={0} />
       <Fade className="absolute inset-x-0 bottom-0 h-3/4" />
       {day.done ? (

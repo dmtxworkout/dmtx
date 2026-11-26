@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import Svg, { G, Path } from 'react-native-svg';
 import { BODY_FIGURES, type BodyView } from '@dmtx/core/body-map';
 import { BODY_PART, type BodyPart } from '@dmtx/schemas';
-import { api } from '../lib/api';
+import { fetchMe } from '../lib/me';
 import { figureOf } from '../lib/profile';
 import { useColors } from '../theme';
 
@@ -33,7 +33,7 @@ export function BodyMap({
   height?: number;
 }) {
   const colors = useColors();
-  const me = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe });
   const figure = figureOf(me.data?.profile);
   const tone = FIGURE[useColorScheme() === 'light' ? 'light' : 'dark'];
   const fillOf = (part: BodyPart) => (primary.includes(part) ? colors.accent : secondary.includes(part) ? tone.secondary : tone.muscle);

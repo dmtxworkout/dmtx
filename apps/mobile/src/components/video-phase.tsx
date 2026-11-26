@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Modal, Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { BottomSheet } from './bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEvent } from 'expo';
 import { useVideoPlayer, VideoAirPlayButton, VideoView, type VideoPlayer } from 'expo-video';
@@ -72,7 +73,12 @@ export function VideoPhase({
   });
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
   const { muted } = useEvent(player, 'mutedChange', { muted: player.muted, oldMuted: undefined });
-  const time = useEvent(player, 'timeUpdate', { currentTime: 0, currentLiveTimestamp: null, currentOffsetFromLive: null, bufferedPosition: 0 });
+  const time = useEvent(player, 'timeUpdate', {
+    currentTime: 0,
+    currentLiveTimestamp: null,
+    currentOffsetFromLive: null,
+    bufferedPosition: 0,
+  });
   const cues = useCaptions(uri, captions);
 
   const [count, setCount] = useState(preview ? 0 : COUNTDOWN);
@@ -94,7 +100,9 @@ export function VideoPhase({
   useEffect(() => {
     void ScreenOrientation.unlockAsync().catch(() => undefined);
     return () => {
-      void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => undefined);
+      void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(
+        () => undefined,
+      );
     };
   }, []);
 
@@ -171,7 +179,9 @@ export function VideoPhase({
     player.play();
   };
 
-  const tap = Gesture.Tap().onEnd(() => setControls((c) => !c)).runOnJS(true);
+  const tap = Gesture.Tap()
+    .onEnd(() => setControls((c) => !c))
+    .runOnJS(true);
 
   return (
     <View className="flex-1 bg-black">
@@ -179,15 +189,27 @@ export function VideoPhase({
       <StatusBar style="light" />
       <GestureDetector gesture={tap}>
         <View className="flex-1">
-          <VideoView player={player} style={{ flex: 1 }} contentFit="contain" nativeControls={false} allowsPictureInPicture />
+          <VideoView
+            player={player}
+            style={{ flex: 1 }}
+            contentFit="contain"
+            nativeControls={false}
+            allowsPictureInPicture
+          />
         </View>
       </GestureDetector>
 
       {cue ? (
-        <View pointerEvents="none" className="absolute inset-x-0 items-center gap-1 px-6" style={{ bottom: captionBottom }}>
+        <View
+          pointerEvents="none"
+          className="absolute inset-x-0 items-center gap-1 px-6"
+          style={{ bottom: captionBottom }}
+        >
           {cue.lines.map((l, i) => (
             <View key={i} className="rounded-md bg-black/75 px-2 py-0.5">
-              <Text className="text-center font-semibold text-[15px] leading-[21px] text-white">{l}</Text>
+              <Text className="text-center font-semibold text-[15px] leading-[21px] text-white">
+                {l}
+              </Text>
             </View>
           ))}
         </View>
@@ -217,35 +239,56 @@ export function VideoPhase({
           {/* Top: close, time, AirPlay, subtitles, sound */}
           <View
             className="flex-row items-center gap-1"
-            style={{ paddingTop: landscape ? 14 : insets.top + 6, paddingLeft: Math.max(insets.left, 12), paddingRight: Math.max(insets.right, 12) }}
+            style={{
+              paddingTop: landscape ? 14 : insets.top + 6,
+              paddingLeft: Math.max(insets.left, 12),
+              paddingRight: Math.max(insets.right, 12),
+            }}
           >
             <IconButton label="Cerrar" onPress={openMenu}>
               <CloseIcon size={26} color={colors.white} />
             </IconButton>
             <View className="flex-1 items-center">
               <Text className="font-mono-semibold text-[16px] text-white">{mmss(current)}</Text>
-              {offline ? <Text className="font-mono text-[10px] uppercase tracking-wider text-white/60">Sin conexión</Text> : null}
+              {offline ? (
+                <Text className="font-mono text-[10px] uppercase tracking-wider text-white/60">
+                  Sin conexión
+                </Text>
+              ) : null}
             </View>
             {Platform.OS === 'ios' ? (
               <View className="h-11 w-11 items-center justify-center">
-                <VideoAirPlayButton tint={colors.white} activeTint={colors.accent} style={{ width: 30, height: 30 }} />
+                <VideoAirPlayButton
+                  tint={colors.white}
+                  activeTint={colors.accent}
+                  style={{ width: 30, height: 30 }}
+                />
               </View>
             ) : null}
             {cues.length ? (
-              <IconButton label={subtitles ? 'Quitar subtítulos' : 'Poner subtítulos'} onPress={toggleSubtitles}>
+              <IconButton
+                label={subtitles ? 'Quitar subtítulos' : 'Poner subtítulos'}
+                onPress={toggleSubtitles}
+              >
                 <SubtitlesIcon color={colors.white} off={!subtitles} />
               </IconButton>
             ) : null}
-            <IconButton label={muted ? 'Activar sonido' : 'Silenciar'} onPress={() => {
+            <IconButton
+              label={muted ? 'Activar sonido' : 'Silenciar'}
+              onPress={() => {
                 setMuted(player, !muted);
                 poke();
-              }}>
+              }}
+            >
               <VolumeIcon color={colors.white} muted={muted} />
             </IconButton>
           </View>
 
           {/* Middle: −10, play/pause, +10 — or, at the end, move on */}
-          <View pointerEvents="box-none" className="flex-1 flex-row items-center justify-center gap-12">
+          <View
+            pointerEvents="box-none"
+            className="flex-1 flex-row items-center justify-center gap-12"
+          >
             {ended ? (
               <View className="w-64">
                 {preview ? (
@@ -277,7 +320,11 @@ export function VideoPhase({
                   accessibilityLabel={isPlaying ? 'Pausa' : 'Reproducir'}
                   className="h-20 w-20 items-center justify-center"
                 >
-                  {isPlaying ? <PauseIcon size={52} color={colors.white} /> : <PlayIcon size={52} color={colors.white} />}
+                  {isPlaying ? (
+                    <PauseIcon size={52} color={colors.white} />
+                  ) : (
+                    <PlayIcon size={52} color={colors.white} />
+                  )}
                 </Pressable>
                 <IconButton label="Adelante 10 segundos" onPress={() => seekTo(current + 10)}>
                   <Skip10Icon color={colors.white} forward />
@@ -289,20 +336,29 @@ export function VideoPhase({
           {/* Bottom: elapsed, seek bar, length */}
           <View
             className="flex-row items-center gap-3"
-            style={{ paddingBottom: landscape ? 16 : insets.bottom + 14, paddingLeft: Math.max(insets.left, 20), paddingRight: Math.max(insets.right, 20) }}
+            style={{
+              paddingBottom: landscape ? 16 : insets.bottom + 14,
+              paddingLeft: Math.max(insets.left, 20),
+              paddingRight: Math.max(insets.right, 20),
+            }}
           >
             <Text className="w-12 font-mono text-[12px] text-white">{mmss(current)}</Text>
             <SeekBar value={current} max={duration} onSeek={seekTo} />
-            <Text className="w-12 text-right font-mono text-[12px] text-white">{mmss(duration)}</Text>
+            <Text className="w-12 text-right font-mono text-[12px] text-white">
+              {mmss(duration)}
+            </Text>
           </View>
         </View>
       ) : null}
 
       {/* Paused: what next */}
-      <Modal visible={menu !== null} transparent animationType="slide" supportedOrientations={['portrait', 'landscape']} onRequestClose={resume}>
-        <Pressable className="flex-1" onPress={resume} />
-        <View className="gap-3 rounded-t-3xl bg-surface px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
-          <View className="h-1 w-10 self-center rounded-full bg-line" />
+      <BottomSheet
+        visible={menu !== null}
+        onClose={resume}
+        backdropClassName="bg-transparent"
+        supportedOrientations={['portrait', 'landscape']}
+      >
+        <View className="gap-3">
           <Text className="pb-2 text-center font-bold text-[18px] text-ink">Sesión en pausa</Text>
           <Button label="Reanudar" onPress={resume} />
           {resumeKey ? (
@@ -330,12 +386,19 @@ export function VideoPhase({
         {menu === 'quit' ? (
           <View className="absolute inset-0 items-center justify-center bg-black/60 px-8">
             <View className="w-full max-w-[360px] gap-4 rounded-3xl bg-surface-2 p-6">
-              <Text className="text-center font-bold text-[18px] text-ink">¿Salir de la sesión?</Text>
+              <Text className="text-center font-bold text-[18px] text-ink">
+                ¿Salir de la sesión?
+              </Text>
               <Text className="text-center font-sans text-[14px] leading-6 text-ink-2">
                 Puedes tomar un descanso y seguir cuando quieras. ¿Igual quieres salir?
               </Text>
               <View className="flex-row gap-3">
-                <Button label="No" variant="surface" className="flex-1" onPress={() => setMenu('paused')} />
+                <Button
+                  label="No"
+                  variant="surface"
+                  className="flex-1"
+                  onPress={() => setMenu('paused')}
+                />
                 <Button
                   label="Sí, salir"
                   variant="light"
@@ -349,21 +412,43 @@ export function VideoPhase({
             </View>
           </View>
         ) : null}
-      </Modal>
+      </BottomSheet>
     </View>
   );
 }
 
-function IconButton({ label, onPress, children }: { label: string; onPress: () => void; children: React.ReactNode }) {
+function IconButton({
+  label,
+  onPress,
+  children,
+}: {
+  label: string;
+  onPress: () => void;
+  children: React.ReactNode;
+}) {
   return (
-    <Pressable onPress={onPress} hitSlop={6} accessibilityRole="button" accessibilityLabel={label} className="h-11 w-11 items-center justify-center">
+    <Pressable
+      onPress={onPress}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      className="h-11 w-11 items-center justify-center"
+    >
       {children}
     </Pressable>
   );
 }
 
 /** A seek bar: tap or drag anywhere on it; it follows the finger and seeks on release. */
-function SeekBar({ value, max, onSeek }: { value: number; max: number; onSeek: (s: number) => void }) {
+function SeekBar({
+  value,
+  max,
+  onSeek,
+}: {
+  value: number;
+  max: number;
+  onSeek: (s: number) => void;
+}) {
   const [w, setW] = useState(0);
   const [drag, setDrag] = useState<number | null>(null);
   const at = (x: number) => (w > 0 && max > 0 ? Math.max(0, Math.min(1, x / w)) * max : 0);
@@ -381,11 +466,17 @@ function SeekBar({ value, max, onSeek }: { value: number; max: number; onSeek: (
   const pct = max > 0 ? Math.min(1, (drag ?? value) / max) : 0;
   return (
     <GestureDetector gesture={pan}>
-      <View className="h-8 flex-1 justify-center" onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+      <View
+        className="h-8 flex-1 justify-center"
+        onLayout={(e) => setW(e.nativeEvent.layout.width)}
+      >
         <View className="h-1 rounded-full bg-white/25">
           <View className="h-1 rounded-full bg-white" style={{ width: `${pct * 100}%` }} />
         </View>
-        <View className="absolute h-5 w-5 rounded-full bg-white" style={{ left: Math.max(0, pct * w - 10) }} />
+        <View
+          className="absolute h-5 w-5 rounded-full bg-white"
+          style={{ left: Math.max(0, pct * w - 10) }}
+        />
       </View>
     </GestureDetector>
   );

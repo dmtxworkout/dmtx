@@ -26,7 +26,8 @@ export function Trailer({ item: p }: { item: Trailered }) {
   const { width } = useWindowDimensions();
   const [playing, setPlaying] = useState(false);
   const picture = p.posterUrl ?? p.thumbnailUrl ?? p.trailerPosterUrl;
-  const height = p.posterUrl ? width : Math.round((width * 9) / 16);
+  // Taller than the picture's 16:9 (it is cut a little at the sides); a vertical cover goes square.
+  const height = p.posterUrl ? width : Math.round((width * 3) / 4);
   return (
     <View className="relative w-full bg-black" style={{ height }}>
       <Thumb uri={picture} className="absolute inset-0 h-full w-full" radius={0} />

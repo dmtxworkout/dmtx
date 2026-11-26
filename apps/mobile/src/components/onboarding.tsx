@@ -8,7 +8,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, StepHeader } from './ui';
 import { QUESTIONS, useDraft } from './profile-questions';
 import { api } from '../lib/api';
-import { signOut } from '../lib/auth';
+import { signOutQuietly } from '../lib/auth';
 import type { Me, Profile } from '../lib/types';
 import { useUnits } from '../lib/units-context';
 
@@ -50,7 +50,7 @@ export function Onboarding({ profile }: { profile: Profile }) {
             onBack={index > 0 ? back : undefined}
             end={
               // The account exists by now: leaving keeps what's answered for next time.
-              <Pressable onPress={() => void signOut()} hitSlop={8}>
+              <Pressable onPress={() => void signOutQuietly()} hitSlop={8}>
                 <Text className="font-semibold text-[14px] text-ink-3">Cerrar sesión</Text>
               </Pressable>
             }

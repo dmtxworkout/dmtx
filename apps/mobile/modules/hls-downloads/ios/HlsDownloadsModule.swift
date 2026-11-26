@@ -108,9 +108,12 @@ final class HlsDownloadEngine: NSObject, AVAssetDownloadDelegate {
     }
     let asset = AVURLAsset(url: remote)
     let configuration = AVAssetDownloadConfiguration(asset: asset, title: title)
-    // The best variant that fits: the predicate keeps every rendition at or
-    // under the height and iOS picks the highest of those.
-    let fits = AVAssetVariantQualifier.predicate(forPresentationHeight: CGFloat(maxHeight), operatorType: .lessThanOrEqualTo)
+    // The best variant that fits: the predicate keeps every rendition whose
+    // short side is at or under maxHeight (the height of a landscape video,
+    // the width of a portrait one) and iOS picks the highest of those.
+    let byHeight = AVAssetVariantQualifier.predicate(forPresentationHeight: CGFloat(maxHeight), operatorType: .lessThanOrEqualTo)
+    let byWidth = AVAssetVariantQualifier.predicate(forPresentationWidth: CGFloat(maxHeight), operatorType: .lessThanOrEqualTo)
+    let fits = NSCompoundPredicate(orPredicateWithSubpredicates: [byHeight, byWidth])
     configuration.primaryContentConfiguration.variantQualifiers = [AVAssetVariantQualifier(predicate: fits)]
     let task = session.makeAssetDownloadTask(downloadConfiguration: configuration)
     task.taskDescription = id

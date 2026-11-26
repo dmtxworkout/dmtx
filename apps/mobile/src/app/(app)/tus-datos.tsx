@@ -17,9 +17,9 @@ import { Calendar, type Day } from '../../components/date-picker';
 import { NumPad } from '../../components/num-pad';
 import { Sheet } from '../../components/sheet';
 import { CheckIcon, MinusIcon, PlusIcon } from '../../components/icons';
-import { api } from '../../lib/api';
+import { fetchMe, updateProfile } from '../../lib/me';
 import { figureOf } from '../../lib/profile';
-import type { Profile } from '../../lib/types';
+import type { Me, Profile } from '../../lib/types';
 import { useUnits } from '../../lib/units-context';
 import { useColors } from '../../theme';
 
@@ -30,7 +30,7 @@ import { useColors } from '../../theme';
  * «Cancelar» and «Guardar» (and the swipe back is off, so nothing is lost by accident).
  */
 export default function TusDatos() {
-  const me = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe });
   const profile = me.data?.profile;
   // A fresh form once the saved profile comes back, so it starts clean again.
   return profile ? <Form key={JSON.stringify(profile)} profile={profile} /> : <Loading />;
@@ -48,9 +48,15 @@ function Form({ profile }: { profile: Profile }) {
   const change = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved) || figure !== figureOf(profile);
+  const input = () => ({ ...allAnswers(draft, units), bodyFigure: figure });
   const save = useMutation({
-    mutationFn: () => api.updateProfile({ ...allAnswers(draft, units), bodyFigure: figure }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['me'] }),
+    mutationFn: () => updateProfile(input()),
+    // What was saved shows at once (a fresh form, no network needed: offline it
+    // was kept on the phone and goes to the API later); the refetch confirms it.
+    onSuccess: () => {
+      qc.setQueryData<Me>(['me'], (old) => (old ? { ...old, profile: { ...old.profile, ...input() } } : old));
+      void qc.invalidateQueries({ queryKey: ['me'] });
+    },
     onError: (e) => setProblem(e.message),
   });
 

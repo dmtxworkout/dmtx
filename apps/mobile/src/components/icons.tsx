@@ -6,7 +6,13 @@ import Svg, { Circle, Path, Rect, Text as SvgText } from 'react-native-svg';
 type IconProps = { size?: number; color: ColorValue };
 
 const line = (color: ColorValue) =>
-  ({ stroke: color, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', fill: 'none' }) as const;
+  ({
+    stroke: color,
+    strokeWidth: 2,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    fill: 'none',
+  }) as const;
 
 export function SearchIcon({ size = 22, color }: IconProps) {
   return (
@@ -20,7 +26,10 @@ export function SearchIcon({ size = 22, color }: IconProps) {
 export function HomeIcon({ size = 22, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path d="M3.5 10.5L12 3.5l8.5 7V20a1 1 0 0 1-1 1H15v-6h-6v6H4.5a1 1 0 0 1-1-1z" {...line(color)} />
+      <Path
+        d="M3.5 10.5L12 3.5l8.5 7V20a1 1 0 0 1-1 1H15v-6h-6v6H4.5a1 1 0 0 1-1-1z"
+        {...line(color)}
+      />
     </Svg>
   );
 }
@@ -109,6 +118,40 @@ export function MinusIcon({ size = 24, color }: IconProps) {
   );
 }
 
+/** A check inside a circle, like a «done» stamp: outlined, or filled with a white check. */
+export function CheckCircleIcon({
+  size = 22,
+  color,
+  filled = false,
+  checkColor = '#ffffff',
+}: IconProps & { filled?: boolean; checkColor?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Circle cx={12} cy={12} r={9} {...line(color)} fill={filled ? color : 'none'} />
+      <Path d="M8 12.3l2.8 2.8L16.2 9.5" {...line(filled ? checkColor : color)} strokeWidth={2.2} />
+    </Svg>
+  );
+}
+
+/** A down arrow inside a circle, the pair of CheckCircleIcon: outlined, or filled with a white arrow once on the device. */
+export function DownloadCircleIcon({
+  size = 22,
+  color,
+  filled = false,
+  arrowColor = '#ffffff',
+}: IconProps & { filled?: boolean; arrowColor?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Circle cx={12} cy={12} r={9} {...line(color)} fill={filled ? color : 'none'} />
+      <Path
+        d="M12 7.5v8M8.8 12.3l3.2 3.2 3.2-3.2"
+        {...line(filled ? arrowColor : color)}
+        strokeWidth={2.2}
+      />
+    </Svg>
+  );
+}
+
 export function CheckIcon({ size = 16, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
@@ -128,7 +171,11 @@ export function DownloadIcon({ size = 24, color }: IconProps) {
 export function HeartIcon({ size = 24, color, filled = false }: IconProps & { filled?: boolean }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" {...line(color)} fill={filled ? color : 'none'} />
+      <Path
+        d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"
+        {...line(color)}
+        fill={filled ? color : 'none'}
+      />
     </Svg>
   );
 }
@@ -146,7 +193,10 @@ export function DownloadedIcon({ size = 24, color }: IconProps) {
 export function PlayIcon({ size = 20, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path d="M8 4.8v14.4a1 1 0 0 0 1.5.86l11.3-7.2a1 1 0 0 0 0-1.72L9.5 3.94A1 1 0 0 0 8 4.8z" fill={color} />
+      <Path
+        d="M8 4.8v14.4a1 1 0 0 0 1.5.86l11.3-7.2a1 1 0 0 0 0-1.72L9.5 3.94A1 1 0 0 0 8 4.8z"
+        fill={color}
+      />
     </Svg>
   );
 }
@@ -161,7 +211,11 @@ export function PauseIcon({ size = 20, color }: IconProps) {
 }
 
 /** A circular arrow around «10»: back (or, `forward`, ahead) ten seconds. */
-export function Skip10Icon({ size = 34, color, forward = false }: IconProps & { forward?: boolean }) {
+export function Skip10Icon({
+  size = 34,
+  color,
+  forward = false,
+}: IconProps & { forward?: boolean }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 32 32">
       <Path
@@ -169,7 +223,11 @@ export function Skip10Icon({ size = 34, color, forward = false }: IconProps & { 
         {...line(color)}
         strokeWidth={1.8}
       />
-      <Path d={forward ? 'M13 2.5l3 3-3 3' : 'M19 2.5l-3 3 3 3'} {...line(color)} strokeWidth={1.8} />
+      <Path
+        d={forward ? 'M13 2.5l3 3-3 3' : 'M19 2.5l-3 3 3 3'}
+        {...line(color)}
+        strokeWidth={1.8}
+      />
       <SvgText x={16} y={20.5} fontSize={10} fontWeight="700" fill={color} textAnchor="middle">
         10
       </SvgText>
@@ -181,7 +239,11 @@ export function VolumeIcon({ size = 24, color, muted = false }: IconProps & { mu
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" {...line(color)} />
-      {muted ? <Path d="M16 9.5l5 5M21 9.5l-5 5" {...line(color)} /> : <Path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" {...line(color)} />}
+      {muted ? (
+        <Path d="M16 9.5l5 5M21 9.5l-5 5" {...line(color)} />
+      ) : (
+        <Path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" {...line(color)} />
+      )}
     </Svg>
   );
 }
@@ -225,7 +287,11 @@ export function ChevronDownIcon({ size = 20, color }: IconProps) {
 export function ListIcon({ size = 24, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" {...line(color)} strokeWidth={2.4} />
+      <Path
+        d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"
+        {...line(color)}
+        strokeWidth={2.4}
+      />
     </Svg>
   );
 }
@@ -256,7 +322,10 @@ export function GearIcon({ size = 24, color }: IconProps) {
 export function TrashIcon({ size = 20, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path d="M4 7h16M10 3.5h4M6 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5L18 7" {...line(color)} />
+      <Path
+        d="M4 7h16M10 3.5h4M6 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5L18 7"
+        {...line(color)}
+      />
     </Svg>
   );
 }
@@ -264,7 +333,10 @@ export function TrashIcon({ size = 20, color }: IconProps) {
 export function StarIcon({ size = 22, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" {...line(color)} />
+      <Path
+        d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"
+        {...line(color)}
+      />
     </Svg>
   );
 }
@@ -275,6 +347,28 @@ export function FilterIcon({ size = 22, color }: IconProps) {
       <Path d="M4 7h9M17 7h3M4 17h3M11 17h9" {...line(color)} />
       <Circle cx={15} cy={7} r={2} {...line(color)} />
       <Circle cx={9} cy={17} r={2} {...line(color)} />
+    </Svg>
+  );
+}
+
+/** A number pad: the way to type a mark. */
+export function KeyboardIcon({ size = 22, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Rect x={3} y={6} width={18} height={12} rx={2.5} {...line(color)} />
+      <Path d="M7 10h.01M11 10h.01M15 10h.01M7 14h.01M11 14h.01M15 14h.01M17 10h.01M17 14h.01M8 14h8" {...line(color)} strokeWidth={2} />
+    </Svg>
+  );
+}
+
+/** Wheels to pick a mark by scrolling. */
+export function WheelIcon({ size = 22, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M4 7h16M4 12h16M4 17h16" {...line(color)} />
+      <Circle cx={9} cy={7} r={2} fill={color} />
+      <Circle cx={15} cy={12} r={2} fill={color} />
+      <Circle cx={10} cy={17} r={2} fill={color} />
     </Svg>
   );
 }

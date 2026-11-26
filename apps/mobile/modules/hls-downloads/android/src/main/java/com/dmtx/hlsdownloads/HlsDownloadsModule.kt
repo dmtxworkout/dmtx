@@ -140,7 +140,11 @@ internal class HlsFetcher(
     return m.groupValues[2].ifEmpty { m.groupValues[1] }
   }
 
-  /** Keep one video variant (the tallest at or under maxHeight) and the audio renditions it uses. */
+  /**
+   * Keep one video variant (the largest whose short side is at or under
+   * maxHeight — the height of a landscape video, the width of a portrait one)
+   * and the audio renditions it uses.
+   */
   private fun planMaster(text: String): Planned {
     val lines = text.lines()
     data class Variant(val infoIndex: Int, val uri: String, val height: Int, val bandwidth: Long, val audio: String?)
@@ -150,7 +154,8 @@ internal class HlsFetcher(
       val line = lines[i]
       if (line.startsWith("#EXT-X-STREAM-INF")) {
         val uri = lines.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") } ?: ""
-        val height = attr(line, "RESOLUTION")?.substringAfter('x')?.toIntOrNull() ?: 0
+        val size = attr(line, "RESOLUTION")?.split('x')?.mapNotNull { it.toIntOrNull() } ?: emptyList()
+        val height = if (size.size == 2) minOf(size[0], size[1]) else 0
         val bandwidth = attr(line, "BANDWIDTH")?.toLongOrNull() ?: 0
         variants.add(Variant(i, uri, height, bandwidth, attr(line, "AUDIO")))
       }

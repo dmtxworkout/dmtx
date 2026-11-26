@@ -7,7 +7,7 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
-import { signOut, verifyEmailCode } from '../lib/auth';
+import { signOutQuietly, verifyEmailCode } from '../lib/auth';
 import { useColors } from '../theme';
 
 const LENGTH = 6;
@@ -160,7 +160,7 @@ export function EmailCode({ email }: { email: string }) {
 
           <View className="mt-auto flex-row items-center justify-center gap-2 pt-8">
             <Text className="font-sans text-[14px] text-ink-3">¿No es tu correo?</Text>
-            <Pressable onPress={() => void signOut()} hitSlop={8}>
+            <Pressable onPress={() => void signOutQuietly()} hitSlop={8}>
               <Text className="font-semibold text-[14px] text-accent">Usar otro</Text>
             </Pressable>
           </View>

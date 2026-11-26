@@ -1,32 +1,43 @@
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { Bold, ConfirmDialog } from './confirm';
 import { api } from '../lib/api';
 import {
   enqueueDownload,
   formatBytes,
-  removeDownloadEntry,
+  otherOwners,
+  releaseDownload,
   retryDownload,
   useDownloads,
+  type DownloadOwner,
 } from '../lib/downloads';
 import type { WorkoutSummary } from '../lib/types';
-import { DownloadedIcon, DownloadIcon } from './icons';
+import { DownloadCircleIcon, DownloadedIcon, DownloadIcon } from './icons';
 import { useColors } from '../theme';
+import { ProgressRing } from './progress-ring';
 
 /**
  * The download button of a program or a skill: it downloads every rutina in it
- * (its videos, or its exercises' demos when guided). Green only once all of them are on the device; until then it
+ * (its videos, or its exercises' demos when guided) in the collection's name
+ * (`owner`). Green only once all of them are on the device; until then it
  * downloads the ones missing (and tries the failed ones again). While they go,
  * the share done (tap to cancel the ones not finished); once all are in, tap to
- * delete them.
+ * delete them — a rutina another program or skill also downloaded, or the
+ * member downloaded on their own, stays on the phone.
  */
 export function CollectionDownloadButton({
   name,
+  owner,
   workouts,
+  variant = 'square',
 }: {
   name: string;
+  /** The collection, as the downloads' owner (`program:<id>` / `skill:<id>` and its name). */
+  owner: DownloadOwner;
   workouts: (WorkoutSummary | null | undefined)[];
+  /** `round`: the dark circle on a cover's corner. */
+  variant?: 'square' | 'round';
 }) {
   const colors = useColors();
   const qc = useQueryClient();
@@ -34,7 +45,9 @@ export function CollectionDownloadButton({
   // Each rutina once (a program may repeat one on several days).
   const wanted = [
     ...new Map(
-      workouts.filter((w): w is WorkoutSummary => !!w && (w.hasVideo || w.isGuided)).map((w) => [w.id, w]),
+      workouts
+        .filter((w): w is WorkoutSummary => !!w && (w.hasVideo || w.isGuided))
+        .map((w) => [w.id, w]),
     ).values(),
   ];
   const mine = wanted.map((w) => all.find((d) => d.id === w.id));
@@ -44,6 +57,9 @@ export function CollectionDownloadButton({
   const fraction = wanted.length
     ? mine.reduce((n, d) => n + (d ? (d.status === 'done' ? 1 : d.fraction) : 0), 0) / wanted.length
     : 0;
+  // Of the finished ones, those somebody else keeps: they stay when this collection's downloads go.
+  const kept = done.filter((d) => d && otherOwners(d, owner.key).length > 0);
+  const freed = done.filter((d) => d && !otherOwners(d, owner.key).length);
 
   // Fetching the rutinas missing before they are queued.
   const [fetching, setFetching] = useState(false);
@@ -55,9 +71,12 @@ export function CollectionDownloadButton({
       for (const [i, w] of wanted.entries()) {
         const d = mine[i];
         if (d?.status === 'error') retryDownload(d.id);
-        else if (!d)
+        else
           enqueueDownload(
-            await qc.fetchQuery({ queryKey: ['workout', w.id], queryFn: () => api.workout(w.id) }),
+            d
+              ? d.workout
+              : await qc.fetchQuery({ queryKey: ['workout', w.id], queryFn: () => api.workout(w.id) }),
+            owner,
           );
       }
     } catch {
@@ -74,7 +93,7 @@ export function CollectionDownloadButton({
     else void downloadMissing();
   }
 
-  const bytes = done.reduce((n, d) => n + (d?.bytes ?? 0), 0);
+  const bytes = freed.reduce((n, d) => n + (d?.bytes ?? 0), 0);
   const count = wanted.length === 1 ? '1 rutina' : `${wanted.length} rutinas`;
   const pct = Math.round(fraction * 100);
   return (
@@ -82,19 +101,31 @@ export function CollectionDownloadButton({
       onPress={onPress}
       disabled={!wanted.length}
       accessibilityLabel={allDone ? 'Descargado' : going.length ? `${pct} %` : 'Descargar'}
-      className={`h-[52px] w-[52px] items-center justify-center rounded-xl ${allDone ? 'bg-success' : 'bg-surface-2'} ${wanted.length ? '' : 'opacity-40'}`}
+      className={`items-center justify-center ${
+        variant === 'round'
+          ? 'h-10 w-10 rounded-full bg-white shadow-sm'
+          : `h-12 w-12 rounded-xl ${allDone ? 'bg-success' : 'bg-surface-2'}`
+      } ${wanted.length ? '' : 'opacity-40'}`}
     >
       {fetching && !going.length ? (
         <ActivityIndicator color={colors.ink} size="small" />
       ) : going.length ? (
-        <View className="items-center">
-          <Text className="font-mono-semibold text-[13px] text-accent">{pct}%</Text>
-          <View className="mt-1 h-[3px] w-7 overflow-hidden rounded-full bg-line">
-            <View className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
-          </View>
-        </View>
+        // The ring stands in for the icon while it downloads; the filled icon comes back when it's done.
+        <ProgressRing
+          size={24}
+          stroke={3}
+          fraction={pct / 100}
+          color={colors.accent}
+          trackColor={colors.line}
+        />
       ) : allDone ? (
-        <DownloadedIcon color={colors.white} />
+        variant === 'round' ? (
+          <DownloadCircleIcon size={24} color={colors.accent} filled />
+        ) : (
+          <DownloadedIcon color={colors.white} />
+        )
+      ) : variant === 'round' ? (
+        <DownloadCircleIcon size={24} color={colors.ink} />
       ) : (
         <DownloadIcon color={colors.ink} />
       )}
@@ -102,17 +133,27 @@ export function CollectionDownloadButton({
         visible={ask === 'delete'}
         title="Eliminar descargas"
         message={
-          <>
-            Las {count} de <Bold>{name}</Bold> dejarán de estar disponibles sin conexión
-            {bytes ? ` (${formatBytes(bytes)})` : ''}.
-          </>
+          kept.length === done.length ? (
+            <>
+              Las {count} de <Bold>{name}</Bold> también las descargaste aparte o son de otro programa
+              o skill, así que se quedan en el teléfono.
+            </>
+          ) : (
+            <>
+              Las {count} de <Bold>{name}</Bold> dejarán de estar disponibles sin conexión
+              {bytes ? ` (${formatBytes(bytes)})` : ''}.
+              {kept.length
+                ? ` ${kept.length === 1 ? 'Una de ellas se queda' : `${kept.length} de ellas se quedan`} porque también ${kept.length === 1 ? 'la' : 'las'} descargaste aparte o ${kept.length === 1 ? 'es' : 'son'} de otro programa o skill.`
+                : ''}
+            </>
+          )
         }
         actions={[
           { label: 'Cancelar', style: 'cancel' },
           {
-            label: 'Eliminar',
+            label: kept.length === done.length ? 'Quitar de aquí' : 'Eliminar',
             style: 'destructive',
-            onPress: () => done.forEach((d) => d && void removeDownloadEntry(d.id)),
+            onPress: () => done.forEach((d) => d && void releaseDownload(d.id, owner.key)),
           },
         ]}
         onClose={() => setAsk(null)}
@@ -131,7 +172,7 @@ export function CollectionDownloadButton({
           {
             label: 'Cancelar descarga',
             style: 'destructive',
-            onPress: () => going.forEach((d) => d && void removeDownloadEntry(d.id)),
+            onPress: () => going.forEach((d) => d && void releaseDownload(d.id, owner.key)),
           },
         ]}
         onClose={() => setAsk(null)}

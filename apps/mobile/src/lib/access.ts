@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { api } from './api';
+import { fetchMe } from './me';
 
 /**
  * Whether the member has an active subscription. Without one the app still
@@ -7,6 +7,6 @@ import { api } from './api';
  * the subscription screen. True until `/me` answers, so nothing flashes.
  */
 export function useAccess(): boolean {
-  const me = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe });
   return me.data?.entitlement.active ?? true;
 }

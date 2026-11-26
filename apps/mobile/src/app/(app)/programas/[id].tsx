@@ -1,18 +1,32 @@
-import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trailer } from '../../../components/trailer';
+import { useStickyHeader } from '../../../components/sticky-header';
 import { Button, Loading, Thumb } from '../../../components/ui';
 import { Markdown } from '../../../components/markdown';
 import { LikeButton } from '../../../components/like-button';
 import { CollectionDownloadButton } from '../../../components/collection-download-button';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
-import { addDays, isoDay, relativeDay, today } from '../../../lib/program';
-import { difficultyLabel, es } from '../../../i18n';
-import { BackIcon, ChevronRightIcon } from '../../../components/icons';
+import { addDays, isoDay, today } from '../../../lib/program';
+import { MonthCalendar, longDay } from '../../../components/month-calendar';
+import { WheelPicker } from '../../../components/wheel-picker';
+import { BottomSheet, type BottomSheetHandle } from '../../../components/bottom-sheet';
+import { es } from '../../../i18n';
+import { ChevronRightIcon, DownloadCircleIcon } from '../../../components/icons';
+import { ConfirmDialog } from '../../../components/confirm';
+import {
+  hasDownloadsFor,
+  rememberCollection,
+  useCachedCollection,
+  useDownloads,
+} from '../../../lib/downloads';
+import { useAccess } from '../../../lib/access';
+import { useSubscribe } from '../../../lib/subscribe';
 import { useColors } from '../../../theme';
 import type { ProgramDetail, Range } from '../../../lib/types';
 
@@ -23,10 +37,48 @@ export default function ProgramaDetalle() {
   const colors = useColors();
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const { subscribe, opening, dialog } = useSubscribe();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['program', id], queryFn: () => api.program(id) });
   useTrackActivity('view_program', id);
+  // Downloaded from here, the program is kept whole, so the screen opens without network too:
+  // then the days whose rutina is not on the phone are greyed out.
+  const key = `program:${id}`;
+  const cached = useCachedCollection<ProgramDetail>(key);
+  const downloads = useDownloads();
+  const active = useAccess();
+  const owned = hasDownloadsFor(key);
+  useEffect(() => {
+    if (q.data && owned) rememberCollection(key, q.data);
+  }, [q.data, key, owned]);
+  // The last fetch failed: what shows is what we had (the query's own stale data, else the copy kept with the downloads).
+  const fresh = q.data ?? (q.isError ? cached : undefined);
+  // The copy kept with the downloads was saved with access; the access `/me` reports decides too.
+  const data = fresh ? { ...fresh, locked: fresh.locked || !active } : undefined;
+  const offline = q.isError && !!data;
+  const onPhone = (workoutId: string) => downloads.some((d) => d.id === workoutId && d.status === 'done');
+  const [offlineNotice, setOfflineNotice] = useState(false);
+  // The bar pinned to the top: back, download and like from the start; the name once the title scrolls away.
+  const actions = data ? (
+    <>
+      {data.locked ? null : (
+        <CollectionDownloadButton
+          name={data.name}
+          owner={{ key, name: data.name, thumbnailUrl: data.thumbnailUrl }}
+          workouts={data.days.map((d) => d.workout)}
+          variant="round"
+        />
+      )}
+      <LikeButton kind="program" id={data.id} liked={data.liked} variant="round" />
+    </>
+  ) : null;
+  const {
+    header: stickyHeader,
+    onScroll,
+    titleRef,
+    onTitleLayout,
+  } = useStickyHeader(data?.name ?? '', actions);
   const [starting, setStarting] = useState(false);
   const leave = useMutation({
     mutationFn: () => api.leaveProgram(id),
@@ -36,8 +88,8 @@ export default function ProgramaDetalle() {
     },
   });
 
-  if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) {
+  if (!data) {
+    if (q.isLoading) return <Loading />;
     return (
       <View className="flex-1 items-center justify-center bg-bg px-8">
         <Text className="text-center font-sans text-[15px] text-ink-3">{es.common.error}</Text>
@@ -45,31 +97,28 @@ export default function ProgramaDetalle() {
     );
   }
 
-  const p = q.data;
-  const meta = difficultyLabel(p.difficulty, true);
+  const p = data;
 
   return (
     <View className="flex-1 bg-bg">
-      <ScrollView
+      {stickyHeader}
+      <Animated.ScrollView
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}
       >
         <Trailer item={p} />
-        <Pressable
-          onPress={() => router.back()}
-          hitSlop={10}
-          className="absolute left-5 h-10 w-10 items-center justify-center rounded-full bg-black/60"
-          style={{ top: insets.top + 6 }}
-        >
-          <BackIcon size={22} color={colors.white} />
-        </Pressable>
 
         <View className="gap-5 px-5 pt-4">
           <View className="gap-1.5">
-            <Text className="font-extrabold text-[28px] leading-tight tracking-tight text-ink">
+            <Text
+              ref={titleRef}
+              onLayout={onTitleLayout}
+              className="font-extrabold text-[28px] leading-tight tracking-tight text-ink"
+            >
               {p.name}
             </Text>
-            {meta ? <Text className="font-mono text-[12px] text-ink-3">{meta}</Text> : null}
           </View>
 
           {/* What it asks */}
@@ -106,8 +155,17 @@ export default function ProgramaDetalle() {
                     </View>
                   ) : (
                     <Pressable
-                      onPress={() => router.push(`/(app)/rutinas/${w.id}`)}
-                      className="flex-row items-center gap-3 py-2.5"
+                      // The day travels with the rutina: training from it marks this day done (the same rutina may be on several).
+                      // Without network, a rutina that is not on the phone only explains itself.
+                      onPress={() =>
+                        offline && !onPhone(w.id)
+                          ? setOfflineNotice(true)
+                          : router.push({
+                              pathname: '/(app)/rutinas/[id]',
+                              params: { id: w.id, day: d.id },
+                            })
+                      }
+                      className={`flex-row items-center gap-3 py-2.5 ${offline && !onPhone(w.id) ? 'opacity-40' : ''}`}
                     >
                       <Thumb uri={w.thumbnailUrl} className="h-14 w-14" radius={28} />
                       <View className="min-w-0 flex-1 gap-0.5">
@@ -121,6 +179,8 @@ export default function ProgramaDetalle() {
                           <Text className="font-mono text-[11px] text-ink-3">{w.meta}</Text>
                         ) : null}
                       </View>
+                      {/* On the phone already. */}
+                      {onPhone(w.id) ? <DownloadCircleIcon size={16} color={colors.accent} filled /> : null}
                       <ChevronRightIcon size={18} color={colors.ink4} />
                     </Pressable>
                   )}
@@ -129,7 +189,7 @@ export default function ProgramaDetalle() {
             })}
           </View>
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
 
       {/* Start it, or see it in the calendar once followed */}
       <View
@@ -138,18 +198,11 @@ export default function ProgramaDetalle() {
       >
         {p.enrollment ? (
           <>
-            <View className="flex-row gap-2.5">
-              <LikeButton kind="program" id={p.id} liked={p.liked} />
-              {p.locked ? null : (
-                <CollectionDownloadButton name={p.name} workouts={p.days.map((d) => d.workout)} />
-              )}
-              <Button
-                label="Ver en mi calendario"
-                variant="light"
-                className="flex-1"
-                onPress={() => router.push('/(app)/(tabs)/calendario')}
-              />
-            </View>
+            <Button
+              label="Ver en mi calendario"
+              variant="light"
+              onPress={() => router.push('/(app)/(tabs)/calendario')}
+            />
             <Pressable
               onPress={() => leave.mutate()}
               disabled={leave.isPending}
@@ -160,33 +213,32 @@ export default function ProgramaDetalle() {
               </Text>
             </Pressable>
           </>
+        ) : p.locked ? (
+          <Button
+            label={opening ? 'Cargando…' : 'Suscríbete para empezar'}
+            variant="primary"
+            onPress={() => void subscribe()}
+            disabled={opening}
+          />
         ) : (
-          <View className="flex-row gap-2.5">
-            <LikeButton kind="program" id={p.id} liked={p.liked} />
-            {p.locked ? null : (
-              <CollectionDownloadButton name={p.name} workouts={p.days.map((d) => d.workout)} />
-            )}
-            {p.locked ? (
-              <Button
-                label="Suscríbete para empezar"
-                variant="primary"
-                className="flex-1"
-                onPress={() => router.push('/(app)/suscripcion')}
-              />
-            ) : (
-              <Button
-                label="Empezar programa"
-                variant="primary"
-                className="flex-1"
-                onPress={() => setStarting(true)}
-                disabled={p.days.length === 0}
-              />
-            )}
-          </View>
+          <Button
+            label="Empezar programa"
+            variant="primary"
+            onPress={() => setStarting(true)}
+            disabled={p.days.length === 0}
+          />
         )}
       </View>
 
       {starting ? <StartSheet program={p} onClose={() => setStarting(false)} /> : null}
+      <ConfirmDialog
+        visible={offlineNotice}
+        title="Sin conexión"
+        message="Esta rutina no está descargada. Podrás abrirla cuando vuelvas a tener conexión."
+        actions={[{ label: 'Entendido', style: 'cancel' }]}
+        onClose={() => setOfflineNotice(false)}
+      />
+      {dialog}
     </View>
   );
 }
@@ -200,20 +252,21 @@ function Stat({ value, label }: { value: string; label: string }) {
   );
 }
 
-const START_DAYS = 14;
-
 /**
- * «Empezar programa»: the day it starts on (today or one of the next two
- * weeks) and, when the program allows it, the day of the program to start
- * from. Its rutinas then fill the member's calendar from that date.
+ * «Empezar programa»: the day it starts on (today, or any day in the next
+ * three months, from a calendar) and, when the program allows it, the week of
+ * the program to start from (its first day). Its rutinas then fill the member's calendar from
+ * that date.
  */
 function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: () => void }) {
-  const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
   const [date, setDate] = useState(() => today());
   const [position, setPosition] = useState(0);
-  const [pickDay, setPickDay] = useState(false);
+  // «Cambiar» opens a second sheet in this one's place — the calendar, or the program's days; «Listo» comes back.
+  const [sub, setSub] = useState<'date' | 'week' | null>(null);
+  // The sheet's own close (plays its exit), for after the program starts.
+  const sheet = useRef<BottomSheetHandle>(null);
   const week = Math.floor(position / 7);
   const start = useMutation({
     mutationFn: () => api.startProgram(p.id, { startDate: isoDay(date), startPosition: position }),
@@ -222,126 +275,101 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
         qc.invalidateQueries({ queryKey: ['my-program'] }),
         qc.invalidateQueries({ queryKey: ['program', p.id] }),
       ]);
-      onClose();
-      router.push({ pathname: '/(app)/(tabs)/calendario', params: { date: isoDay(date) } });
+      sheet.current?.close(() => {
+        onClose();
+        router.push({ pathname: '/(app)/(tabs)/calendario', params: { date: isoDay(date) } });
+      });
     },
   });
-  const days = Array.from({ length: START_DAYS }, (_, i) => addDays(today(), i));
-  const weekDays = p.days.filter((d) => Math.floor(d.position / 7) === week);
 
-  return (
-    <Modal transparent visible animationType="slide" onRequestClose={onClose}>
-      <Pressable className="flex-1 bg-black/60" onPress={onClose} />
-      <View
-        className="gap-5 rounded-t-3xl bg-surface px-5 pt-3"
-        style={{ paddingBottom: insets.bottom + 12 }}
-      >
-        <View className="h-1 w-10 self-center rounded-full bg-line" />
-        <View className="gap-1.5">
-          <Text className="font-extrabold text-[22px] text-ink">¿Cuándo empiezas?</Text>
-          <Text className="font-sans text-[13px] leading-5 text-ink-3">
-            Las rutinas del programa se agregan a tu calendario desde el día que elijas.
-          </Text>
-        </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerClassName="gap-2"
-        >
-          {days.map((d) => {
-            const on = isoDay(d) === isoDay(date);
-            return (
-              <Chip key={isoDay(d)} on={on} onPress={() => setDate(d)}>
-                {relativeDay(d)}
-              </Chip>
-            );
-          })}
-        </ScrollView>
-
-        {p.startAnyDay ? (
-          <View className="gap-3">
-            <Pressable onPress={() => setPickDay(!pickDay)} className="flex-row items-center">
-              <Text className="flex-1 font-sans text-[14px] text-ink-2">
-                Empiezas en el <Text className="font-bold text-ink">Día {position + 1}</Text> del
-                programa
-              </Text>
-              <Text className="font-semibold text-[13px] text-accent">
-                {pickDay ? 'Listo' : 'Cambiar'}
-              </Text>
-            </Pressable>
-            {pickDay ? (
-              <>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerClassName="gap-2"
-                >
-                  {Array.from({ length: p.weeks }, (_, i) => (
-                    <Chip key={i} on={week === i} onPress={() => setPosition(i * 7)}>
-                      Semana {i + 1}
-                    </Chip>
-                  ))}
-                </ScrollView>
-                <View className="flex-row flex-wrap gap-2">
-                  {weekDays.map((d) => (
-                    <Chip
-                      key={d.id}
-                      on={position === d.position}
-                      onPress={() => setPosition(d.position)}
-                      muted={d.isRestDay || !d.workout}
-                    >
-                      Día {d.position + 1}
-                    </Chip>
-                  ))}
-                </View>
-              </>
-            ) : null}
-          </View>
-        ) : null}
-
-        {p.otherProgram ? (
-          <Text className="font-sans text-[13px] leading-5 text-ink-3">
-            Ahora sigues <Text className="font-bold text-ink">{p.otherProgram}</Text>. Al empezar
-            este, ese sale de tu calendario.
-          </Text>
-        ) : null}
-        {start.isError ? (
-          <Text className="font-sans text-[13px] text-accent">{es.common.error}</Text>
-        ) : null}
-
-        <Button
-          label="Agregar a mi calendario"
-          variant="primary"
-          loading={start.isPending}
-          onPress={() => start.mutate()}
-        />
-      </View>
-    </Modal>
-  );
-}
-
-function Chip({
-  on,
-  muted = false,
-  onPress,
-  children,
-}: {
-  on: boolean;
-  muted?: boolean;
-  onPress: () => void;
-  children: React.ReactNode;
-}) {
-  return (
+  const row = (label: string, value: string, onPress: () => void) => (
     <Pressable
       onPress={onPress}
-      className={`rounded-full border px-3.5 py-2 ${on ? 'border-ink bg-ink' : 'border-line bg-surface-2'}`}
+      className="flex-row items-center gap-3 rounded-2xl border border-line bg-surface-2 px-4 py-3"
     >
-      <Text
-        className={`font-semibold text-[13px] ${on ? 'text-bg' : muted ? 'text-ink-4' : 'text-ink'}`}
-      >
-        {children}
-      </Text>
+      <View className="flex-1 gap-0.5">
+        <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-ink-3">
+          {label}
+        </Text>
+        <Text className="font-semibold text-[15px] text-ink">{value}</Text>
+      </View>
+      <Text className="font-semibold text-[13px] text-accent">Cambiar</Text>
     </Pressable>
+  );
+
+  return (
+    <BottomSheet ref={sheet} onClose={onClose}>
+      {(close) => {
+        return (
+          <View className="gap-5">
+            {sub === 'date' ? (
+              <>
+                <View className="gap-1.5">
+                  <Text className="font-extrabold text-[22px] text-ink">¿Qué día empiezas?</Text>
+                  <Text className="font-sans text-[13px] leading-5 text-ink-3">
+                    Desde hoy hasta dentro de tres meses.
+                  </Text>
+                </View>
+                <MonthCalendar
+                  value={date}
+                  onChange={setDate}
+                  min={today()}
+                  max={addDays(today(), 92)}
+                />
+                <Button label="Listo" variant="primary" onPress={() => setSub(null)} />
+              </>
+            ) : sub === 'week' ? (
+              <>
+                <View className="gap-1.5">
+                  <Text className="font-extrabold text-[22px] text-ink">¿Desde qué semana?</Text>
+                  <Text className="font-sans text-[13px] leading-5 text-ink-3">
+                    El programa empieza por el primer día de la semana que elijas.
+                  </Text>
+                </View>
+                <WheelPicker
+                  options={Array.from({ length: p.weeks }, (_, i) => ({
+                    value: i,
+                    label: `Semana ${i + 1}`,
+                  }))}
+                  value={week}
+                  onChange={(w) => setPosition(w * 7)}
+                />
+                <Button label="Listo" variant="primary" onPress={() => setSub(null)} />
+              </>
+            ) : (
+              <>
+                <View className="gap-1.5">
+                  <Text className="font-extrabold text-[22px] text-ink">¿Cuándo empiezas?</Text>
+                  <Text className="font-sans text-[13px] leading-5 text-ink-3">
+                    Las rutinas del programa se agregan a tu calendario desde el día que elijas.
+                  </Text>
+                </View>
+                <View className="gap-2.5">
+                  {row('Fecha de inicio', longDay(date), () => setSub('date'))}
+                  {p.startAnyDay && p.weeks > 1
+                    ? row('Semana de inicio', `Semana ${week + 1}`, () => setSub('week'))
+                    : null}
+                </View>
+                {p.otherProgram ? (
+                  <Text className="font-sans text-[13px] leading-5 text-ink-3">
+                    Ahora sigues <Text className="font-bold text-ink">{p.otherProgram}</Text>. Al
+                    empezar este, ese sale de tu calendario.
+                  </Text>
+                ) : null}
+                {start.isError ? (
+                  <Text className="font-sans text-[13px] text-accent">{es.common.error}</Text>
+                ) : null}
+                <Button
+                  label="Agregar a mi calendario"
+                  variant="primary"
+                  loading={start.isPending}
+                  onPress={() => start.mutate()}
+                />
+              </>
+            )}
+          </View>
+        );
+      }}
+    </BottomSheet>
   );
 }

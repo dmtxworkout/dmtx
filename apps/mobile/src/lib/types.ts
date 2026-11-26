@@ -66,12 +66,54 @@ export interface ContentCard {
   partOf?: PartOf | null;
 }
 
+/** A skill level's goal with how far this member got towards it. */
+export type LevelGoal = SkillGoal & { best: number | null; met: boolean };
+
+/** One mark of a session as stored: an exercise on one pass. */
+export interface SessionResult {
+  exerciseId: string | null;
+  exerciseName: string;
+  position: number;
+  round: number | null;
+  setNumber: number | null;
+  measure: 'reps' | 'time' | 'distance' | null;
+  reps: number | null;
+  seconds: number | null;
+  distanceMeters: number | null;
+  loadKg: number | null;
+}
+
+/** A session of a rutina with its marks (`GET /app/logs?workoutId=`). */
+export interface SessionLog {
+  id: string;
+  workoutId: string | null;
+  workoutName: string;
+  durationSeconds: number | null;
+  roundsCompleted: number | null;
+  totalVolume: number | null;
+  notes: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  results: SessionResult[];
+}
+
+/** What saving a session opened: the skill and the level now reachable. */
+export interface LevelUnlocked {
+  skillId: string;
+  skillName: string;
+  level: { position: number; name: string; workoutId: string };
+}
+
 export interface PartOf {
   kind: 'program' | 'skill';
   id: string;
   name: string;
   /** «Semana 1 · Día 3», or the level's name. */
   label: string | null;
+  /** A skill level: what it asks for, and whether it is the skill's last level. */
+  goals?: LevelGoal[];
+  lastLevel?: boolean;
 }
 
 export interface ContentRow {
@@ -185,6 +227,8 @@ export interface WorkoutDetail {
   difficulty: Difficulty | null;
   estimatedDurationSeconds: number | null;
   thumbnailUrl: string | null;
+  /** The vertical (9:16) cover, when there is one: the screen's top shows it cut square. */
+  posterUrl: string | null;
   /** Each section may be a video (signed HLS manifest, 24 h): the main class, the warm-up, the stretch. expo-video plays them; the downloads module stores them offline. */
   videoUrl: string | null;
   warmupVideoUrl: string | null;
@@ -215,11 +259,15 @@ export interface WorkoutDetail {
   variantLabel: string | null;
   /** The other versions of a base rutina (Gym / Casa / …): each may be a video class, guided, or both. */
   variants: { id: string; label: string; hasVideo: boolean; isGuided: boolean }[];
+  /** The member's most recent session of this rutina (to beat, and to correct or remove). */
   lastLog: {
+    id: string;
     roundsCompleted: number | null;
     totalVolume: number | null;
     durationSeconds: number | null;
+    startedAt: string | null;
     completedAt: string | null;
+    notes: string | null;
   } | null;
   blocks: WorkoutBlock[];
 }
@@ -289,7 +337,7 @@ export interface SkillLevel {
   name: string;
   description: string | null;
   /** The marks that unlock the next level (empty on the last level), with the user's best so far. */
-  unlockGoals: (SkillGoal & { best: number | null; met: boolean })[];
+  unlockGoals: LevelGoal[];
   /** Not reached yet: the previous level's goals are still open. */
   locked: boolean;
   /** Its goals were met: the next level is open. */

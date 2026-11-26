@@ -1,4 +1,4 @@
-import { forwardRef, useState } from 'react';
+import { forwardRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   PixelRatio,
@@ -76,7 +76,7 @@ export function Button({
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
-      className={`h-[54px] flex-row items-center justify-center gap-2 rounded-xl px-6 active:opacity-80 ${bg} ${
+      className={`h-12 flex-row items-center justify-center gap-2 rounded-xl px-5 active:opacity-80 ${bg} ${
         disabled ? 'opacity-50' : ''
       } ${className}`}
     >
@@ -85,7 +85,7 @@ export function Button({
       ) : (
         <>
           {icon}
-          <Text className={`font-bold text-[16px] ${fg}`}>{label}</Text>
+          <Text className={`font-bold text-[15px] ${fg}`}>{label}</Text>
         </>
       )}
     </Pressable>
@@ -253,10 +253,12 @@ export function Placeholder({ className = '' }: { className?: string }) {
 // ratio), so a 62 px cell does not download a hero.
 const WIDTHS = [240, 360, 480, 640, 800, 1200, 1600];
 export function sizedImageUrl(uri: string, layoutWidth: number): string {
-  if (!uri.includes('imagedelivery.net/')) return uri;
+  // A video's frame (Stream) stands in for a missing cover: it takes its width as `width=`.
+  const stream = uri.includes('cloudflarestream.com/');
+  if (!stream && !uri.includes('imagedelivery.net/')) return uri;
   const px = layoutWidth * Math.min(3, PixelRatio.get());
   const w = WIDTHS.find((x) => x >= px) ?? WIDTHS[WIDTHS.length - 1]!;
-  return uri.replace(/\bw=\d+/, `w=${w}`);
+  return stream ? uri.replace(/\bwidth=\d+/, `width=${w}`) : uri.replace(/\bw=\d+/, `w=${w}`);
 }
 
 /**
@@ -314,5 +316,19 @@ export function Loading({ boot = false }: { boot?: boolean }) {
     <Center>
       <GorillaWalk size={boot ? 97 : 55} />
     </Center>
+  );
+}
+
+/**
+ * The left column of a timeline row: what sits on the line (a dot, a picture,
+ * a ring), with the line itself running up to it and down from it as asked.
+ */
+export function Rail({ top = false, bottom = false, children }: { top?: boolean; bottom?: boolean; children: ReactNode }) {
+  return (
+    <View className="w-14 items-center justify-center self-stretch">
+      {top ? <View className="absolute left-1/2 top-0 h-1/2 w-0.5 -ml-px bg-ink-2/60" /> : null}
+      {bottom ? <View className="absolute bottom-0 left-1/2 h-1/2 w-0.5 -ml-px bg-ink-2/60" /> : null}
+      {children}
+    </View>
   );
 }

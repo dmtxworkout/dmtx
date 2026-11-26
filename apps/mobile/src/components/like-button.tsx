@@ -52,13 +52,22 @@ export function LikeButton({
       hitSlop={6}
       accessibilityRole="button"
       accessibilityLabel={on ? 'Quitar de Me gusta' : 'Me gusta'}
-      className={`items-center justify-center ${variant === 'round' ? 'h-10 w-10 rounded-full' : 'rounded-xl'} ${
-        on ? '' : variant === 'round' ? 'bg-black/60' : idle
+      className={`items-center justify-center ${variant === 'round' ? 'h-10 w-10 rounded-full bg-white shadow-sm' : 'rounded-xl'} ${
+        variant === 'round' || on ? '' : idle
       }`}
-      style={[variant === 'square' ? { width: size, height: size } : null, on ? { backgroundColor: colors.like } : null]}
+      style={[
+        variant === 'square' ? { width: size, height: size } : null,
+        variant === 'square' && on ? { backgroundColor: colors.like } : null,
+      ]}
     >
-      {/* Liked: a white heart on the accent. */}
-      <HeartIcon size={variant === 'round' ? 21 : 24} color={on || variant === 'round' ? colors.white : colors.ink} filled={on} />
+      {/* Liked: the heart fills in the accent (on the cover's dark circle) or turns white on the accent square. */}
+      <HeartIcon
+        size={variant === 'round' ? 21 : 24}
+        color={
+          variant === 'round' ? (on ? colors.accent : colors.ink) : on ? colors.white : colors.ink
+        }
+        filled={on}
+      />
     </Pressable>
   );
 }

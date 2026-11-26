@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PASSWORD_RULES, passwordIsStrong } from '@dmtx/schemas';
 import { BackTitle, Button, Field } from '../../components/ui';
-import { signUp } from '../../lib/auth';
+import { OFFLINE_MESSAGE, signUp } from '../../lib/auth';
 import { CheckIcon } from '../../components/icons';
 import { useColors } from '../../theme';
 
@@ -31,18 +31,24 @@ export default function Register() {
     }
     setError(null);
     setLoading(true);
-    const res = await signUp.email({ email: email.trim(), password, name });
-    setLoading(false);
-    if (res.error) {
-      setError(
-        res.error.code?.startsWith('USER_ALREADY_EXISTS')
-          ? 'Ese correo ya tiene una cuenta. Entra con tu contraseña.'
-          : res.error.code === 'WEAK_PASSWORD'
-            ? (res.error.message ?? 'La contraseña no cumple los requisitos.')
-            : 'No se pudo crear la cuenta',
-      );
+    try {
+      const res = await signUp.email({ email: email.trim(), password, name });
+      if (res.error) {
+        setError(
+          res.error.code?.startsWith('USER_ALREADY_EXISTS')
+            ? 'Ese correo ya tiene una cuenta. Entra con tu contraseña.'
+            : res.error.code === 'WEAK_PASSWORD'
+              ? (res.error.message ?? 'La contraseña no cumple los requisitos.')
+              : 'No se pudo crear la cuenta',
+        );
+      }
+      // On success, the root AuthGate redirects into the app.
+    } catch {
+      // The request did not get through: no network (or the API is down).
+      setError(OFFLINE_MESSAGE);
+    } finally {
+      setLoading(false);
     }
-    // On success, the root AuthGate redirects into the app.
   };
 
   return (

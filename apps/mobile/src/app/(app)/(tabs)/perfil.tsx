@@ -6,7 +6,8 @@ import { ageOn } from '@dmtx/schemas';
 import { Loading } from '../../../components/ui';
 import { Group, Row } from '../../../components/settings';
 import { api } from '../../../lib/api';
-import { signOut } from '../../../lib/auth';
+import { fetchMe } from '../../../lib/me';
+import { signOutQuietly } from '../../../lib/auth';
 import { formatBytes, useDownloads } from '../../../lib/downloads';
 import { initials } from '../../../lib/profile';
 import { formatHeight, formatWeight } from '../../../lib/units';
@@ -32,7 +33,7 @@ export default function Perfil() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const me = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe });
   const { units } = useUnits();
   const downloads = useDownloads();
   const saved = downloads.filter((d) => d.status === 'done');
@@ -66,8 +67,11 @@ export default function Perfil() {
         <View className="h-20 w-20 items-center justify-center rounded-full bg-accent">
           <Text className="font-bold text-[30px] text-white">{user?.name ? initials(user.name) : '·'}</Text>
         </View>
-        <Text className="mt-3 font-bold text-[20px] text-ink">{user?.name}</Text>
-        <Text className="mt-0.5 font-sans text-[14px] text-ink-3">{user?.email}</Text>
+        {/* Without network and no copy on the phone yet, say so instead of an empty head. */}
+        <Text className="mt-3 font-bold text-[20px] text-ink">{user?.name ?? (me.isError ? 'Sin conexión' : '')}</Text>
+        <Text className="mt-0.5 font-sans text-[14px] text-ink-3">
+          {user?.email ?? (me.isError ? 'No pudimos cargar tus datos.' : '')}
+        </Text>
       </View>
 
       {entitlement ? (
@@ -112,7 +116,7 @@ export default function Perfil() {
       </Group>
 
       <Group>
-        <Row label="Cerrar sesión" destructive onPress={() => void signOut()} />
+        <Row label="Cerrar sesión" destructive onPress={() => void signOutQuietly()} />
       </Group>
     </ScrollView>
   );

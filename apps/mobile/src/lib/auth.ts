@@ -20,6 +20,21 @@ export const authClient = createAuthClient({ baseURL: API_URL, plugins });
 
 export const { useSession, signIn, signUp, signOut } = authClient;
 
+/** What the auth screens say when a request could not get through at all. */
+export const OFFLINE_MESSAGE = 'Sin conexión. Necesitas internet para esto.';
+
+/**
+ * Sign out without a red box when there is no network: the request to the API
+ * is best effort (the plugin drops the session on the device either way).
+ */
+export async function signOutQuietly() {
+  try {
+    await signOut();
+  } catch {
+    // Offline: the device's session is gone; the server's lapses on its own.
+  }
+}
+
 /** Session cookie header for authenticated fetches (provided by the Expo plugin). */
 export function getSessionCookie(): string {
   const client = authClient as unknown as { getCookie?: () => string };

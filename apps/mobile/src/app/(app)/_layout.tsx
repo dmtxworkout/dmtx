@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { Stack } from 'expo-router';
 import { View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
+import { fetchMe } from '../../lib/me';
 import { useMyProgram } from '../../lib/program';
 import { Loading } from '../../components/ui';
 import { EmailCode } from '../../components/email-code';
@@ -13,14 +15,20 @@ export default function AppLayout() {
   // `/me` only needs a session, so it still resolves (with active=false) once
   // the trial lapses: the catalog stays open and what needs a subscription
   // opens the subscription screen (`suscripcion`).
-  const me = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe });
   const ready = Boolean(me.data?.user.emailVerified && me.data.profile.onboardingCompletedAt);
   // What Inicio shows, loaded under the opening gorilla: the app opens whole,
   // with one loader, instead of a second one on Inicio.
   const home = useQuery({ queryKey: ['home'], queryFn: api.home, enabled: ready });
   const myProgram = useMyProgram();
+  // The opening loader shows until `/me` answers once (or fails: offline, the
+  // app still opens for what is on the phone). Never again after that: the
+  // screens below also read `/me`, and a failed query fetched again on mount
+  // goes back to pending, which would swap them for the loader in a loop.
+  const [booted, setBooted] = useState(false);
+  if (!booted && me.status !== 'pending') setBooted(true);
 
-  if (me.isLoading || (ready && (home.isLoading || myProgram.isLoading))) {
+  if (!booted && (me.isLoading || (ready && (home.isLoading || myProgram.isLoading)))) {
     return (
       <View className="flex-1 bg-bg">
         <Loading boot />

@@ -18,12 +18,15 @@ export function ConfirmDialog({
   title,
   message,
   actions,
+  stacked = false,
   onClose,
 }: {
   visible: boolean;
   title: string;
   message?: ReactNode;
   actions: ConfirmAction[];
+  /** One action per row, in the order given (for long labels). */
+  stacked?: boolean;
   onClose: () => void;
 }) {
   return (
@@ -31,10 +34,10 @@ export function ConfirmDialog({
       <Pressable className="flex-1 items-center justify-center bg-black/60 px-8" onPress={onClose}>
         <Pressable className="w-full max-w-[340px] gap-4 rounded-3xl bg-surface-2 p-6" onPress={() => undefined}>
           <View className="gap-2">
-            <Text className="text-center font-bold text-[18px] text-ink">{title}</Text>
+            <Text className="text-center font-bold text-[20px] leading-7 text-ink">{title}</Text>
             {message ? <Text className="text-center font-sans text-[14px] leading-6 text-ink-2">{message}</Text> : null}
           </View>
-          <View className="flex-row gap-3">
+          <View className={stacked ? 'gap-2.5' : 'flex-row gap-3'}>
             {actions.map((a) => (
               <Pressable
                 key={a.label}
@@ -42,7 +45,7 @@ export function ConfirmDialog({
                   onClose();
                   a.onPress?.();
                 }}
-                className={`h-12 flex-1 items-center justify-center rounded-xl px-2 active:opacity-80 ${a.style === 'cancel' ? 'bg-surface-3' : 'bg-surface'}`}
+                className={`h-12 items-center justify-center rounded-xl px-2 active:opacity-80 ${stacked ? '' : 'flex-1'} ${a.style === 'cancel' ? 'bg-surface-3' : 'bg-surface'}`}
               >
                 <Text numberOfLines={1} adjustsFontSizeToFit className={`font-bold text-[15px] ${a.style === 'destructive' ? 'text-accent' : 'text-ink'}`}>
                   {a.label}

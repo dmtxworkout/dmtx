@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } fro
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackTitle, Button, Field } from '../../components/ui';
-import { signIn } from '../../lib/auth';
+import { OFFLINE_MESSAGE, signIn } from '../../lib/auth';
 
 export default function Login() {
   const router = useRouter();
@@ -15,10 +15,22 @@ export default function Login() {
   const onSubmit = async () => {
     setError(null);
     setLoading(true);
-    const res = await signIn.email({ email: email.trim(), password });
-    setLoading(false);
-    if (res.error) setError(res.error.message ?? 'Correo o contraseña inválidos');
-    // On success, the root AuthGate redirects into the app.
+    try {
+      const res = await signIn.email({ email: email.trim(), password });
+      // The server's messages are in English: ours instead.
+      if (res.error)
+        setError(
+          res.error.code === 'INVALID_EMAIL_OR_PASSWORD'
+            ? 'Correo o contraseña incorrectos.'
+            : 'No pudimos iniciar sesión. Intenta de nuevo.',
+        );
+      // On success, the root AuthGate redirects into the app.
+    } catch {
+      // The request did not get through: no network (or the API is down).
+      setError(OFFLINE_MESSAGE);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

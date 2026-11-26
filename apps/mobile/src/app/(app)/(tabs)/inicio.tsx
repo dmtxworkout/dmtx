@@ -7,10 +7,11 @@ import { Row, hrefForCard } from '../../../components/content';
 import { TodaySection } from '../../../components/calendar';
 import { RefreshSpinner, usePullRefresh } from '../../../components/pull-refresh';
 import { useMyProgram } from '../../../lib/program';
-import { api } from '../../../lib/api';
+import { ApiError, api } from '../../../lib/api';
+import { fetchMe } from '../../../lib/me';
+import { useDownloads } from '../../../lib/downloads';
 import { es } from '../../../i18n';
-import { SearchIcon } from '../../../components/icons';
-import { LikeButton } from '../../../components/like-button';
+import { HeartIcon, SearchIcon } from '../../../components/icons';
 import { initials } from '../../../lib/profile';
 import { useColors } from '../../../theme';
 
@@ -19,9 +20,10 @@ export default function Inicio() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const me = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe });
   const home = useQuery({ queryKey: ['home'], queryFn: api.home });
   const myProgram = useMyProgram();
+  const downloads = useDownloads();
   const pull = usePullRefresh(() =>
     Promise.all([home.refetch(), me.refetch(), myProgram.refetch()]),
   );
@@ -29,10 +31,37 @@ export default function Inicio() {
   // The whole screen at once: the rows and the program of the day together.
   if (home.isLoading || myProgram.isLoading) return <Loading />;
   if (home.isError || !home.data) {
+    // The API did not answer (no network) or answered with an error. Without
+    // network, what is on the phone is a tap away.
+    const offline = !(home.error instanceof ApiError);
+    const hasDownloads = downloads.length > 0;
     return (
       <Center>
-        <Text className="text-center font-sans text-[15px] text-ink-3">{es.common.error}</Text>
-        <Button label={es.common.retry} variant="surface" onPress={() => home.refetch()} />
+        <View className="items-center gap-5 pb-6">
+          <LogoMark height={96} />
+          <View className="items-center gap-2">
+            <Text className="text-center font-extrabold text-[26px] leading-tight tracking-tight text-ink">
+              {offline ? 'Sin conexión' : es.common.error}
+            </Text>
+            <Text className="max-w-[280px] text-center font-sans text-[15px] leading-[22px] text-ink-3">
+              {offline
+                ? hasDownloads
+                  ? 'No pudimos cargar el inicio. Lo que descargaste sigue disponible.'
+                  : 'No pudimos cargar el inicio. Revisa tu conexión e inténtalo de nuevo.'
+                : 'No pudimos cargar el inicio. Inténtalo de nuevo en un momento.'}
+            </Text>
+          </View>
+        </View>
+        <View className="w-full gap-2.5">
+          {hasDownloads ? (
+            <Button label="Ver mis descargas" variant="primary" onPress={() => router.push('/(app)/descargas')} />
+          ) : null}
+          <Button
+            label={es.common.retry}
+            variant={hasDownloads ? 'surface' : 'primary'}
+            onPress={() => home.refetch()}
+          />
+        </View>
       </Center>
     );
   }
@@ -43,12 +72,13 @@ export default function Inicio() {
   // Without one, the horizontal cover at its 16:9 under the top bar, the text below.
   const poster = hero?.posterUrl ?? null;
   const pictureHeight = Math.round((width * 9) / 16);
-  const cardHeight = Math.round(((width - 40) * 5) / 4);
+  // Square, like a vertical poster on the rutina and program screens.
+  const cardHeight = width;
 
   const heroBody = hero ? (
     <>
       <Text className="font-extrabold text-[30px] leading-[1.05] text-ink">{hero.name}</Text>
-      <View className="flex-row gap-2.5 pt-1">
+      <View className="pt-1">
         <Button
           label={
             hero.kind === 'program'
@@ -57,16 +87,8 @@ export default function Inicio() {
                 ? 'Ver skill'
                 : 'Ver rutina'
           }
-          variant="light"
-          className="flex-1"
+          variant="primary"
           onPress={() => router.push(hrefForCard(hero))}
-        />
-        <LikeButton
-          kind={hero.kind}
-          id={hero.id}
-          liked={hero.liked}
-          size={54}
-          idle="bg-surface-3"
         />
       </View>
     </>
@@ -106,13 +128,27 @@ export default function Inicio() {
             <LogoMark height={34} />
             <View className="ml-auto flex-row items-center gap-2">
               <Pressable
-                onPress={() => router.push('/(app)/(tabs)/explorar')}
+                onPress={() => router.push('/(app)/me-gusta')}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Me gusta"
+                className="h-10 w-10 items-center justify-center"
+              >
+                <HeartIcon size={26} color={colors.ink} />
+              </Pressable>
+              <Pressable
+                onPress={() =>
+                  router.push({
+                    pathname: '/(app)/(tabs)/explorar',
+                    params: { focus: String(Date.now()) },
+                  })
+                }
                 hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel="Buscar"
                 className="h-10 w-10 items-center justify-center"
               >
-                <SearchIcon size={24} color={colors.ink} />
+                <SearchIcon size={22} color={colors.ink} />
               </Pressable>
               <Pressable
                 onPress={() => router.push('/(app)/(tabs)/perfil')}
@@ -130,10 +166,8 @@ export default function Inicio() {
 
           {/* Hero content */}
           {hero && poster ? (
-            <View
-              className="mx-5 overflow-hidden rounded-2xl bg-surface"
-              style={{ height: cardHeight }}
-            >
+            // Edge to edge, so its name and button line up with the rows below (20 px in).
+            <View className="overflow-hidden bg-surface" style={{ height: cardHeight }}>
               <Thumb uri={poster} className="h-full w-full" radius={0} />
               <Fade className="absolute inset-x-0 bottom-0 h-3/5" />
               <View className="absolute inset-x-0 bottom-0 gap-3 px-5 pb-5">{heroBody}</View>
