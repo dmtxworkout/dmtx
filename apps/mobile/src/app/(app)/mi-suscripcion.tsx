@@ -1,10 +1,12 @@
+import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loading } from '../../components/ui';
+import { ConfirmDialog } from '../../components/confirm';
 import { Group, Row, ScreenHeader } from '../../components/settings';
-import { api } from '../../lib/api';
-import { openOnWeb } from '../../lib/web-checkout';
+import { fetchMe } from '../../lib/me';
+import { OfflineError, openOnWeb } from '../../lib/web-checkout';
+import { useSubscribe } from '../../lib/subscribe';
 import type { Entitlement } from '../../lib/types';
 
 const DAY_MS = 86_400_000;
@@ -98,10 +100,11 @@ const TONE = {
 
 /** «Suscripción»: what the member has (trial, subscription or grant), its dates and price, and where to manage it. */
 export default function MiSuscripcion() {
-  const router = useRouter();
+  const { subscribe, opening, dialog } = useSubscribe();
   const qc = useQueryClient();
-  const me = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe });
   const e = me.data?.entitlement;
+  const [problem, setProblem] = useState<{ title: string; message: string } | null>(null);
 
   if (!e) {
     return <Loading />;
@@ -115,6 +118,13 @@ export default function MiSuscripcion() {
   const manage = async () => {
     try {
       await openOnWeb('/cuenta');
+    } catch (err) {
+      // Without network (or the server having trouble) the page cannot open: say so.
+      setProblem(
+        err instanceof OfflineError
+          ? { title: 'Sin conexión', message: 'Para ver o cambiar tu tarjeta necesitas conexión a internet.' }
+          : { title: 'No pudimos abrir la página', message: err instanceof Error ? err.message : 'Intenta de nuevo en un momento.' },
+      );
     } finally {
       void qc.invalidateQueries({ queryKey: ['me'] });
     }
@@ -180,10 +190,11 @@ export default function MiSuscripcion() {
         <Group note="Se abre una página segura de DMTX. Los cambios se ven aquí al volver.">
           {canSubscribe ? (
             <Pressable
-              onPress={() => router.push('/(app)/suscripcion')}
-              className="min-h-[52px] items-center justify-center active:bg-surface-2"
+              onPress={() => void subscribe()}
+              disabled={opening}
+              className={`min-h-[52px] items-center justify-center active:bg-surface-2 ${opening ? 'opacity-50' : ''}`}
             >
-              <Text className="font-semibold text-[15px] text-accent">Suscribirme</Text>
+              <Text className="font-semibold text-[15px] text-accent">{opening ? 'Cargando…' : 'Suscribirme'}</Text>
             </Pressable>
           ) : plan ? (
             <Row label="Tarjeta y pago" onPress={() => void manage()} />
@@ -192,6 +203,14 @@ export default function MiSuscripcion() {
           )}
         </Group>
       </ScrollView>
+      <ConfirmDialog
+        visible={!!problem}
+        title={problem?.title ?? ''}
+        message={problem?.message ?? ''}
+        actions={[{ label: 'Entendido', style: 'cancel' }]}
+        onClose={() => setProblem(null)}
+      />
+      {dialog}
     </>
   );
 }
