@@ -9,6 +9,7 @@ import { File, Paths } from 'expo-file-system';
 import type { QueryClient } from '@tanstack/react-query';
 import type { CreateWorkoutLogInput } from '@dmtx/schemas';
 import { ApiError, api } from './api';
+import type { LevelUnlocked } from './types';
 
 let queue: CreateWorkoutLogInput[] = [];
 let initialized = false;
@@ -41,17 +42,35 @@ function load() {
 /**
  * Save a finished session. Resolves `{ queued: true }` when it was kept on the
  * phone to send later; an answer from the server that refuses it still throws.
+ * Sent at once, it brings what the session opened (a skill level), and the
+ * screens that follow sessions (progress, skills, programs, home) refetch.
  */
-export async function saveLog(payload: CreateWorkoutLogInput): Promise<{ queued: boolean }> {
+export async function saveLog(
+  payload: CreateWorkoutLogInput,
+): Promise<{ queued: boolean; id: string | null; unlocked: LevelUnlocked | null }> {
   try {
-    await api.saveLog(payload);
-    return { queued: false };
+    const res = await api.saveLog(payload);
+    void client?.invalidateQueries();
+    return { queued: false, id: res.id, unlocked: res.unlocked ?? null };
   } catch (e) {
     if (e instanceof ApiError) throw e;
     queue = [...queue, payload];
     save();
-    return { queued: true };
+    return { queued: true, id: null, unlocked: null };
   }
+}
+
+/**
+ * Correct a session still waiting on the phone (its marks, say, from the
+ * summary): the one with that rutina and start is replaced with the patch
+ * applied. True when one was found.
+ */
+export function amendPendingLog(match: { workoutId: string; startedAt: string | null | undefined }, patch: Partial<CreateWorkoutLogInput>): boolean {
+  const i = queue.findIndex((p) => p.workoutId === match.workoutId && (p.startedAt ?? null) === (match.startedAt ?? null));
+  if (i < 0) return false;
+  queue = queue.map((p, k) => (k === i ? { ...p, ...patch } : p));
+  save();
+  return true;
 }
 
 /** Send what is waiting, oldest first; stops at the first one that can't get through. */

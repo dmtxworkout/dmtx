@@ -13,11 +13,13 @@ export interface PlayerSettings {
   muteVideo: boolean;
   /** A few seconds to get in position before a timed exercise starts. */
   prepTime: boolean;
+  /** How the marks are entered: wheels to scroll, or typed. Remembered once switched. */
+  marksInput: 'wheel' | 'pad';
 }
 
 export const PREP_SECONDS = 5;
 
-const DEFAULTS: PlayerSettings = { autoForward: true, logMarks: false, showVideo: true, muteVideo: true, prepTime: false };
+const DEFAULTS: PlayerSettings = { autoForward: true, logMarks: false, showVideo: true, muteVideo: true, prepTime: false, marksInput: 'wheel' };
 
 let settings: PlayerSettings | null = null;
 const listeners = new Set<() => void>();

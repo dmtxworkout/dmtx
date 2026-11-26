@@ -38,7 +38,22 @@
       "expo-image",
       "expo-secure-store",
       "expo-video",
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "DMTX usa la cámara para la foto de tu entrenamiento terminado.",
+          "photosPermission": "DMTX accede a tus fotos para elegir la de tu entrenamiento terminado."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "savePhotosPermission": "DMTX guarda en tu galería la foto de tu entrenamiento.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

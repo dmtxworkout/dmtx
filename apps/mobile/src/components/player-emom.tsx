@@ -2,15 +2,33 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMutation } from '@tanstack/react-query';
-import type { CreateWorkoutLogInput } from '@dmtx/schemas';
-import { saveLog } from '../lib/pending-logs';
+import type { SetResultInput } from '@dmtx/schemas';
+import { useSessionSave } from '../lib/session-save';
+import { SummaryScreen } from './player';
+import { BottomSheet } from './bottom-sheet';
+import { MarkEditor, type MarkSpec, type MarkValues } from './marks-sheet';
+import { emomHeading, markText, valuesOf } from './results-editor';
+import { Button } from './ui';
 import { mmss } from '../lib/format';
+import { partTitle } from '../lib/parts';
+import { weightToKg } from '../lib/units';
+import { useUnits } from '../lib/units-context';
 import { CircuitView } from './circuit-view';
 import type { WorkoutDetail, WorkoutItem } from '../lib/types';
 import type { PartResult } from '../app/(app)/entrenar/[id]';
-import { CloseIcon } from './icons';
+import { ChevronRightIcon, CloseIcon } from './icons';
 import { useColors } from '../theme';
+
+/** What an EMOM's exercise asks for: its measure, and the weight when it carries a load. */
+const specOf = (it: WorkoutItem): MarkSpec => ({
+  measure: it.measure === 'time' ? 'time' : it.measure === 'distance' ? 'distance' : 'reps',
+  perSide: !!it.perSide,
+  withWeight: it.loadPrescription?.type === 'absolute',
+});
+const loadKgOf = (it: WorkoutItem): number | null => {
+  const l = it.loadPrescription;
+  return l?.type === 'absolute' ? weightToKg(l.value, l.unit) : null;
+};
 
 /**
  * EMOM player: a per-interval countdown that resets each interval and auto-
@@ -19,6 +37,7 @@ import { useColors } from '../theme';
  */
 export function EmomPlayer({
   workout,
+  programDayId,
   onFinish,
   renderCooldown,
   onPartDone,
@@ -26,6 +45,8 @@ export function EmomPlayer({
   partCount,
 }: {
   workout: WorkoutDetail;
+  /** The program day this is trained from, saved with the session (that day counts as done). */
+  programDayId?: string | null;
   onFinish?: () => void;
   renderCooldown?: (onDone: () => void) => ReactNode;
   /** Multi-part session: report the result instead of showing the summary. */
@@ -36,6 +57,7 @@ export function EmomPlayer({
   const colors = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { units } = useUnits();
 
   const cfg = workout.formatConfig as { intervalSeconds?: number; rounds?: number } | null;
   const intervalSec = cfg?.intervalSeconds && cfg.intervalSeconds > 0 ? cfg.intervalSeconds : 60;
@@ -61,13 +83,45 @@ export function EmomPlayer({
   const [remaining, setRemaining] = useState(intervalSec);
   const [phase, setPhase] = useState<'running' | 'cooldown' | 'summary'>('running');
   const [elapsed, setElapsed] = useState(0);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const startRef = useRef(0);
   const currentRef = useRef(1);
   const remainingRef = useRef(intervalSec);
   useEffect(() => {
     startRef.current = Date.now();
   }, []);
+
+  // Marks set during the intervals (in the rest the minute leaves), by interval and exercise; what was
+  // not marked counts as prescribed. The exercise's row in «Este intervalo» opens its editor.
+  const [marks, setMarks] = useState<Record<string, MarkValues>>({});
+  const [marking, setMarking] = useState<{ interval: number; item: WorkoutItem } | null>(null);
+  const markKey = (interval: number, it: WorkoutItem) => `${interval}:${it.id}`;
+  const prescribed = (it: WorkoutItem) => valuesOf({ reps: it.reps, loadKg: loadKgOf(it), distanceMeters: it.distanceMeters, seconds: it.workSeconds }, units);
+  // The session's results: one mark per exercise per interval done (`round` is the interval), as marked,
+  // else as prescribed — or as corrected on the summary.
+  const [edited, setEdited] = useState<SetResultInput[] | null>(null);
+  const resultsList = (done: number): SetResultInput[] => {
+    if (edited) return edited;
+    const out: SetResultInput[] = [];
+    for (let k = 1; k <= done; k += 1) {
+      for (const it of slotOf(k) ?? []) {
+        if (!it.exerciseId || !it.exercise) continue;
+        const spec = specOf(it);
+        const v = marks[markKey(k, it)] ?? prescribed(it);
+        out.push({
+          exerciseId: it.exerciseId,
+          exerciseName: it.exercise.name,
+          position: out.length,
+          round: k,
+          measure: spec.measure,
+          reps: spec.measure === 'reps' ? v.reps : null,
+          seconds: spec.measure === 'time' ? v.seconds : null,
+          distanceMeters: spec.measure === 'distance' ? v.meters : null,
+          loadKg: spec.withWeight && v.weight > 0 ? weightToKg(v.weight, units.weight) : null,
+        });
+      }
+    }
+    return out;
+  };
 
   const finish = () => {
     const secs = Math.round((Date.now() - startRef.current) / 1000);
@@ -78,9 +132,7 @@ export function EmomPlayer({
         durationSeconds: secs,
         roundsCompleted: currentRef.current,
         totalVolume: null,
-        results: [],
-        stats: [],
-        marks: [{ name: 'Intervalos', value: `${currentRef.current} / ${totalIntervals}`, prev: null, improved: false }],
+        results: resultsList(currentRef.current),
       });
       return;
     }
@@ -116,15 +168,13 @@ export function EmomPlayer({
     return () => clearInterval(id);
   }, [phase, intervalSec, totalIntervals]);
 
-  const saveMutation = useMutation({
-    mutationFn: (payload: CreateWorkoutLogInput) => saveLog(payload),
-    onSuccess: () => (onFinish ? onFinish() : router.back()),
-    onError: (e) => setSaveError(e instanceof Error ? e.message : 'No se pudo guardar'),
-  });
-  const save = () => {
-    setSaveError(null);
-    saveMutation.mutate({
+  // Saved as soon as the summary shows; «Listo» then leaves (after the level it opened, when it did).
+  const leaveNow = () => (onFinish ? onFinish() : router.canGoBack() ? router.back() : router.replace(`/(app)/rutinas/${workout.id}`));
+  const { state: saveState, retry, update } = useSessionSave(phase === 'summary', () => {
+    const results = resultsList(currentRef.current);
+    return {
       workoutId: workout.id,
+      programDayId: programDayId ?? null,
       workoutName: workout.name,
       mode: 'guided',
       format: 'emom',
@@ -132,10 +182,10 @@ export function EmomPlayer({
       completedAt: new Date().toISOString(),
       durationSeconds: elapsed,
       roundsCompleted: currentRef.current,
-      totalVolume: null,
-      results: [],
-    });
-  };
+      totalVolume: results.reduce((s, r) => s + (r.reps ?? 0), 0) || null,
+      results,
+    };
+  });
 
   // ---- Cooldown (before results) -------------------------------------------
   if (phase === 'cooldown' && renderCooldown) {
@@ -145,44 +195,22 @@ export function EmomPlayer({
   // ---- Summary -------------------------------------------------------------
   if (phase === 'summary') {
     return (
-      <View className="flex-1 bg-bg px-6" style={{ paddingTop: insets.top + 24 }}>
-        <Text className="font-mono-semibold text-[11px] uppercase tracking-[0.18em] text-accent">
-          EMOM completado
-        </Text>
-        <Text className="mt-2 font-extrabold text-[30px] leading-tight tracking-tight text-ink">
-          {workout.name}
-        </Text>
-        <View className="mt-6 flex-row gap-2.5">
-          <View className="flex-1 gap-1 rounded-xl bg-surface p-3.5">
-            <Text className="font-mono-medium text-[9px] uppercase tracking-widest text-ink-3">
-              Intervalos
-            </Text>
-            <Text className="font-extrabold text-[24px] leading-none text-ink">
-              {current}
-              <Text className="font-semibold text-[13px] text-ink-3"> / {totalIntervals}</Text>
-            </Text>
-          </View>
-          <View className="flex-1 gap-1 rounded-xl bg-surface p-3.5">
-            <Text className="font-mono-medium text-[9px] uppercase tracking-widest text-ink-3">Tiempo</Text>
-            <Text className="font-extrabold text-[24px] leading-none text-ink">{mmss(elapsed)}</Text>
-          </View>
-        </View>
-
-        <View className="flex-1" />
-        {saveError ? (
-          <Text className="text-center font-medium text-[13px] text-accent">{saveError}</Text>
-        ) : null}
-        <Pressable
-          onPress={save}
-          disabled={saveMutation.isPending}
-          className={`mt-3 h-[54px] items-center justify-center rounded-xl bg-accent ${saveMutation.isPending ? 'opacity-60' : 'active:opacity-80'}`}
-          style={{ marginBottom: insets.bottom + 16 }}
-        >
-          <Text className="font-bold text-[17px] text-white">
-            {saveMutation.isPending ? 'Guardando…' : 'Guardar y salir'}
-          </Text>
-        </Pressable>
-      </View>
+      <SummaryScreen
+        title="EMOM completado"
+        name={workout.name}
+        stats={[
+          { k: 'Intervalos', v: `${current} / ${totalIntervals}` },
+          { k: 'Tiempo', v: mmss(elapsed) },
+        ]}
+        parts={[{ title: partTitle(workout), amrap: null, results: resultsList(current), ...emomHeading(workout, units) }]}
+        onParts={([next]) => {
+          setEdited(next!);
+          update(next!);
+        }}
+        save={saveState}
+        onRetry={retry}
+        onDone={leaveNow}
+      />
     );
   }
 
@@ -221,12 +249,30 @@ export function EmomPlayer({
           <Text className="font-mono-medium text-[10px] uppercase tracking-widest text-ink-3">
             Este intervalo
           </Text>
-          {(slotOf(current) ?? []).map((it) => (
-            <Text key={it.id} className="mt-1 font-extrabold text-[22px] leading-tight text-ink">
-              {it.reps != null ? `${it.reps} ` : ''}
-              {it.exercise?.name}
-            </Text>
-          ))}
+          {/* Each exercise: tap it to mark what was done this interval (in the rest the minute leaves). */}
+          {(slotOf(current) ?? []).map((it) => {
+            const mark = marks[markKey(current, it)];
+            return (
+              <Pressable
+                key={it.id}
+                onPress={() => it.exercise && setMarking({ interval: current, item: it })}
+                accessibilityRole="button"
+                accessibilityLabel={`Marcar ${it.exercise?.name ?? ''}`}
+                className="mt-1 flex-row items-center gap-2 active:opacity-60"
+              >
+                <Text numberOfLines={1} className="min-w-0 flex-1 font-extrabold text-[22px] leading-tight text-ink">
+                  {it.reps != null ? `${it.reps} ` : ''}
+                  {it.exercise?.name}
+                </Text>
+                {mark ? (
+                  <Text className="font-mono-semibold text-[13px] text-accent">{markText(specOf(it), mark, units)}</Text>
+                ) : (
+                  <Text className="font-sans text-[13px] text-ink-3">Marcar</Text>
+                )}
+                <ChevronRightIcon size={14} color={colors.ink4} />
+              </Pressable>
+            );
+          })}
           {current < totalIntervals && rotation.length > 1 ? (
             <Text className="mt-1.5 font-mono text-[11px] text-ink-3">Siguiente: {slotText(slotOf(current + 1))}</Text>
           ) : null}
@@ -243,11 +289,40 @@ export function EmomPlayer({
       <View className="px-5" style={{ paddingBottom: insets.bottom + 12 }}>
         <Pressable
           onPress={finish}
-          className="h-[52px] items-center justify-center rounded-xl bg-surface-2"
+          className="h-12 items-center justify-center rounded-xl bg-surface-2"
         >
-          <Text className="font-bold text-[16px] text-ink">Terminar</Text>
+          <Text className="font-bold text-[15px] text-ink">Terminar</Text>
         </Pressable>
       </View>
+
+      {marking ? (
+        <BottomSheet onClose={() => setMarking(null)} panelClassName="rounded-t-3xl bg-surface px-5 pt-3">
+          {(close) => (
+            <View>
+              <Text numberOfLines={1} className="pt-1 text-center font-bold text-[17px] text-ink">
+                {marking.item.exercise?.name} · Intervalo {marking.interval}
+              </Text>
+              <MarkEditor
+                spec={specOf(marking.item)}
+                initial={marks[markKey(marking.interval, marking.item)] ?? prescribed(marking.item)}
+                footer={(get) => (
+                  <Button
+                    label="Guardar"
+                    variant="primary"
+                    className="min-w-[140px]"
+                    onPress={() =>
+                      close(() => {
+                        setMarks((m) => ({ ...m, [markKey(marking.interval, marking.item)]: get() }));
+                        setMarking(null);
+                      })
+                    }
+                  />
+                )}
+              />
+            </View>
+          )}
+        </BottomSheet>
+      ) : null}
     </View>
   );
 }

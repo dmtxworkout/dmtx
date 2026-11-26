@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { flattenBlocks } from '../../../lib/blocks';
 import { Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { CreateWorkoutLogInput, SetResultInput, TrainingMode } from '@dmtx/schemas';
 import { Loading } from '../../../components/ui';
-import { SummaryScreen, type MarkRow } from '../../../components/player';
+import { SummaryScreen } from '../../../components/player';
+import { entriesOfSteps, partHeading, toResult, valuesOf } from '../../../components/results-editor';
+import { amrapItems } from '../../../components/amrap-score';
+import { partTitle, sectionParts } from '../../../lib/parts';
+import type { PhotoContext } from '../../../components/photo-share';
 import { StepPlayer, type StepResult } from '../../../components/step-player';
 import { AmrapPlayer } from '../../../components/player-amrap';
 import { EmomPlayer } from '../../../components/player-emom';
@@ -16,32 +19,20 @@ import { localVideoUri, useDownload, withLocalDemos } from '../../../lib/downloa
 import type { WorkoutDetail } from '../../../lib/types';
 import { api } from '../../../lib/api';
 import { saveLog } from '../../../lib/pending-logs';
+import { useSessionSave } from '../../../lib/session-save';
 import { useTrackActivity } from '../../../lib/activity';
 import { applySwaps, useSwaps } from '../../../lib/swaps';
-import { buildSession, type ExerciseStep, type StepMeasure } from '../../../lib/session';
+import { buildSession, type ExerciseStep } from '../../../lib/session';
 import { mmss } from '../../../lib/format';
 import { useUnits } from '../../../lib/units-context';
-import { formatDistance, formatWeight } from '../../../lib/units';
+import { formatWeight } from '../../../lib/units';
 import { es, formatLabel } from '../../../i18n';
 
-interface Mark {
-  exerciseId: string;
-  name: string;
-  measure: StepMeasure;
-  round: number;
-  setNumber: number | null;
-  reps: number | null;
-  seconds: number | null;
-  distanceMeters: number | null;
-  loadKg: number | null;
-  display: string;
-  prevDisplay: string | null;
-  improved: boolean;
-}
 
 export default function Entrenar() {
   // `mode`: picked on the rutina screen (its «Clase en video» or a guided tab), so no choice here.
-  const { id, mode } = useLocalSearchParams<{ id: string; mode?: TrainingMode }>();
+  // `day`: the program day this is trained from, saved with the session so that day counts as done.
+  const { id, mode, day } = useLocalSearchParams<{ id: string; mode?: TrainingMode; day?: string }>();
   const q = useQuery({ queryKey: ['workout', id], queryFn: () => api.workout(id) });
   useTrackActivity('start_workout', id);
   // Saved for offline use: without the API it plays from the copy kept with
@@ -61,31 +52,20 @@ export default function Entrenar() {
       </View>
     );
   }
-  return <Session workout={workout} initialMode={mode === 'class' || mode === 'guided' ? mode : null} />;
+  return <Session workout={workout} initialMode={mode === 'class' || mode === 'guided' ? mode : null} programDayId={day ?? null} />;
 }
 
-/**
- * A section as a list of PARTS, each a workout-shaped slice with its own format:
- * part blocks (AMRAP/EMOM/… holding blocks) become one part each; blocks outside
- * any part are grouped into format-less parts (a plain sequential walk).
- */
-const sectionParts = (w: WorkoutDetail, section: 'warmup' | 'main' | 'cooldown'): WorkoutDetail[] => {
-  const blocks = w.blocks.filter((b) => (b.section ?? 'main') === section);
-  const parts: WorkoutDetail[] = [];
-  let loose: WorkoutDetail['blocks'] = [];
-  const flushLoose = () => {
-    if (loose.length) parts.push({ ...w, format: 'circuit', formatConfig: null, blocks: loose });
-    loose = [];
-  };
-  for (const b of blocks) {
-    if (b.kind === 'part') {
-      flushLoose();
-      parts.push({ ...w, format: b.format ?? 'circuit', formatConfig: b.formatConfig, blocks: flattenBlocks(b.blocks) });
-    } else loose.push(...flattenBlocks([b]));
-  }
-  flushLoose();
-  return parts;
-};
+/** The session on the photo card: the rutina, and the program or skill it belongs to. */
+const photoContext = (w: WorkoutDetail, durationSeconds: number): PhotoContext => ({
+  title: w.name,
+  subtitle: w.partOf ? [w.partOf.name, w.partOf.label].filter(Boolean).join(' · ') : null,
+  durationSeconds,
+});
+
+/** Out of the session: back where it was opened from, or to the rutina when there is no way back (a deep link). */
+const leave = (router: ReturnType<typeof useRouter>, workoutId: string) =>
+  router.canGoBack() ? router.back() : router.replace(`/(app)/rutinas/${workoutId}`);
+
 const hasExercises = (w: WorkoutDetail) =>
   w.blocks.some((b) => b.items.some((it) => it.kind === 'exercise' && it.exercise));
 
@@ -96,8 +76,6 @@ export interface PartResult {
   roundsCompleted: number | null;
   totalVolume: number | null;
   results: SetResultInput[];
-  stats: { k: string; v: string }[];
-  marks: MarkRow[];
 }
 
 /** The stretch: its video (if it has one), then its guided exercises (if any). */
@@ -140,7 +118,7 @@ function CooldownSequence({
  * Sequences the optional warmup and cooldown around the tracked main workout.
  * Warmup/cooldown are guided but not recorded and never appear in the results.
  */
-function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode: TrainingMode | null }) {
+function Session({ workout, initialMode, programDayId }: { workout: WorkoutDetail; initialMode: TrainingMode | null; programDayId: string | null }) {
   const router = useRouter();
   const { units } = useUnits();
   const warmupParts = useMemo(() => sectionParts(workout, 'warmup').filter(hasExercises), [workout]);
@@ -192,18 +170,33 @@ function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode
   const [warmupIdx, setWarmupIdx] = useState(0);
   const [mainIdx, setMainIdx] = useState(0);
   const [results, setResults] = useState<PartResult[]>([]);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  // The parts' marks, as corrected on the combined summary; saved as one list.
+  const [edited, setEdited] = useState<SetResultInput[][] | null>(null);
+  const flat = (lists: SetResultInput[][]) => {
+    let pos = 0;
+    return lists.flatMap((list) => list.map((x) => ({ ...x, position: pos++ })));
+  };
+  const combinedResults = () => flat(edited ?? results.map((r) => r.results));
   const startRef = useRef(0);
   useEffect(() => {
     startRef.current = Date.now();
   }, []);
-  const exit = () => router.back();
+  const exit = () => leave(router, workout.id);
 
-  const saveMutation = useMutation({
-    mutationFn: (payload: CreateWorkoutLogInput) => saveLog(payload),
-    onSuccess: exit,
-    onError: (e) => setSaveError(e instanceof Error ? e.message : 'No se pudo guardar'),
-  });
+  // Saved as soon as the combined summary shows.
+  const combinedSave = useSessionSave(phase === 'summary', () => ({
+    workoutId: workout.id,
+    programDayId,
+    workoutName: workout.name,
+    format: mainParts[0]?.format ?? workout.format,
+    mode: 'guided',
+    startedAt: new Date(startRef.current).toISOString(),
+    completedAt: new Date().toISOString(),
+    durationSeconds: results.reduce((s, r) => s + r.durationSeconds, 0),
+    roundsCompleted: results.find((r) => r.roundsCompleted != null)?.roundsCompleted ?? null,
+    totalVolume: results.reduce((s, r) => s + (r.totalVolume ?? 0), 0) || null,
+    results: combinedResults(),
+  }));
   // A class has no marks, but finishing it is still a session: logged as soon as the finish screen shows.
   const classLog = useMutation({ mutationFn: (payload: CreateWorkoutLogInput) => saveLog(payload) });
   const classLogged = useRef(false);
@@ -212,6 +205,7 @@ function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode
     classLogged.current = true;
     classLog.mutate({
       workoutId: workout.id,
+      programDayId,
       workoutName: workout.name,
       format: null,
       mode: loggedMode,
@@ -261,7 +255,6 @@ function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode
       <SectionIntro
         workout={warmupView}
         title="Calentamiento"
-        subtitle="¿Quieres calentar?"
         note="Calentar reduce el riesgo de lesión y te prepara para rendir mejor."
         doLabel="Hacer calentamiento"
         skipLabel="Saltar calentamiento"
@@ -291,7 +284,7 @@ function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode
       <SectionIntro
         workout={mainView}
         title="Calentamiento completo"
-        subtitle="Ahora empieza la rutina"
+        note="Ahora empieza la rutina."
         doLabel="Empezar rutina"
         onDo={goMain}
         onExit={exit}
@@ -320,7 +313,7 @@ function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode
         <View className="flex-1 items-center justify-center gap-4 bg-bg px-8">
           <Text className="text-center font-extrabold text-[20px] text-ink">{workout.name}</Text>
           <Text className="text-center font-sans text-[14px] leading-6 text-ink-3">El video todavía se está preparando. Vuelve en unos minutos.</Text>
-          <Pressable onPress={exit} className="h-[52px] items-center justify-center rounded-xl bg-surface-2 px-6">
+          <Pressable onPress={exit} className="h-12 items-center justify-center rounded-xl bg-surface-2 px-6">
             <Text className="font-semibold text-[15px] text-ink">Volver</Text>
           </Pressable>
         </View>
@@ -346,7 +339,7 @@ function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode
       <View className="flex-1 items-center justify-center gap-4 bg-bg px-8">
         <Text className="text-center font-extrabold text-[24px] text-ink">¡Rutina completada!</Text>
         <Text className="text-center font-sans text-[14px] leading-6 text-ink-3">{workout.name}</Text>
-        <Pressable onPress={exit} className="h-[52px] items-center justify-center rounded-xl bg-accent px-8">
+        <Pressable onPress={exit} className="h-12 items-center justify-center rounded-xl bg-accent px-8">
           <Text className="font-bold text-[15px] text-white">Volver</Text>
         </Pressable>
       </View>
@@ -356,9 +349,9 @@ function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode
   // One main part: the players own their summary and save, as before.
   if (!mainIsVideo && mainParts.length <= 1) {
     const main = mainParts[0] ?? { ...workout, blocks: [] };
-    if (main.format === 'amrap') return <AmrapPlayer workout={main} onFinish={exit} renderCooldown={renderCooldown} />;
-    if (main.format === 'emom') return <EmomPlayer workout={main} onFinish={exit} renderCooldown={renderCooldown} />;
-    return <Player workout={main} onFinish={exit} renderCooldown={renderCooldown} />;
+    if (main.format === 'amrap') return <AmrapPlayer workout={main} programDayId={programDayId} onFinish={exit} renderCooldown={renderCooldown} />;
+    if (main.format === 'emom') return <EmomPlayer workout={main} programDayId={programDayId} onFinish={exit} renderCooldown={renderCooldown} />;
+    return <Player workout={main} programDayId={programDayId} onFinish={exit} renderCooldown={renderCooldown} />;
   }
 
   // Several parts: each player reports its result; one combined summary + log.
@@ -387,40 +380,32 @@ function Session({ workout, initialMode }: { workout: WorkoutDetail; initialMode
   if (rounds != null) stats.push({ k: 'Rondas', v: String(rounds) });
   stats.push({ k: 'Tiempo', v: mmss(elapsed) });
   if (volume > 0) stats.push({ k: 'Volumen', v: workout.format === 'strength' ? formatWeight(volume, units.weight) : `${volume}` });
-  const marks: MarkRow[] = results.flatMap((r, i) => [
-    { name: `— ${formatLabel(r.format) || 'Parte'} ${i + 1} —`, value: mmss(r.durationSeconds), prev: null, improved: false },
-    ...r.marks,
-  ]);
-  const save = () => {
-    setSaveError(null);
-    let pos = 0;
-    saveMutation.mutate({
-      workoutId: workout.id,
-      workoutName: workout.name,
-      format: mainParts[0]?.format ?? workout.format,
-      mode: 'guided',
-      startedAt: new Date(startRef.current).toISOString(),
-      completedAt: new Date().toISOString(),
-      durationSeconds: elapsed,
-      roundsCompleted: rounds,
-      totalVolume: volume || null,
-      results: results.flatMap((r) => r.results.map((x) => ({ ...x, position: pos++ }))),
-    });
-  };
   return (
     <SummaryScreen
+      title={results.map((r) => formatLabel(r.format) || 'Parte').join(' + ')}
       name={workout.name}
       stats={stats}
-      marks={marks}
-      onSave={save}
-      saving={saveMutation.isPending}
-      error={saveError}
+      parts={results.map((r, i) => ({
+        title: partTitle(mainParts[i]!),
+        amrap: r.format === 'amrap' ? amrapItems(mainParts[i]!) : null,
+        results: edited?.[i] ?? r.results,
+        ...partHeading(mainParts[i]!, units),
+      }))}
+      onParts={(next) => {
+        setEdited(next);
+        combinedSave.update(flat(next));
+      }}
+      photo={photoContext(workout, elapsed)}
+      save={combinedSave.state}
+      onRetry={combinedSave.retry}
+      onDone={exit}
     />
   );
 }
 
 function Player({
   workout,
+  programDayId = null,
   onFinish,
   renderCooldown,
   onPartDone,
@@ -428,6 +413,8 @@ function Player({
   partCount,
 }: {
   workout: NonNullable<Awaited<ReturnType<typeof api.workout>>>;
+  /** The program day this is trained from, saved with the session. */
+  programDayId?: string | null;
   onFinish?: () => void;
   renderCooldown?: (onDone: () => void) => ReactNode;
   /** Multi-part session: report instead of showing the summary. */
@@ -440,25 +427,39 @@ function Player({
   const session = useMemo(() => buildSession(workout), [workout]);
 
   const [phase, setPhase] = useState<'active' | 'cooldown' | 'summary'>('active');
-  const [marks, setMarks] = useState<Record<string, Mark>>({});
+  // What the drawer asked for, by step (a strength rutina, a skill level, or with «Registrar reps y peso» on).
+  const [marks, setMarks] = useState<Record<string, StepResult>>({});
   // AMRAP: rounds completed when the time ran out.
   const [rounds, setRounds] = useState(0);
   const [elapsed, setElapsed] = useState(0);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  // The results as corrected on the summary.
+  const [edited, setEdited] = useState<SetResultInput[] | null>(null);
   const startRef = useRef(0);
   useEffect(() => {
     startRef.current = Date.now();
   }, []);
 
-  const saveMutation = useMutation({
-    mutationFn: (payload: CreateWorkoutLogInput) => saveLog(payload),
-    onSuccess: () => (onFinish ? onFinish() : router.back()),
-    onError: (e) => setSaveError(e instanceof Error ? e.message : 'No se pudo guardar'),
-  });
-
+  // The session's results: every pass of every exercise, as marked, else as prescribed (the summary lets
+  // them be corrected, so a session played without the drawer still has its marks).
+  const resultsList = (): SetResultInput[] => {
+    if (edited) return edited;
+    const steps = session.steps.filter((s): s is ExerciseStep => s.type === 'exercise');
+    return entriesOfSteps(steps, units).map((e, i) => {
+      const m = marks[e.key];
+      if (!m) return toResult(e, e.initial, i, units);
+      // A weight entered where none was prescribed (strength) counts too.
+      const entry = m.loadKg != null ? { ...e, spec: { ...e.spec, withWeight: true } } : e;
+      return toResult(
+        entry,
+        valuesOf({ reps: m.reps ?? e.initial.reps, loadKg: m.loadKg, distanceMeters: m.distanceMeters ?? e.initial.meters, seconds: m.seconds ?? e.initial.seconds }, units),
+        i,
+        units,
+      );
+    });
+  };
   // The part's outcome from the current marks (shared by summary and onPartDone).
   const partResult = (secs: number, roundsDone: number): PartResult => {
-    const list = Object.values(marks);
+    const list = resultsList();
     const isStrength = session.format === 'strength';
     const tonnage = list.reduce((sum, m) => sum + (m.reps || 0) * (m.loadKg || 0), 0);
     const repVolume = list.reduce((sum, m) => sum + (m.reps || 0), 0);
@@ -468,22 +469,28 @@ function Player({
       durationSeconds: secs,
       roundsCompleted: session.mode === 'amrap' ? roundsDone : null,
       totalVolume: volume || null,
-      results: list.map((m, i) => ({
-        exerciseId: m.exerciseId,
-        exerciseName: m.name,
-        position: i,
-        round: m.round,
-        setNumber: m.setNumber,
-        measure: m.measure,
-        reps: m.reps,
-        seconds: m.seconds,
-        distanceMeters: m.distanceMeters,
-        loadKg: m.loadKg,
-      })),
-      stats: [],
-      marks: list.map((m) => ({ name: m.name, value: m.display, prev: m.prevDisplay, improved: m.improved })),
+      results: list,
     };
   };
+
+  // Saved as soon as the summary shows; «Listo» then leaves.
+  const done = () => (onFinish ? onFinish() : leave(router, workout.id));
+  const { state: saveState, retry, update } = useSessionSave(phase === 'summary', () => {
+    const r = partResult(elapsed, rounds);
+    return {
+      workoutId: session.workoutId,
+      programDayId,
+      workoutName: session.name,
+      format: session.format,
+      mode: 'guided',
+      startedAt: startRef.current ? new Date(startRef.current).toISOString() : null,
+      completedAt: new Date().toISOString(),
+      durationSeconds: elapsed,
+      roundsCompleted: r.roundsCompleted,
+      totalVolume: r.totalVolume,
+      results: r.results,
+    };
+  });
 
   const finish = (secs: number, roundsDone: number) => {
     setElapsed(secs);
@@ -495,55 +502,9 @@ function Player({
     setPhase(renderCooldown ? 'cooldown' : 'summary');
   };
 
-  const logExercise = (s: ExerciseStep, r: StepResult, round: number) => {
-    // loadKg is stored as decimal kg, so the lb/kg conversion is kept exact.
-    const loadKg = r.loadKg ?? s.loadKg ?? null;
-    let display: string;
-    // "Beat your last": weighted reps compare volume (reps × kg); else raw measure.
-    let prevDisplay: string | null = null;
-    let improved = false;
-    if (s.measure === 'time') {
-      const secs = r.seconds ?? 0;
-      display = secs >= 60 ? mmss(secs) : `${secs} s`;
-      const last = s.last?.seconds ?? null;
-      prevDisplay = last != null ? (last >= 60 ? mmss(last) : `${last} s`) : null;
-      improved = last != null && r.seconds != null && r.seconds > last;
-    } else if (s.measure === 'distance') {
-      display = formatDistance(r.distanceMeters ?? 0, units.distance);
-      const last = s.last?.distanceMeters ?? null;
-      prevDisplay = last != null ? formatDistance(last, units.distance) : null;
-      improved = last != null && r.distanceMeters != null && r.distanceMeters > last;
-    } else {
-      const reps = r.reps ?? 0;
-      display = r.loadKg ? `${reps} × ${formatWeight(r.loadKg, units.weight)}` : `${reps} reps`;
-      const lastReps = s.last?.reps ?? null;
-      const lastLoad = s.last?.loadKg ?? null;
-      if (lastReps != null && lastLoad != null && loadKg != null) {
-        prevDisplay = `${lastReps} × ${formatWeight(lastLoad, units.weight)}`;
-        improved = r.reps != null && r.reps * loadKg > lastReps * lastLoad;
-      } else if (lastReps != null) {
-        prevDisplay = `${lastReps} reps`;
-        improved = r.reps != null && r.reps > lastReps;
-      }
-    }
-    setMarks((m) => ({
-      ...m,
-      [`${s.key}:${round}`]: {
-        exerciseId: s.exerciseId,
-        name: s.name,
-        measure: s.measure,
-        round,
-        setNumber: s.set,
-        reps: r.reps ?? null,
-        seconds: r.seconds ?? null,
-        distanceMeters: r.distanceMeters ?? null,
-        loadKg,
-        display,
-        prevDisplay,
-        improved,
-      },
-    }));
-  };
+  // What the drawer got for a step (the weight as entered, else the prescribed one, in decimal kg).
+  const logExercise = (s: ExerciseStep, r: StepResult) =>
+    setMarks((m) => ({ ...m, [s.key]: { ...r, loadKg: r.loadKg ?? s.loadKg ?? undefined } }));
 
   if (session.steps.length === 0) {
     return (
@@ -553,8 +514,8 @@ function Player({
           Esta rutina es un video, no tiene reproductor por pasos.
         </Text>
         <Pressable
-          onPress={() => router.back()}
-          className="h-[52px] items-center justify-center rounded-xl bg-surface-2 px-6"
+          onPress={() => leave(router, workout.id)}
+          className="h-12 items-center justify-center rounded-xl bg-surface-2 px-6"
         >
           <Text className="font-semibold text-[15px] text-ink">Volver</Text>
         </Pressable>
@@ -575,30 +536,20 @@ function Player({
     if (r.totalVolume)
       stats.push({ k: 'Volumen', v: session.format === 'strength' ? formatWeight(r.totalVolume, units.weight) : `${r.totalVolume}` });
 
-    const save = () => {
-      setSaveError(null);
-      saveMutation.mutate({
-        workoutId: session.workoutId,
-        workoutName: session.name,
-        format: session.format,
-        mode: 'guided',
-        startedAt: startRef.current ? new Date(startRef.current).toISOString() : null,
-        completedAt: new Date().toISOString(),
-        durationSeconds: elapsed,
-        roundsCompleted: r.roundsCompleted,
-        totalVolume: r.totalVolume,
-        results: r.results,
-      });
-    };
-
     return (
       <SummaryScreen
+        title={`${formatLabel(session.format) || 'Rutina'} completada`}
         name={workout.name}
         stats={stats}
-        marks={r.marks}
-        onSave={save}
-        saving={saveMutation.isPending}
-        error={saveError}
+        parts={[{ title: partTitle(workout), amrap: null, results: r.results, ...partHeading(workout, units) }]}
+        onParts={([next]) => {
+          setEdited(next!);
+          update(next!);
+        }}
+        photo={photoContext(workout, elapsed)}
+        save={saveState}
+        onRetry={retry}
+        onDone={done}
       />
     );
   }
@@ -608,9 +559,10 @@ function Player({
       session={session}
       section={partCount && partCount > 1 ? `Rutina · Parte ${partIndex}/${partCount}` : 'Rutina'}
       track
+      mustLog={workout.partOf?.kind === 'skill'}
       onStepDone={logExercise}
       onFinish={finish}
-      onExit={() => router.back()}
+      onExit={() => leave(router, workout.id)}
     />
   );
 }

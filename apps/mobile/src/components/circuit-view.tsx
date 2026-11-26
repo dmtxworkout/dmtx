@@ -36,7 +36,7 @@ const loadKgOf = (it: WorkoutItem): number | null => {
 function targetText(it: WorkoutItem, du: DistanceUnit): string {
   const mt = it.measure;
   if (mt === 'time' && it.workSeconds != null)
-    return it.workSeconds >= 60 ? mmss(it.workSeconds) : `${it.workSeconds} s`;
+    return mmss(it.workSeconds);
   if (mt === 'distance' && it.distanceMeters != null) return formatDistance(it.distanceMeters, du);
   if (it.reps != null) return `${it.reps}`;
   return '—';
@@ -87,9 +87,7 @@ export function CircuitView({ workout }: { workout: WorkoutDetail }) {
             <View key={it.id} className="flex-row items-center gap-3 border-b border-line-2 py-2">
               <Text className="w-14 font-mono-semibold text-[15px] text-ink-4">
                 {it.workSeconds != null
-                  ? it.workSeconds >= 60
-                    ? mmss(it.workSeconds)
-                    : `${it.workSeconds} s`
+                  ? mmss(it.workSeconds)
                   : '—'}
               </Text>
               <Text numberOfLines={1} className="min-w-0 flex-1 font-semibold text-[15px] text-ink-3">

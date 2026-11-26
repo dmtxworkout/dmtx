@@ -74,7 +74,7 @@ export function targetLabel(item: WorkoutItem, distanceUnit?: DistanceUnit): str
   const mt = item.measure;
   const sets = item.sets && item.sets > 1 ? item.sets : null;
   if (mt === 'time' && item.workSeconds != null) {
-    const unit = item.workSeconds >= 60 ? mmss(item.workSeconds) : `${item.workSeconds} s`;
+    const unit = mmss(item.workSeconds);
     return sets ? `${sets} × ${unit}` : unit;
   }
   if (mt === 'distance' && item.distanceMeters != null) {
@@ -84,7 +84,7 @@ export function targetLabel(item: WorkoutItem, distanceUnit?: DistanceUnit): str
   if (item.reps != null) {
     return sets ? `${sets} × ${item.reps}` : `${item.reps} reps`;
   }
-  if (item.workSeconds != null) return `${item.workSeconds} s`;
+  if (item.workSeconds != null) return mmss(item.workSeconds);
   return sets ? `${sets} series` : '';
 }
 

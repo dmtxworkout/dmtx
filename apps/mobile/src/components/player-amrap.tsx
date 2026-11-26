@@ -2,9 +2,13 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMutation } from '@tanstack/react-query';
-import type { CreateWorkoutLogInput, SetResultInput } from '@dmtx/schemas';
-import { saveLog } from '../lib/pending-logs';
+import type { SetResultInput } from '@dmtx/schemas';
+import { useSessionSave } from '../lib/session-save';
+import { SummaryScreen } from './player';
+import { amrapItems, amrapResults, amrapTotal, amrapWeights, roundReps, splitTotal } from './amrap-score';
+import { entriesOfParts, resultsOfParts, useResultsEditor, type ResultsPart } from './results-editor';
+import type { MarkValues } from './marks-sheet';
+import { partTitle } from '../lib/parts';
 import { NumPad } from './num-pad';
 import { mmss } from '../lib/format';
 import { useUnits } from '../lib/units-context';
@@ -21,15 +25,10 @@ const loadKgOf = (it: WorkoutItem): number | null => {
   return l?.type === 'absolute' ? weightToKg(l.value, l.unit) : null;
 };
 
-const isReps = (it: WorkoutItem) => {
-  const mt = it.measure ?? 'reps';
-  return mt === 'reps' && it.reps != null;
-};
-
 function targetText(it: WorkoutItem, du: DistanceUnit): string {
   const mt = it.measure;
   if (mt === 'time' && it.workSeconds != null)
-    return it.workSeconds >= 60 ? mmss(it.workSeconds) : `${it.workSeconds} s`;
+    return mmss(it.workSeconds);
   if (mt === 'distance' && it.distanceMeters != null) return formatDistance(it.distanceMeters, du);
   if (it.reps != null) return `${it.reps}`;
   return '—';
@@ -37,11 +36,12 @@ function targetText(it: WorkoutItem, du: DistanceUnit): string {
 
 /**
  * AMRAP player: a global countdown, a big round counter you tap to advance, the
- * circuit shown for reference, and a partial-round entry at the end so the total
- * reps come out exact ("12 rondas + 10 pushups + 8 toes-to-bar").
+ * circuit shown for reference. The score is the total of reps, typed on the
+ * summary when the last round was left half-way (see amrap-score.tsx).
  */
 export function AmrapPlayer({
   workout,
+  programDayId,
   onFinish,
   renderCooldown,
   onPartDone,
@@ -49,6 +49,8 @@ export function AmrapPlayer({
   partCount,
 }: {
   workout: WorkoutDetail;
+  /** The program day this is trained from, saved with the session (that day counts as done). */
+  programDayId?: string | null;
   onFinish?: () => void;
   renderCooldown?: (onDone: () => void) => ReactNode;
   /** Multi-part session: report the result instead of showing the summary. */
@@ -62,8 +64,6 @@ export function AmrapPlayer({
   const { units } = useUnits();
 
   // Blocks with their round count (a block is "these exercises, N rounds").
-  // Rest items/blocks stay in the reference circuit but are excluded from
-  // scoring by `isReps`/`repsItems` below.
   const blocksView = useMemo(
     () =>
       workout.blocks
@@ -76,13 +76,9 @@ export function AmrapPlayer({
         .filter((bv) => bv.items.length > 0),
     [workout],
   );
-  const repsItems = useMemo(
-    () =>
-      blocksView.flatMap((bv) =>
-        bv.items.filter(isReps).map((it) => ({ it, blockRounds: bv.rounds })),
-      ),
-    [blocksView],
-  );
+  // The round as written, for the score: the total of reps makes rounds and leftovers.
+  const items = useMemo(() => amrapItems(workout), [workout]);
+  const per = roundReps(items);
   const cap =
     (workout.formatConfig as { totalSeconds?: number } | null)?.totalSeconds ??
     workout.estimatedDurationSeconds ??
@@ -90,24 +86,26 @@ export function AmrapPlayer({
 
   const [remaining, setRemaining] = useState(cap);
   const [rounds, setRounds] = useState(0);
-  const [phase, setPhase] = useState<'running' | 'partial' | 'cooldown' | 'summary'>('running');
-  const [partial, setPartial] = useState<Record<string, number>>({});
-  // Which value the numeric keypad is editing (round count, or a partial rep).
-  const [pad, setPad] = useState<
-    { kind: 'rounds' } | { kind: 'partial'; id: string; name: string; target: number } | null
-  >(null);
+  // `score`: a part of a longer session sets its total before the next part; alone, the summary holds it.
+  const [phase, setPhase] = useState<'running' | 'score' | 'cooldown' | 'summary'>('running');
+  // The score: the reps in all (the rounds counted, until typed) and the weights used, by exercise.
+  const [total, setTotal] = useState<number | null>(null);
+  const [weights, setWeights] = useState<Record<string, number>>({});
+  const totalReps = total ?? rounds * per;
+  const roundsDone = splitTotal(items, totalReps).rounds;
+  // The round count's keypad.
+  const [pad, setPad] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   // An exercise up close (the clock keeps running: it is an AMRAP).
   const [detail, setDetail] = useState<WorkoutItem | null>(null);
   const startRef = useRef(0);
-  const [saveError, setSaveError] = useState<string | null>(null);
   useEffect(() => {
     startRef.current = Date.now();
   }, []);
 
-  const stop = (next: 'partial') => {
+  const stop = () => {
     setElapsed(Math.round((Date.now() - startRef.current) / 1000));
-    setPhase(next);
+    setPhase(onPartDone ? 'score' : renderCooldown ? 'cooldown' : 'summary');
   };
   const stopRef = useRef(stop);
   useEffect(() => {
@@ -121,7 +119,7 @@ export function AmrapPlayer({
       setRemaining((r) => {
         if (r <= 1) {
           clearInterval(t);
-          stopRef.current('partial');
+          stopRef.current();
           return 0;
         }
         return r - 1;
@@ -130,60 +128,52 @@ export function AmrapPlayer({
     return () => clearInterval(t);
   }, [phase]);
 
-  const totals = useMemo(() => {
-    const volume = repsItems.reduce(
-      (sum, { it, blockRounds }) => sum + blockRounds * (it.reps ?? 0) * rounds + (partial[it.id] ?? 0),
-      0,
-    );
-    return { volume };
-  }, [repsItems, rounds, partial]);
-
-  const saveMutation = useMutation({
-    mutationFn: (payload: CreateWorkoutLogInput) => saveLog(payload),
-    onSuccess: () => (onFinish ? onFinish() : router.back()),
-    onError: (e) => setSaveError(e instanceof Error ? e.message : 'No se pudo guardar'),
-  });
-
-  const resultsList = (): SetResultInput[] =>
-    repsItems.map(({ it, blockRounds }, i) => ({
-      exerciseId: it.exerciseId!,
-      exerciseName: it.exercise!.name,
-      position: i,
-      measure: 'reps',
-      reps: blockRounds * (it.reps ?? 0) * rounds + (partial[it.id] ?? 0),
-      loadKg: loadKgOf(it),
-    }));
+  // The results: one total per exercise, from the total of reps and the round as written.
+  const resultsList = (): SetResultInput[] => amrapResults(items, totalReps, weights);
   const reportPart = () =>
     onPartDone?.({
       format: 'amrap',
       durationSeconds: elapsed,
-      roundsCompleted: rounds,
-      totalVolume: totals.volume,
+      roundsCompleted: roundsDone,
+      totalVolume: totalReps,
       results: resultsList(),
-      stats: [],
-      marks: [
-        { name: 'Rondas completas', value: String(rounds), prev: null, improved: false },
-        ...repsItems
-          .filter(({ it }) => (partial[it.id] ?? 0) > 0)
-          .map(({ it }) => ({ name: it.exercise?.name ?? '', value: `+${partial[it.id]}`, prev: null, improved: false })),
-      ],
     });
-  const save = () => {
-    setSaveError(null);
-    const results = resultsList();
-    saveMutation.mutate({
-      workoutId: workout.id,
-      workoutName: workout.name,
-      mode: 'guided',
-      format: 'amrap',
-      startedAt: startRef.current ? new Date(startRef.current).toISOString() : null,
-      completedAt: new Date().toISOString(),
-      durationSeconds: elapsed,
-      roundsCompleted: rounds,
-      totalVolume: totals.volume,
-      results,
-    });
+  // Saved as soon as the summary shows; «Listo» then leaves (after the level it opened, when it did).
+  const leaveNow = () => (onFinish ? onFinish() : router.canGoBack() ? router.back() : router.replace(`/(app)/rutinas/${workout.id}`));
+  const { state: saveState, retry, update } = useSessionSave(phase === 'summary', () => ({
+    workoutId: workout.id,
+    programDayId: programDayId ?? null,
+    workoutName: workout.name,
+    mode: 'guided',
+    format: 'amrap',
+    startedAt: startRef.current ? new Date(startRef.current).toISOString() : null,
+    completedAt: new Date().toISOString(),
+    durationSeconds: elapsed,
+    roundsCompleted: roundsDone,
+    totalVolume: totalReps,
+    results: resultsList(),
+  }));
+  // The score as the results list shows it (the total, what it makes in rounds, the weights used): a
+  // correction, on the part's screen or the summary, goes to the saved session too.
+  const parts: ResultsPart[] = [{ title: partTitle(workout), amrap: items, results: resultsList() }];
+  const onParts = ([next]: SetResultInput[][]) => {
+    setTotal(amrapTotal(items, next!));
+    setWeights(amrapWeights(items, next!));
+    update(next!);
   };
+  // The score's list on the part's screen (the summary has its own).
+  const scoreEntries = entriesOfParts(parts, units);
+  const [scoreValues, setScoreValues] = useState<Record<string, MarkValues>>({});
+  const scoreEditor = useResultsEditor({
+    entries: scoreEntries,
+    values: scoreValues,
+    stored: true,
+    title: 'Tu resultado',
+    onChange: (next) => {
+      setScoreValues({});
+      onParts(resultsOfParts(parts, scoreEntries, next, units));
+    },
+  });
 
   // ---- Running -------------------------------------------------------------
   if (phase === 'running') {
@@ -215,7 +205,7 @@ export function AmrapPlayer({
           >
             <Text className="text-[20px] text-ink">−</Text>
           </Pressable>
-          <Pressable onPress={() => setPad({ kind: 'rounds' })} className="items-center">
+          <Pressable onPress={() => setPad(true)} className="items-center">
             <Text className="font-extrabold text-[52px] leading-none text-ink">{rounds}</Text>
             <Text className="font-mono-medium text-[10px] uppercase tracking-widest text-ink-3">Rondas</Text>
           </Pressable>
@@ -249,9 +239,7 @@ export function AmrapPlayer({
                   <View key={it.id} className="flex-row items-center gap-3 border-b border-line-2 py-2">
                     <Text className="w-14 font-mono-semibold text-[15px] text-ink-4">
                       {it.workSeconds != null
-                        ? it.workSeconds >= 60
-                          ? mmss(it.workSeconds)
-                          : `${it.workSeconds} s`
+                        ? mmss(it.workSeconds)
                         : '—'}
                     </Text>
                     <Text numberOfLines={1} className="min-w-0 flex-1 font-semibold text-[15px] text-ink-3">
@@ -282,10 +270,10 @@ export function AmrapPlayer({
 
         <View className="px-5" style={{ paddingBottom: insets.bottom + 12 }}>
           <Pressable
-            onPress={() => stop('partial')}
-            className="h-[52px] items-center justify-center rounded-xl bg-surface-2"
+            onPress={stop}
+            className="h-12 items-center justify-center rounded-xl bg-surface-2"
           >
-            <Text className="font-bold text-[16px] text-ink">Terminar</Text>
+            <Text className="font-bold text-[15px] text-ink">Terminar</Text>
           </Pressable>
         </View>
 
@@ -297,12 +285,12 @@ export function AmrapPlayer({
             onClose={() => setDetail(null)}
           />
         ) : null}
-        {pad?.kind === 'rounds' ? (
+        {pad ? (
           <NumPad
             initial={rounds}
             unit="rondas"
             label="Rondas"
-            onClose={() => setPad(null)}
+            onClose={() => setPad(false)}
             onSubmit={(v) => setRounds(Math.max(0, Math.round(v)))}
           />
         ) : null}
@@ -310,71 +298,24 @@ export function AmrapPlayer({
     );
   }
 
-  // ---- Partial round -------------------------------------------------------
-  if (phase === 'partial') {
+  // ---- The score, before the next part -------------------------------------
+  if (phase === 'score') {
     return (
-      <View className="flex-1 bg-bg px-5" style={{ paddingTop: insets.top + 16 }}>
-        <Text className="font-extrabold text-[24px] leading-tight tracking-tight text-ink">
-          Tu última ronda
-        </Text>
-        <Text className="mb-4 mt-1.5 font-sans text-[14px] leading-6 text-ink-3">
-          ¿Cuántas reps completaste de cada ejercicio en la ronda que dejaste a medias? (déjalo en 0
-          si no la empezaste)
-        </Text>
-        <ScrollView className="flex-1" contentContainerClassName="gap-2.5">
-          {repsItems.map(({ it, blockRounds }) => {
-            const val = partial[it.id] ?? 0;
-            const target = blockRounds * (it.reps ?? 0);
-            return (
-              <View key={it.id} className="flex-row items-center gap-3 rounded-xl bg-surface p-2.5">
-                <Text numberOfLines={1} className="min-w-0 flex-1 font-semibold text-[15px] text-ink">
-                  {it.exercise?.name}
-                  <Text className="font-mono text-[12px] text-ink-4"> /{target}</Text>
-                </Text>
-                <Pressable
-                  onPress={() => setPartial((p) => ({ ...p, [it.id]: Math.max(0, val - 1) }))}
-                  className="h-10 w-10 items-center justify-center rounded-lg bg-surface-2"
-                >
-                  <Text className="text-[18px] text-ink">−</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() =>
-                    setPad({ kind: 'partial', id: it.id, name: it.exercise?.name ?? 'Reps', target })
-                  }
-                  className="h-10 w-10 items-center justify-center rounded-lg border border-accent bg-surface"
-                >
-                  <Text className="text-center font-extrabold text-[18px] text-ink">{val}</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => setPartial((p) => ({ ...p, [it.id]: Math.min(target, val + 1) }))}
-                  className="h-10 w-10 items-center justify-center rounded-lg bg-surface-2"
-                >
-                  <Text className="text-[18px] text-ink">+</Text>
-                </Pressable>
-              </View>
-            );
-          })}
+      <View className="flex-1 bg-bg" style={{ paddingTop: insets.top + 16 }}>
+        <ScrollView contentContainerClassName="px-5 pb-6" showsVerticalScrollIndicator={false}>
+          <Text className="pb-5 font-sans text-[14px] leading-6 text-ink-3">
+            Las reps que hiciste en total, con la ronda que dejaste a medias. Lo puedes corregir al final.
+          </Text>
+          {scoreEditor.list}
         </ScrollView>
-        <View style={{ paddingBottom: insets.bottom + 12, paddingTop: 12 }}>
-          <Pressable
-            onPress={() => (onPartDone ? reportPart() : setPhase(renderCooldown ? 'cooldown' : 'summary'))}
-            className="h-[54px] items-center justify-center rounded-xl bg-accent active:opacity-80"
-          >
-            <Text className="font-bold text-[17px] text-white">{onPartDone ? 'Siguiente parte' : 'Ver resumen'}</Text>
-          </Pressable>
+        <View className="px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
+          {scoreEditor.bar ?? (
+            <Pressable onPress={reportPart} className="h-12 items-center justify-center rounded-xl bg-accent active:opacity-80">
+              <Text className="font-bold text-[15px] text-white">Siguiente parte</Text>
+            </Pressable>
+          )}
         </View>
-
-        {pad?.kind === 'partial' ? (
-          <NumPad
-            initial={partial[pad.id] ?? 0}
-            unit="reps"
-            label={pad.name}
-            onClose={() => setPad(null)}
-            onSubmit={(v) =>
-              setPartial((p) => ({ ...p, [pad.id]: Math.max(0, Math.min(pad.target, Math.round(v))) }))
-            }
-          />
-        ) : null}
+        {scoreEditor.overlays}
       </View>
     );
   }
@@ -385,60 +326,21 @@ export function AmrapPlayer({
   }
 
   // ---- Summary -------------------------------------------------------------
-  const partialBreakdown = repsItems
-    .filter(({ it }) => (partial[it.id] ?? 0) > 0)
-    .map(({ it }) => `${partial[it.id]} ${it.exercise?.name}`);
+  // The rounds and the time, then the score card: the total to correct, the weights used.
   return (
-    <View className="flex-1 bg-bg px-6" style={{ paddingTop: insets.top + 24 }}>
-      <Text className="font-mono-semibold text-[11px] uppercase tracking-[0.18em] text-accent">
-        AMRAP completado
-      </Text>
-      <Text className="mt-2 font-extrabold text-[30px] leading-tight tracking-tight text-ink">
-        {workout.name}
-      </Text>
-
-      <View className="mt-6 items-center rounded-2xl bg-surface p-6">
-        <Text className="font-extrabold text-[64px] leading-none text-ink">{rounds}</Text>
-        <Text className="font-mono-medium text-[11px] uppercase tracking-widest text-ink-3">
-          rondas completas
-        </Text>
-        {partialBreakdown.length > 0 ? (
-          <Text className="mt-3 text-center font-mono text-[13px] leading-5 text-ink-2">
-            + {partialBreakdown.join('  +  ')}
-          </Text>
-        ) : null}
-      </View>
-
-      <View className="mt-4 flex-row gap-2.5">
-        <View className="flex-1 gap-1 rounded-xl bg-surface p-3.5">
-          <Text className="font-mono-medium text-[9px] uppercase tracking-widest text-ink-3">Tiempo</Text>
-          <Text className="font-extrabold text-[24px] leading-none text-ink">{mmss(elapsed)}</Text>
-        </View>
-        <View className="flex-1 gap-1 rounded-xl bg-surface p-3.5">
-          <Text className="font-mono-medium text-[9px] uppercase tracking-widest text-ink-3">
-            Volumen
-          </Text>
-          <Text className="font-extrabold text-[24px] leading-none text-ink">
-            {totals.volume}{' '}
-            <Text className="font-semibold text-[13px] text-ink-3">reps</Text>
-          </Text>
-        </View>
-      </View>
-
-      <View className="flex-1" />
-      {saveError ? (
-        <Text className="text-center font-medium text-[13px] text-accent">{saveError}</Text>
-      ) : null}
-      <Pressable
-        onPress={save}
-        disabled={saveMutation.isPending}
-        className={`mb-9 mt-3 h-[54px] items-center justify-center rounded-xl bg-accent ${saveMutation.isPending ? 'opacity-60' : 'active:opacity-80'}`}
-        style={{ marginBottom: insets.bottom + 16 }}
-      >
-        <Text className="font-bold text-[17px] text-white">
-          {saveMutation.isPending ? 'Guardando…' : 'Guardar y salir'}
-        </Text>
-      </Pressable>
-    </View>
+    <SummaryScreen
+      title="AMRAP completado"
+      name={workout.name}
+      stats={[
+        { k: 'Rondas', v: String(roundsDone) },
+        { k: 'Tiempo', v: mmss(elapsed) },
+        { k: 'Reps', v: String(totalReps) },
+      ]}
+      parts={parts}
+      onParts={onParts}
+      save={saveState}
+      onRetry={retry}
+      onDone={leaveNow}
+    />
   );
 }

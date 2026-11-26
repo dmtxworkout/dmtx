@@ -133,10 +133,13 @@ export function MiniSegmented<T extends string | number>({
 /** The top of a pushed settings screen: the back button (or `start` in its place), the title (if any) and `end`. */
 export function ScreenHeader({
   title,
+  center,
   start,
   end,
 }: {
   title?: string;
+  /** In place of the title: something of the screen's own (a title that changes as it scrolls). */
+  center?: React.ReactNode;
   start?: React.ReactNode;
   end?: React.ReactNode;
 }) {
@@ -150,7 +153,7 @@ export function ScreenHeader({
     >
       {start ?? (
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(app)/(tabs)/inicio'))}
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Volver"
@@ -159,9 +162,11 @@ export function ScreenHeader({
           <BackIcon size={22} color={colors.ink} />
         </Pressable>
       )}
-      <Text className="flex-1 font-extrabold text-[22px] tracking-tight text-ink">
-        {title ?? ''}
-      </Text>
+      {center ?? (
+        <Text className="flex-1 font-extrabold text-[22px] tracking-tight text-ink">
+          {title ?? ''}
+        </Text>
+      )}
       {end}
     </View>
   );

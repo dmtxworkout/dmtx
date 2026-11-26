@@ -1,0 +1,504 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, Text, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import Animated, { Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { CreateWorkoutLogInput } from '@dmtx/schemas';
+import { Sheet } from '../../../components/sheet';
+import { ConfirmDialog } from '../../../components/confirm';
+import { Card, CardRow } from '../../../components/card';
+import { longDay } from '../../../components/month-calendar';
+import { WheelPicker } from '../../../components/wheel-picker';
+import type { MarkValues } from '../../../components/marks-sheet';
+import { entriesOfParts, partsOfSession, partsOfWorkout, resultsOfParts, useResultsEditor } from '../../../components/results-editor';
+import { amrapTotal, splitTotal } from '../../../components/amrap-score';
+import { ScreenHeader } from '../../../components/settings';
+import { Button, Loading } from '../../../components/ui';
+import { BackIcon, TrashIcon } from '../../../components/icons';
+import { api } from '../../../lib/api';
+import { saveLog } from '../../../lib/pending-logs';
+import { useDownload } from '../../../lib/downloads';
+import { addDays, relativeDay, today } from '../../../lib/program';
+import { useUnits } from '../../../lib/units-context';
+import { es } from '../../../i18n';
+import { useColors } from '../../../theme';
+import type { SessionLog, WorkoutDetail } from '../../../lib/types';
+
+const MINUTES = Array.from({ length: 36 }, (_, i) => (i + 1) * 5);
+const round5 = (m: number) => Math.round(m / 5) * 5;
+/** Minutes since midnight as «5:33 p. m.». */
+const hhmm = (m: number) => {
+  const h = Math.floor(m / 60);
+  return `${h % 12 || 12}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'a. m.' : 'p. m.'}`;
+};
+const MONTHS = Array.from({ length: 12 }, (_, i) => ({ value: i, label: new Date(2000, i, 1).toLocaleDateString('es', { month: 'long' }) }));
+const daysIn = (y: number, m: number) => new Date(y, m + 1, 0).getDate();
+const clampDate = (d: Date, min: Date, max: Date) => (d < min ? min : d > max ? max : d);
+const HOURS12 = Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: String(i + 1) }));
+const MINUTES60 = Array.from({ length: 60 }, (_, i) => ({ value: i, label: String(i).padStart(2, '0') }));
+const startOf = (s: SessionLog) => (s.startedAt ? new Date(s.startedAt) : s.completedAt ? new Date(s.completedAt) : null);
+
+/**
+ * Which rutina the sessions are of, under the screen's title: its name (a skill
+ * level's already says the skill and the level) and, on a program's day, the day.
+ */
+function RutinaName({ workout }: { workout: WorkoutDetail }) {
+  const p = workout.partOf;
+  // A skill level's rutina is named «Skill · Nivel»: shown as the skill and the level.
+  const rows: [string, string][] =
+    p?.kind === 'skill'
+      ? [
+          ['Skill', p.name],
+          ['Nivel', p.label ?? workout.name],
+        ]
+      : p?.kind === 'program'
+        ? [['Programa', p.name], ...(p.label ? [['Día', p.label] as [string, string]] : []), ['Rutina', workout.name]]
+        : [['Rutina', workout.name]];
+  return (
+    <Card>
+      {rows.map(([label, value], i) => (
+        <CardRow key={label} label={label} value={value} first={i === 0} />
+      ))}
+    </Card>
+  );
+}
+
+/**
+ * The header's title as the page scrolls: the screen's own («Nueva sesión»)
+ * while the rutina's card is in view, the rutina's name once the
+ * card has scrolled under the header (as a program's or a skill's page does),
+ * with a line under the header. Put `onScroll` on the `Animated.ScrollView`
+ * and `onNameLayout` on the card's wrapper, the first thing in the content.
+ */
+function useScrollTitle(screen: string, name: string) {
+  const scrollY = useSharedValue(0);
+  // The card's bottom edge, in content coordinates (far down until measured).
+  const nameBottom = useSharedValue(10_000);
+  const onScroll = useAnimatedScrollHandler((e) => {
+    scrollY.value = e.contentOffset.y;
+  });
+  // `layout.y` is within the wrapper's parent, which sits at the content's top padding (8).
+  const onNameLayout = (e: LayoutChangeEvent) => {
+    nameBottom.value = 8 + e.nativeEvent.layout.y + e.nativeEvent.layout.height;
+  };
+  // One after the other, so the two titles are never both readable: the screen's goes first, then the name comes.
+  const fadeOut = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [nameBottom.value - 64, nameBottom.value - 36], [1, 0], Extrapolation.CLAMP),
+  }));
+  const fadeIn = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [nameBottom.value - 28, nameBottom.value], [0, 1], Extrapolation.CLAMP),
+  }));
+  const center = (
+    <View className="min-h-[40px] flex-1 justify-center">
+      <Animated.Text style={fadeOut} numberOfLines={1} className="font-extrabold text-[22px] tracking-tight text-ink">
+        {screen}
+      </Animated.Text>
+      <Animated.View pointerEvents="none" style={fadeIn} className="absolute inset-0 justify-center">
+        <Text numberOfLines={1} className="font-bold text-[18px] tracking-tight text-ink">
+          {name}
+        </Text>
+      </Animated.View>
+    </View>
+  );
+  const line = <Animated.View style={fadeIn} className="h-px bg-line-2" />;
+  return { onScroll, onNameLayout, center, line };
+}
+
+/**
+ * «Nueva sesión» (marking a rutina as done), from the check on it: the member did it on
+ * their own (or away from the app) and logs it — the day, when it started, how
+ * long, the results and a note — without playing it. On a rutina with sessions
+ * already, the screen opens on the list of them: any one can be looked at,
+ * corrected (its marks too) or removed, and «Registrar otra» adds one.
+ * Sessions count like any other: the program's day, the history, the skills
+ * (a skill level's goals are read from the results, which is why they are
+ * always on the form). `day`: the program day it was opened from.
+ */
+export default function Sesiones() {
+  const { workoutId, day, session } = useLocalSearchParams<{ workoutId: string; day?: string; session?: string }>();
+  const q = useQuery({ queryKey: ['workout', workoutId], queryFn: () => api.workout(workoutId) });
+  // Saved for offline use: from the copy kept with the download when the API cannot be reached.
+  const download = useDownload(workoutId);
+  const workout = q.data ?? (download?.status === 'done' ? download.workout : undefined);
+  if (!workout) {
+    return q.isError ? (
+      <View className="flex-1 bg-bg">
+        <ScreenHeader title="Nueva sesión" />
+        <Text className="px-5 pt-6 font-sans text-[14px] text-accent">{es.common.error}</Text>
+      </View>
+    ) : (
+      <Loading />
+    );
+  }
+  return <SessionsScreen key={workout.id} workout={workout} programDayId={day ?? null} openSession={session ?? null} />;
+}
+
+function SessionsScreen({ workout, programDayId, openSession }: { workout: WorkoutDetail; programDayId: string | null; openSession: string | null }) {
+  const qc = useQueryClient();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const hasSessions = !!workout.lastLog;
+  const sessions = useQuery({
+    queryKey: ['workout-logs', workout.id],
+    queryFn: () => api.workoutLogs(workout.id),
+    enabled: hasSessions,
+  });
+  const list = useMemo(() => sessions.data?.data ?? [], [sessions.data]);
+  // The list of sessions, or the form (for one of them, or a new one).
+  const [view, setView] = useState<'list' | { session: SessionLog | null }>(hasSessions ? 'list' : { session: null });
+  // Opened on one session (`?session=`): its form once the list has it.
+  const opened = useRef(false);
+  useEffect(() => {
+    const s = openSession && !opened.current ? list.find((x) => x.id === openSession) : undefined;
+    if (!s) return;
+    opened.current = true;
+    setView({ session: s });
+  }, [openSession, list]);
+  const listTitle = useScrollTitle('Tus sesiones', workout.name);
+
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/(app)/(tabs)/inicio'));
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['workout-logs', workout.id] });
+    void qc.invalidateQueries({ queryKey: ['my-program'] });
+    void qc.invalidateQueries({ queryKey: ['home'] });
+    void qc.invalidateQueries({ queryKey: ['logs'] });
+    void qc.invalidateQueries({ queryKey: ['workout', workout.id] });
+  };
+  // The rutina's check reads `lastLog`: set at once (offline the session waits on the phone, and the refetch cannot say so).
+  const markDone = (on: boolean) =>
+    qc.setQueryData<WorkoutDetail>(['workout', workout.id], (old) =>
+      old
+        ? {
+            ...old,
+            lastLog: on
+              ? (old.lastLog ?? {
+                  id: 'pending',
+                  roundsCompleted: null,
+                  totalVolume: null,
+                  durationSeconds: null,
+                  startedAt: null,
+                  completedAt: null,
+                  notes: null,
+                })
+              : null,
+          }
+        : old,
+    );
+
+  if (view === 'list') {
+    return (
+      <View className="flex-1 bg-bg">
+        <ScreenHeader center={listTitle.center} />
+        {listTitle.line}
+        <Animated.ScrollView
+          onScroll={listTitle.onScroll}
+          scrollEventThrottle={16}
+          contentContainerClassName="px-5 pb-6 pt-2"
+          showsVerticalScrollIndicator={false}
+        >
+          <View className="pb-4" onLayout={listTitle.onNameLayout}>
+            <RutinaName workout={workout} />
+          </View>
+          {sessions.isPending ? (
+            <Text className="py-10 text-center font-sans text-[14px] text-ink-3">Cargando…</Text>
+          ) : sessions.isError ? (
+            <Text className="py-10 text-center font-sans text-[14px] text-accent">{es.common.error}</Text>
+          ) : (
+            // The sessions as a card of rows, like the rutina's above: the day, and the time it started.
+            <View className="gap-3">
+              <Text className="font-bold text-[17px] tracking-tight text-ink">
+                {list.length === 1 ? 'Una sesión' : `${list.length} sesiones`}
+              </Text>
+              <Card>
+                {list.map((s, i) => {
+                  const at = startOf(s);
+                  return (
+                    <CardRow
+                      key={s.id}
+                      label={at ? longDay(at) : 'Sin fecha'}
+                      value={at ? hhmm(at.getHours() * 60 + at.getMinutes()) : ''}
+                      first={i === 0}
+                      lead
+                      onPress={() => setView({ session: s })}
+                    />
+                  );
+                })}
+              </Card>
+            </View>
+          )}
+        </Animated.ScrollView>
+        <View className="px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
+          <Button label="Registrar otra" variant="primary" onPress={() => setView({ session: null })} />
+        </View>
+      </View>
+    );
+  }
+  return (
+    <SessionForm
+      key={view.session?.id ?? 'new'}
+      workout={workout}
+      programDayId={programDayId}
+      session={view.session}
+      onBack={hasSessions ? () => setView('list') : leave}
+      onSaved={() => {
+        markDone(true);
+        refresh();
+        leave();
+      }}
+      onDeleted={() => {
+        const remaining = Math.max(0, list.length - 1);
+        if (remaining > 0) {
+          refresh();
+          setView('list');
+        } else {
+          markDone(false);
+          refresh();
+          leave();
+        }
+      }}
+    />
+  );
+}
+
+/**
+ * The form for one session: new, or one on record (then it can be corrected or
+ * removed). The rutina, when and how long, and the notes as cards; then every
+ * pass of the rutina as one row («Peso muerto · Ronda 1 — 5 reps @60 kg»), as
+ * the player asks for them (`useResultsEditor`: tap a row to set its mark, tick
+ * rows to set one part on all of them). The marks open on the prescription (or
+ * as stored); what the list shows is what is saved.
+ */
+function SessionForm({
+  workout,
+  programDayId,
+  session,
+  onBack,
+  onSaved,
+  onDeleted,
+}: {
+  workout: WorkoutDetail;
+  programDayId: string | null;
+  session: SessionLog | null;
+  onBack: () => void;
+  onSaved: () => void;
+  onDeleted: () => void;
+}) {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const { units } = useUnits();
+  const start = session ? startOf(session) : null;
+  const [date, setDate] = useState(() => (start ? new Date(start.getFullYear(), start.getMonth(), start.getDate()) : today()));
+  const [minutes, setMinutes] = useState(() => {
+    const seconds = session?.durationSeconds ?? workout.estimatedDurationSeconds ?? 1800;
+    return Math.min(180, Math.max(5, round5(seconds / 60) || 30));
+  });
+  // When it started, as minutes from midnight: the session's, else now.
+  const [startMin, setStartMin] = useState(() => {
+    const n = start ?? new Date();
+    return n.getHours() * 60 + n.getMinutes();
+  });
+  const [notes, setNotes] = useState(session?.notes ?? '');
+  // A picker's drawer.
+  const [sub, setSub] = useState<'date' | 'time' | 'minutes' | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // The results, part by part (one section each when the rutina has several; an AMRAP's is its total of reps
+  // and the weights used): the session's marks when it has them, else the rutina's exercises as prescribed.
+  const stored = !!session?.results.length;
+  const parts = stored ? partsOfSession(workout, session!.results, units) : partsOfWorkout(workout, units);
+  const entries = entriesOfParts(parts, units);
+  const [values, setValues] = useState<Record<string, MarkValues>>({});
+  const editor = useResultsEditor({ entries, values, onChange: setValues, stored });
+
+  const save = useMutation({
+    mutationFn: async () => {
+      // The day and the start time as given; it ended `minutes` later.
+      const from = new Date(date.getFullYear(), date.getMonth(), date.getDate(), Math.floor(startMin / 60), startMin % 60);
+      const end = new Date(from.getTime() + minutes * 60_000);
+      const when = {
+        startedAt: from.toISOString(),
+        completedAt: end.toISOString(),
+        durationSeconds: minutes * 60,
+        notes: notes.trim() || null,
+      };
+      // The marks go as the list shows them (the prescription where nothing was changed); an AMRAP's, from its total.
+      const lists = resultsOfParts(parts, entries, values, units);
+      let pos = 0;
+      const marks = lists.flatMap((list) => list.map((x) => ({ ...x, position: pos++ })));
+      const rounds = parts.map((p, i) => (p.amrap ? splitTotal(p.amrap, amrapTotal(p.amrap, lists[i]!)).rounds : null)).find((r) => r != null) ?? null;
+      if (session) return api.updateLog(session.id, { ...when, results: marks });
+      const payload: CreateWorkoutLogInput = {
+        workoutId: workout.id,
+        programDayId,
+        workoutName: workout.name,
+        format: workout.format,
+        mode: null,
+        ...when,
+        roundsCompleted: rounds,
+        results: marks,
+      };
+      return saveLog(payload);
+    },
+    onSuccess: onSaved,
+  });
+  const remove = useMutation({
+    mutationFn: () => api.deleteLog(session!.id),
+    onSuccess: onDeleted,
+  });
+  const formTitle = useScrollTitle(session ? 'Sesión completada' : 'Nueva sesión', workout.name);
+
+  return (
+    <View className="flex-1 bg-bg">
+      <ScreenHeader
+        center={formTitle.center}
+        start={
+          <Pressable
+            onPress={onBack}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
+            className="h-10 w-10 items-center justify-center rounded-full bg-surface-2"
+          >
+            <BackIcon size={22} color={colors.ink} />
+          </Pressable>
+        }
+        end={
+          session ? (
+            <Pressable
+              onPress={() => setConfirmDelete(true)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Quitar esta sesión"
+              className="h-10 w-10 items-center justify-center rounded-full bg-surface-2"
+            >
+              <TrashIcon size={20} color={colors.accent} />
+            </Pressable>
+          ) : null
+        }
+      />
+      {formTitle.line}
+      <Animated.ScrollView
+        onScroll={formTitle.onScroll}
+        scrollEventThrottle={16}
+        contentContainerClassName="px-5 pb-8 pt-2"
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View className="gap-4">
+          <View onLayout={formTitle.onNameLayout}>
+            <RutinaName workout={workout} />
+          </View>
+          {/* The session's when, a card of its own: each row opens its picker. */}
+          <Card>
+            <CardRow label="Fecha" value={relativeDay(date)} onPress={() => setSub('date')} first />
+            <CardRow label="Inicio" value={hhmm(startMin)} onPress={() => setSub('time')} />
+            <CardRow label="Duración" value={`${minutes} min`} onPress={() => setSub('minutes')} />
+          </Card>
+          {/* The notes, above the marks so they are not missed under a long list. */}
+          <Card>
+            <View className="px-4 py-3.5">
+              <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-ink-3">Notas · opcional</Text>
+              <TextInput
+                value={notes}
+                onChangeText={setNotes}
+                placeholder="¿Cómo te fue?"
+                placeholderTextColor={colors.ink3}
+                selectionColor={colors.accent}
+                multiline
+                className="min-h-[44px] pt-1 font-sans text-[15px] text-ink"
+              />
+            </View>
+          </Card>
+        </View>
+        {editor.list ? <View className="pt-7">{editor.list}</View> : null}
+        {save.isError || remove.isError ? <Text className="pt-3 font-sans text-[13px] text-accent">{es.common.error}</Text> : null}
+      </Animated.ScrollView>
+
+      <View className="px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
+        {editor.bar ?? (
+          <View className="flex-row gap-2.5">
+            <Button label="Cancelar" variant="surface" className="flex-1" onPress={onBack} />
+            <Button label="Guardar" variant="primary" className="flex-1" loading={save.isPending} onPress={() => save.mutate()} />
+          </View>
+        )}
+      </View>
+
+      {editor.overlays}
+      {sub === 'date' ? (
+        <Sheet onClose={() => setSub(null)} onDone={() => setSub(null)}>
+          {/* As iOS's date wheels: the day and the month wrap around, the year lists those within the last year. */}
+          {(() => {
+            const max = today();
+            const min = addDays(max, -365);
+            const y = date.getFullYear();
+            const m = date.getMonth();
+            const years = Array.from({ length: max.getFullYear() - min.getFullYear() + 1 }, (_, i) => min.getFullYear() + i);
+            const set = (ny: number, nm: number, nd: number) =>
+              setDate(clampDate(new Date(ny, nm, Math.min(nd, daysIn(ny, nm))), min, max));
+            return (
+              <View className="flex-row gap-2">
+                <WheelPicker
+                  className="flex-1"
+                  loop
+                  options={Array.from({ length: daysIn(y, m) }, (_, i) => ({ value: i + 1, label: String(i + 1) }))}
+                  value={date.getDate()}
+                  onChange={(d) => set(y, m, d)}
+                />
+                <WheelPicker className="flex-[1.7]" loop options={MONTHS} value={m} onChange={(nm) => set(y, nm, date.getDate())} />
+                <WheelPicker
+                  className="flex-1"
+                  options={years.map((v) => ({ value: v, label: String(v) }))}
+                  value={y}
+                  onChange={(ny) => set(ny, m, date.getDate())}
+                />
+              </View>
+            );
+          })()}
+        </Sheet>
+      ) : null}
+      {sub === 'time' ? (
+        <Sheet onClose={() => setSub(null)} onDone={() => setSub(null)}>
+          {/* As the iPhone's alarm: the hour (1–12) and the minute wrap around, then a. m. / p. m. */}
+          {(() => {
+            const h24 = Math.floor(startMin / 60);
+            const pm = h24 >= 12;
+            const h12 = h24 % 12 || 12;
+            const mm = startMin % 60;
+            const set = (h: number, m: number, isPm: boolean) => setStartMin(((h % 12) + (isPm ? 12 : 0)) * 60 + m);
+            return (
+              <View className="flex-row gap-2">
+                <WheelPicker className="flex-1" loop options={HOURS12} value={h12} onChange={(h) => set(h, mm, pm)} />
+                <WheelPicker className="flex-1" loop options={MINUTES60} value={mm} onChange={(m) => set(h12, m, pm)} />
+                <WheelPicker
+                  className="flex-1"
+                  options={[
+                    { value: 'am', label: 'a. m.' },
+                    { value: 'pm', label: 'p. m.' },
+                  ]}
+                  value={pm ? 'pm' : 'am'}
+                  onChange={(v) => set(h12, mm, v === 'pm')}
+                />
+              </View>
+            );
+          })()}
+        </Sheet>
+      ) : null}
+      {sub === 'minutes' ? (
+        <Sheet onClose={() => setSub(null)} onDone={() => setSub(null)}>
+          <WheelPicker options={MINUTES.map((m) => ({ value: m, label: `${m} min` }))} value={minutes} onChange={setMinutes} />
+        </Sheet>
+      ) : null}
+      <ConfirmDialog
+        visible={confirmDelete}
+        title="¿Quitar esta sesión?"
+        message="Dejará de contar en tu calendario y tu historial, con sus marcas."
+        onClose={() => setConfirmDelete(false)}
+        actions={[
+          { label: 'No', style: 'cancel' },
+          { label: 'Sí, quitar', style: 'destructive', onPress: () => remove.mutate() },
+        ]}
+      />
+    </View>
+  );
+}

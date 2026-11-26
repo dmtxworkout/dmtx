@@ -33,6 +33,8 @@ export interface ExerciseStep {
   thumbnailUrl: string | null;
   tempo: Tempo | null;
   measure: StepMeasure;
+  /** What the step's mark records: its measure, except a Tabata interval, timed but scored in reps. */
+  scoreMeasure: StepMeasure;
   targetReps: number | null;
   targetSeconds: number | null;
   targetDistance: number | null;
@@ -55,6 +57,10 @@ export interface RestStep {
   key: string;
   seconds: number;
   nextName: string | null;
+  /** The rest as written in the rutina (a rest line or a rest block): where it sits, so the list can show it. Null for a rest between sets. */
+  blockIndex: number | null;
+  itemId: string | null;
+  round: number | null;
 }
 
 export type Step = ExerciseStep | RestStep;
@@ -90,7 +96,7 @@ function exerciseStep(
   item: WorkoutItem,
   set: number | null,
   totalSets: number | null,
-  opts?: { measure?: StepMeasure; targetSeconds?: number | null; withinReps?: number | null; round?: number; rounds?: number },
+  opts?: { measure?: StepMeasure; scoreMeasure?: StepMeasure; targetSeconds?: number | null; withinReps?: number | null; round?: number; rounds?: number },
 ): ExerciseStep {
   const measure = opts?.measure ?? measureOf(item);
   const load = item.loadPrescription;
@@ -111,6 +117,7 @@ function exerciseStep(
     thumbnailUrl: item.exercise?.thumbnailUrl ?? null,
     tempo: item.tempoOverride ?? item.exercise?.defaultTempo ?? null,
     measure,
+    scoreMeasure: opts?.scoreMeasure ?? measure,
     targetReps: measure === 'reps' ? item.reps : null,
     targetSeconds: opts?.targetSeconds !== undefined ? opts.targetSeconds : measure === 'time' ? item.workSeconds : null,
     targetDistance: measure === 'distance' ? item.distanceMeters : null,
@@ -126,11 +133,18 @@ function exerciseStep(
   };
 }
 
-const restStep = (seconds: number, nextName: string | null): RestStep => ({
+const restStep = (
+  seconds: number,
+  nextName: string | null,
+  at?: { blockIndex: number; itemId: string; round: number | null },
+): RestStep => ({
   type: 'rest',
   key: nextKey(),
   seconds,
   nextName,
+  blockIndex: at?.blockIndex ?? null,
+  itemId: at?.itemId ?? null,
+  round: at?.round ?? null,
 });
 
 /** Exercise items across all (group) blocks, in order (one circuit pass). */
@@ -152,29 +166,40 @@ function buildSequential(workout: WorkoutDetail, defaultRounds: number): Step[] 
   workout.blocks.forEach((block, bi) => {
     // A rest block: a single rest between groups.
     if (block.kind === 'rest') {
-      const dur = block.items[0]?.workSeconds;
-      if (dur) steps.push(restStep(dur, firstName(workout, bi + 1, 0)));
+      const first = block.items[0];
+      if (first?.workSeconds) steps.push(restStep(first.workSeconds, firstName(workout, bi + 1, 0), { blockIndex: bi, itemId: first.id, round: null }));
       return;
     }
     const rounds = block.rounds && block.rounds > 0 ? block.rounds : defaultRounds;
     for (let r = 0; r < rounds; r += 1) {
-      block.items.forEach((item) => {
+      block.items.forEach((item, ii) => {
         if (item.kind === 'rest') {
-          if (item.workSeconds) steps.push(restStep(item.workSeconds, null));
+          // A rest closing the block («3 rondas, descanso 45s») is between rounds: none after the last.
+          if (ii === block.items.length - 1 && r === rounds - 1) return;
+          if (item.workSeconds) steps.push(restStep(item.workSeconds, null, { blockIndex: bi, itemId: item.id, round: rounds > 1 ? r + 1 : null }));
           return;
         }
         const totalSets = item.sets && item.sets > 1 ? item.sets : 1;
         for (let s = 0; s < totalSets; s += 1) {
           steps.push(exerciseStep(block, bi, item, totalSets > 1 ? s + 1 : null, totalSets > 1 ? totalSets : null, { round: r + 1, rounds }));
           if (item.restBetweenSeconds && s < totalSets - 1) {
-            // Between-set rest names the upcoming set, e.g. "Sentadilla · Serie 3".
+            // Between-set rest names the upcoming set (read as a round): "Sentadilla · Ronda 3".
             const nm = item.exercise?.name ?? null;
-            steps.push(restStep(item.restBetweenSeconds, nm ? `${nm} · Serie ${s + 2}` : null));
+            // Placed after its exercise, so the player's list shows it once as a rest row.
+            steps.push(
+              restStep(item.restBetweenSeconds, nm ? `${nm} · ${rounds > 1 ? 'Serie' : 'Ronda'} ${s + 2}` : null, {
+                blockIndex: bi,
+                itemId: `${item.id}:rest`,
+                round: rounds > 1 ? r + 1 : null,
+              }),
+            );
           }
         }
       });
     }
   });
+  // Nothing to rest for once the last exercise is done.
+  while (steps.length && steps[steps.length - 1]!.type === 'rest') steps.pop();
   return steps;
 }
 
@@ -236,7 +261,10 @@ export function buildSession(workout: WorkoutDetail): Session {
         const item = items[r % Math.max(1, items.length)];
         if (!item) break;
         const b = workout.blocks.find((bl) => bl.items.includes(item))!;
-        steps.push(exerciseStep(b, workout.blocks.indexOf(b), item, r + 1, rounds, { measure: 'time', targetSeconds: work }));
+        // Each interval is a round of the Tabata: 20 s on the clock, scored by the reps done in them.
+        steps.push(
+          exerciseStep(b, workout.blocks.indexOf(b), item, null, null, { measure: 'time', scoreMeasure: 'reps', targetSeconds: work, round: r + 1, rounds }),
+        );
         if (rest > 0 && r < rounds - 1) {
           const nextItem = items[(r + 1) % Math.max(1, items.length)];
           steps.push(restStep(rest, nextItem?.exercise?.name ?? null));

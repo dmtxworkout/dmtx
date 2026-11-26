@@ -1,7 +1,20 @@
-import type { CreateWorkoutLogInput, TrackActivityInput, UpdateProfileInput } from '@dmtx/schemas';
+import type { CreateWorkoutLogInput, SetResultInput, TrackActivityInput, UpdateProfileInput } from '@dmtx/schemas';
 import { API_URL, getSessionCookie } from './auth';
-import type { Browse, BrowseFilters, Home, Me, Profile, ProgramDetail, MyProgram,
-  SkillDetail, WorkoutDetail, ContentCard, ContentKind } from './types';
+import type {
+  Browse,
+  BrowseFilters,
+  Home,
+  LevelUnlocked,
+  Me,
+  Profile,
+  ProgramDetail,
+  MyProgram,
+  SessionLog,
+  SkillDetail,
+  WorkoutDetail,
+  ContentCard,
+  ContentKind,
+} from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -40,12 +53,14 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     const retryAfter = Number(res.headers.get('Retry-After')) || undefined;
     throw new ApiError(res.status, message, code, retryAfter);
   }
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
 export const api = {
   me: () => req<Me>('/app/me'),
-  sendEmailCode: () => req<{ sent: true; resendIn: number }>('/app/me/email-code', { method: 'POST' }),
+  sendEmailCode: () =>
+    req<{ sent: true; resendIn: number }>('/app/me/email-code', { method: 'POST' }),
   updateProfile: (input: UpdateProfileInput) =>
     req<Profile>('/app/me/profile', { method: 'PATCH', body: JSON.stringify(input) }),
   home: () => req<Home>('/app/home'),
@@ -89,5 +104,19 @@ export const api = {
   track: (payload: TrackActivityInput) =>
     req<{ ok: true }>('/app/activity', { method: 'POST', body: JSON.stringify(payload) }),
   saveLog: (payload: CreateWorkoutLogInput) =>
-    req<{ id: string }>('/app/logs', { method: 'POST', body: JSON.stringify(payload) }),
+    req<{ id: string; unlocked: LevelUnlocked | null }>('/app/logs', { method: 'POST', body: JSON.stringify(payload) }),
+  /** The member's sessions of one rutina, newest first, with their marks. */
+  workoutLogs: (workoutId: string) => req<{ data: SessionLog[] }>(`/app/logs?workoutId=${encodeURIComponent(workoutId)}`),
+  /** Correct a session of one's own: when it happened, how long, the note; `results` replaces its marks. */
+  updateLog: (
+    id: string,
+    body: {
+      startedAt?: string | null;
+      completedAt?: string | null;
+      durationSeconds?: number | null;
+      notes?: string | null;
+      results?: SetResultInput[];
+    },
+  ) => req<{ id: string; unlocked: LevelUnlocked | null }>(`/app/logs/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteLog: (id: string) => req<void>(`/app/logs/${id}`, { method: 'DELETE' }),
 };

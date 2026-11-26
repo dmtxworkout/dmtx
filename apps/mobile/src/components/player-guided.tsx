@@ -16,7 +16,6 @@ import { useColors } from '../theme';
 export function SectionIntro({
   workout,
   title,
-  subtitle,
   note,
   doLabel,
   skipLabel,
@@ -25,8 +24,8 @@ export function SectionIntro({
   onExit,
 }: {
   workout: WorkoutDetail;
+  /** The heading («Calentamiento», «Estiramiento»). */
   title: string;
-  subtitle: string;
   note?: string;
   doLabel: string;
   skipLabel?: string;
@@ -49,11 +48,8 @@ export function SectionIntro({
       </View>
 
       <View className="px-6 pb-3 pt-4">
-        <Text className="font-mono-semibold text-[11px] uppercase tracking-[0.18em] text-accent">
+        <Text className="font-extrabold text-[26px] leading-tight tracking-tight text-ink">
           {title}
-        </Text>
-        <Text className="mt-2 font-extrabold text-[26px] leading-tight tracking-tight text-ink">
-          {subtitle}
         </Text>
         {note ? (
           <Text className="mt-2 font-sans text-[14px] leading-6 text-ink-3">{note}</Text>
@@ -67,9 +63,9 @@ export function SectionIntro({
       <View className="gap-1 px-5 pt-2" style={{ paddingBottom: insets.bottom + 12 }}>
         <Pressable
           onPress={onDo}
-          className="h-[54px] items-center justify-center rounded-xl bg-accent active:opacity-80"
+          className="h-12 items-center justify-center rounded-xl bg-accent active:opacity-80"
         >
-          <Text className="font-bold text-[16px] text-white">{doLabel}</Text>
+          <Text className="font-bold text-[15px] text-white">{doLabel}</Text>
         </Pressable>
         {onSkip ? (
           <Pressable onPress={onSkip} className="items-center justify-center py-3 active:opacity-60">
@@ -104,9 +100,8 @@ export function CooldownFlow({
       <SectionIntro
         workout={workout}
         title="Estiramiento"
-        subtitle="¿Quieres enfriar?"
-        note="Enfriar ayuda a tu recuperación y baja las pulsaciones poco a poco."
-        doLabel="Hacer enfriamiento"
+        note="Estirar ayuda a tu recuperación y baja las pulsaciones poco a poco."
+        doLabel="Hacer estiramiento"
         skipLabel="Saltar y ver resultados"
         onDo={() => setP('run')}
         onSkip={onDone}
@@ -216,9 +211,9 @@ export function GuidedAmrap({
       <View className="px-5 pt-2" style={{ paddingBottom: insets.bottom + 12 }}>
         <Pressable
           onPress={onComplete}
-          className={`h-[54px] items-center justify-center rounded-xl ${done ? 'bg-accent active:opacity-80' : 'bg-surface-2'}`}
+          className={`h-12 items-center justify-center rounded-xl ${done ? 'bg-accent active:opacity-80' : 'bg-surface-2'}`}
         >
-          <Text className={`font-bold text-[16px] ${done ? 'text-white' : 'text-ink'}`}>
+          <Text className={`font-bold text-[15px] ${done ? 'text-white' : 'text-ink'}`}>
             {done ? 'Continuar' : 'Terminar'}
           </Text>
         </Pressable>
