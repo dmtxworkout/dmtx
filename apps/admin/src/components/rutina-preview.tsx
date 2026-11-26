@@ -283,19 +283,12 @@ export function RutinaPreview({
   return (
     <div className="flex flex-col gap-3">
       {!hideHeader && (
-        <div className="flex items-center justify-between">
-          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-2">
-            Vista previa
-          </div>
-          <span className="font-mono text-[10px] text-faint">como la ve el usuario</span>
-        </div>
+        <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-2">Vista previa</div>
       )}
 
       <div>
-        {/* Embedded (the guide's examples) with no name: no title line at all. */}
-        {!(hideHeader && !name) && (
-          <div className="mb-3 text-[20px] font-extrabold leading-tight tracking-tight text-ink">{name || 'Rutina sin título'}</div>
-        )}
+        {/* Without a name (a program's day, the guide's examples): no title line at all. */}
+        {name && <div className="mb-3 text-[20px] font-extrabold leading-tight tracking-tight text-ink">{name}</div>}
 
         {empty ? (
           <div className="py-8 text-center">

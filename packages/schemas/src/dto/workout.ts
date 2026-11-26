@@ -69,6 +69,8 @@ export const createWorkoutSchema = z.object({
   posterCrop: coverCropSchema.nullish(),
   /** Featured: leads the app's home (the newest featured piece wins). */
   featured: z.boolean().optional(),
+  /** Shown in the app's catalog as a rutina of its own; off, the app only reaches it through the programs that link it. */
+  listed: z.boolean().optional(),
   // Each section is written (its blocks), a video, or both: the main
   // section's video, and the warm-up's and the stretch's. Durations come from
   // the media assets.
@@ -94,6 +96,12 @@ export const updateWorkoutSchema = updateSchemaOf(createWorkoutSchema);
 export type UpdateWorkoutInput = z.infer<typeof updateWorkoutSchema>;
 
 // --- Responses ---------------------------------------------------------------
+export const workoutUsageSchema = z.object({
+  programs: z.array(z.object({ id: uuidSchema, name: z.string(), days: z.array(z.number().int()) })),
+  skills: z.array(z.object({ id: uuidSchema, name: z.string() })),
+});
+export type WorkoutUsage = z.infer<typeof workoutUsageSchema>;
+
 export const workoutItemSchema = workoutItemInputSchema.extend({ id: uuidSchema });
 const workoutBlockBase = z.object({
   id: uuidSchema,
@@ -129,6 +137,9 @@ export const workoutSchema = z.object({
   thumbnailCrop: coverCropSchema.nullable(),
   posterCrop: coverCropSchema.nullable(),
   featured: z.boolean(),
+  listed: z.boolean(),
+  /** The program it was written in, if any (it follows that program's status and difficulty while not listed). */
+  createdInProgram: z.object({ id: uuidSchema, name: z.string() }).nullable(),
   videoAssetId: uuidSchema.nullable(),
   warmupVideoAssetId: uuidSchema.nullable(),
   cooldownVideoAssetId: uuidSchema.nullable(),
@@ -142,6 +153,8 @@ export const workoutSchema = z.object({
   fullBody: z.boolean(),
   /** For a base rutina: its variants in creation order. Empty for a variant. */
   variants: z.array(z.object({ id: uuidSchema, label: z.string() })),
+  /** Where else it is used: the programs whose days link it (with the days, 1-based) and the skills whose levels are it. Editing it changes it there too. */
+  usedIn: workoutUsageSchema,
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   blocks: z.array(workoutBlockSchema),
@@ -154,5 +167,6 @@ export const workoutListItemSchema = workoutSchema.omit({
   sourceText: true,
   variants: true,
   muscles: true,
+  usedIn: true,
 });
 export type WorkoutListItem = z.infer<typeof workoutListItemSchema>;

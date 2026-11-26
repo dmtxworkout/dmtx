@@ -34,7 +34,7 @@ app.use('*', (c, next) =>
     origin: c.env.ADMIN_ORIGIN ?? 'http://localhost:3001',
     credentials: true,
     allowHeaders: ['Content-Type', 'Authorization'],
-    allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   })(c, next),
 );
 

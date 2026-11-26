@@ -26,6 +26,8 @@ export type TrackActivityInput = z.infer<typeof trackActivitySchema>;
 /** Payload the mobile player sends after a workout. */
 export const createWorkoutLogSchema = z.object({
   workoutId: z.uuid(),
+  /** Trained from a program's day: that day is marked done (the same rutina may be on several days). */
+  programDayId: z.uuid().nullish(),
   workoutName: z.string(),
   format: workoutFormatSchema.nullish(),
   /** Followed the video class or guided exercise by exercise. */

@@ -1,7 +1,7 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
-import { workoutBlocks, workoutItems, workouts } from '@dmtx/db';
+import { programs, workoutBlocks, workoutItems, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import {
   createWorkoutSchema,
@@ -16,6 +16,7 @@ import type { WorkoutBlockInput } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
 import { missingVideosMessage, sectionValues } from '../lib/workout-sections';
 import { musclesOfWorkout, syncWorkoutMuscles } from '../lib/workout-muscles';
+import { workoutUsage } from '../lib/workout-usage';
 import { requireAdmin } from '../middleware/auth';
 
 const errorSchema = z.object({ error: z.string() });
@@ -44,7 +45,15 @@ function serializeItem(it: ItemRow) {
   };
 }
 
-function base(w: WorkoutRow) {
+/** The program each rutina was written in, by rutina id. */
+async function programsWritingThese(db: Database, rows: WorkoutRow[]): Promise<Map<string, { id: string; name: string }>> {
+  const ids = [...new Set(rows.map((r) => r.ownerProgramId).filter((x): x is string => !!x))];
+  if (!ids.length) return new Map();
+  const ps = await db.select({ id: programs.id, name: programs.name }).from(programs).where(inArray(programs.id, ids));
+  return new Map(rows.filter((r) => r.ownerProgramId).map((r) => [r.id, ps.find((p) => p.id === r.ownerProgramId) ?? null]).filter((e): e is [string, { id: string; name: string }] => !!e[1]));
+}
+
+function base(w: WorkoutRow, createdInProgram: { id: string; name: string } | null = null) {
   return {
     id: w.id,
     slug: w.slug,
@@ -62,6 +71,8 @@ function base(w: WorkoutRow) {
     thumbnailCrop: w.thumbnailCrop ?? null,
     posterCrop: w.posterCrop ?? null,
     featured: w.featuredAt !== null,
+    listed: w.listed,
+    createdInProgram,
     videoAssetId: w.videoAssetId,
     warmupVideoAssetId: w.warmupVideoAssetId,
     cooldownVideoAssetId: w.cooldownVideoAssetId,
@@ -117,10 +128,11 @@ async function loadFull(db: Database, w: WorkoutRow) {
         .from(workouts)
         .where(and(eq(workouts.variantOfId, w.id), isNull(workouts.deletedAt)))
         .orderBy(workouts.createdAt);
-  const muscles = await musclesOfWorkout(db, w.id);
+  const [muscles, usage, written] = await Promise.all([musclesOfWorkout(db, w.id), workoutUsage(db, [w.id]), programsWritingThese(db, [w])]);
   return {
-    ...base(w),
+    ...base(w, written.get(w.id) ?? null),
     muscles,
+    usedIn: usage.get(w.id) ?? { programs: [], skills: [] },
     variants: variants.map((v) => ({ id: v.id, label: v.label ?? '' })),
     scoringGoal: w.scoringGoal ?? null,
     sourceText: w.sourceText ?? null,
@@ -152,11 +164,12 @@ export async function insertBlocks(
   blocks: WorkoutBlockInput[],
   parentBlockId: string | null = null,
 ) {
-  for (let i = 0; i < blocks.length; i += 1) {
-    const b = blocks[i]!;
-    const [block] = await db
-      .insert(workoutBlocks)
-      .values({
+  if (!blocks.length) return;
+  // One statement for this level's blocks, one for all their items, then the next level down.
+  const rows = await db
+    .insert(workoutBlocks)
+    .values(
+      blocks.map((b, i) => ({
         workoutId,
         parentBlockId,
         position: i,
@@ -168,31 +181,39 @@ export async function insertBlocks(
         notes: b.notes ?? null,
         format: b.kind === 'part' ? (b.format ?? null) : null,
         formatConfig: b.kind === 'part' ? (b.formatConfig ?? null) : null,
-      })
-      .returning({ id: workoutBlocks.id });
-    if (block && b.blocks?.length) await insertBlocks(db, workoutId, b.blocks, block.id);
-    if (block && b.items.length) {
-      await db.insert(workoutItems).values(
-        b.items.map((it, j) => ({
-          blockId: block.id,
-          position: j,
-          kind: it.kind,
-          exerciseId: it.exerciseId ?? null,
-          measure: it.measure ?? null,
-          sets: it.sets ?? null,
-          reps: it.reps ?? null,
-          workSeconds: it.workSeconds ?? null,
-          distanceMeters: it.distanceMeters ?? null,
-          restBetweenSeconds: it.restBetweenSeconds ?? null,
-          tempoOverride: it.tempoOverride ?? null,
-          loadPrescription: it.loadPrescription ?? null,
-          perSide: it.perSide,
-          intervalIndex: it.intervalIndex ?? null,
-          notes: it.notes ?? null,
-        })),
-      );
-    }
-  }
+      })),
+    )
+    .returning({ id: workoutBlocks.id, position: workoutBlocks.position });
+  const idAt = new Map(rows.map((r) => [r.position, r.id]));
+  const items = blocks.flatMap((b, i) => {
+    const blockId = idAt.get(i);
+    if (!blockId) return [];
+    return b.items.map((it, j) => ({
+      blockId,
+      position: j,
+      kind: it.kind,
+      exerciseId: it.exerciseId ?? null,
+      measure: it.measure ?? null,
+      sets: it.sets ?? null,
+      reps: it.reps ?? null,
+      workSeconds: it.workSeconds ?? null,
+      distanceMeters: it.distanceMeters ?? null,
+      restBetweenSeconds: it.restBetweenSeconds ?? null,
+      tempoOverride: it.tempoOverride ?? null,
+      loadPrescription: it.loadPrescription ?? null,
+      perSide: it.perSide,
+      intervalIndex: it.intervalIndex ?? null,
+      notes: it.notes ?? null,
+    }));
+  });
+  if (items.length) await db.insert(workoutItems).values(items);
+  // Children, level by level (a part's blocks, a group's rows), all parents at once.
+  await Promise.all(
+    blocks.map((b, i) => {
+      const blockId = idAt.get(i);
+      return blockId && b.blocks?.length ? insertBlocks(db, workoutId, b.blocks, blockId) : Promise.resolve();
+    }),
+  );
 }
 
 /** A slug nobody else has: the base slug, else base-2, base-3, … */
@@ -234,8 +255,8 @@ workoutsRoute.openapi(
     const where = and(
       isNull(workouts.deletedAt),
       isNull(workouts.variantOfId),
-      // A skill level's or a program day's rutina is edited from its owner, not here.
-      isNull(workouts.ownerSkillId), isNull(workouts.ownerProgramId),
+      // A skill level's rutina is edited from its skill, not here. A program's days' rutinas are rutinas like any other.
+      isNull(workouts.ownerSkillId),
       search ? ilike(workouts.name, `%${search}%`) : undefined,
     );
     const [rows, [totals]] = await Promise.all([
@@ -248,7 +269,8 @@ workoutsRoute.openapi(
         .offset((page - 1) * pageSize),
       db.select({ value: count() }).from(workouts).where(where),
     ]);
-    return c.json({ data: rows.map(base), total: totals?.value ?? 0, page, pageSize }, 200);
+    const written = await programsWritingThese(db, rows);
+    return c.json({ data: rows.map((w) => base(w, written.get(w.id) ?? null)), total: totals?.value ?? 0, page, pageSize }, 200);
   },
 );
 
@@ -316,6 +338,7 @@ workoutsRoute.openapi(
         thumbnailCrop: input.thumbnailCrop ?? null,
         posterCrop: input.posterCrop ?? null,
         featuredAt: input.featured ? new Date() : null,
+        listed: input.listed ?? true,
         videoAssetId: sections.videoAssetId,
         warmupVideoAssetId: sections.warmupVideoAssetId,
         cooldownVideoAssetId: sections.cooldownVideoAssetId,
@@ -379,6 +402,7 @@ workoutsRoute.openapi(
     if (input.posterCrop !== undefined) set.posterCrop = input.posterCrop ?? null;
     // Featuring keeps the date it was first featured: saving it again doesn't put it back on top.
     if (input.featured !== undefined) set.featuredAt = input.featured ? sql`coalesce(${workouts.featuredAt}, now())` : null;
+    if (input.listed !== undefined) set.listed = input.listed;
     // The sections travel together: blocks plus the three videos (the editor always sends them all).
     let blocks: WorkoutBlockInput[] | undefined;
     if (input.blocks !== undefined || input.videoAssetId !== undefined || input.warmupVideoAssetId !== undefined || input.cooldownVideoAssetId !== undefined) {
@@ -433,11 +457,18 @@ workoutsRoute.openapi(
     responses: {
       204: { description: 'Eliminada' },
       404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
+      409: { description: 'En uso', content: { 'application/json': { schema: errorSchema } } },
     },
   }),
   async (c) => {
     const db = c.get('db');
     const { id } = c.req.valid('param');
+    // A rutina some program's day or skill's level uses stays: unlink it there first.
+    const usage = (await workoutUsage(db, [id])).get(id);
+    if (usage && (usage.programs.length || usage.skills.length)) {
+      const where = [...usage.programs.map((p) => `el programa «${p.name}» (${p.days.map((d) => `día ${d}`).join(', ')})`), ...usage.skills.map((s) => `el skill «${s.name}»`)];
+      return c.json({ error: `No se puede eliminar: la usa ${where.join(' y ')}. Quítala de ahí primero.` }, 409);
+    }
     const [row] = await db
       .update(workouts)
       .set({ deletedAt: new Date() })

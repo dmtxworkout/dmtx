@@ -4,10 +4,10 @@
 // as text in the rutina notation and parsed live by @dmtx/core; everything
 // else (name, status, difficulty, media) lives in the header + settings drawer.
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CONTENT_STATUS, DIFFICULTY } from '@dmtx/schemas';
-import type { BlockSection, CoverCrop, CreateWorkoutInput, Program, ProgramDayInput, ReusableBlock, Skill, SkillLevelInput, Workout } from '@dmtx/schemas';
+import type { BlockSection, ContentStatus, CoverCrop, CreateWorkoutInput, Difficulty, Program, ProgramDayInput, ProgramDraft, ProgramWorkout, ProgramWorkoutInput, ReusableBlock, Skill, SkillLevelInput, Workout, WorkoutListItem, WorkoutUsage } from '@dmtx/schemas';
 import {
   Catalog,
   goalLine,
@@ -30,6 +30,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { MediaField } from '@/components/media-field';
+import { RutinaPicker } from '@/components/rutina-picker';
 import { RichTextField } from '@/components/rich-text';
 import { ExerciseForm } from '@/components/exercise-form';
 import { useUnsavedChanges } from '@/components/unsaved-changes';
@@ -129,43 +130,136 @@ AMRAP \${minutos 2} min
 
 // ---- Programs: a calendar in weeks, every day a rutina of its own -----------
 
-/** Another version of a day's rutina (e.g. «Casa»): its own text, the day's videos. */
+/** Another version of a rutina (e.g. «Casa»): its own text, the rutina's videos. */
 type DayVariant = { id: string | null; label: string; sections: SectionTexts };
-type DayState = {
+/**
+ * A rutina the program's days link, as edited here. One draft however many
+ * days use it (and whatever other programs do): editing it edits that rutina
+ * everywhere. `key` is the rutina's id, or `new-N` for one not saved yet.
+ */
+type WorkoutDraft = {
+  key: string;
   id: string | null;
-  isRestDay: boolean;
+  /** Written in this program (it follows the program's status and difficulty while not listed). */
+  createdHere: boolean;
+  /** Shown in the app's catalog as a rutina of its own. */
+  listed: boolean;
+  status: ContentStatus;
+  difficulty: Difficulty;
+  /** Where else it is used (other programs, skills). */
+  usedIn: WorkoutUsage;
+  /** Empty: «<programa> · Día N» of the first day it sits on. */
+  name: string;
+  description: string;
+  thumbnailAssetId: string | null;
+  posterAssetId: string | null;
+  thumbnailCrop: CoverCrop | null;
+  posterCrop: CoverCrop | null;
+  extraMuscles: string[];
   sections: SectionTexts;
   videos: SectionVideos;
   durations: SectionDurations;
-  /** The day's own version's name, once it has others. */
+  /** Its own version's name, once it has others. */
   baseLabel: string;
   variants: DayVariant[];
 };
-const emptyDay = (): DayState => ({
+type Drafts = Record<string, WorkoutDraft>;
+/** A day: rest, or a link to one of the drafts (null: nothing written yet). */
+type DayState = {
+  id: string | null;
+  isRestDay: boolean;
+  workoutKey: string | null;
+};
+const NO_USAGE: WorkoutUsage = { programs: [], skills: [] };
+let draftCounter = 0;
+const newDraftKey = () => `new-${++draftCounter}`;
+const blankDraft = (key: string, status: ContentStatus, difficulty: Difficulty): WorkoutDraft => ({
+  key,
   id: null,
-  isRestDay: false,
+  createdHere: true,
+  listed: false,
+  status,
+  difficulty,
+  usedIn: NO_USAGE,
+  name: '',
+  description: '',
+  thumbnailAssetId: null,
+  posterAssetId: null,
+  thumbnailCrop: null,
+  posterCrop: null,
+  extraMuscles: [],
   sections: { ...EMPTY_SECTIONS },
   videos: { ...EMPTY_VIDEOS },
   durations: { ...EMPTY_DURATIONS },
   baseLabel: '',
   variants: [],
 });
-const copyDay = (d: DayState): DayState => ({
-  ...d,
-  id: null,
-  sections: { ...d.sections },
-  videos: { ...d.videos },
-  durations: { ...d.durations },
-  variants: d.variants.map((v) => ({ ...v, id: null, sections: { ...v.sections } })),
+/** A loaded rutina of the program (or picked from the catalog) as a draft. */
+const draftFrom = (w: ProgramWorkout): WorkoutDraft => ({
+  key: w.id,
+  id: w.id,
+  createdHere: w.createdHere,
+  listed: w.listed,
+  status: w.status,
+  difficulty: w.difficulty,
+  usedIn: w.usedIn,
+  name: w.name ?? '',
+  description: w.description ?? '',
+  thumbnailAssetId: w.thumbnailAssetId,
+  posterAssetId: w.posterAssetId,
+  thumbnailCrop: w.thumbnailCrop,
+  posterCrop: w.posterCrop,
+  extraMuscles: w.extraMuscleIds,
+  sections: splitSections(w.sourceText),
+  videos: { warmup: w.warmupVideoAssetId, main: w.videoAssetId, cooldown: w.cooldownVideoAssetId },
+  durations: { ...EMPTY_DURATIONS },
+  baseLabel: w.variantLabel ?? '',
+  variants: w.variants.map((v) => ({ id: v.id, label: v.label, sections: splitSections(v.sourceText) })),
 });
-const dayHasContent = (d: DayState) => VIDEO_SECTIONS.some((sec) => sectionHasContent(d.sections, d.videos, sec));
-/** What the day's main section holds, in words (tooltips). */
-const dayKindLabel = (d: DayState) => {
-  const video = !!d.videos.main;
-  const text = !!d.sections.main.trim();
+/**
+ * A rutina as the autosaved draft holds it (the publish payload), over what is
+ * known of it live (`base`: usage, where it was written, its status) when it
+ * already exists. The draft's fields win: they are the admin's latest.
+ */
+const draftFromInput = (w: ProgramWorkoutInput, base: ProgramWorkout | undefined, status: ContentStatus, difficulty: Difficulty): WorkoutDraft => {
+  const b = base ? draftFrom(base) : blankDraft(w.key, status, difficulty);
+  return {
+    ...b,
+    key: w.key,
+    id: w.id ?? b.id,
+    name: w.name,
+    description: w.description ?? '',
+    thumbnailAssetId: w.thumbnailAssetId ?? null,
+    posterAssetId: w.posterAssetId ?? null,
+    thumbnailCrop: w.thumbnailCrop ?? null,
+    posterCrop: w.posterCrop ?? null,
+    listed: w.listed ?? b.listed,
+    extraMuscles: w.extraMuscleIds ?? b.extraMuscles,
+    sections: splitSections(w.sourceText ?? ''),
+    videos: { warmup: w.warmupVideoAssetId ?? null, main: w.videoAssetId ?? null, cooldown: w.cooldownVideoAssetId ?? null },
+    baseLabel: w.variantLabel ?? '',
+    variants: w.variants.map((v) => ({ id: v.id ?? null, label: v.label, sections: splitSections(v.sourceText ?? '') })),
+  };
+};
+/** Whole weeks: the last one padded with empty days. */
+const padWeeks = (days: DayState[]): DayState[] => {
+  const pad = (7 - (days.length % 7)) % 7;
+  return [...days, ...Array.from({ length: pad }, emptyDay)];
+};
+const emptyDay = (): DayState => ({ id: null, isRestDay: false, workoutKey: null });
+/** A week's copy links the same rutinas: week 3 repeating week 1 is the same rutinas again, not copies. */
+const copyDay = (d: DayState): DayState => ({ ...d, id: null });
+const draftHasContent = (w: WorkoutDraft | undefined) => !!w && VIDEO_SECTIONS.some((sec) => sectionHasContent(w.sections, w.videos, sec));
+const dayHasContent = (d: DayState, drafts: Drafts) => !d.isRestDay && draftHasContent(d.workoutKey ? drafts[d.workoutKey] : undefined);
+/** What the rutina's main section holds, in words (tooltips). */
+const dayKindLabel = (w: WorkoutDraft | undefined) => {
+  const video = !!w?.videos.main;
+  const text = !!w?.sections.main.trim();
   return video && text ? 'video y rutina' : video ? 'video' : 'rutina';
 };
 const dayLabel = (i: number) => `${es.programs.day} ${i + 1}`;
+/** The class video whose frame the app shows as the rutina's cover when it has none (the API picks the same one). */
+const draftCoverVideo = (w: WorkoutDraft | undefined) => (w ? (w.videos.main ?? w.videos.warmup ?? w.videos.cooldown) : null);
 // Programs are written in whole weeks of seven days, numbered from the first (week 2 starts at día 8).
 /** The class video's name per section: «+ Agregar calentamiento en video», «Estiramiento en video · 6:41». */
 const SECTION_VIDEO_LABEL: Record<VideoSection, string> = {
@@ -183,6 +277,7 @@ const HATCH = 'repeating-linear-gradient(135deg,#f0ece4 0 5px,#e6e1d7 5px 10px)'
  */
 function WeekStrip({
   days,
+  drafts,
   active,
   onSelect,
   onMove,
@@ -191,6 +286,7 @@ function WeekStrip({
   onRemoveWeek,
 }: {
   days: DayState[];
+  drafts: Drafts;
   active: number;
   onSelect: (i: number) => void;
   onMove: (from: number, to: number) => void;
@@ -223,12 +319,13 @@ function WeekStrip({
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
-  const weekHasContent = (w: number) => days.slice(w * 7, w * 7 + 7).some((d) => d.isRestDay || dayHasContent(d));
+  const weekHasContent = (w: number) => days.slice(w * 7, w * 7 + 7).some((d) => d.isRestDay || dayHasContent(d, drafts));
   const uploads = useUploads();
-  const uploadingVideo = (d: DayState) =>
-    VIDEO_SECTIONS.some(
-      (sec) => !!d.videos[sec] && uploads.some((u) => u.assetId === d.videos[sec] && (u.status === 'uploading' || u.status === 'processing')),
-    );
+  const draftOf = (d: DayState) => (d.workoutKey ? drafts[d.workoutKey] : undefined);
+  const uploadingVideo = (d: DayState) => {
+    const w = draftOf(d);
+    return !!w && VIDEO_SECTIONS.some((sec) => !!w.videos[sec] && uploads.some((u) => u.assetId === w.videos[sec] && (u.status === 'uploading' || u.status === 'processing')));
+  };
   return (
     <div className="flex items-center gap-1.5">
       <div ref={menuRef} className="relative mr-1">
@@ -344,7 +441,7 @@ function WeekStrip({
         const i = week * 7 + j;
         const d = days[i];
         if (!d) return null;
-        const has = dayHasContent(d);
+        const has = dayHasContent(d, drafts);
         const isActive = active === i;
         return (
           <button
@@ -371,7 +468,7 @@ function WeekStrip({
               dragFrom.current = null;
               setOver(null);
             }}
-            title={`${dayLabel(i)} · ${d.isRestDay ? es.programs.restDay.toLowerCase() : !has ? 'vacío' : uploadingVideo(d) ? 'video subiendo…' : dayKindLabel(d)}`}
+            title={`${dayLabel(i)} · ${d.isRestDay ? es.programs.restDay.toLowerCase() : !has ? 'vacío' : uploadingVideo(d) ? 'video subiendo…' : dayKindLabel(draftOf(d))}`}
             className={cn(
               'flex h-10 w-12 shrink-0 flex-col items-center justify-center gap-0.5 overflow-hidden rounded-md border font-mono leading-none',
               // The cell names its day (counted from the program's first); dashed = empty, hatched = rest, filled = has content.
@@ -437,10 +534,39 @@ export function RutinaForm({
   const levelWord = skillMode ? 'nivel' : 'variante';
   const [nameError, setNameError] = useState(false);
 
-  const [name, setName] = useState(workout?.name ?? block?.name ?? skill?.name ?? program?.name ?? '');
-  const [description, setDescription] = useState(workout?.description ?? skill?.description ?? program?.description ?? '');
-  const [difficulty, setDifficulty] = useState(workout?.difficulty ?? skill?.difficulty ?? program?.difficulty ?? 'beginner');
-  const [status, setStatus] = useState(workout?.status ?? skill?.status ?? program?.status ?? 'draft');
+  // A program opens on its autosaved draft when it has one (what the admin last left); what is published stays as
+  // the baseline the «Cambios sin publicar» bar compares against.
+  const [programOpen] = useState(() => {
+    if (!program) return null;
+    const d = program.draft;
+    if (!d) return { ...program, days: padWeeks(program.days.map((x): DayState => ({ id: x.id, isRestDay: x.isRestDay, workoutKey: x.workoutId }))), drafts: Object.fromEntries(program.workouts.map((w) => [w.id, draftFrom(w)])) as Drafts };
+    // Keys of rutinas not created yet go on from where the draft left them.
+    for (const w of d.workouts) {
+      const m = /^new-(\d+)$/.exec(w.key);
+      if (m) draftCounter = Math.max(draftCounter, Number(m[1]));
+    }
+    const live = new Map(program.workouts.map((w) => [w.id, w]));
+    return {
+      ...program,
+      name: d.name,
+      description: d.description ?? null,
+      difficulty: d.difficulty,
+      status: d.status,
+      thumbnailAssetId: d.thumbnailAssetId ?? null,
+      posterAssetId: d.posterAssetId ?? null,
+      thumbnailCrop: d.thumbnailCrop ?? null,
+      posterCrop: d.posterCrop ?? null,
+      featured: d.featured ?? program.featured,
+      trailerAssetId: d.trailerAssetId ?? null,
+      startAnyDay: d.startAnyDay ?? program.startAnyDay,
+      days: padWeeks(d.days.map((x): DayState => ({ id: x.id ?? null, isRestDay: x.isRestDay, workoutKey: x.workoutKey ?? null }))),
+      drafts: Object.fromEntries(d.workouts.map((w) => [w.key, draftFromInput(w, w.id ? live.get(w.id) : undefined, d.status, d.difficulty)])) as Drafts,
+    };
+  });
+  const [name, setName] = useState(workout?.name ?? block?.name ?? skill?.name ?? programOpen?.name ?? '');
+  const [description, setDescription] = useState(workout?.description ?? skill?.description ?? programOpen?.description ?? '');
+  const [difficulty, setDifficulty] = useState(workout?.difficulty ?? skill?.difficulty ?? programOpen?.difficulty ?? 'beginner');
+  const [status, setStatus] = useState(workout?.status ?? skill?.status ?? programOpen?.status ?? 'draft');
   const initialVideos: SectionVideos = {
     warmup: workout?.warmupVideoAssetId ?? null,
     main: workout?.videoAssetId ?? null,
@@ -453,45 +579,181 @@ export function RutinaForm({
   // Muscles added by hand to a rutina (all a video-only one has); the rest come from its exercises.
   const [extraMuscles, setExtraMuscles] = useState<string[]>(() => (workout?.muscles ?? []).filter((m) => m.manual).map((m) => m.muscleId));
   const [thumbnailAssetId, setThumbnailAssetId] = useState<string | null>(
-    workout?.thumbnailAssetId ?? skill?.thumbnailAssetId ?? program?.thumbnailAssetId ?? null,
+    workout?.thumbnailAssetId ?? skill?.thumbnailAssetId ?? programOpen?.thumbnailAssetId ?? null,
   );
   // The optional vertical cover, and whether it leads the app's home.
   const [posterAssetId, setPosterAssetId] = useState<string | null>(
-    workout?.posterAssetId ?? skill?.posterAssetId ?? program?.posterAssetId ?? null,
+    workout?.posterAssetId ?? skill?.posterAssetId ?? programOpen?.posterAssetId ?? null,
   );
   // How each cover is framed (the part the app shows); null shows it centred.
-  const [thumbnailCrop, setThumbnailCrop] = useState<CoverCrop | null>(workout?.thumbnailCrop ?? skill?.thumbnailCrop ?? program?.thumbnailCrop ?? null);
-  const [posterCrop, setPosterCrop] = useState<CoverCrop | null>(workout?.posterCrop ?? skill?.posterCrop ?? program?.posterCrop ?? null);
-  const [featured, setFeatured] = useState(workout?.featured ?? skill?.featured ?? program?.featured ?? false);
+  const [thumbnailCrop, setThumbnailCrop] = useState<CoverCrop | null>(workout?.thumbnailCrop ?? skill?.thumbnailCrop ?? programOpen?.thumbnailCrop ?? null);
+  const [posterCrop, setPosterCrop] = useState<CoverCrop | null>(workout?.posterCrop ?? skill?.posterCrop ?? programOpen?.posterCrop ?? null);
+  const [featured, setFeatured] = useState(workout?.featured ?? skill?.featured ?? programOpen?.featured ?? false);
   // A program's or a skill's optional trailer, and whether members may start a program from any day.
-  const [trailerAssetId, setTrailerAssetId] = useState<string | null>(program?.trailerAssetId ?? skill?.trailerAssetId ?? null);
-  const [startAnyDay, setStartAnyDay] = useState(program?.startAnyDay ?? true);
+  const [trailerAssetId, setTrailerAssetId] = useState<string | null>(programOpen?.trailerAssetId ?? skill?.trailerAssetId ?? null);
+  const [startAnyDay, setStartAnyDay] = useState(programOpen?.startAnyDay ?? true);
+  // The program's id once it exists (a new one is created on its first autosave, before it is ever published).
+  const [programId, setProgramId] = useState<string | null>(program?.id ?? null);
   // Program days: a new program starts with one empty week.
-  const [days, setDays] = useState<DayState[]>(() =>
-    programMode
-      ? program?.days.length
-        ? (() => {
-            const loaded = program.days.map((d): DayState => {
-              const videos: SectionVideos = { warmup: d.warmupVideoAssetId, main: d.videoAssetId, cooldown: d.cooldownVideoAssetId };
-              return {
-                id: d.id,
-                isRestDay: d.isRestDay,
-                sections: splitSections(d.sourceText),
-                videos,
-                durations: { ...EMPTY_DURATIONS },
-                baseLabel: d.variantLabel ?? '',
-                variants: d.variants.map((v) => ({ id: v.id, label: v.label, sections: splitSections(v.sourceText) })),
-              };
-            });
-            // Always whole weeks: pad the last one with empty days.
-            const pad = (7 - (loaded.length % 7)) % 7;
-            return [...loaded, ...Array.from({ length: pad }, emptyDay)];
-          })()
-        : Array.from({ length: 7 }, emptyDay)
-      : [],
-  );
+  const [days, setDays] = useState<DayState[]>(() => (!programMode ? [] : programOpen?.days.length ? programOpen.days : Array.from({ length: 7 }, emptyDay)));
+  // The rutinas the days link, by key (the rutina's id, or new-N).
+  const [drafts, setDrafts] = useState<Drafts>(() => programOpen?.drafts ?? {});
+  // A draft may link rutinas the published program doesn't (picked from the catalog since): their live facts
+  // (where they are used, their status) are read once the editor is up; the draft's edits stay.
+  useEffect(() => {
+    if (!program?.draft) return;
+    const live = new Set(program.workouts.map((w) => w.id));
+    const missing = program.draft.workouts.filter((w) => w.id && !live.has(w.id)).map((w) => w.id!);
+    if (!missing.length) return;
+    let cancelled = false;
+    Promise.all(missing.map((id) => api.workouts.get(id).catch(() => null))).then((rows) => {
+      if (cancelled) return;
+      setDrafts((ds) => {
+        const next = { ...ds };
+        for (const full of rows) {
+          if (!full || !next[full.id]) continue;
+          next[full.id] = {
+            ...next[full.id]!,
+            createdHere: full.createdInProgram?.id === program.id,
+            status: full.status,
+            difficulty: full.difficulty,
+            usedIn: { programs: full.usedIn.programs.filter((x) => x.id !== program.id), skills: full.usedIn.skills },
+          };
+        }
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [program]);
+  // Shown as a rutina of its own in the app's catalog (a standalone rutina's setting).
+  const [listed, setListed] = useState(workout?.listed ?? true);
   const [activeDay, setActiveDay] = useState(0);
   const activeDayState: DayState | undefined = programMode ? days[activeDay] : undefined;
+  const draftOf = (d: DayState | undefined) => (d?.workoutKey ? drafts[d.workoutKey] : undefined);
+  // The active day's rutina. A day nothing was written on yet has none: it reads as blank, and the
+  // first edit creates its draft.
+  const activeDraft = draftOf(activeDayState);
+  const blank = useMemo(() => blankDraft('blank', status, difficulty), [status, difficulty]);
+  const shown: WorkoutDraft = activeDraft ?? blank;
+  /** Change the active day's rutina (creating it on the first edit). */
+  const patchActiveDraft = (patch: Partial<WorkoutDraft> | ((w: WorkoutDraft) => Partial<WorkoutDraft>)) => {
+    const day = days[activeDay];
+    if (!day) return;
+    if (dayNameError === activeDay && typeof patch !== 'function' && patch.name?.trim()) setDayNameError(null);
+    let key = day.workoutKey;
+    if (!key) {
+      key = newDraftKey();
+      const fresh = blankDraft(key, status, difficulty);
+      setDrafts((ds) => ({ ...ds, [key!]: { ...fresh, ...(typeof patch === 'function' ? patch(fresh) : patch) } }));
+      setDays((ds) => ds.map((d, i) => (i === activeDay ? { ...d, workoutKey: key } : d)));
+      return;
+    }
+    setDrafts((ds) => {
+      const w = ds[key!];
+      return w ? { ...ds, [key!]: { ...w, ...(typeof patch === 'function' ? patch(w) : patch) } } : ds;
+    });
+  };
+  /** The days (indexes) that use a rutina. */
+  const daysUsing = (key: string) => days.flatMap((d, i) => (!d.isRestDay && d.workoutKey === key ? [i] : []));
+  // The active day's rutina's settings (name, description, covers, muscles) take the editor's place while open.
+  const [daySettingsOpen, setDaySettingsOpen] = useState(false);
+  // The day whose rutina was saved without a name: its settings open on the name until it has one.
+  const [dayNameError, setDayNameError] = useState<number | null>(null);
+  // «Usar otra rutina…»: any rutina of the portal for this day.
+  const [pickerOpen, setPickerOpen] = useState(false);
+  // The day's menu in the bar: what the day is (rutina, rest, empty) and how to change it.
+  const [dayMenuOpen, setDayMenuOpen] = useState(false);
+  const dayMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!dayMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!dayMenuRef.current?.contains(e.target as Node)) setDayMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDayMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [dayMenuOpen]);
+  /** The day is left with nothing; its rutina stays wherever else it is (one written here that nothing links goes on save). */
+  const clearActiveDay = () => {
+    setDays((ds) => ds.map((d, i) => (i === activeDay ? { ...d, workoutKey: null, isRestDay: false } : d)));
+    setDaySettingsOpen(false);
+    setActiveTab(0);
+  };
+  /** Link a rutina of the portal to the active day: the same draft if another day has it, else loaded. */
+  const linkExisting = async (w: WorkoutListItem) => {
+    const key = w.id;
+    if (!drafts[key]) {
+      const full = await api.workouts.get(w.id);
+      const variantRows = await Promise.all(full.variants.map((v) => api.workouts.get(v.id)));
+      const draft = draftFrom({
+        id: full.id,
+        name: full.name,
+        description: full.description,
+        status: full.status,
+        difficulty: full.difficulty,
+        listed: full.listed,
+        createdHere: !!programId && full.createdInProgram?.id === programId,
+        thumbnailAssetId: full.thumbnailAssetId,
+        posterAssetId: full.posterAssetId,
+        thumbnailCrop: full.thumbnailCrop,
+        posterCrop: full.posterCrop,
+        extraMuscleIds: full.muscles.filter((m) => m.manual).map((m) => m.muscleId),
+        hasVideo: full.hasVideo,
+        isGuided: full.isGuided,
+        sourceText: full.sourceText ?? serializeRutina(full, catalog),
+        videoAssetId: full.videoAssetId,
+        warmupVideoAssetId: full.warmupVideoAssetId,
+        cooldownVideoAssetId: full.cooldownVideoAssetId,
+        variantLabel: full.variantLabel,
+        variants: variantRows.map((v) => ({ id: v.id, label: v.variantLabel ?? '', sourceText: v.sourceText ?? serializeRutina(v, catalog) })),
+        usedIn: { programs: full.usedIn.programs.filter((p) => p.id !== programId), skills: full.usedIn.skills },
+      });
+      setDrafts((ds) => ({ ...ds, [key]: draft }));
+    }
+    setDays((ds) => ds.map((d, i) => (i === activeDay ? { ...d, workoutKey: key, isRestDay: false } : d)));
+    setActiveTab(0);
+  };
+  /** A rutina of this day's own: a copy of its rutina that no other day, program or catalog shares. */
+  const forkActiveDraft = () => {
+    if (!activeDraft) return;
+    const key = newDraftKey();
+    setDrafts((ds) => ({
+      ...ds,
+      [key]: {
+        ...activeDraft,
+        key,
+        id: null,
+        createdHere: true,
+        listed: false,
+        status,
+        difficulty,
+        usedIn: NO_USAGE,
+        sections: { ...activeDraft.sections },
+        videos: { ...activeDraft.videos },
+        variants: activeDraft.variants.map((v) => ({ ...v, id: null, sections: { ...v.sections } })),
+      },
+    }));
+    setDays((ds) => ds.map((d, i) => (i === activeDay ? { ...d, workoutKey: key } : d)));
+    toast('Este día tiene ahora su propia rutina');
+  };
+  // Without a cover of its own the app shows a frame of the rutina's class video: the cover field shows that frame too.
+  const dayFrameVideoId = draftCoverVideo(activeDraft);
+  const dayFrameVideo = useQuery({
+    queryKey: ['media-view', dayFrameVideoId],
+    queryFn: () => api.media.view(dayFrameVideoId!),
+    enabled: !!dayFrameVideoId,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+  const dayFrame = dayFrameVideo.data?.status === 'ready' ? dayFrameVideo.data.thumbnailUrl : null;
   const setDay = (i: number, patch: Partial<DayState>) => setDays((ds) => ds.map((d, k) => (k === i ? { ...d, ...patch } : d)));
   const moveDay = (from: number, to: number) => {
     if (from === to) return;
@@ -513,17 +775,17 @@ export function RutinaForm({
     setDays((ds) => ds.filter((_, i) => Math.floor(i / 7) !== w));
     setActiveDay((a) => (Math.floor(a / 7) === w ? Math.max(0, w * 7 - 7) : a > w * 7 ? a - 7 : a));
   };
-  // In program mode the sections' videos (and what the editor shows) belong to the active day.
-  const videos = activeDayState ? activeDayState.videos : videosState;
-  const durations = activeDayState ? activeDayState.durations : durationsState;
+  // In program mode the sections' videos (and what the editor shows) belong to the active day's rutina.
+  const videos = programMode ? shown.videos : videosState;
+  const durations = programMode ? shown.durations : durationsState;
   const setVideo = (sec: VideoSection, id: string | null) =>
-    programMode ? setDay(activeDay, { videos: { ...videos, [sec]: id } }) : setVideosState((v) => ({ ...v, [sec]: id }));
+    programMode ? patchActiveDraft((w) => ({ videos: { ...w.videos, [sec]: id } })) : setVideosState((v) => ({ ...v, [sec]: id }));
   // Read from Stream by the media field, for the duration shown while editing (the API stores its own from the asset).
   const setVideoDuration = (sec: VideoSection, secs: number | null) =>
-    programMode ? setDay(activeDay, { durations: { ...durations, [sec]: secs } }) : setDurationsState((v) => ({ ...v, [sec]: secs }));
+    programMode ? patchActiveDraft((w) => ({ durations: { ...w.durations, [sec]: secs } })) : setDurationsState((v) => ({ ...v, [sec]: secs }));
   const videoSeconds = VIDEO_SECTIONS.reduce((n, sec) => n + (videos[sec] ? (durations[sec] ?? 0) : 0), 0);
   // Every day's videos are read (and their poster frames fetched) up front, so changing day shows its video at once.
-  const dayVideoIds = programMode ? [...new Set(days.flatMap((d) => VIDEO_SECTIONS.map((sec) => d.videos[sec])).filter((v): v is string => !!v))].join(',') : '';
+  const dayVideoIds = programMode ? [...new Set(Object.values(drafts).flatMap((w) => VIDEO_SECTIONS.map((sec) => w.videos[sec])).filter((v): v is string => !!v))].join(',') : '';
   useEffect(() => {
     for (const id of dayVideoIds ? dayVideoIds.split(',') : []) {
       void qc
@@ -538,6 +800,25 @@ export function RutinaForm({
   const [view, setView] = useState<'editor' | 'weeks' | 'settings'>('editor');
   const settingsOpen = view === 'settings';
   const [guideOpen, setGuideOpen] = useState(false);
+  // The athlete-facing preview beside the editor: shown unless hidden; the choice is kept per browser.
+  const PREVIEW_KEY = 'dmtx.rutina.preview';
+  const [previewOpen, setPreviewOpen] = useState(true);
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(PREVIEW_KEY) === 'hidden') setPreviewOpen(false);
+    } catch {
+      /* no storage: the preview shows */
+    }
+  }, []);
+  const togglePreview = () =>
+    setPreviewOpen((o) => {
+      try {
+        window.localStorage.setItem(PREVIEW_KEY, o ? 'hidden' : 'shown');
+      } catch {
+        /* the choice lasts this page */
+      }
+      return !o;
+    });
   const [blockModal, setBlockModal] = useState<{ name: string; text: string } | null>(null);
   const editorApi = useRef<RutinaEditorApi | null>(null);
   // A missing exercise is created from the editor with the full exercise form;
@@ -646,9 +927,9 @@ export function RutinaForm({
       cancelled = true;
     };
   }, [variants, catalogReady, workout, catalog]);
-  // In a program the versions are the active day's (its rutina's); elsewhere the rutina's or the skill's levels.
-  const tabs: VariantTab[] = activeDayState ? activeDayState.variants : (variants ?? []);
-  const shownBaseLabel = activeDayState ? activeDayState.baseLabel : baseLabel;
+  // In a program the versions are the active day's rutina's; elsewhere the rutina's or the skill's levels.
+  const tabs: VariantTab[] = programMode ? shown.variants : (variants ?? []);
+  const shownBaseLabel = programMode ? shown.baseLabel : baseLabel;
   const versionList = [
     { id: 'base', label: shownBaseLabel.trim() || (skillMode ? 'Nivel 1' : 'Principal') },
     ...tabs.map((v, i) => ({ id: v.id ?? `new-${i}`, label: v.label })),
@@ -660,16 +941,15 @@ export function RutinaForm({
     setActiveTab(0);
   }
   const activeVariant = activeTab > 0 ? tabs[activeTab - 1] : undefined;
-  const activeSections = activeVariant ? activeVariant.sections : activeDayState ? activeDayState.sections : (sections ?? EMPTY_SECTIONS);
-  /** Change the active day's versions (program mode). */
-  const setDayVariants = (fn: (vs: DayVariant[]) => DayVariant[]) =>
-    setDays((ds) => ds.map((d, i) => (i === activeDay ? { ...d, variants: fn(d.variants) } : d)));
+  const activeSections = activeVariant ? activeVariant.sections : programMode ? shown.sections : (sections ?? EMPTY_SECTIONS);
+  /** Change the active day's rutina's versions (program mode). */
+  const setDayVariants = (fn: (vs: DayVariant[]) => DayVariant[]) => patchActiveDraft((w) => ({ variants: fn(w.variants) }));
   const value = activeSections[activeSection];
   /** Set one section's text in the active version (or day). */
   const setSectionText = (sec: BlockSection, v: string) => {
     if (programMode && activeTab > 0)
       setDayVariants((vs) => vs.map((t, i) => (i === activeTab - 1 ? { ...t, sections: { ...t.sections, [sec]: v } } : t)));
-    else if (programMode) setDays((ds) => ds.map((d, i) => (i === activeDay ? { ...d, sections: { ...d.sections, [sec]: v } } : d)));
+    else if (programMode) patchActiveDraft((w) => ({ sections: { ...w.sections, [sec]: v } }));
     else if (activeTab === 0) setSections((sc) => ({ ...(sc ?? EMPTY_SECTIONS), [sec]: v }));
     else setVariants((vs) => (vs ?? []).map((t, i) => (i === activeTab - 1 ? { ...t, sections: { ...t.sections, [sec]: v } } : t)));
   };
@@ -713,7 +993,7 @@ export function RutinaForm({
     if (sections) setSections(renameSections(sections));
     if (variants) setVariants(variants.map((v) => ({ ...v, sections: renameSections(v.sections) })));
     if (programMode)
-      setDays(days.map((d) => ({ ...d, sections: renameSections(d.sections), variants: d.variants.map((v) => ({ ...v, sections: renameSections(v.sections) })) })));
+      setDrafts(Object.fromEntries(Object.entries(drafts).map(([k, w]) => [k, { ...w, sections: renameSections(w.sections), variants: w.variants.map((v) => ({ ...v, sections: renameSections(v.sections) })) }])));
     return changed;
   };
   // The whole rutina (all sections) of the active version, as one document.
@@ -770,7 +1050,7 @@ export function RutinaForm({
   const [dragOver, setDragOver] = useState<number | null>(null);
   const renameTab = (index: number, label: string) => {
     if (programMode) {
-      if (index === 0) setDay(activeDay, { baseLabel: label });
+      if (index === 0) patchActiveDraft({ baseLabel: label });
       else setDayVariants((vs) => vs.map((t, i) => (i === index - 1 ? { ...t, label } : t)));
     } else if (index === 0) setBaseLabel(label);
     else setVariants((vs) => (vs ?? []).map((t, i) => (i === index - 1 ? { ...t, label } : t)));
@@ -808,6 +1088,10 @@ export function RutinaForm({
   // optional class video. Seen once per browser; the Guía replays it.
   const TOUR_KEY = 'dmtx.tour.rutina-editor.v1';
   const [tourOpen, setTourOpen] = useState(false);
+  // The tutorial points at the preview: it is shown while the tutorial runs.
+  useEffect(() => {
+    if (tourOpen) setPreviewOpen(true);
+  }, [tourOpen]);
   const tourWanted = !blockMode && !skillMode && editorReady && !createOpen;
   useEffect(() => {
     if (!tourWanted) return;
@@ -1004,6 +1288,7 @@ export function RutinaForm({
       thumbnailCrop,
       posterCrop,
       featured,
+      listed,
       ...videosOf(videos),
       variantOfId: variant?.ofId ?? null,
       variantLabel: variant ? variant.label : baseLabel.trim() || null,
@@ -1065,48 +1350,81 @@ export function RutinaForm({
     },
     onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
   });
-  // A program: every day is a rutina (written, video, or both per section) owned by it.
-  const dayPayload = (d: DayState): ProgramDayInput => {
-    const text = joinSections(d.sections);
-    const structure = !d.isRestDay ? toWorkoutInput(parseRutina(text, { catalog })) : null;
+  // A program: the rutinas its days link (each sent once, however many days use it) and the days.
+  const draftPayload = (w: WorkoutDraft): ProgramWorkoutInput => {
+    const text = joinSections(w.sections);
+    const structure = toWorkoutInput(parseRutina(text, { catalog }));
     return {
-      id: d.id ?? undefined,
-      isRestDay: d.isRestDay,
+      key: w.key,
+      id: w.id ?? undefined,
+      name: w.name.trim(),
+      description: w.description || null,
+      thumbnailAssetId: w.thumbnailAssetId,
+      posterAssetId: w.posterAssetId,
+      thumbnailCrop: w.thumbnailCrop,
+      posterCrop: w.posterCrop,
+      listed: w.listed,
+      extraMuscleIds: w.extraMuscles,
       sourceText: text || null,
-      format: structure?.format ?? null,
-      blocks: structure?.blocks ?? [],
-      ...(d.isRestDay
-        ? { videoAssetId: null, warmupVideoAssetId: null, cooldownVideoAssetId: null }
-        : videosOf(d.videos)),
-      variantLabel: d.variants.length ? d.baseLabel.trim() || null : null,
-      variants: d.isRestDay
-        ? []
-        : d.variants.map((v) => {
-            const vText = joinSections(v.sections);
-            const vStructure = toWorkoutInput(parseRutina(vText, { catalog }));
-            return { id: v.id ?? undefined, label: v.label.trim() || 'Versión', sourceText: vText || null, format: vStructure.format ?? null, blocks: vStructure.blocks };
-          }),
+      format: structure.format ?? null,
+      blocks: structure.blocks,
+      ...videosOf(w.videos),
+      variantLabel: w.variants.length ? w.baseLabel.trim() || null : null,
+      variants: w.variants.map((v) => {
+        const vText = joinSections(v.sections);
+        const vStructure = toWorkoutInput(parseRutina(vText, { catalog }));
+        return { id: v.id ?? undefined, label: v.label.trim() || 'Versión', sourceText: vText || null, format: vStructure.format ?? null, blocks: vStructure.blocks };
+      }),
     };
   };
+  /** The drafts some day links (the others are not sent: a rutina written here that no day keeps is retired by the API). */
+  const linkedDrafts = (ds: DayState[], all: Drafts) => {
+    const keys = [...new Set(ds.flatMap((d) => (!d.isRestDay && d.workoutKey ? [d.workoutKey] : [])))];
+    return keys.map((k) => all[k]).filter((w): w is WorkoutDraft => !!w);
+  };
+  /** Everything «Publicar» sends — and what the autosave keeps aside meanwhile. */
+  const programInput = (): ProgramDraft => ({
+    name: name.trim() || es.programs.new,
+    description: description || null,
+    difficulty,
+    status,
+    thumbnailAssetId,
+    posterAssetId,
+    thumbnailCrop,
+    posterCrop,
+    featured,
+    trailerAssetId,
+    startAnyDay,
+    workouts: linkedDrafts(days, drafts).map(draftPayload),
+    days: days.map((d): ProgramDayInput => ({ id: d.id ?? undefined, isRestDay: d.isRestDay, workoutKey: d.isRestDay ? null : d.workoutKey })),
+  });
   const saveProgram = useMutation({
     mutationFn: async () => {
-      const input = { name: name.trim(), description: description || null, difficulty, status, thumbnailAssetId, posterAssetId, thumbnailCrop, posterCrop, featured, trailerAssetId, startAnyDay, days: days.map(dayPayload) };
-      return program ? api.programs.update(program.id, input) : api.programs.create(input);
+      const input = programInput();
+      return programId ? api.programs.update(programId, input) : api.programs.create(input);
     },
     onSuccess: (saved) => {
-      // The server assigns ids to new days; keep the texts as edited.
-      const next = days.map((d, i) => ({
-        ...d,
-        id: saved.days[i]?.id ?? d.id,
-        variants: d.variants.map((v, j) => ({ ...v, id: saved.days[i]?.variants[j]?.id ?? v.id })),
-      }));
-      setDays(next);
-      setBaseline({ ...currentRef.current, days: next.map((d) => ({ ...d, durations: EMPTY_DURATIONS })) });
+      // The server assigns ids to new days and rutinas: the state is rebuilt from what it saved (the texts come back as sent).
+      const nextDays = saved.days.map((d): DayState => ({ id: d.id, isRestDay: d.isRestDay, workoutKey: d.workoutId }));
+      const nextDrafts: Drafts = Object.fromEntries(saved.workouts.map((w) => [w.id, draftFrom(w)]));
+      // The durations the media fields read stay (display only).
+      for (const w of Object.values(drafts)) if (w.id && nextDrafts[w.id]) nextDrafts[w.id] = { ...nextDrafts[w.id]!, durations: w.durations };
+      setDays(nextDays);
+      setDrafts(nextDrafts);
+      setBaseline({ ...currentRef.current, days: nextDays, drafts: snapshotDrafts(nextDays, nextDrafts) });
+      // Published: the autosaved draft is spent (the server dropped it), and everything is applied.
+      draftJsonRef.current = null;
+      appliedJsonRef.current = null;
+      appliedWorkoutsRef.current = new Map();
+      setDraftState({ kind: 'none' });
       qc.setQueryData(['program', saved.id], saved);
       qc.invalidateQueries({ queryKey: ['programs'] });
       qc.invalidateQueries({ queryKey: ['workouts'] });
-      toast('Programa guardado');
-      if (!program) router.replace(`${basePath}/${saved.id}`);
+      toast(saved.status === 'published' ? 'Cambios publicados' : 'Programa guardado');
+      if (!programId) {
+        setProgramId(saved.id);
+        window.history.replaceState(null, '', `${basePath}/${saved.id}`);
+      }
     },
     onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
   });
@@ -1153,12 +1471,17 @@ export function RutinaForm({
     trailerAssetId: string | null;
     startAnyDay: boolean;
     extraMuscles: string[];
+    listed: boolean;
     videos: SectionVideos;
-      baseLabel: string;
+    baseLabel: string;
     sections: SectionTexts;
     variants: VariantTab[];
     days: DayState[];
+    drafts: Drafts;
   };
+  // The rutinas the days link, without the durations the media fields report (display only: not a change).
+  const snapshotDrafts = (ds: DayState[], all: Drafts): Drafts =>
+    Object.fromEntries(linkedDrafts(ds, all).map((w) => [w.key, { ...w, durations: EMPTY_DURATIONS }]));
   const current: Snapshot = {
     name,
     description,
@@ -1172,26 +1495,233 @@ export function RutinaForm({
     trailerAssetId,
     startAnyDay,
     extraMuscles,
+    listed,
     videos: videosState,
     baseLabel,
     sections: sections ?? EMPTY_SECTIONS,
     variants: tabs,
-    // The durations the media fields report are display-only: not a change.
-    days: days.map((d) => ({ ...d, durations: EMPTY_DURATIONS })),
+    days,
+    drafts: snapshotDrafts(days, drafts),
   };
   const [baseline, setBaseline] = useState<Snapshot | null>(null);
   const currentRef = useRef(current);
   currentRef.current = current;
   useEffect(() => {
-    if (baseline === null && editorReady) setBaseline(currentRef.current);
-  }, [baseline, editorReady]);
+    if (baseline !== null || !editorReady) return;
+    if (program?.draft) {
+      // Opened on the draft: the bar compares against what is published.
+      const liveDays = padWeeks(program.days.map((x): DayState => ({ id: x.id, isRestDay: x.isRestDay, workoutKey: x.workoutId })));
+      const liveDrafts = Object.fromEntries(program.workouts.map((w) => [w.id, draftFrom(w)])) as Drafts;
+      setBaseline({
+        ...currentRef.current,
+        name: program.name,
+        description: program.description ?? '',
+        difficulty: program.difficulty,
+        status: program.status,
+        thumbnailAssetId: program.thumbnailAssetId,
+        posterAssetId: program.posterAssetId,
+        thumbnailCrop: program.thumbnailCrop,
+        posterCrop: program.posterCrop,
+        featured: program.featured,
+        trailerAssetId: program.trailerAssetId,
+        startAnyDay: program.startAnyDay,
+        days: liveDays,
+        drafts: snapshotDrafts(liveDays, liveDrafts),
+      });
+      return;
+    }
+    setBaseline(currentRef.current);
+  }, [baseline, editorReady, program]);
   const dirty = baseline !== null && (JSON.stringify(current) !== JSON.stringify(baseline) || removedVariantIds.length > 0);
+
+  // ---- Autosave (programs) ------------------------------------------------
+  // A moment after each change the editor's state is saved. While the program is not published
+  // (and isn't being published now) it is simply applied: nobody sees it in the app, and there is
+  // nothing to publish. Once published, the state is kept aside as a draft the app never reads,
+  // until «Publicar cambios» applies it. Either way, leaving the page loses nothing.
+  const applyDirect = programMode && baseline !== null && baseline.status !== 'published' && status !== 'published';
+  type DraftState = { kind: 'none' } | { kind: 'pending' } | { kind: 'saving' } | { kind: 'saved'; at: Date } | { kind: 'error' };
+  const [draftState, setDraftState] = useState<DraftState>(() => (program?.draftUpdatedAt ? { kind: 'saved', at: new Date(program.draftUpdatedAt) } : { kind: 'none' }));
+  // The draft as last stored (null: none stored), to skip saves that would change nothing.
+  const draftJsonRef = useRef<string | null>(program?.draft ? JSON.stringify(program.draft) : null);
+  const programIdRef = useRef(programId);
+  programIdRef.current = programId;
+  const currentJson = programMode ? JSON.stringify(current) : '';
+  const baselineJson = useMemo(() => (baseline ? JSON.stringify(baseline) : null), [baseline]);
+  // Applied directly (an unpublished program): the state as last applied, so an unchanged editor saves nothing.
+  const appliedJsonRef = useRef<string | null>(null);
+  // Each rutina as last applied, by key: the autosave sends only the ones that changed (the rest stay linked as they are).
+  const appliedWorkoutsRef = useRef<Map<string, string>>(new Map());
+  // One request at a time: while one is out, typing only restarts the wait; when it lands, the latest
+  // state is compared again and goes in a single request if it changed.
+  const applyingRef = useRef(false);
+  const [saveTick, setSaveTick] = useState(0);
+  useEffect(() => {
+    if (!programMode || !editorReady || baselineJson === null || saveProgram.isPending) return;
+    if (applyDirect) {
+      const input = programInput();
+      const json = JSON.stringify(input);
+      // Opened on what is saved (no draft to catch up on): nothing to apply yet.
+      if (appliedJsonRef.current === null && !program?.draft && currentJson === baselineJson) {
+        appliedJsonRef.current = json;
+        appliedWorkoutsRef.current = new Map(input.workouts.map((w) => [w.key, JSON.stringify(w)]));
+      }
+      if (json === appliedJsonRef.current || applyingRef.current) return;
+      setDraftState({ kind: 'pending' });
+      const t = window.setTimeout(async () => {
+        applyingRef.current = true;
+        setDraftState({ kind: 'saving' });
+        try {
+          const id = programIdRef.current;
+          // Only the rutinas that changed travel; the others are linked by id as they are.
+          const changed = input.workouts.filter((w) => !w.id || appliedWorkoutsRef.current.get(w.key) !== JSON.stringify(w));
+          const saved = id ? await api.programs.update(id, { ...input, workouts: changed }) : await api.programs.create(input);
+          appliedJsonRef.current = json;
+          draftJsonRef.current = null;
+          if (!id) {
+            setProgramId(saved.id);
+            programIdRef.current = saved.id;
+            window.history.replaceState(null, '', `${basePath}/${saved.id}`);
+          }
+          // New days and rutinas now have ids: the state takes them (and only them, so typing meanwhile is kept).
+          const sentDays = input.days;
+          setDays((ds) =>
+            ds.map((d, i) => {
+              const sd = saved.days[i];
+              if (!sd || sentDays[i]?.id !== d.id) return d;
+              const key = d.workoutKey && d.workoutKey.startsWith('new-') && sd.workoutId ? sd.workoutId : d.workoutKey;
+              return { ...d, id: sd.id, workoutKey: key };
+            }),
+          );
+          setDrafts((ds) => {
+            const next: Drafts = {};
+            for (const [key, w] of Object.entries(ds)) {
+              if (w.id) {
+                const sw = saved.workouts.find((x) => x.id === w.id);
+                next[key] = sw ? { ...w, variants: w.variants.map((v, j) => ({ ...v, id: v.id ?? sw.variants[j]?.id ?? null })) } : w;
+                continue;
+              }
+              const dayIndex = sentDays.findIndex((d) => !d.isRestDay && d.workoutKey === key);
+              const id = dayIndex >= 0 ? saved.days[dayIndex]?.workoutId : undefined;
+              const sw = id ? saved.workouts.find((x) => x.id === id) : undefined;
+              if (id && sw) next[id] = { ...w, key: id, id, variants: w.variants.map((v, j) => ({ ...v, id: v.id ?? sw.variants[j]?.id ?? null })) };
+              else next[key] = w;
+            }
+            return next;
+          });
+          qc.setQueryData(['program', saved.id], saved);
+          qc.invalidateQueries({ queryKey: ['programs'] });
+          qc.invalidateQueries({ queryKey: ['workouts'] });
+          // What was sent is what is applied; a rutina created now is remembered under its id (its next save is a change).
+          const applied = new Map<string, string>();
+          for (const w of input.workouts) {
+            if (w.id) applied.set(w.key, JSON.stringify(w));
+            else {
+              const dayIndex = sentDays.findIndex((d) => !d.isRestDay && d.workoutKey === w.key);
+              const newId = dayIndex >= 0 ? saved.days[dayIndex]?.workoutId : undefined;
+              if (newId) applied.set(newId, '');
+            }
+          }
+          appliedWorkoutsRef.current = applied;
+          // What is saved is the baseline now (read after the ids have landed).
+          window.setTimeout(() => setBaseline(currentRef.current), 0);
+          setDraftState({ kind: 'saved', at: new Date() });
+        } catch {
+          setDraftState({ kind: 'error' });
+        } finally {
+          applyingRef.current = false;
+          setSaveTick((n) => n + 1);
+        }
+      }, 800);
+      return () => window.clearTimeout(t);
+    }
+    const same = currentJson === baselineJson;
+    // Back to what is published: a stored draft is dropped.
+    if (same) {
+      if (draftJsonRef.current !== null && programIdRef.current) {
+        const id = programIdRef.current;
+        draftJsonRef.current = null;
+        setDraftState({ kind: 'none' });
+        qc.setQueryData<Program>(['program', id], (old) => (old ? { ...old, draft: null, draftUpdatedAt: null } : old));
+        void api.programs.discardDraft(id).catch(() => undefined);
+      }
+      return;
+    }
+    const input = programInput();
+    const json = JSON.stringify(input);
+    if (json === draftJsonRef.current || applyingRef.current) return;
+    setDraftState({ kind: 'pending' });
+    const t = window.setTimeout(async () => {
+      applyingRef.current = true;
+      setDraftState({ kind: 'saving' });
+      try {
+        let id = programIdRef.current;
+        if (!id) {
+          // A new program exists from its first autosave, unpublished and empty; the draft holds the rest.
+          const created = await api.programs.create({ ...input, status: 'draft', workouts: [], days: [] });
+          id = created.id;
+          setProgramId(id);
+          programIdRef.current = id;
+          window.history.replaceState(null, '', `${basePath}/${id}`);
+          qc.invalidateQueries({ queryKey: ['programs'] });
+        }
+        const r = await api.programs.saveDraft(id, input);
+        draftJsonRef.current = json;
+        setDraftState({ kind: 'saved', at: new Date(r.draftUpdatedAt) });
+        // The cached program carries the draft too: reopening it (before any refetch) starts from it.
+        qc.setQueryData<Program>(['program', id], (old) => (old ? { ...old, draft: input, draftUpdatedAt: r.draftUpdatedAt } : old));
+      } catch {
+        setDraftState({ kind: 'error' });
+      } finally {
+        applyingRef.current = false;
+        setSaveTick((n) => n + 1);
+      }
+    }, 800);
+    return () => window.clearTimeout(t);
+  }, [currentJson, baselineJson, programMode, editorReady, saveProgram.isPending, applyDirect, saveTick]);
+  // The autosave works quietly; only a failure is said.
+  const draftNote = draftState.kind === 'error' ? (applyDirect ? 'no se pudieron guardar los cambios' : 'no se pudo guardar el borrador') : null;
+  // An unpublished program saves as it goes: a pill where the bar would be says «Guardando…», then «Guardado», then goes.
+  const [savedPillGone, setSavedPillGone] = useState(false);
+  useEffect(() => {
+    if (draftState.kind !== 'saved') {
+      setSavedPillGone(false);
+      return;
+    }
+    const t = window.setTimeout(() => setSavedPillGone(true), 2000);
+    return () => window.clearTimeout(t);
+  }, [draftState]);
+  const savingPill = applyDirect && (draftState.kind === 'pending' || draftState.kind === 'saving' || (draftState.kind === 'saved' && !savedPillGone)) && (
+    <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center" role="status" aria-live="polite">
+      <div className="flex items-center gap-2 rounded-full bg-ink px-4 py-2 text-[13px] font-semibold text-white shadow-[0_12px_32px_-8px_rgba(0,0,0,0.45)]">
+        {draftState.kind === 'saved' ? (
+          <>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M20 6 9 17l-5-5" />
+            </svg>
+            Guardado
+          </>
+        ) : (
+          <>
+            <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" aria-hidden />
+            Guardando…
+          </>
+        )}
+      </div>
+    </div>
+  );
   const discard = () => {
-    if (isNew) {
+    if (isNew && !programId) {
       router.push(basePath);
       return;
     }
     if (!baseline) return;
+    if (programMode && programId) {
+      draftJsonRef.current = null;
+      setDraftState({ kind: 'none' });
+      qc.setQueryData<Program>(['program', programId], (old) => (old ? { ...old, draft: null, draftUpdatedAt: null } : old));
+      void api.programs.discardDraft(programId).catch(() => undefined);
+    }
     setName(baseline.name);
     setDescription(baseline.description);
     setDifficulty(baseline.difficulty);
@@ -1204,11 +1734,13 @@ export function RutinaForm({
     setTrailerAssetId(baseline.trailerAssetId);
     setStartAnyDay(baseline.startAnyDay);
     setExtraMuscles(baseline.extraMuscles);
+    setListed(baseline.listed);
     setVideosState(baseline.videos);
     setBaseLabel(baseline.baseLabel);
     setSections(baseline.sections);
     setVariants(baseline.variants);
     setDays(baseline.days);
+    setDrafts(baseline.drafts);
     setRemovedVariantIds([]);
     setActiveTab((t) => Math.min(t, baseline.variants.length));
     setActiveDay((d) => Math.min(d, Math.max(0, baseline.days.length - 1)));
@@ -1216,14 +1748,26 @@ export function RutinaForm({
   // Save / discard bar, ⌘S, navigation guard (shared with the exercise form).
   const doSaveRef = useRef<() => void>(() => {});
   const { bar: unsavedBar, guardNav, shake: shakeBar } = useUnsavedChanges({
-    dirty,
+    dirty: applyDirect ? draftState.kind === 'error' : dirty,
     saving: save.isPending || saveBlock.isPending || saveSkill.isPending || saveProgram.isPending,
     onSave: () => doSaveRef.current(),
     onDiscard: discard,
     canSave: editorReady,
+    // A program's work is autosaved as a draft: the bar is about publishing it, and leaving only waits for the autosave.
+    ...(programMode
+      ? {
+          labels: {
+            title: applyDirect ? 'Cambios sin guardar' : baseline?.status === 'published' ? 'Cambios sin publicar' : 'Listo para publicar',
+            save: applyDirect ? 'Reintentar' : baseline?.status === 'published' ? 'Publicar cambios' : 'Publicar',
+            saving: 'Publicando…',
+          },
+          note: draftNote,
+          blockNavigation: draftState.kind === 'pending' || draftState.kind === 'saving',
+        }
+      : {}),
   });
 
-  const doSave = () => {
+  const doSave = (after?: () => void) => {
     if (!name.trim()) {
       setNameError(true);
       // The name is edited in Ajustes (a reusable block keeps it in the header).
@@ -1235,8 +1779,11 @@ export function RutinaForm({
       for (let i = 0; i < days.length; i += 1) {
         const d = days[i]!;
         if (d.isRestDay) continue;
-        {
-          const p = parseRutina(joinSections(d.sections), { catalog });
+        const w = draftOf(d);
+        // A rutina on several days is checked once, on its first.
+        if (w && daysUsing(w.key)[0] !== i) continue;
+        if (w) {
+          const p = parseRutina(joinSections(w.sections), { catalog });
           const errors = p.diagnostics.filter((x) => x.severity === 'error');
           if (errors.length) {
             setActiveDay(i);
@@ -1251,8 +1798,22 @@ export function RutinaForm({
             return;
           }
         }
+        // Every rutina has a name (the member sees it on the day and on its screen).
+        if (w && draftHasContent(w) && !w.name.trim()) {
+          setActiveDay(i);
+          setDaySettingsOpen(true);
+          setDayNameError(i);
+          toast(
+            <>
+              La rutina de <strong className="font-extrabold">{dayLabel(i)}</strong> no tiene nombre. Pónselo antes de guardar.
+            </>,
+            'error',
+          );
+          shakeBar();
+          return;
+        }
         // A published program can't have a day with nothing in it: write it or make it a rest day.
-        if (status === 'published' && !dayHasContent(d)) {
+        if (status === 'published' && !dayHasContent(d, drafts)) {
           setActiveDay(i);
           toast(
             <>
@@ -1264,7 +1825,7 @@ export function RutinaForm({
           return;
         }
       }
-      saveProgram.mutate();
+      saveProgram.mutate(undefined, { onSuccess: () => after?.() });
       return;
     }
     // The main section needs a written rutina, a video, or both before publishing.
@@ -1452,6 +2013,33 @@ export function RutinaForm({
               ))}
             </Select>
             {toggleRow(featured, setFeatured, es.fields.featured, es.fields.featuredHint)}
+            {!programMode && !skillMode && (
+              <>
+                {toggleRow(
+                  listed,
+                  setListed,
+                  'Mostrar en la app como rutina suelta',
+                  'Aparece en Rutinas, la búsqueda e Inicio por sí sola. Apagado, el usuario solo la encuentra dentro de los programas que la usan.',
+                )}
+                {workout?.createdInProgram && !listed && (
+                  <p className="text-[12px] leading-4 text-ink-3">
+                    Escrita en el programa <strong className="font-semibold text-ink-2">«{workout.createdInProgram.name}»</strong>: mientras no se muestre como rutina suelta, su estado y dificultad son los del programa.
+                  </p>
+                )}
+                {workout && (workout.usedIn.programs.length > 0 || workout.usedIn.skills.length > 0) && (
+                  <p className="text-[12px] leading-4 text-ink-3">
+                    Usada en{' '}
+                    <strong className="font-semibold text-ink-2">
+                      {[
+                        ...workout.usedIn.programs.map((p) => `el programa «${p.name}» (${p.days.map((d) => `día ${d}`).join(', ')})`),
+                        ...workout.usedIn.skills.map((sk) => `el skill «${sk.name}»`),
+                      ].join(', ')}
+                    </strong>
+                    . Lo que edites aquí cambia ahí también.
+                  </p>
+                )}
+              </>
+            )}
           </section>
 
           <section className={card}>
@@ -1484,6 +2072,236 @@ export function RutinaForm({
     </div>
   );
 
+  // A program day's rutina's own settings, in the editor's place: what a rutina's Ajustes have, minus what the program decides.
+  // Where else the active day's rutina is used (other days here, other programs, skills, the catalog): editing it changes it there too.
+  const sharedWith = (() => {
+    if (!activeDraft) return [];
+    const out: string[] = [];
+    const others = daysUsing(activeDraft.key).filter((i) => i !== activeDay);
+    if (others.length) out.push(others.map((i) => dayLabel(i)).join(', '));
+    for (const p of activeDraft.usedIn.programs) out.push(`el programa «${p.name}» (${p.days.map((d) => `día ${d}`).join(', ')})`);
+    for (const sk of activeDraft.usedIn.skills) out.push(`el skill «${sk.name}»`);
+    if (activeDraft.listed) out.push('el catálogo de la app (Rutinas)');
+    return out;
+  })();
+  const sharedNotice = programMode && activeDayState && !activeDayState.isRestDay && sharedWith.length > 0 && (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line bg-accent-tint/40 px-4 py-2 text-[12.5px] leading-5 text-ink-2">
+      <span className="min-w-0 flex-1">
+        Esta rutina también está en <strong className="font-semibold text-ink">{sharedWith.join(', ')}</strong>. Lo que edites aquí cambia en todos{applyDirect ? ', y se guarda al instante' : ''}.
+      </span>
+      <button type="button" onClick={forkActiveDraft} className="shrink-0 rounded-md border border-line-2 bg-surface px-2.5 py-1 font-mono text-[11px] text-ink hover:bg-surface-2" title="Crea una copia solo para este día; la original queda como está">
+        Editar solo aquí
+      </button>
+    </div>
+  );
+  /** Start a rutina of this day's own: its name is asked first (every rutina has one), then the editor opens on it. */
+  const [newDayName, setNewDayName] = useState<string | null>(null);
+  const startBlankDraft = (rutinaName: string) => {
+    const key = newDraftKey();
+    setDrafts((ds) => ({ ...ds, [key]: { ...blankDraft(key, status, difficulty), name: rutinaName } }));
+    setDays((ds) => ds.map((d, i) => (i === activeDay ? { ...d, workoutKey: key, isRestDay: false } : d)));
+    setActiveTab(0);
+    setDaySettingsOpen(false);
+    setActiveSection('main');
+  };
+  const dayEmptyState = programMode && activeDayState && !activeDayState.isRestDay && (
+    <div className="flex min-h-0 flex-1 flex-col items-center gap-6 overflow-y-auto bg-surface-3 px-8 pb-8 pt-10">
+      <h3 className="text-[18px] font-bold text-ink">¿Qué rutina va este día?</h3>
+      <div className="grid w-full max-w-3xl grid-cols-1 gap-3 md:grid-cols-3">
+        {(
+          [
+            {
+              title: 'Usar una rutina existente',
+              desc: 'Del catálogo o de otro programa. El día la enlaza tal cual: lo que edites después cambia en todos los sitios donde esté.',
+              icon: (
+                <>
+                  <path d="m16 6 4 14" />
+                  <path d="M12 6v14" />
+                  <path d="M8 8v12" />
+                  <path d="M4 4v16" />
+                </>
+              ),
+              run: () => setPickerOpen(true),
+            },
+            {
+              title: 'Empezar de cero',
+              desc: 'Una rutina de este día: su nombre, su portada y su texto o video. Después podrás usarla en otros días y programas.',
+              icon: (
+                <>
+                  <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                  <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />
+                </>
+              ),
+              run: () => setNewDayName(''),
+            },
+            {
+              title: 'Día de descanso',
+              desc: 'Sin rutina: el usuario verá «Descanso» en este día.',
+              icon: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />,
+              run: () => setDay(activeDay, { isRestDay: true }),
+            },
+          ] as { title: string; desc: string; icon: ReactNode; run: () => void }[]
+        ).map((c) => (
+          <button
+            key={c.title}
+            type="button"
+            onClick={c.run}
+            className="flex flex-col items-center gap-3 rounded-xl border border-line-2 bg-surface px-5 py-6 text-center transition-colors hover:border-accent/60 hover:bg-surface-2"
+          >
+            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-surface-3 text-ink">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {c.icon}
+              </svg>
+            </span>
+            <span className="text-[15px] font-bold text-ink">{c.title}</span>
+            <span className="text-[12.5px] leading-5 text-ink-3">{c.desc}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  const daySettingsPage = programMode && activeDayState && !activeDayState.isRestDay && (
+    <div className="min-h-0 flex-1 overflow-y-auto bg-surface-3">
+      <div className="flex flex-col gap-5 p-6 pt-0">
+        {/* The way back stays in view however far down the settings go. */}
+        <div className="sticky top-0 z-10 -mx-6 flex items-center justify-between gap-3 border-b border-line-2 bg-surface-3/95 px-6 py-3 backdrop-blur">
+          <button
+            type="button"
+            onClick={() => setDaySettingsOpen(false)}
+            className="flex items-center gap-1.5 rounded-md border border-line-2 bg-surface px-3 py-1.5 text-[13px] font-semibold text-ink hover:bg-surface-2"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+            Volver al editor
+          </button>
+          <span className="font-mono text-[11px] text-muted">Ajustes de la rutina de {dayLabel(activeDay).toLowerCase()}</span>
+        </div>
+        <section className={card}>
+          {cardTitle(`${dayLabel(activeDay)} · su rutina`, 'Como la ve el usuario en el programa y al abrirla.')}
+          <div>
+            {fieldLabel(es.fields.name)}
+            <Input
+              value={shown.name}
+              onChange={(e) => patchActiveDraft({ name: e.target.value })}
+              maxLength={200}
+              placeholder="p. ej. Fuerza de piernas"
+              aria-invalid={dayNameError === activeDay}
+              className={cn(dayNameError === activeDay && 'border-accent')}
+              autoFocus={dayNameError === activeDay}
+            />
+            <p className={cn('mt-1 text-[12px]', dayNameError === activeDay ? 'font-medium text-accent-dark' : 'text-ink-3')}>
+              {dayNameError === activeDay ? 'Toda rutina lleva nombre: es lo que el usuario ve en el día y al abrirla.' : 'Lo que el usuario ve en el día y al abrir la rutina.'}
+            </p>
+          </div>
+          <div>
+            {fieldLabel(es.fields.description)}
+            <p className="-mt-1 mb-2 text-[12px] text-ink-3">Lo que el usuario lee antes de empezar.</p>
+            <RichTextField key={shown.key} value={shown.description} onChange={(v) => patchActiveDraft({ description: v })} placeholder="Qué se trabaja hoy y qué necesita…" />
+          </div>
+        </section>
+
+        <section className={card}>
+          {cardTitle(es.fields.thumbnail)}
+          <div className="flex items-start gap-4">
+            <div className="flex min-w-0 flex-col gap-1.5" style={{ flex: `${16 / 9} 1 0` }}>
+              <MediaField
+                kind="image"
+                aspect="16:9"
+                label={es.fields.thumbnailWide}
+                value={shown.thumbnailAssetId}
+                onChange={(id) => patchActiveDraft({ thumbnailAssetId: id })}
+                crop={shown.thumbnailCrop}
+                onCropChange={(c) => patchActiveDraft({ thumbnailCrop: c })}
+                help="La que se ve junto al día en el programa y arriba en su rutina. Sin una, la app usa un fotograma del video. 1920 × 1080."
+                fallbackSrc={dayFrame}
+                fallbackNote="Fotograma del video · automática"
+              />
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5" style={{ flex: `${9 / 16} 1 0` }}>
+              <MediaField
+                kind="image"
+                aspect="9:16"
+                label={es.fields.thumbnailTall}
+                value={shown.posterAssetId}
+                onChange={(id) => patchActiveDraft({ posterAssetId: id })}
+                crop={shown.posterCrop}
+                onCropChange={(c) => patchActiveDraft({ posterCrop: c })}
+                help="Opcional: filas de pósters; si falta, se usa la horizontal. 1080 × 1920."
+              />
+            </div>
+          </div>
+        </section>
+
+        <section className={card}>
+          <WorkoutMuscles
+            key={shown.key}
+            mainText={shown.sections.main}
+            catalog={catalog}
+            exerciseMuscles={exerciseMuscles}
+            extra={shown.extraMuscles}
+            onExtraChange={(ids) => patchActiveDraft({ extraMuscles: ids })}
+          />
+        </section>
+
+        <section className={card}>
+          {cardTitle('En la app', 'Dónde más aparece esta rutina, aparte de este programa.')}
+          {toggleRow(
+            shown.listed,
+            (v) => patchActiveDraft({ listed: v }),
+            'Mostrar también como rutina suelta',
+            'Aparece en Rutinas, la búsqueda e Inicio por sí sola, con su propio estado y dificultad. Apagado, el usuario solo la encuentra dentro de los programas que la usan.',
+          )}
+          {shown.listed || !shown.createdHere ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                {fieldLabel(es.fields.status)}
+                <Select value={shown.status} onChange={(e) => patchActiveDraft({ status: e.target.value as ContentStatus })} disabled={!shown.id}>
+                  {CONTENT_STATUS.map((st) => (
+                    <option key={st} value={st}>
+                      {es.status[st]}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                {fieldLabel(es.fields.difficulty)}
+                <Select value={shown.difficulty} onChange={(e) => patchActiveDraft({ difficulty: e.target.value as Difficulty })} disabled={!shown.id}>
+                  {DIFFICULTY.map((d) => (
+                    <option key={d} value={d}>
+                      {es.difficulty[d]}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <p className="col-span-2 -mt-1 text-[11.5px] leading-4 text-ink-3">
+                {shown.id
+                  ? 'Son los de la rutina (se guardan desde su página en Rutinas). Un programa publicado necesita sus rutinas publicadas.'
+                  : 'Se crea con el estado y la dificultad del programa; después se cambian desde su página en Rutinas.'}
+              </p>
+            </div>
+          ) : (
+            <p className="text-[12px] leading-4 text-ink-3">Estado y dificultad: los del programa (se cambian en sus Ajustes).</p>
+          )}
+          {sharedWith.length > 0 && (
+            <p className="text-[12px] leading-4 text-ink-3">
+              También está en <strong className="font-semibold text-ink-2">{sharedWith.join(', ')}</strong>: lo que edites aquí cambia en todos.
+            </p>
+          )}
+        </section>
+
+        <section className={card}>
+          {cardTitle('Detalles')}
+          <div>
+            {fieldLabel(es.workouts.duration)}
+            <div className="flex h-10 items-center rounded-lg border border-line bg-surface-2 px-3 font-mono text-[13px] text-ink-2">{durationLabel ?? '—'}</div>
+            <p className="mt-1 text-[11px] leading-4 text-ink-3">Se calcula sola a partir del texto y los videos.</p>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+
   // Until the editor can open (the catalog and any variants are in), only the loader: then the whole page at once.
   // A new rutina's «create» dialog shows meanwhile instead.
   if (!editorReady && !createOpen) return <Loader className="flex-1" />;
@@ -1491,6 +2309,7 @@ export function RutinaForm({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {unsavedBar}
+      {savingPill}
       {/* Header */}
       <header className="flex items-start justify-between gap-6 border-b border-line bg-surface px-7 pb-4 pt-5">
         <div className="flex min-w-0 flex-col gap-1.5">
@@ -1532,9 +2351,41 @@ export function RutinaForm({
           )}
         </div>
         <div className="flex flex-shrink-0 items-center gap-2">
-          <Button type="button" variant="outline" data-tour="guide" onClick={() => setGuideOpen(true)}>
-            Guía
-          </Button>
+          {/* Two quiet icon buttons — the preview column and the guide — so the header keeps to the view tabs. */}
+          <div className="flex items-center gap-0.5 rounded-lg border border-line-2 bg-surface-2 p-0.5">
+            {!blockMode && (
+              <button
+                type="button"
+                onClick={togglePreview}
+                aria-pressed={previewOpen}
+                aria-label={previewOpen ? 'Ocultar la vista previa' : 'Mostrar la vista previa'}
+                title={previewOpen ? 'Ocultar la vista previa' : 'Mostrar la vista previa'}
+                className={cn(
+                  'flex h-8 w-8 items-center justify-center rounded-md',
+                  previewOpen ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-ink-3 hover:text-ink',
+                )}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect width="18" height="18" x="3" y="3" rx="2" />
+                  <path d="M15 3v18" />
+                </svg>
+              </button>
+            )}
+            <button
+              type="button"
+              data-tour="guide"
+              onClick={() => setGuideOpen(true)}
+              aria-label="Guía"
+              title="Guía del editor"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-ink-3 hover:text-ink"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3" />
+                <path d="M12 17h.01" />
+              </svg>
+            </button>
+          </div>
           {!blockMode && (
             <div className="flex rounded-lg border border-line-2 bg-surface-2 p-0.5" role="tablist">
               {(programMode
@@ -1575,6 +2426,7 @@ export function RutinaForm({
       {view === 'weeks' && programMode && (
         <ProgramWeeks
           days={days}
+          drafts={drafts}
           onOpenDay={(i) => {
             setActiveDay(i);
             setView('editor');
@@ -1588,6 +2440,7 @@ export function RutinaForm({
             <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-surface-2/60 px-3 py-1.5">
               <WeekStrip
                 days={days}
+                drafts={drafts}
                 active={activeDay}
                 onSelect={setActiveDay}
                 onMove={moveDay}
@@ -1595,29 +2448,82 @@ export function RutinaForm({
                 onDuplicateWeek={duplicateWeek}
                 onRemoveWeek={removeWeek}
               />
-              {/* The highlighted day in the strip says which day this is; only «Descanso» is left here. */}
-              <div className="flex min-w-0 flex-1 items-center gap-2">
+              {/* The highlighted day in the strip says which day this is; here, what to do with its rutina, and «Descanso». */}
+              <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
                 <span className="flex-1" />
-                <button
-                  type="button"
-                  onClick={() => setDay(activeDay, { isRestDay: !activeDayState.isRestDay })}
-                  className={cn(
-                    'shrink-0 rounded-md border px-2.5 py-1 font-mono text-[11px]',
-                    activeDayState.isRestDay ? 'border-ink bg-ink text-white' : 'border-line-2 bg-surface text-ink-3 hover:text-ink',
+                {/* «Acciones»: make the day something else — another rutina, a new one, rest, or nothing. */}
+                <div ref={dayMenuRef} className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setDayMenuOpen((o) => !o)}
+                    aria-haspopup="menu"
+                    aria-expanded={dayMenuOpen}
+                    className={cn(
+                      'flex h-10 items-center gap-1.5 rounded-md border px-2.5 font-mono text-[11px]',
+                      dayMenuOpen ? 'border-line-3 bg-surface-3 text-ink' : 'border-line-2 bg-surface text-ink-3 hover:text-ink',
+                    )}
+                    title="Cambiar lo que hay en este día"
+                  >
+                    Acciones
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M6 9l6 6 6-6" />
+                    </svg>
+                  </button>
+                  {dayMenuOpen && (
+                    <div role="menu" className="absolute right-0 top-full z-20 mt-1 w-64 rounded-xl border border-line-2 bg-surface p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]">
+                      {(
+                        [
+                          ...(activeDraft && !activeDayState.isRestDay
+                            ? [
+                                {
+                                  label: daySettingsOpen ? 'Volver al editor' : 'Ajustes de la rutina',
+                                  hint: 'Nombre, descripción, portada, músculos',
+                                  run: () => setDaySettingsOpen((o) => !o),
+                                },
+                              ]
+                            : []),
+                          {
+                            label: activeDraft && !activeDayState.isRestDay ? 'Cambiar por una rutina existente' : 'Usar una rutina existente',
+                            hint: 'Del catálogo o de otro programa',
+                            run: () => setPickerOpen(true),
+                          },
+                          { label: 'Empezar de cero', hint: 'Una rutina nueva para este día', run: () => setNewDayName('') },
+                          ...(activeDayState.isRestDay
+                            ? [{ label: 'Quitar el descanso', hint: 'El día queda vacío', run: clearActiveDay }]
+                            : [{ label: 'Marcar como descanso', hint: 'El usuario verá «Descanso»', run: () => setDay(activeDay, { isRestDay: true }) }]),
+                        ] as { label: string; hint: string; run: () => void; danger?: boolean }[]
+                      ).map((item) => (
+                        <button
+                          key={item.label}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setDayMenuOpen(false);
+                            item.run();
+                          }}
+                          className={cn('flex w-full flex-col items-start rounded-lg px-2.5 py-1.5 text-left hover:bg-surface-2', item.danger ? 'text-accent-dark' : 'text-ink')}
+                        >
+                          <span className="text-[13px] font-semibold">{item.label}</span>
+                          <span className="text-[11px] text-muted">{item.hint}</span>
+                        </button>
+                      ))}
+                    </div>
                   )}
-                  title="Un día sin rutina: el usuario verá «Descanso»"
-                >
-                  {activeDayState.isRestDay ? 'Marcado como descanso' : 'Marcar como descanso'}
-                </button>
+                </div>
               </div>
             </div>
             {activeDayState.isRestDay ? (
               <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 text-center" style={{ background: HATCH }}>
                 <span className="text-[15px] font-bold text-ink-2">Día de descanso</span>
-                <p className="text-[12px] text-muted">El usuario verá «Descanso» en este día.</p>
+                <p className="text-[12px] text-muted">El usuario verá «Descanso» en este día. Para ponerle una rutina, usa el menú «Acciones» de arriba.</p>
               </div>
             ) : (
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
+          <>
+          {sharedNotice}
+          {/* A day with nothing yet asks what to do first; then its rutina's settings or the editor. */}
+          {!activeDraft ? dayEmptyState : daySettingsOpen && daySettingsPage}
+          {/* The editor stays mounted (its history) under the day's settings. */}
+          <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col bg-surface', (daySettingsOpen || !activeDraft) && 'hidden')}>
             {/* Tab bar: base + variants (+), undo/redo on the right */}
             <div data-tour="sections" className="flex h-9 shrink-0 items-stretch border-b border-line bg-surface-2">
               {(blockMode ? (['main'] as const) : skillMode ? (['main', 'warmup', 'cooldown', 'goal'] as const) : (['main', 'warmup', 'cooldown'] as const)).map((sec) => {
@@ -1874,6 +2780,7 @@ export function RutinaForm({
               )}
             </div>
           </div>
+          </>
             )}
           </div>
         ) : (
@@ -2144,15 +3051,16 @@ export function RutinaForm({
           </div>
         )}
           {/* Right: live athlete-facing preview */}
-          <aside data-tour="preview" className="flex w-full shrink-0 flex-col gap-3 overflow-y-auto border-t border-line bg-surface px-[22px] py-[22px] lg:w-[360px] lg:border-l lg:border-t-0">
-            <ExerciseMediaContext.Provider value={blockMode ? null : exerciseMedia}>
-              <RutinaPreview model={previewModel} name={programMode ? dayLabel(activeDay) : name} />
-            </ExerciseMediaContext.Provider>
-            {programMode && (
-              <p className="font-mono text-[11px] text-muted">
-                {es.programs.week} {Math.floor(activeDay / 7) + 1} · {es.programs.day} {activeDay + 1} de <strong className="font-semibold text-ink-2">{name || newLabel}</strong>.
-              </p>
+          <aside
+            data-tour="preview"
+            className={cn(
+              'flex w-full shrink-0 flex-col gap-3 overflow-y-auto border-t border-line bg-surface px-[22px] py-[22px] lg:w-[360px] lg:border-l lg:border-t-0',
+              !previewOpen && 'hidden',
             )}
+          >
+            <ExerciseMediaContext.Provider value={blockMode ? null : exerciseMedia}>
+              <RutinaPreview model={previewModel} name={programMode ? '' : name} />
+            </ExerciseMediaContext.Provider>
             {activeTab > 0 && activeVariant && (
               <p className="font-mono text-[11px] text-muted">
                 Mostrando {skillMode ? 'el nivel' : 'la variante'} <strong className="font-semibold text-ink-2">{activeVariant.label}</strong>.
@@ -2160,6 +3068,55 @@ export function RutinaForm({
             )}
           </aside>
       </div>
+
+      {programMode && (
+        <Dialog open={newDayName !== null} onClose={() => setNewDayName(null)} title={`Nueva rutina · ${dayLabel(activeDay)}`} className="max-w-sm">
+          <div className="flex flex-col gap-4 p-5">
+            <div>
+              {fieldLabel(es.fields.name)}
+              <Input
+                autoFocus
+                value={newDayName ?? ''}
+                onChange={(e) => setNewDayName(e.target.value)}
+                maxLength={200}
+                placeholder="p. ej. Fuerza de piernas"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && newDayName?.trim()) {
+                    e.preventDefault();
+                    startBlankDraft(newDayName.trim());
+                    setNewDayName(null);
+                  }
+                }}
+              />
+              <p className="mt-2 text-[12px] leading-snug text-muted">Lo que el usuario ve en el día y al abrir la rutina. Después podrás usarla en otros días y programas.</p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setNewDayName(null)}>
+                {es.app.cancel}
+              </Button>
+              <Button
+                type="button"
+                disabled={!newDayName?.trim()}
+                onClick={() => {
+                  startBlankDraft(newDayName!.trim());
+                  setNewDayName(null);
+                }}
+              >
+                Escribir
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+        )}
+      {programMode && (
+        <RutinaPicker
+          open={pickerOpen}
+          onClose={() => setPickerOpen(false)}
+          current={activeDraft?.id ?? null}
+          programId={programId}
+          onPick={(w) => void linkExisting(w).catch((e) => toast(e instanceof Error ? e.message : es.app.error, 'error'))}
+        />
+      )}
 
       <Dialog
         open={tabDialog !== null}
@@ -2383,13 +3340,16 @@ export function RutinaForm({
  * still empty (which keeps the program from being published) — with counts on
  * top. A click on a day opens it in the editor.
  */
-function ProgramWeeks({ days, onOpenDay }: { days: DayState[]; onOpenDay: (i: number) => void }) {
+function ProgramWeeks({ days, drafts, onOpenDay }: { days: DayState[]; drafts: Drafts; onOpenDay: (i: number) => void }) {
   const info = days.map((d) => {
-    const text = VIDEO_SECTIONS.some((sec) => d.sections[sec].trim());
-    const video = VIDEO_SECTIONS.some((sec) => !!d.videos[sec]);
-    const first = d.sections.main.split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('#')) ?? '';
+    const w = d.workoutKey ? drafts[d.workoutKey] : undefined;
+    const text = !!w && VIDEO_SECTIONS.some((sec) => w.sections[sec].trim());
+    const video = !!w && VIDEO_SECTIONS.some((sec) => !!w.videos[sec]);
+    const first = w?.sections.main.split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('#')) ?? '';
     const kind = d.isRestDay ? 'rest' : text && video ? 'both' : video ? 'video' : text ? 'text' : 'empty';
-    return { kind, first, versions: d.isRestDay ? 1 : d.variants.length + 1 } as const;
+    // The same rutina on several days: each card says so.
+    const shared = !!w && days.filter((x) => !x.isRestDay && x.workoutKey === w.key).length > 1;
+    return { kind, first, name: w?.name.trim() ?? '', shared, versions: d.isRestDay || !w ? 1 : w.variants.length + 1 } as const;
   });
   const count = (k: string) => info.filter((x) => x.kind === k).length;
   const empty = count('empty');
@@ -2438,6 +3398,7 @@ function ProgramWeeks({ days, onOpenDay }: { days: DayState[]; onOpenDay: (i: nu
                       <span className="flex items-center gap-1.5 font-mono text-[10.5px] text-muted">
                         {dayLabel(i)}
                         {d.versions > 1 && <span className="rounded bg-surface-3 px-1 text-[9.5px] text-ink-2">{d.versions} versiones</span>}
+                        {d.shared && <span className="rounded bg-surface-3 px-1 text-[9.5px] text-ink-2" title="La misma rutina está en otros días">repetida</span>}
                         <span className="ml-auto flex items-center gap-1 text-ink-3">
                           {(d.kind === 'text' || d.kind === 'both') && <KindIcon kind="text" />}
                           {(d.kind === 'video' || d.kind === 'both') && <KindIcon kind="video" />}
@@ -2449,7 +3410,7 @@ function ProgramWeeks({ days, onOpenDay }: { days: DayState[]; onOpenDay: (i: nu
                           d.kind === 'empty' ? 'text-accent-dark' : d.kind === 'rest' ? 'text-muted' : 'text-ink',
                         )}
                       >
-                        {d.kind === 'empty' ? 'Vacío' : d.kind === 'rest' ? 'Descanso' : d.kind === 'video' ? 'Clase en video' : d.first || 'Rutina escrita'}
+                        {d.kind === 'empty' ? 'Vacío' : d.kind === 'rest' ? 'Descanso' : d.name || (d.kind === 'video' ? 'Clase en video' : d.first || 'Rutina escrita')}
                       </span>
                     </button>
                   );

@@ -57,8 +57,14 @@ export const workouts = pgTable('workouts', {
   // A skill level's rutina belongs to the skill: edited there, hidden from the
   // catalog, deleted with it.
   ownerSkillId: uuid().references(() => skills.id, { onDelete: 'cascade' }),
-  // A program day's rutina belongs to the program the same way.
+  // The program a rutina was written in (its days link rutinas; any program may
+  // link any rutina). Such a rutina follows the program's status and difficulty
+  // while it is not `listed`, and goes when no day links it any more.
   ownerProgramId: uuid().references(() => programs.id, { onDelete: 'cascade' }),
+  // Shown in the app's catalog as a rutina of its own (lists, search, home).
+  // Off for a rutina written for a program or a skill: the app only reaches it
+  // through them. The admin's Rutinas list shows both.
+  listed: boolean().notNull().default(true),
   videoAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   warmupVideoAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   cooldownVideoAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),

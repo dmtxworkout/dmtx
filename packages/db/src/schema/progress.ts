@@ -5,7 +5,7 @@ import { user } from './auth';
 import { workouts } from './workouts';
 import { exercises } from './exercises';
 import { skills } from './skills';
-import { programs } from './programs';
+import { programDays, programs } from './programs';
 
 /**
  * One workout session performed by a user. Names are snapshotted so history
@@ -19,6 +19,8 @@ export const workoutLogs = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     workoutId: uuid().references(() => workouts.id, { onDelete: 'set null' }),
+    // Trained from a program's day: that day counts as done (the same rutina may sit on several days).
+    programDayId: uuid().references(() => programDays.id, { onDelete: 'set null' }),
     workoutName: text().notNull(),
     format: workoutFormatEnum(),
     // Followed the video class or guided exercise by exercise (null: logged before modes existed).

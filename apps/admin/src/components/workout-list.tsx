@@ -16,6 +16,7 @@ import { Select } from '@/components/ui/select';
 import { MediaThumb } from '@/components/media-thumb';
 import { KindIcon } from '@/components/kind-icon';
 import { Loader } from '@/components/ui/gorilla-loader';
+import { toast } from '@/components/ui/toast';
 
 const FORMAT_LABEL: Record<string, string> = {
   amrap: 'AMRAP',
@@ -61,6 +62,8 @@ export function WorkoutList({
   const remove = useMutation({
     mutationFn: (id: string) => api.workouts.remove(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['workouts'] }),
+    // Refused while a program's day or a skill's level uses it: the API says where.
+    onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
   });
   const bulkStatusMut = useMutation({
     mutationFn: async ({ ids, status }: { ids: string[]; status: ContentStatus }) => {
@@ -193,7 +196,17 @@ export function WorkoutList({
                     style={{ background: 'repeating-linear-gradient(135deg,#eeeae2 0 5px,#e4dfd5 5px 10px)' }}
                   />
                 )}
-                <span className="truncate font-semibold text-ink">{w.name}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate font-semibold text-ink">{w.name}</span>
+                  {!w.listed && (
+                    <span
+                      className="shrink-0 rounded border border-line-2 bg-surface-2 px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3"
+                      title={w.createdInProgram ? `Escrita en el programa «${w.createdInProgram.name}». No aparece en la app por sí sola.` : 'No aparece en la app por sí sola: solo dentro de los programas que la usan.'}
+                    >
+                      Solo en programas
+                    </span>
+                  )}
+                </span>
                 <span className="flex items-center gap-1.5 text-ink-3" title={[w.hasVideo && 'Video', w.isGuided && 'Rutina escrita (guiada)'].filter(Boolean).join(' y ') || 'Vacía'}>
                   {w.isGuided && <KindIcon kind="text" className="h-4 w-4" />}
                   {w.hasVideo && <KindIcon kind="video" className="h-4 w-4" />}

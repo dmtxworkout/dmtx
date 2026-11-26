@@ -52,6 +52,8 @@ const assetSchema = z.object({
   thumbnailUrl: z.string().nullable(),
   /** Video only: Stream's player, for an iframe. */
   embedUrl: z.string().nullable(),
+  /** Video: the second its poster frame is taken from (null: one second in). `thumbnailUrl` already points at it. */
+  posterSeconds: z.number().int().nullable(),
   createdAt: z.iso.datetime(),
   /** The content that references the asset (lists and GET carry it). */
   usage: z.array(usageItem).optional(),
@@ -90,6 +92,8 @@ const updateRequest = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   altText: z.string().trim().max(500).nullable().optional(),
   folderId: z.uuid().nullable().optional(),
+  /** Video: the second to take the poster frame from (null: back to one second in). Everything that shows the video's frame follows. */
+  posterSeconds: z.number().int().min(0).max(24 * 3600).nullable().optional(),
 });
 
 const errorSchema = z.object({ error: z.string() });
@@ -143,6 +147,7 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
         poster: workouts.posterAssetId,
         ownerProgramId: workouts.ownerProgramId,
         ownerSkillId: workouts.ownerSkillId,
+        listed: workouts.listed,
         variantLabel: workouts.variantLabel,
         variantOfId: workouts.variantOfId,
       })
@@ -184,10 +189,11 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
     add(r.thumb, { type: 'exercise', id: r.id, name: r.name, field: 'thumbnail' });
   }
   for (const r of wo) {
-    // A rutina owned by a program or a skill is edited from its owner's page.
-    const type = r.ownerProgramId ? ('program' as const) : r.ownerSkillId ? ('skill' as const) : ('workout' as const);
+    // A skill level's rutina, or one written in a program and kept out of the catalog, is edited from its owner's page.
+    const inProgram = !!r.ownerProgramId && !r.listed;
+    const type = inProgram ? ('program' as const) : r.ownerSkillId ? ('skill' as const) : ('workout' as const);
     // A variant is edited from its base rutina's page, under its label.
-    const id = r.ownerProgramId ?? r.ownerSkillId ?? r.variantOfId ?? r.id;
+    const id = (inProgram ? r.ownerProgramId : null) ?? r.ownerSkillId ?? r.variantOfId ?? r.id;
     const name = r.variantOfId && r.variantLabel ? `${r.name} · ${r.variantLabel}` : r.name;
     for (const v of [r.video, r.warmupVideo, r.cooldownVideo]) add(v, { type, id, name, field: 'video' });
     // Both covers (horizontal and vertical) count as the cover.
@@ -521,6 +527,7 @@ mediaRoute.openapi(
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.altText !== undefined ? { altText: body.altText || null } : {}),
         ...(body.folderId !== undefined ? { folderId: body.folderId } : {}),
+        ...(body.posterSeconds !== undefined ? { posterSeconds: body.posterSeconds } : {}),
         updatedAt: new Date(),
       })
       .where(and(eq(mediaAssets.id, id), isNull(mediaAssets.deletedAt)))

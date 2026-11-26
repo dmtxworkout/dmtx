@@ -101,6 +101,8 @@ async function syncLevels(db: Database, skill: SkillRow, levels: SkillLevelInput
       thumbnailAssetId: l.thumbnailAssetId ?? null,
       sourceText: l.sourceText,
       ownerSkillId: skill.id,
+      // Reached through the skill only, never as a rutina of the catalog.
+      listed: false,
     };
     const current = l.id ? byId.get(l.id) : undefined;
     if (current) {

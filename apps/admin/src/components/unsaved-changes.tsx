@@ -17,15 +17,24 @@ export function useUnsavedChanges({
   onSave,
   onDiscard,
   canSave = true,
+  labels,
+  note,
+  blockNavigation = true,
 }: {
   dirty: boolean;
   saving: boolean;
   onSave: () => void;
   onDiscard: () => void;
   canSave?: boolean;
+  /** The bar's words, when they aren't «Cambios sin guardar · Descartar · Guardar» (e.g. publishing an autosaved draft). */
+  labels?: { title?: string; discard?: string; save?: string; saving?: string };
+  /** A quiet line after the title (e.g. «borrador guardado hace 5 s»). */
+  note?: ReactNode;
+  /** Off when leaving loses nothing (the work is autosaved elsewhere): no link blocking, no reload prompt. */
+  blockNavigation?: boolean;
 }): { bar: ReactNode; guardNav: (go: () => void) => void; shake: () => void } {
   const [shake, setShake] = useState(0);
-  const hold = dirty;
+  const hold = dirty && blockNavigation;
   const dirtyRef = useRef(hold);
   dirtyRef.current = hold;
   const onSaveRef = useRef(onSave);
@@ -77,7 +86,7 @@ export function useUnsavedChanges({
     return () => window.removeEventListener('beforeunload', onUnload);
   }, [hold]);
 
-  const bar = hold ? (
+  const bar = dirty ? (
     <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center">
       <div
         key={shake}
@@ -86,14 +95,15 @@ export function useUnsavedChanges({
           shake > 0 && 'animate-shake',
         )}
       >
-        <span className="mr-2 text-[13px] font-semibold">Cambios sin guardar</span>
+        <span className="mr-2 text-[13px] font-semibold">{labels?.title ?? 'Cambios sin guardar'}</span>
+        {note && <span className="mr-2 text-[11.5px] text-white/60">{note}</span>}
         <button
           type="button"
           onClick={onDiscard}
           disabled={saving}
           className="rounded-full px-3 py-1.5 text-[13px] font-semibold text-white/85 hover:bg-white/15 hover:text-white disabled:opacity-50"
         >
-          Descartar
+          {labels?.discard ?? 'Descartar'}
         </button>
         <button
           type="button"
@@ -101,7 +111,7 @@ export function useUnsavedChanges({
           disabled={saving || !canSave}
           className="rounded-full bg-white px-3.5 py-1.5 text-[13px] font-bold text-ink hover:bg-white/90 disabled:opacity-60"
         >
-          {saving ? es.app.saving : es.app.save}
+          {saving ? (labels?.saving ?? es.app.saving) : (labels?.save ?? es.app.save)}
         </button>
       </div>
     </div>

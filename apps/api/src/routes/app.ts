@@ -25,7 +25,7 @@ import {
 } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import { sendEmailCode } from '@dmtx/auth';
-import { MUSCLE_ZONE, MUSCLE_ZONE_ALIASES, MUSCLE_ZONE_LABEL, createWorkoutLogSchema, trackActivitySchema, updateProfileSchema } from '@dmtx/schemas';
+import { MUSCLE_ZONE, MUSCLE_ZONE_ALIASES, MUSCLE_ZONE_LABEL, createWorkoutLogSchema, setResultInputSchema, trackActivitySchema, updateProfileSchema } from '@dmtx/schemas';
 import type { ActivityLevel, CoverCrop, Difficulty, MuscleZone, SkillGoal } from '@dmtx/schemas';
 import { FULL_BODY_ZONES } from '@dmtx/core';
 import { createApp } from '../lib/openapi';
@@ -65,6 +65,33 @@ const cover = (m: Map<string, ResolvedMedia>, id: string | null, crop: CoverCrop
   return u.replace(/\/([^/]*)$/, `/${trim},$1`);
 };
 
+/** The class video whose frame stands in for a rutina's missing cover: the main section's, else the warm-up's or the stretch's. */
+const coverVideoId = (w: Pick<WorkoutRow, 'thumbnailAssetId' | 'videoAssetId' | 'warmupVideoAssetId' | 'cooldownVideoAssetId'>): string | null =>
+  w.thumbnailAssetId ? null : (w.videoAssetId ?? w.warmupVideoAssetId ?? w.cooldownVideoAssetId);
+
+/**
+ * A rutina's covers: the ones the admin set, else a frame of its class video
+ * (Stream's, taken one second in). The frame stands in for the horizontal
+ * cover (rows and cards always have something) and, when the video is
+ * vertical, for the vertical one too, so the rutina screen frames it upright.
+ * That frame's link carries the video's playback token, so only a member with
+ * access gets it.
+ */
+const workoutCovers = (m: Map<string, ResolvedMedia>, w: WorkoutRow, access: boolean): Covers => {
+  const own = coversOf(m, w);
+  if (!access) return own;
+  const video = coverVideoId(w);
+  const frame = video ? (m.get(video)?.poster ?? null) : null;
+  if (!video || !frame) return own;
+  const vertical = (m.get(video)?.aspect ?? 1) < 1;
+  return { thumbnailUrl: own.thumbnailUrl ?? frame, posterUrl: own.posterUrl ?? (vertical ? frame : null) };
+};
+const workoutCover = (m: Map<string, ResolvedMedia>, w: WorkoutRow, access: boolean): string | null =>
+  workoutCovers(m, w, access).thumbnailUrl;
+/** What to resolve for a program's days' covers. */
+const dayCoverIds = (days: { workout: WorkoutRow | null }[], access: boolean): (string | null)[] =>
+  days.map((d) => (d.workout ? (d.workout.thumbnailAssetId ?? (access ? coverVideoId(d.workout) : null)) : null));
+
 /** A piece's two covers: the horizontal (16:9) one and the optional vertical (9:16) one, each as framed. */
 type Covers = { thumbnailUrl: string | null; posterUrl: string | null };
 type CoverFields = { thumbnailAssetId: string | null; posterAssetId: string | null; thumbnailCrop: CoverCrop | null; posterCrop: CoverCrop | null };
@@ -76,10 +103,21 @@ const coversOf = (m: Map<string, ResolvedMedia>, r: CoverFields): Covers => ({
 const mins = (seconds: number | null): number | null =>
   seconds ? Math.max(1, Math.round(seconds / 60)) : null;
 
+/** The format as the app names it (the acronyms stay; the rest in Spanish). */
+const FORMAT_LABEL: Record<string, string> = {
+  amrap: 'AMRAP',
+  emom: 'EMOM',
+  tabata: 'Tabata',
+  for_time: 'For Time',
+  chipper: 'Chipper',
+  strength: 'Fuerza',
+  circuit: 'Circuito',
+};
+
 /** "AMRAP · 18 min" style row subtitle. */
 function workoutMeta(w: WorkoutRow): string {
   const parts: string[] = [];
-  if (w.isGuided && w.format) parts.push(w.format.toUpperCase());
+  if (w.isGuided && w.format) parts.push(FORMAT_LABEL[w.format] ?? w.format.toUpperCase());
   if (w.hasVideo) parts.push('Video');
   const m = mins(w.estimatedDurationSeconds);
   if (m) parts.push(`${m} min`);
@@ -214,6 +252,32 @@ function bestSession(goals: SkillGoal[], sessions: Session[]): Session | undefin
   return best;
 }
 
+/**
+ * For a skill level's rutina: the level's goals with the user's best towards
+ * them (from their best session of the level), and whether it is the last level.
+ */
+async function levelGoalsOf(
+  db: Database,
+  userId: string,
+  w: { id: string; ownerSkillId: string | null; listed: boolean },
+): Promise<{ goals: (SkillGoal & { best: number | null; met: boolean })[]; lastLevel: boolean } | null> {
+  if (!w.ownerSkillId || w.listed) return null;
+  const lvls = await db
+    .select({ workoutId: skillLevels.workoutId, unlockGoals: skillLevels.unlockGoals })
+    .from(skillLevels)
+    .where(eq(skillLevels.skillId, w.ownerSkillId))
+    .orderBy(skillLevels.position);
+  const at = lvls.findIndex((l) => l.workoutId === w.id);
+  if (at < 0) return null;
+  const goals = lvls[at]!.unlockGoals ?? [];
+  const sessions = await levelSessions(db, userId, [w.id]);
+  const shown = bestSession(goals, sessions.get(w.id) ?? []);
+  return {
+    goals: goals.map((g) => ({ ...g, best: bestFor(g, shown), met: goalMet(g, shown) })),
+    lastLevel: at === lvls.length - 1,
+  };
+}
+
 /** Levels of a skill the user has unlocked (1 = only the first). */
 async function unlockedLevels(db: Database, userId: string, skillId: string): Promise<number> {
   const [row] = await db
@@ -228,16 +292,24 @@ async function unlockedLevels(db: Database, userId: string, skillId: string): Pr
  * After a session of a skill level's rutina: while the user's current level has
  * a session in which all its goals were met, the next one unlocks.
  */
-async function advanceSkills(db: Database, userId: string, workoutId: string) {
+/** What a session just opened: the skill and the level now reachable (the app shows it after the summary). */
+type LevelUnlocked = { skillId: string; skillName: string; level: { position: number; name: string; workoutId: string } };
+
+async function advanceSkills(db: Database, userId: string, workoutId: string): Promise<LevelUnlocked | null> {
   const levels = await db
-    .select({ level: skillLevels })
+    .select({ level: skillLevels, skillName: skills.name })
     .from(skillLevels)
     .innerJoin(skills, eq(skills.id, skillLevels.skillId))
     .where(and(eq(skills.status, 'published'), isNull(skills.deletedAt)))
     .orderBy(skillLevels.skillId, skillLevels.position);
-  const bySkill = new Map<string, (typeof levels)[number]['level'][]>();
-  for (const { level } of levels) bySkill.set(level.skillId, [...(bySkill.get(level.skillId) ?? []), level]);
-  for (const [skillId, lvls] of bySkill) {
+  const bySkill = new Map<string, { name: string; levels: (typeof levels)[number]['level'][] }>();
+  for (const { level, skillName } of levels) {
+    const s = bySkill.get(level.skillId) ?? { name: skillName, levels: [] };
+    s.levels.push(level);
+    bySkill.set(level.skillId, s);
+  }
+  let opened: LevelUnlocked | null = null;
+  for (const [skillId, { name, levels: lvls }] of bySkill) {
     if (!lvls.some((l) => l.workoutId === workoutId)) continue;
     let unlocked = await unlockedLevels(db, userId, skillId);
     const sessions = await levelSessions(db, userId, lvls.map((l) => l.workoutId));
@@ -253,7 +325,10 @@ async function advanceSkills(db: Database, userId: string, workoutId: string) {
       .insert(skillProgress)
       .values({ userId, skillId, unlockedLevels: unlocked })
       .onConflictDoUpdate({ target: [skillProgress.userId, skillProgress.skillId], set: { unlockedLevels: unlocked, updatedAt: new Date() } });
+    const l = lvls[unlocked - 1]!;
+    opened = { skillId, skillName: name, level: { position: l.position, name: l.name, workoutId: l.workoutId } };
   }
+  return opened;
 }
 
 /** Compact workout reference embedded in program days / skill levels. */
@@ -363,9 +438,9 @@ type Ranked = Record<'workout' | 'program' | 'skill', string[]>;
 /** Live rutinas, standalone or owned by a program / skill (their status follows the owner's). */
 const liveWorkout = and(eq(workouts.status, 'published'), isNull(workouts.deletedAt), isNull(workouts.variantOfId));
 
-/** What a rutina counts for: itself, or the program / skill that owns it. */
-const targetOf = (w: { id: string; ownerProgramId: string | null; ownerSkillId: string | null }) =>
-  w.ownerProgramId ? `program:${w.ownerProgramId}` : w.ownerSkillId ? `skill:${w.ownerSkillId}` : `workout:${w.id}`;
+/** What a rutina counts for: itself when it is in the catalog, else the program it was written in or the skill that owns it. */
+const targetOf = (w: { id: string; ownerProgramId: string | null; ownerSkillId: string | null; listed: boolean }) =>
+  w.listed ? `workout:${w.id}` : w.ownerProgramId ? `program:${w.ownerProgramId}` : w.ownerSkillId ? `skill:${w.ownerSkillId}` : `workout:${w.id}`;
 
 const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -386,7 +461,7 @@ async function contentWorkingText(db: Database, q: string): Promise<Ranked> {
   const found = { workout: new Set<string>(), program: new Set<string>(), skill: new Set<string>() };
   if (ids.length) {
     const rows = await db
-      .selectDistinct({ id: workouts.id, ownerProgramId: workouts.ownerProgramId, ownerSkillId: workouts.ownerSkillId })
+      .selectDistinct({ id: workouts.id, ownerProgramId: workouts.ownerProgramId, ownerSkillId: workouts.ownerSkillId, listed: workouts.listed })
       .from(workoutMuscles)
       .innerJoin(workouts, eq(workouts.id, workoutMuscles.workoutId))
       .where(and(liveWorkout, inArray(workoutMuscles.muscleId, ids)));
@@ -425,6 +500,7 @@ async function rankByMuscles(
         id: workouts.id,
         ownerProgramId: workouts.ownerProgramId,
         ownerSkillId: workouts.ownerSkillId,
+        listed: workouts.listed,
         muscleId: workoutMuscles.muscleId,
         role: workoutMuscles.role,
       })
@@ -444,7 +520,7 @@ async function rankByMuscles(
   if (f.fullBody) {
     const zoneOf = new Map(all.map((m) => [m.id, m.zone]));
     const rows = await db
-      .select({ id: workouts.id, ownerProgramId: workouts.ownerProgramId, ownerSkillId: workouts.ownerSkillId, muscleId: workoutMuscles.muscleId })
+      .select({ id: workouts.id, ownerProgramId: workouts.ownerProgramId, ownerSkillId: workouts.ownerSkillId, listed: workouts.listed, muscleId: workoutMuscles.muscleId })
       .from(workoutMuscles)
       .innerJoin(workouts, eq(workouts.id, workoutMuscles.workoutId))
       .where(and(eq(workoutMuscles.role, 'primary'), liveWorkout));
@@ -480,7 +556,7 @@ type PartOf = { kind: 'program' | 'skill'; id: string; name: string; label: stri
 
 async function ownersOf(
   db: Database,
-  rows: { id: string; ownerProgramId: string | null; ownerSkillId: string | null }[],
+  rows: { id: string; ownerProgramId: string | null; ownerSkillId: string | null; listed: boolean }[],
 ): Promise<Map<string, PartOf>> {
   const out = new Map<string, PartOf>();
   const programIds = [...new Set(rows.map((r) => r.ownerProgramId).filter((x): x is string => !!x))];
@@ -498,6 +574,7 @@ async function ownersOf(
       : [],
   ]);
   for (const r of rows) {
+    if (r.listed) continue;
     if (r.ownerProgramId) {
       const p = ps.find((x) => x.id === r.ownerProgramId);
       const d = days.find((x) => x.workoutId === r.id);
@@ -539,7 +616,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
               eq(workouts.status, 'published'),
               isNull(workouts.deletedAt),
               isNull(workouts.variantOfId),
-              f.withOwned ? undefined : and(isNull(workouts.ownerSkillId), isNull(workouts.ownerProgramId)),
+              f.withOwned ? undefined : and(eq(workouts.listed, true)),
               byTags ? inArray(workouts.id, byTags) : undefined,
               rank ? inArray(workouts.id, rank.workout.slice(0, f.limit)) : undefined,
               f.video ? eq(workouts.hasVideo, true) : undefined,
@@ -783,7 +860,7 @@ async function featuredPiece(db: Database): Promise<{ type: ContentType; id: str
     db
       .select({ id: workouts.id, at: workouts.featuredAt })
       .from(workouts)
-      .where(and(liveWorkout, isNotNull(workouts.featuredAt), isNull(workouts.ownerSkillId), isNull(workouts.ownerProgramId)))
+      .where(and(liveWorkout, isNotNull(workouts.featuredAt), eq(workouts.listed, true)))
       .orderBy(desc(workouts.featuredAt))
       .limit(1),
     db
@@ -837,6 +914,7 @@ async function recommendedPiece(db: Database, userId: string): Promise<{ type: C
         id: workouts.id,
         ownerProgramId: workouts.ownerProgramId,
         ownerSkillId: workouts.ownerSkillId,
+        listed: workouts.listed,
         gender: profiles.gender,
         dateOfBirth: profiles.dateOfBirth,
         activityLevel: profiles.activityLevel,
@@ -846,10 +924,10 @@ async function recommendedPiece(db: Database, userId: string): Promise<{ type: C
       .innerJoin(workouts, eq(workouts.id, workoutLogs.workoutId))
       .leftJoin(profiles, eq(profiles.userId, workoutLogs.userId))
       .where(and(gte(workoutLogs.createdAt, since(60)), isNotNull(workoutLogs.completedAt), sql`${workoutLogs.userId} <> ${userId}`, liveWorkout))
-      .groupBy(workouts.id, workouts.ownerProgramId, workouts.ownerSkillId, profiles.gender, profiles.dateOfBirth, profiles.activityLevel),
+      .groupBy(workouts.id, workouts.ownerProgramId, workouts.ownerSkillId, workouts.listed, profiles.gender, profiles.dateOfBirth, profiles.activityLevel),
     // The member's own sessions: what they like, and what they did lately.
     db
-      .select({ id: workouts.id, ownerProgramId: workouts.ownerProgramId, ownerSkillId: workouts.ownerSkillId, at: workoutLogs.createdAt })
+      .select({ id: workouts.id, ownerProgramId: workouts.ownerProgramId, ownerSkillId: workouts.ownerSkillId, listed: workouts.listed, at: workoutLogs.createdAt })
       .from(workoutLogs)
       .innerJoin(workouts, eq(workouts.id, workoutLogs.workoutId))
       .where(and(eq(workoutLogs.userId, userId), gte(workoutLogs.createdAt, since(90)))),
@@ -858,7 +936,7 @@ async function recommendedPiece(db: Database, userId: string): Promise<{ type: C
       db
         .select({ id: workouts.id, difficulty: workouts.difficulty, createdAt: workouts.createdAt })
         .from(workouts)
-        .where(and(liveWorkout, isNull(workouts.ownerSkillId), isNull(workouts.ownerProgramId))),
+        .where(and(liveWorkout, eq(workouts.listed, true))),
       db
         .select({ id: programs.id, difficulty: programs.difficulty, createdAt: programs.createdAt })
         .from(programs)
@@ -870,7 +948,7 @@ async function recommendedPiece(db: Database, userId: string): Promise<{ type: C
     ]),
     // The zones each piece works as primary.
     db
-      .selectDistinct({ id: workouts.id, ownerProgramId: workouts.ownerProgramId, ownerSkillId: workouts.ownerSkillId, zone: muscles.zone })
+      .selectDistinct({ id: workouts.id, ownerProgramId: workouts.ownerProgramId, ownerSkillId: workouts.ownerSkillId, listed: workouts.listed, zone: muscles.zone })
       .from(workoutMuscles)
       .innerJoin(workouts, eq(workouts.id, workoutMuscles.workoutId))
       .innerJoin(muscles, eq(muscles.id, workoutMuscles.muscleId))
@@ -1068,7 +1146,7 @@ appRoute.get('/filters', async (c) => {
       .innerJoin(workouts, eq(workouts.id, workoutBlocks.workoutId))
       .innerJoin(exerciseEquipment, eq(exerciseEquipment.exerciseId, workoutItems.exerciseId))
       .innerJoin(equipment, eq(equipment.id, exerciseEquipment.equipmentId))
-      .where(and(liveWorkout, isNull(workouts.ownerSkillId), isNull(workouts.ownerProgramId))),
+      .where(and(liveWorkout, eq(workouts.listed, true))),
     db.select({ id: workouts.id }).from(workouts).where(and(liveWorkout, eq(workouts.fullBody, true))).limit(1),
   ]);
   const sorted = <T extends { slug: string; name: string; position: number }>(xs: T[]) =>
@@ -1200,10 +1278,13 @@ appRoute.get('/workouts/:id', async (c) => {
   // Most recent session of this rutina by the user (for AMRAP "última vez").
   const [lastLog] = await db
     .select({
+      id: workoutLogs.id,
       roundsCompleted: workoutLogs.roundsCompleted,
       totalVolume: workoutLogs.totalVolume,
       durationSeconds: workoutLogs.durationSeconds,
+      startedAt: workoutLogs.startedAt,
       completedAt: workoutLogs.completedAt,
+      notes: workoutLogs.notes,
     })
     .from(workoutLogs)
     .where(and(eq(workoutLogs.userId, c.get('user')!.id), eq(workoutLogs.workoutId, w.id)))
@@ -1212,6 +1293,7 @@ appRoute.get('/workouts/:id', async (c) => {
 
   const media = await resolveMediaUrls(db, c.env, [
     w.thumbnailAssetId,
+    w.posterAssetId,
     w.videoAssetId,
     w.warmupVideoAssetId,
     w.cooldownVideoAssetId,
@@ -1253,7 +1335,8 @@ appRoute.get('/workouts/:id', async (c) => {
     format: w.format,
     difficulty: w.difficulty,
     estimatedDurationSeconds: w.estimatedDurationSeconds,
-    thumbnailUrl: cover(media, w.thumbnailAssetId, w.thumbnailCrop),
+    // The vertical (9:16) cover, when there is one (or the frame of a vertical class video): the screen's top shows it cut square.
+    ...workoutCovers(media, w, !locked),
     // Each section may be a video: the signed HLS manifest the app streams (and downloads for offline use).
     videoUrl: video(w.videoAssetId),
     warmupVideoUrl: video(w.warmupVideoAssetId),
@@ -1281,14 +1364,21 @@ appRoute.get('/workouts/:id', async (c) => {
     bodyParts: await bodyPartsOf(db, w.id),
     equipment: tags.equipment.map((t) => t.name),
     liked: await isLiked(db, c.get('user')!.id, 'workout', w.id),
-    // The program or skill that holds it (its day / its level), to link back to.
-    partOf: (await ownersOf(db, [w])).get(w.id) ?? null,
+    // The program or skill that holds it (its day / its level), to link back to; a level brings its goals.
+    partOf: await (async () => {
+      const owner = (await ownersOf(db, [w])).get(w.id);
+      if (!owner) return null;
+      return owner.kind === 'skill' ? { ...owner, ...(await levelGoalsOf(db, c.get('user')!.id, w)) } : owner;
+    })(),
     lastLog: lastLog
       ? {
+          id: lastLog.id,
           roundsCompleted: lastLog.roundsCompleted,
           totalVolume: lastLog.totalVolume,
           durationSeconds: lastLog.durationSeconds,
+          startedAt: lastLog.startedAt ? lastLog.startedAt.toISOString() : null,
           completedAt: lastLog.completedAt ? lastLog.completedAt.toISOString() : null,
+          notes: lastLog.notes,
         }
       : null,
     blocks: (locked ? [] : nestBlocks(blocks)).map(function tree(b: Nested<AppBlockRow>): AppBlockOut {
@@ -1368,14 +1458,14 @@ function range(values: number[]): { min: number; max: number } | null {
   return values.length ? { min: Math.min(...values), max: Math.max(...values) } : null;
 }
 
-function programDaysJson(days: ProgramDayRows, media: Map<string, ResolvedMedia>, done?: Set<string>) {
+function programDaysJson(days: ProgramDayRows, media: Map<string, ResolvedMedia>, access: boolean, done?: Set<string>) {
   return days.map(({ day: d, workout: w }) => ({
     id: d.id,
     position: d.position,
     week: Math.floor(d.position / 7) + 1,
     isRestDay: d.isRestDay,
-    workout: w ? workoutSummary(w, cover(media, w.thumbnailAssetId, w.thumbnailCrop)) : null,
-    ...(done ? { done: w ? done.has(w.id) : false } : {}),
+    workout: w ? workoutSummary(w, workoutCover(media, w, access)) : null,
+    ...(done ? { done: done.has(d.id) } : {}),
   }));
 }
 
@@ -1394,7 +1484,7 @@ appRoute.get('/programs/:id', async (c) => {
   if (!p) return c.json({ error: 'No encontrado' }, 404);
 
   const days = await programDaysOf(db, p.id);
-  const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, p.posterAssetId, p.trailerAssetId, ...days.map((d) => d.workout?.thumbnailAssetId ?? null)]);
+  const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, p.posterAssetId, p.trailerAssetId, ...dayCoverIds(days, !!c.get('access'))]);
   const weeks = Math.ceil(days.length / 7);
   const perWeek = Array.from({ length: weeks }, (_, wk) => days.filter((d) => Math.floor(d.day.position / 7) === wk && d.workout && !d.day.isRestDay).length);
   const minutes = days.map((d) => mins(d.workout?.estimatedDurationSeconds ?? null)).filter((m): m is number => m !== null);
@@ -1429,7 +1519,7 @@ appRoute.get('/programs/:id', async (c) => {
     liked: await isLiked(db, c.get('user')!.id, 'program', p.id),
     enrollment,
     otherProgram,
-    days: programDaysJson(days, media),
+    days: programDaysJson(days, media, !!c.get('access')),
   });
 });
 
@@ -1494,9 +1584,11 @@ appRoute.get('/my-program', async (c) => {
 
   const days = await programDaysOf(db, p.id);
   const workoutIds = days.map((d) => d.workout?.id).filter((x): x is string => Boolean(x));
+  // A day is done once trained from it since the start. A session saved without its day (older
+  // app builds) counts for every day with that rutina.
   const logged = workoutIds.length
     ? await db
-        .selectDistinct({ workoutId: workoutLogs.workoutId })
+        .selectDistinct({ workoutId: workoutLogs.workoutId, programDayId: workoutLogs.programDayId })
         .from(workoutLogs)
         .where(
           and(
@@ -1506,8 +1598,10 @@ appRoute.get('/my-program', async (c) => {
           ),
         )
     : [];
-  const done = new Set(logged.map((l) => l.workoutId).filter((x): x is string => Boolean(x)));
-  const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, ...days.map((d) => d.workout?.thumbnailAssetId ?? null)]);
+  const doneDays = new Set(logged.map((l) => l.programDayId).filter((x): x is string => Boolean(x)));
+  const doneWorkouts = new Set(logged.filter((l) => !l.programDayId).map((l) => l.workoutId).filter((x): x is string => Boolean(x)));
+  const done = new Set(days.filter((d) => doneDays.has(d.day.id) || (d.workout && doneWorkouts.has(d.workout.id))).map((d) => d.day.id));
+  const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, ...dayCoverIds(days, !!c.get('access'))]);
   return c.json({
     program: {
       id: p.id,
@@ -1516,7 +1610,7 @@ appRoute.get('/my-program', async (c) => {
       weeks: Math.ceil(days.length / 7),
       startDate: running.startDate,
       startPosition: running.startPosition,
-      days: programDaysJson(days, media, done),
+      days: programDaysJson(days, media, !!c.get('access'), done),
     },
   });
 });
@@ -1614,14 +1708,16 @@ appRoute.post('/logs', async (c) => {
         ),
       )
       .limit(1);
-    if (same) return c.json({ id: same.id }, 201);
+    if (same) return c.json({ id: same.id, unlocked: null }, 201);
   }
 
+  let unlocked: LevelUnlocked | null = null;
   const [log] = await db
     .insert(workoutLogs)
     .values({
       userId: user.id,
       workoutId: input.workoutId,
+      programDayId: input.programDayId ?? null,
       workoutName: input.workoutName,
       format: input.format ?? null,
       mode: input.mode ?? null,
@@ -1648,13 +1744,82 @@ appRoute.post('/logs', async (c) => {
         reps: r.reps ?? null,
         seconds: r.seconds ?? null,
         distanceMeters: r.distanceMeters ?? null,
-        loadKg: r.loadKg != null ? Math.round(r.loadKg) : null,
+        // Kept to the hundredth: entered in pounds, it must come back as the same pounds (135 lb is 61.23 kg).
+        loadKg: r.loadKg != null ? Math.round(r.loadKg * 100) / 100 : null,
       })),
     );
-    if (input.workoutId) await advanceSkills(db, user.id, input.workoutId);
+    if (input.workoutId) unlocked = await advanceSkills(db, user.id, input.workoutId);
   }
 
-  return c.json({ id: log.id }, 201);
+  // With what the session opened (a skill level), for the screen after the summary.
+  return c.json({ id: log.id, unlocked }, 201);
+});
+
+const editLogSchema = z.object({
+  startedAt: z.iso.datetime().nullish(),
+  completedAt: z.iso.datetime().nullish(),
+  durationSeconds: z.number().int().nonnegative().nullish(),
+  notes: z.string().max(2000).nullish(),
+  /** Given, the session's marks are replaced by these. */
+  results: z.array(setResultInputSchema).optional(),
+});
+
+// PATCH /api/app/logs/:id — correct when a session happened, how long it took, its note, its marks (one's own).
+appRoute.patch('/logs/:id', async (c) => {
+  const db = c.get('db');
+  const userId = c.get('user')!.id;
+  const parsed = editLogSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'Datos inválidos' }, 400);
+  const b = parsed.data;
+  const [row] = await db
+    .update(workoutLogs)
+    .set({
+      ...(b.startedAt !== undefined ? { startedAt: b.startedAt ? new Date(b.startedAt) : null } : {}),
+      ...(b.completedAt !== undefined ? { completedAt: b.completedAt ? new Date(b.completedAt) : null } : {}),
+      ...(b.durationSeconds !== undefined ? { durationSeconds: b.durationSeconds ?? null } : {}),
+      ...(b.notes !== undefined ? { notes: b.notes ?? null } : {}),
+      updatedAt: new Date(),
+    })
+    .where(and(eq(workoutLogs.id, c.req.param('id')), eq(workoutLogs.userId, userId)))
+    .returning({ id: workoutLogs.id, workoutId: workoutLogs.workoutId });
+  if (!row) return c.json({ error: 'No encontrado' }, 404);
+  // New marks replace the old ones; the skills are looked at again (a level may open, or the
+  // session may stop being the one that opened it: what is open stays open).
+  let unlocked: LevelUnlocked | null = null;
+  if (b.results) {
+    await db.delete(setResults).where(eq(setResults.workoutLogId, row.id));
+    if (b.results.length) {
+      await db.insert(setResults).values(
+        b.results.map((r, i) => ({
+          workoutLogId: row.id,
+          exerciseId: r.exerciseId,
+          exerciseName: r.exerciseName,
+          position: r.position ?? i,
+          round: r.round ?? null,
+          setNumber: r.setNumber ?? null,
+          measure: r.measure ?? null,
+          reps: r.reps ?? null,
+          seconds: r.seconds ?? null,
+          distanceMeters: r.distanceMeters ?? null,
+          // Kept to the hundredth: entered in pounds, it must come back as the same pounds (135 lb is 61.23 kg).
+          loadKg: r.loadKg != null ? Math.round(r.loadKg * 100) / 100 : null,
+        })),
+      );
+    }
+    if (row.workoutId) unlocked = await advanceSkills(db, userId, row.workoutId);
+  }
+  return c.json({ id: row.id, unlocked });
+});
+
+// DELETE /api/app/logs/:id — a session that shouldn't be there (marked by mistake); its marks go with it.
+appRoute.delete('/logs/:id', async (c) => {
+  const db = c.get('db');
+  const [row] = await db
+    .delete(workoutLogs)
+    .where(and(eq(workoutLogs.id, c.req.param('id')), eq(workoutLogs.userId, c.get('user')!.id)))
+    .returning({ id: workoutLogs.id });
+  if (!row) return c.json({ error: 'No encontrado' }, 404);
+  return c.body(null, 204);
 });
 
 // POST /api/app/activity — the member opened a rutina, program or skill, or started training.
@@ -1687,14 +1852,23 @@ appRoute.post('/activity', async (c) => {
 });
 
 // GET /api/app/logs — recent sessions for the current user.
+// GET /api/app/logs — the member's latest sessions; `?workoutId=` those of one rutina, with their marks (to look at and correct).
 appRoute.get('/logs', async (c) => {
   const db = c.get('db');
+  const workoutId = c.req.query('workoutId');
   const rows = await db
     .select()
     .from(workoutLogs)
-    .where(eq(workoutLogs.userId, c.get('user')!.id))
-    .orderBy(desc(workoutLogs.createdAt))
-    .limit(30);
+    .where(and(eq(workoutLogs.userId, c.get('user')!.id), workoutId ? eq(workoutLogs.workoutId, workoutId) : undefined))
+    .orderBy(desc(workoutLogs.startedAt), desc(workoutLogs.createdAt))
+    .limit(workoutId ? 100 : 30);
+  const marks = workoutId && rows.length
+    ? await db
+        .select()
+        .from(setResults)
+        .where(inArray(setResults.workoutLogId, rows.map((r) => r.id)))
+        .orderBy(setResults.position)
+    : [];
   return c.json({
     data: rows.map((l) => ({
       id: l.id,
@@ -1705,8 +1879,24 @@ appRoute.get('/logs', async (c) => {
       durationSeconds: l.durationSeconds,
       roundsCompleted: l.roundsCompleted,
       totalVolume: l.totalVolume,
+      notes: l.notes,
+      startedAt: l.startedAt ? l.startedAt.toISOString() : null,
       completedAt: l.completedAt ? l.completedAt.toISOString() : null,
       createdAt: l.createdAt.toISOString(),
+      results: marks
+        .filter((m) => m.workoutLogId === l.id)
+        .map((m) => ({
+          exerciseId: m.exerciseId,
+          exerciseName: m.exerciseName,
+          position: m.position,
+          round: m.round,
+          setNumber: m.setNumber,
+          measure: m.measure,
+          reps: m.reps,
+          seconds: m.seconds,
+          distanceMeters: m.distanceMeters,
+          loadKg: m.loadKg,
+        })),
     })),
   });
 });
