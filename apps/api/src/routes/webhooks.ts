@@ -3,6 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type Stripe from 'stripe';
 import { mediaAssets, payments, webhookEvents } from '@dmtx/db';
 import { stripeOf, subscribeWithSetupIntent } from '../lib/billing';
+import { settleRenewal } from '../lib/charges';
 import { verifyStreamWebhook } from '../lib/cloudflare';
 import { refreshVideo } from '../lib/media';
 import { createApp } from '../lib/openapi';
@@ -73,6 +74,17 @@ webhooksRoute.post('/stripe', async (c) => {
       case 'payment_intent.payment_failed':
       case 'payment_intent.requires_action': {
         const pi = event.data.object;
+        // A charge that was still processing when we asked: the outcome lands
+        // where the charge was made, so a first charge subscribes and a renewal
+        // advances (or goes into the retries). Settled ones only keep the details.
+        if (pi.metadata?.purpose === 'subscription' && pi.metadata.userId && pi.metadata.setupIntentId) {
+          await subscribeWithSetupIntent(db, c.env, pi.metadata.userId, pi.metadata.setupIntentId);
+          break;
+        }
+        if (pi.metadata?.purpose === 'renewal') {
+          await settleRenewal(db, c.env, pi);
+          break;
+        }
         const status =
           event.type === 'payment_intent.succeeded' ? 'succeeded' : event.type === 'payment_intent.requires_action' ? 'requires_action' : 'failed';
         await db

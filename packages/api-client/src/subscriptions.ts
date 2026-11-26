@@ -109,6 +109,8 @@ export interface ChargeRun {
   failed: number;
   canceled: number;
   ended: number;
+  /** Still with Stripe («processing»): settled by the webhook, or looked at again tomorrow. */
+  pending: number;
 }
 
 /** The plan new subscribers get (price in cents). */

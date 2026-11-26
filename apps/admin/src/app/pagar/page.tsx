@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from '@/lib/auth-client';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Loader } from '@/components/ui/gorilla-loader';
 import { Logo } from '@/components/ui/logo';
@@ -26,6 +27,12 @@ export default function Pagar() {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [formReady, setFormReady] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // The first charge is still with Stripe (rare with cards): the API finishes
+  // subscribing when it lands, so the page says so instead of «listo».
+  const [processing, setProcessing] = useState(false);
+  // The charge was refused (a declined card): said above a fresh form. A
+  // SetupIntent confirmed once cannot be confirmed again, so a new one is made.
+  const [chargeProblem, setChargeProblem] = useState<string | null>(null);
 
   useEffect(() => {
     if (!session) return;
@@ -52,6 +59,23 @@ export default function Pagar() {
     );
   }
   if (problem) return <p className="mt-8 text-center text-sm text-accent-dark">{problem}</p>;
+  if (processing) {
+    return (
+      <>
+        <Logo className="mx-auto mb-8 h-12" />
+        <Card className="px-6 py-7 text-center">
+          <h1 className="text-[20px] font-bold tracking-[-0.02em]">Pago en proceso</h1>
+          <p className="mt-2 text-sm leading-6 text-ink-3">
+            Tu banco todavía está procesando el pago. Suele tardar unos minutos. En cuanto se confirme,
+            tu suscripción quedará activa sin que tengas que hacer nada más.
+          </p>
+          <Button className="mt-5 w-full" onClick={() => window.location.assign(returnToApp('procesando'))}>
+            Volver a la app
+          </Button>
+        </Card>
+      </>
+    );
+  }
 
   const ready = Boolean(billing) && formReady;
   return (
@@ -78,10 +102,18 @@ export default function Pagar() {
                   : 'Se cobra hoy y se renueva solo. Cancela cuando quieras.'}
               </p>
             </Card>
+            {chargeProblem ? (
+              <p className="px-1 text-sm leading-6 text-accent-dark">{chargeProblem} Prueba con otra tarjeta.</p>
+            ) : null}
             {stripePromise ? (
               <Card className="min-h-[280px] px-6 py-6">
                 {clientSecret ? (
                   <CardForm
+                    key={clientSecret}
+                    onFailed={(message) => {
+                      setChargeProblem(message);
+                      setClientSecret(null);
+                    }}
                     clientSecret={clientSecret}
                     label={billing.trialEndsAt ? 'Suscribirme' : 'Pagar y suscribirme'}
                     onReady={() => setFormReady(true)}
@@ -90,7 +122,9 @@ export default function Pagar() {
                         'No pudimos cargar el formulario de la tarjeta. Cierra y vuelve a intentarlo.',
                       )
                     }
-                    onDone={() => window.location.assign(returnToApp('suscrito'))}
+                    onDone={(kind) =>
+                      kind === 'processing' ? setProcessing(true) : window.location.assign(returnToApp('suscrito'))
+                    }
                   />
                 ) : null}
               </Card>

@@ -117,9 +117,17 @@ export default function Cuenta() {
               label="Guardar tarjeta"
               onReady={() => setChanging((c) => (c ? { ...c, ready: true } : c))}
               onLoadError={() => setProblem('No pudimos cargar el formulario de la tarjeta.')}
+              key={changing.clientSecret}
               onDone={() => {
                 setChanging(null);
                 void load().then(() => setNotice('Guardamos tu nueva tarjeta.'));
+              }}
+              // The card was kept but the pending charge did not go through:
+              // say so and offer a fresh form (a confirmed SetupIntent cannot be reused).
+              onFailed={(message) => {
+                startChange();
+                setNotice(`${message} Prueba con otra tarjeta.`);
+                void load();
               }}
             />
           ) : null}

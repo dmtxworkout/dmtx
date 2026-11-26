@@ -81,12 +81,16 @@ export function CardForm({
   onReady,
   onLoadError,
   onDone,
+  onFailed,
 }: {
   clientSecret: string;
   label: string;
   onReady: () => void;
   onLoadError: () => void;
-  onDone: () => void;
+  /** With how the API answered: `processing` when the first charge is still with Stripe. */
+  onDone: (kind: string) => void;
+  /** The API refused (the charge did not go through): the page offers a fresh form for another card. */
+  onFailed: (message: string) => void;
 }) {
   return (
     <Elements
@@ -105,7 +109,7 @@ export function CardForm({
         },
       }}
     >
-      <Form label={label} onReady={onReady} onLoadError={onLoadError} onDone={onDone} />
+      <Form label={label} onReady={onReady} onLoadError={onLoadError} onDone={onDone} onFailed={onFailed} />
     </Elements>
   );
 }
@@ -115,11 +119,15 @@ function Form({
   onReady,
   onLoadError,
   onDone,
+  onFailed,
 }: {
   label: string;
   onReady: () => void;
   onLoadError: () => void;
-  onDone: () => void;
+  /** With how the API answered: `processing` when the first charge is still with Stripe. */
+  onDone: (kind: string) => void;
+  /** The API refused (the charge did not go through): the page offers a fresh form for another card. */
+  onFailed: (message: string) => void;
 }) {
   const stripe = useStripe();
   const elements = useElements();
@@ -142,13 +150,14 @@ function Form({
       return;
     }
     try {
-      await billingCall('/subscribe', {
+      const r = await billingCall<{ result: { kind: string } }>('/subscribe', {
         method: 'POST',
         body: JSON.stringify({ setupIntentId: setupIntent.id }),
       });
-      onDone();
+      onDone(r.result.kind);
     } catch (err) {
-      setProblem(err instanceof Error ? err.message : 'Algo salió mal.');
+      // A SetupIntent confirmed once cannot be confirmed again: the page starts over with a new one.
+      onFailed(err instanceof Error ? err.message : 'Algo salió mal.');
       setBusy(false);
     }
   };
@@ -167,9 +176,6 @@ function Form({
       <Button type="submit" className="w-full" disabled={!stripe || busy}>
         {busy ? 'Procesando…' : label}
       </Button>
-      <p className="text-center text-xs leading-5 text-ink-3">
-        Pago seguro con Stripe. DMTX no guarda los datos de tu tarjeta.
-      </p>
     </form>
   );
 }

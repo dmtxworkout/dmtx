@@ -43,7 +43,8 @@ What runs today: a second daily cron (`0 14 * * *`, `CHARGE_CRON` in `src/index.
 - **Due** = live (`trialing`/`active`/`past_due`), a card on file, a price, `next_charge_date <= today`.
 - **Period** paid = from `current_period_end` (renewal) or `trial_end` (first charge) for one interval; payment idempotency key `{subscription}:{period_start}:{attempt}`, and a period already paid is never charged again.
 - **Success** → `active`, periods advance, `failed_attempts = 0`; Stripe emails the receipt (`receipt_email`).
-- **Failure** → `past_due`, retried 1, 3 and 5 days after the first failure (Resend email each time); after the third retry → `canceled`. **Access stays while it retries.**
+- **Failure** → `past_due`, retried 1, 3, 5 and 7 days after the first failure (Resend email each time); when the fourth retry fails too → `canceled`. **Access stays while it retries**: a week to sort the card out.
+- **Still processing** (Stripe answers `processing`, rare with cards) → a `pending` payments row, nothing counted against the member, no email; `next_charge_date` moves to tomorrow so the run asks Stripe again instead of charging twice. The `payment_intent.succeeded` / `payment_failed` webhooks settle it first (`settleRenewal`): the period advances, or the refusal goes into the retries. The first charge on `/pagar` works the same way (`subscribeWithSetupIntent` keeps a `pending` row and answers `processing`; the page shows «Pago en proceso» and the webhook, carrying the SetupIntent id in the PaymentIntent's metadata, calls it again to create the episode).
 - `cancel_at_period_end` → ends when the paid time does, no charge.
 - Entitlement: a trial with a card stays open past its end, and a paid subscription past its period end, until the day's run renews or ends them.
 
@@ -53,7 +54,7 @@ Original design notes:
 2. **Daily cron** — a Cloudflare **Cron Trigger** on the API Worker (`scheduled()` handler) selects `subscriptions WHERE status IN ('active','past_due') AND next_charge_date <= today` and **enqueues each to a Cloudflare Queue** (don't charge inline — Worker CPU + Stripe rate limits). Queue consumers charge in parallel with backoff.
 3. **Charge** = Stripe **PaymentIntent** `off_session: true, confirm: true`, amount = price − discount, **idempotency key `{subscription_id}:{period_start}`**. Check no succeeded/pending `payments` row exists for the period first.
 4. **Success** → append `payments` (succeeded), advance `current_period_*` + `next_charge_date`, reset `failed_attempts`.
-5. **Decline** → append `payments` (failed), `failed_attempts++`, set `past_due`, schedule dunning retries (+1/+3/+5 days), Resend email; after N → `canceled` + revoke access.
+5. **Decline** → append `payments` (failed), `failed_attempts++`, set `past_due`, schedule dunning retries (+1/+3/+5/+7 days), Resend email; after N → `canceled` + revoke access.
 6. **`requires_action` (SCA/3DS)** → email the user a confirmation link; resolve via webhook.
 7. **Webhooks** (`payment_intent.*`, `charge.refunded`, `charge.dispute.created`, `payment_method.*`) reconcile final state — standard Workers rules (async `constructEventAsync`, raw body once, public route, `event.id` idempotency).
 

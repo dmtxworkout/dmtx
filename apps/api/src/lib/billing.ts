@@ -102,6 +102,8 @@ export type SubscribeResult =
   | { kind: 'trial'; firstChargeDate: string }
   | { kind: 'charged'; periodEnd: string }
   | { kind: 'card-updated' }
+  /** The first charge is still with Stripe: the webhook finishes subscribing when it lands. */
+  | { kind: 'processing' }
   | { kind: 'failed'; message: string };
 
 /**
@@ -172,45 +174,79 @@ export async function subscribeWithSetupIntent(db: Database, env: Env, userId: s
 
   // No trial left: the first period now.
   const periodEnd = addInterval(now, plan.intervalUnit, plan.intervalCount);
+  const key = `subscribe-${setupIntentId}`;
   let intent: Stripe.PaymentIntent;
-  try {
-    intent = await stripe.paymentIntents.create(
-      {
-        amount: plan.amountCents,
-        currency: plan.currency,
-        customer,
-        payment_method: pm.id,
-        off_session: true,
-        confirm: true,
-        description: 'Suscripción DMTX',
-        metadata: { userId, purpose: 'subscription' },
-      },
-      { idempotencyKey: `subscribe-${setupIntentId}` },
-    );
-  } catch (e) {
-    const err = e as Stripe.errors.StripeError;
-    await db
-      .insert(payments)
-      .values({
-        userId,
-        amount: plan.amountCents,
-        currency: plan.currency,
-        status: err.code === 'authentication_required' ? 'requires_action' : 'failed',
-        stripePaymentIntentId: (err.raw as { payment_intent?: { id?: string } } | undefined)?.payment_intent?.id ?? null,
-        idempotencyKey: `subscribe-${setupIntentId}`,
-        failureCode: err.decline_code ?? err.code ?? null,
-        failureReason: err.message,
-      })
-      .onConflictDoNothing();
-    return {
-      kind: 'failed',
-      message:
-        err.code === 'authentication_required'
-          ? 'Tu banco pidió una verificación. Intenta de nuevo o usa otra tarjeta.'
-          : 'La tarjeta fue rechazada. Prueba con otra.',
-    };
+  // The charge for this card is already with Stripe («processing», rare with
+  // cards): ask how it went rather than charge again. The webhook for its
+  // outcome and the page asking again both land here.
+  const [inFlight] = await db
+    .select({ id: payments.id, intentId: payments.stripePaymentIntentId })
+    .from(payments)
+    .where(and(eq(payments.idempotencyKey, key), eq(payments.status, 'pending')))
+    .limit(1);
+  if (inFlight?.intentId) {
+    intent = await stripe.paymentIntents.retrieve(inFlight.intentId);
+    if (intent.status === 'processing') return { kind: 'processing' };
+    if (intent.status !== 'succeeded') {
+      await db
+        .update(payments)
+        .set({
+          status: 'failed',
+          failureCode: intent.last_payment_error?.decline_code ?? intent.last_payment_error?.code ?? intent.status,
+          failureReason: intent.last_payment_error?.message ?? null,
+        })
+        .where(eq(payments.id, inFlight.id));
+      return { kind: 'failed', message: 'El cobro no se completó. Prueba de nuevo o usa otra tarjeta.' };
+    }
+  } else {
+    try {
+      intent = await stripe.paymentIntents.create(
+        {
+          amount: plan.amountCents,
+          currency: plan.currency,
+          customer,
+          payment_method: pm.id,
+          off_session: true,
+          confirm: true,
+          description: 'Suscripción DMTX',
+          // `setupIntentId`: the webhook comes back here with it should the charge finish later.
+          metadata: { userId, purpose: 'subscription', setupIntentId },
+        },
+        { idempotencyKey: key },
+      );
+    } catch (e) {
+      const err = e as Stripe.errors.StripeError;
+      await db
+        .insert(payments)
+        .values({
+          userId,
+          amount: plan.amountCents,
+          currency: plan.currency,
+          status: err.code === 'authentication_required' ? 'requires_action' : 'failed',
+          stripePaymentIntentId: (err.raw as { payment_intent?: { id?: string } } | undefined)?.payment_intent?.id ?? null,
+          idempotencyKey: key,
+          failureCode: err.decline_code ?? err.code ?? null,
+          failureReason: err.message,
+        })
+        .onConflictDoNothing();
+      return {
+        kind: 'failed',
+        message:
+          err.code === 'authentication_required'
+            ? 'Tu banco pidió una verificación. Intenta de nuevo o usa otra tarjeta.'
+            : 'La tarjeta fue rechazada. Prueba con otra.',
+      };
+    }
+    // Neither paid nor refused yet: kept as pending; the webhook finishes this when it lands.
+    if (intent.status === 'processing') {
+      await db
+        .insert(payments)
+        .values({ userId, stripePaymentIntentId: intent.id, amount: plan.amountCents, currency: plan.currency, status: 'pending', idempotencyKey: key })
+        .onConflictDoNothing();
+      return { kind: 'processing' };
+    }
+    if (intent.status !== 'succeeded') return { kind: 'failed', message: 'El cobro no se completó. Intenta de nuevo.' };
   }
-  if (intent.status !== 'succeeded') return { kind: 'failed', message: 'El cobro no se completó. Intenta de nuevo.' };
 
   // A lapsed episode (expired trial, past due) ends; the paid one begins. Should
   // the other caller (page or webhook) have just done it, the one-live-per-user
@@ -246,9 +282,13 @@ export async function subscribeWithSetupIntent(db: Database, env: Env, userId: s
       status: 'succeeded',
       periodStart: now,
       periodEnd,
-      idempotencyKey: `subscribe-${setupIntentId}`,
+      idempotencyKey: key,
       chargedAt: now,
     })
-    .onConflictDoNothing();
+    // The row kept while the charge was processing becomes the paid one.
+    .onConflictDoUpdate({
+      target: payments.idempotencyKey,
+      set: { subscriptionId: sub!.id, status: 'succeeded', periodStart: now, periodEnd, chargedAt: now, failureCode: null, failureReason: null },
+    });
   return { kind: 'charged', periodEnd: periodEnd.toISOString() };
 }

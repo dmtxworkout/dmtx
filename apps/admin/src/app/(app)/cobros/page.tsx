@@ -24,6 +24,7 @@ const FILTERS = [
   { key: '', label: 'Todos' },
   { key: 'succeeded', label: 'Pagados' },
   { key: 'failed', label: 'Rechazados' },
+  { key: 'pending', label: 'En proceso' },
   { key: 'refunded', label: 'Reembolsados' },
 ];
 
@@ -50,7 +51,7 @@ export default function CobrosPage() {
     onSuccess: (r) => {
       toast(
         r.due
-          ? `${r.charged} cobrados, ${r.failed} rechazados${r.canceled ? `, ${r.canceled} cancelados` : ''}`
+          ? `${r.charged} cobrados, ${r.failed} rechazados${r.pending ? `, ${r.pending} en proceso` : ''}${r.canceled ? `, ${r.canceled} cancelados` : ''}`
           : 'No hay cobros pendientes hoy',
       );
       void qc.invalidateQueries({ queryKey: ['payments'] });
