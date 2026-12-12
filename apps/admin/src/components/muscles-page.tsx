@@ -66,7 +66,7 @@ export function MusclesPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <PageHeader title="Músculos" subtitle={data ? `${all.length} en total` : undefined}>
+      <PageHeader title="Músculos">
         <div className="flex h-9 items-center gap-2 rounded-lg border border-line-2 bg-surface px-2.5">
           <span className="text-muted-2">⌕</span>
           <input

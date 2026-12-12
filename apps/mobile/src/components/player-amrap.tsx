@@ -9,6 +9,7 @@ import { amrapItems, amrapResults, amrapTotal, amrapWeights, roundReps, splitTot
 import { entriesOfParts, resultsOfParts, useResultsEditor, type ResultsPart } from './results-editor';
 import type { MarkValues } from './marks-sheet';
 import { partTitle } from '../lib/parts';
+import { segmentFields } from '../lib/segments';
 import { NumPad } from './num-pad';
 import { mmss } from '../lib/format';
 import { useUnits } from '../lib/units-context';
@@ -144,6 +145,7 @@ export function AmrapPlayer({
     workoutId: workout.id,
     programDayId: programDayId ?? null,
     workoutName: workout.name,
+    ...segmentFields(workout),
     mode: 'guided',
     format: 'amrap',
     startedAt: startRef.current ? new Date(startRef.current).toISOString() : null,

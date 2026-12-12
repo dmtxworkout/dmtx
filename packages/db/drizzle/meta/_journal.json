@@ -519,6 +519,48 @@
       "when": 1794667893378,
       "tag": "0073_petite_aaron_stack",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1795709498096,
+      "tag": "0074_sharp_stone_men",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1795714070360,
+      "tag": "0075_windy_stepford_cuckoos",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1795715715192,
+      "tag": "0076_tricky_gravity",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1795785314117,
+      "tag": "0077_tense_korvac",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1796074967738,
+      "tag": "0078_fine_the_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1796079676999,
+      "tag": "0079_green_vin_gonzales",
+      "breakpoints": true
     }
   ]
 }

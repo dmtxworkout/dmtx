@@ -89,6 +89,8 @@ export interface RutinaEditorApi {
   redo(): void;
   canUndo(): boolean;
   canRedo(): boolean;
+  /** Put the cursor in the text. */
+  focus(): void;
 }
 
 export interface RutinaTextEditorProps {
@@ -237,6 +239,7 @@ const diagLineField = StateField.define<DecorationSet>({
 const lineDeco: Record<string, Decoration> = {
   format: Decoration.line({ class: 'rt-format' }),
   section: Decoration.line({ class: 'rt-section' }),
+  segment: Decoration.line({ class: 'rt-section' }),
   group: Decoration.line({ class: 'rt-group' }),
   rest: Decoration.line({ class: 'rt-rest' }),
   comment: Decoration.line({ class: 'rt-comment' }),
@@ -550,7 +553,7 @@ class AddMarker extends GutterMarker {
     const el = document.createElement('div');
     el.className = `rt-add${this.hot ? ' hot' : ''}`;
     el.innerHTML = ADD_ICON;
-    el.title = 'Insertar plantilla, bloque reutilizable o rutina';
+    el.title = 'Insertar plantilla, fragmento reutilizable o rutina';
     return el;
   }
 }
@@ -1476,7 +1479,7 @@ export function RutinaTextEditor({
       format: { name: 'Formatos', rank: 2 },
       exercise: { name: 'Ejercicios', rank: 3 },
       template: { name: 'Plantillas', rank: 4 },
-      block: { name: 'Bloques reutilizables', rank: 5 },
+      block: { name: 'Fragmentos reutilizables', rank: 5 },
       rutina: { name: 'Rutinas', rank: 6 },
       create: { name: 'Nuevo', rank: 7 },
     };
@@ -1533,6 +1536,7 @@ export function RutinaTextEditor({
         },
         canUndo: () => (viewRef.current ? undoDepth(viewRef.current.state) > 0 : false),
         canRedo: () => (viewRef.current ? redoDepth(viewRef.current.state) > 0 : false),
+        focus: () => viewRef.current?.focus(),
         selectionOrBlock: () => {
           const view = viewRef.current;
           if (!view) return '';
@@ -1618,8 +1622,11 @@ export function RutinaTextEditor({
       const line = view.state.doc.lineAt(sel.head);
       return line.text.slice(0, sel.head - line.from).trim() !== '';
     };
+    // The word at the cursor is already an exercise of the catalog («sentadillas»): Enter must not swap it for a suggestion.
+    const exactAtCursor = (view: EditorView) =>
+      !!completionsAt(view.state.doc.toString(), view.state.selection.main.head, catalogRef.current, { explicit: false, extras: extrasRef.current, sections: false, structure: false })?.exact;
     const enterKey = (view: EditorView) => {
-      if (completionStatus(view.state) === 'active' && typedOnLine(view)) return acceptCompletion(view);
+      if (completionStatus(view.state) === 'active' && typedOnLine(view) && !exactAtCursor(view)) return acceptCompletion(view);
       if (completionStatus(view.state) === 'active') closeCompletion(view);
       return smartEnter(view);
     };
@@ -1766,12 +1773,14 @@ export function RutinaTextEditor({
     // The editor is created once; later prop changes are pushed via effects below.
   }, []);
 
-  // External value changes (import, reset) → replace the document.
+  // External value changes (import, reset) → replace the document. Trailing blank lines don't count: a block's
+  // text comes back from the rutina's whole text with its trailing newlines normalised, and replacing the document
+  // for that would throw the cursor onto the next line at every keystroke.
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
     const current = view.state.doc.toString();
-    if (current !== value) {
+    if (current.replace(/\s+$/, '') !== value.replace(/\s+$/, '')) {
       view.dispatch({ changes: { from: 0, to: current.length, insert: value } });
     }
   }, [value]);

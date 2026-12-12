@@ -13,6 +13,7 @@ import { WheelPicker } from '../../../components/wheel-picker';
 import type { MarkValues } from '../../../components/marks-sheet';
 import { entriesOfParts, partsOfSession, partsOfWorkout, resultsOfParts, useResultsEditor } from '../../../components/results-editor';
 import { amrapTotal, splitTotal } from '../../../components/amrap-score';
+import { defaultVersion, nextSegment, scopeToSegment, segmentFields, segmentName, segmentsOf, versionsOf } from '../../../lib/segments';
 import { ScreenHeader } from '../../../components/settings';
 import { Button, Loading } from '../../../components/ui';
 import { BackIcon, TrashIcon } from '../../../components/icons';
@@ -55,6 +56,11 @@ function RutinaName({ workout }: { workout: WorkoutDetail }) {
       : p?.kind === 'program'
         ? [['Programa', p.name], ...(p.label ? [['Día', p.label] as [string, string]] : []), ['Rutina', workout.name]]
         : [['Rutina', workout.name]];
+  // A session of one segment («bloque») of the rutina says which.
+  if (workout.segment) {
+    rows.push(['Bloque', workout.segment.label ?? `Bloque ${workout.segment.index + 1}`]);
+    if (workout.segment.variant) rows.push(['Versión', workout.segment.variant]);
+  }
   return (
     <Card>
       {rows.map(([label, value], i) => (
@@ -116,7 +122,8 @@ function useScrollTitle(screen: string, name: string) {
  * always on the form). `day`: the program day it was opened from.
  */
 export default function Sesiones() {
-  const { workoutId, day, session } = useLocalSearchParams<{ workoutId: string; day?: string; session?: string }>();
+  // `segment`: the segment («bloque») of a rutina with several that a new session is of.
+  const { workoutId, day, session, segment } = useLocalSearchParams<{ workoutId: string; day?: string; session?: string; segment?: string }>();
   const q = useQuery({ queryKey: ['workout', workoutId], queryFn: () => api.workout(workoutId) });
   // Saved for offline use: from the copy kept with the download when the API cannot be reached.
   const download = useDownload(workoutId);
@@ -131,14 +138,56 @@ export default function Sesiones() {
       <Loading />
     );
   }
-  return <SessionsScreen key={workout.id} workout={workout} programDayId={day ?? null} openSession={session ?? null} />;
+  return (
+    <SessionsScreen
+      key={workout.id}
+      workout={workout}
+      programDayId={day ?? null}
+      openSession={session ?? null}
+      openSegment={segment != null ? Number(segment) : null}
+    />
+  );
 }
 
-function SessionsScreen({ workout, programDayId, openSession }: { workout: WorkoutDetail; programDayId: string | null; openSession: string | null }) {
+function SessionsScreen({
+  workout,
+  programDayId,
+  openSession,
+  openSegment,
+}: {
+  workout: WorkoutDetail;
+  programDayId: string | null;
+  openSession: string | null;
+  openSegment: number | null;
+}) {
   const qc = useQueryClient();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const hasSessions = !!workout.lastLog;
+  // The segments («bloques») of the rutina, and their versions: a session is of one of them.
+  const segments = segmentsOf(workout, programDayId);
+  const segmented = segments.length > 1 || segments.some((s) => s.variants.length > 0);
+  const [newSegment, setNewSegment] = useState<{ index: number; variant: string | null }>(() => {
+    const seg = segments.find((s) => s.index === openSegment) ?? nextSegment(segments);
+    return { index: seg?.index ?? 0, variant: seg ? defaultVersion(seg) : null };
+  });
+  const [pickSegment, setPickSegment] = useState(false);
+  // What «Registrar otra» offers: every segment, and each version of one that has them.
+  const choices = segments.flatMap((seg) => {
+    const versions = versionsOf(seg);
+    return versions.length
+      ? versions.map((v) => ({ index: seg.index, variant: v.variant, name: `${seg.name} · ${v.name}`, done: seg.done }))
+      : [{ index: seg.index, variant: null, name: seg.name, done: seg.done }];
+  });
+  // The rutina cut down to the session's segment and version (the whole rutina when it has one of each).
+  const scoped = (s: SessionLog | null) =>
+    segmented
+      ? scopeToSegment(workout, s ? (s.segmentIndex ?? 0) : newSegment.index, {
+          warmup: false,
+          cooldown: false,
+          variant: s ? (s.segmentVariant ?? null) : newSegment.variant,
+        })
+      : workout;
   const sessions = useQuery({
     queryKey: ['workout-logs', workout.id],
     queryFn: () => api.workoutLogs(workout.id),
@@ -213,10 +262,11 @@ function SessionsScreen({ workout, programDayId, openSession }: { workout: Worko
               <Card>
                 {list.map((s, i) => {
                   const at = startOf(s);
+                  const seg = segmentName(s);
                   return (
                     <CardRow
                       key={s.id}
-                      label={at ? longDay(at) : 'Sin fecha'}
+                      label={`${at ? longDay(at) : 'Sin fecha'}${seg ? ` · ${seg}` : ''}`}
                       value={at ? hhmm(at.getHours() * 60 + at.getMinutes()) : ''}
                       first={i === 0}
                       lead
@@ -229,15 +279,37 @@ function SessionsScreen({ workout, programDayId, openSession }: { workout: Worko
           )}
         </Animated.ScrollView>
         <View className="px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
-          <Button label="Registrar otra" variant="primary" onPress={() => setView({ session: null })} />
+          {/* With segments, «Registrar otra» asks which one first. */}
+          <Button label="Registrar otra" variant="primary" onPress={() => (segmented ? setPickSegment(true) : setView({ session: null }))} />
         </View>
+        {pickSegment ? (
+          <Sheet title="¿Qué bloque?" onClose={() => setPickSegment(false)}>
+            <View className="pb-2">
+              {choices.map((ch, i) => (
+                <Pressable
+                  key={`${ch.index}:${ch.variant ?? ''}`}
+                  onPress={() => {
+                    setPickSegment(false);
+                    setNewSegment({ index: ch.index, variant: ch.variant });
+                    setView({ session: null });
+                  }}
+                  accessibilityRole="button"
+                  className={`flex-row items-center gap-3 py-3.5 ${i ? 'border-t border-line-2' : ''}`}
+                >
+                  <Text className="min-w-0 flex-1 font-semibold text-[16px] text-ink">{ch.name}</Text>
+                  {ch.done ? <Text className="font-mono text-[11px] uppercase tracking-wider text-ink-3">Hecho</Text> : null}
+                </Pressable>
+              ))}
+            </View>
+          </Sheet>
+        ) : null}
       </View>
     );
   }
   return (
     <SessionForm
-      key={view.session?.id ?? 'new'}
-      workout={workout}
+      key={view.session?.id ?? `new-${newSegment.index}-${newSegment.variant ?? ''}`}
+      workout={scoped(view.session)}
       programDayId={programDayId}
       session={view.session}
       onBack={hasSessions ? () => setView('list') : leave}
@@ -332,6 +404,7 @@ function SessionForm({
         workoutId: workout.id,
         programDayId,
         workoutName: workout.name,
+        ...segmentFields(workout),
         format: workout.format,
         mode: null,
         ...when,

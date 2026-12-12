@@ -30,10 +30,17 @@ export const QUALITIES: { value: DownloadQuality; label: string; hint: string }[
   { value: 1080, label: 'Alta', hint: '1080p · unos 350 MB por cada 30 min' },
 ];
 export type DownloadStatus = 'queued' | 'downloading' | 'done' | 'error';
-/** A section's video, or an exercise's demo. */
-export type VideoSection = 'warmup' | 'main' | 'cooldown' | `demo:${string}`;
+/** A section's video, a segment's («bloque») class (of its own text, or of one version: `main:2:Escalada`), or an exercise's demo. */
+export type VideoSection = 'warmup' | 'main' | 'cooldown' | `main:${number}` | `main:${number}:${string}` | `demo:${string}`;
 const SECTION_LABEL: Record<string, string> = { warmup: 'Calentamiento', main: 'Rutina', cooldown: 'Estiramiento' };
-const sectionLabel = (s: VideoSection) => SECTION_LABEL[s] ?? 'Demostración';
+const sectionLabel = (s: VideoSection) => {
+  if (SECTION_LABEL[s]) return SECTION_LABEL[s]!;
+  if (!s.startsWith('main:')) return 'Demostración';
+  const [index, variant] = s.slice(5).split(':');
+  return `Bloque ${Number(index) + 1}${variant ? ` · ${variant}` : ''}`;
+};
+/** The key of a segment's class in a download: the segment's own, or one version's. */
+export const segmentVideoKey = (index: number, variant: string | null = null): VideoSection => (variant ? `main:${index}:${variant}` : `main:${index}`);
 /** Demos are short loops: the lowest quality is plenty. */
 const DEMO_QUALITY: DownloadQuality = 480;
 
@@ -101,6 +108,7 @@ const parseNativeId = (native: string): { id: string; section: VideoSection } | 
   if (at < 0) return null;
   const section = native.slice(at + 1);
   if (section === 'warmup' || section === 'main' || section === 'cooldown') return { id: native.slice(0, at), section };
+  if (/^main:\d+(:.+)?$/.test(section)) return { id: native.slice(0, at), section: section as `main:${number}` };
   if (section.startsWith('demo:')) return { id: native.slice(0, at), section: section as `demo:${string}` };
   return null;
 };
@@ -110,6 +118,11 @@ export function sectionVideos(w: WorkoutDetail): { section: VideoSection; url: s
   const out: { section: VideoSection; url: string }[] = [];
   if (w.warmupVideoUrl) out.push({ section: 'warmup', url: w.warmupVideoUrl });
   if (w.videoUrl) out.push({ section: 'main', url: w.videoUrl });
+  // The classes of the segments («bloques») that have one: of their own text, and of each version.
+  for (const s of w.segments ?? []) {
+    if (s.video?.url) out.push({ section: segmentVideoKey(s.index), url: s.video.url });
+    for (const [variant, v] of Object.entries(s.variantVideos ?? {})) if (v.url) out.push({ section: segmentVideoKey(s.index, variant), url: v.url });
+  }
   if (w.cooldownVideoUrl) out.push({ section: 'cooldown', url: w.cooldownVideoUrl });
   return out;
 }

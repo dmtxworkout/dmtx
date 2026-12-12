@@ -1,48 +1,47 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Loading } from '../../../components/ui';
-import { DayContent, WeekStrip } from '../../../components/calendar';
+import { NextSection, WeekStrip } from '../../../components/calendar';
 import { RefreshSpinner, usePullRefresh } from '../../../components/pull-refresh';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from '../../../components/icons';
 import {
   addDays,
   daysBetween,
+  isoDay,
+  logDay,
   monthLabel,
-  parseDay,
   relativeDay,
   today,
   useMyProgram,
+  useRecentLogs,
   weekStart,
 } from '../../../lib/program';
+import { durationLabel } from '../../../lib/format';
 import { useColors } from '../../../theme';
 
 /**
- * The member's calendar: the program they follow laid on the days from its
- * start. A week at a time (the arrows move between weeks), and under it what
- * the picked day holds. Inicio's week strip opens a day here (`?date=`).
+ * The member's calendar: what they trained, on the days they trained it — a
+ * week at a time (the arrows move between weeks), and under it the sessions of
+ * the picked day. A program's days have no dates (they go in order, whenever
+ * the member wants), so the program shows as its next day, not on the weeks.
  */
 export default function CalendarioTab() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const params = useLocalSearchParams<{ date?: string }>();
-  const q = useMyProgram();
-  const pull = usePullRefresh(() => q.refetch());
-  const [selected, setSelected] = useState(() => (params.date ? parseDay(params.date) : today()));
-  // A day opened from Inicio (a new `?date=`) becomes the picked day.
-  const [openedDate, setOpenedDate] = useState(params.date);
-  if (params.date !== openedDate) {
-    setOpenedDate(params.date);
-    if (params.date) setSelected(parseDay(params.date));
-  }
+  const program = useMyProgram();
+  const logs = useRecentLogs();
+  const pull = usePullRefresh(() => Promise.all([program.refetch(), logs.refetch()]));
+  const [selected, setSelected] = useState(() => today());
   const start = weekStart(selected);
-  const program = q.data ?? null;
+  const sessions = useMemo(() => logs.data ?? [], [logs.data]);
+  const trained = useMemo(() => new Set(sessions.map((l) => isoDay(logDay(l)))), [sessions]);
 
-  if (q.isLoading) return <Loading />;
+  if (program.isLoading || logs.isLoading) return <Loading />;
 
-  if (!program) {
+  if (!program.data && sessions.length === 0) {
     return (
       <View className="flex-1 bg-bg px-6" style={{ paddingTop: insets.top }}>
         <Text className="pt-2 font-extrabold text-[26px] tracking-tight text-ink">Calendario</Text>
@@ -50,11 +49,9 @@ export default function CalendarioTab() {
           <View className="h-16 w-16 items-center justify-center rounded-2xl bg-surface-2">
             <CalendarIcon size={30} color={colors.ink3} />
           </View>
-          <Text className="text-center font-bold text-[18px] text-ink">
-            Aún no sigues un programa
-          </Text>
+          <Text className="text-center font-bold text-[18px] text-ink">Aún no entrenas</Text>
           <Text className="max-w-[280px] text-center font-sans text-[14px] leading-6 text-ink-3">
-            Empieza un programa y sus rutinas aparecerán aquí, día por día.
+            Empieza un programa o una rutina y lo que entrenes aparecerá aquí, día por día.
           </Text>
           <Button
             label="Explorar programas"
@@ -68,7 +65,8 @@ export default function CalendarioTab() {
 
   const isToday = daysBetween(today(), selected) === 0;
   const rel = relativeDay(selected);
-  const dayLabel = rel.charAt(0).toUpperCase() + rel.slice(1);
+  const dayTitle = rel.charAt(0).toUpperCase() + rel.slice(1);
+  const ofDay = sessions.filter((l) => daysBetween(selected, logDay(l)) === 0);
   return (
     <View className="flex-1 bg-bg" style={{ paddingTop: insets.top }}>
       <View className="flex-row items-center px-5 pt-2">
@@ -104,20 +102,51 @@ export default function CalendarioTab() {
             <ChevronRightIcon color={colors.ink2} />
           </Pressable>
         </View>
-        <WeekStrip start={start} selected={selected} program={program} onSelect={setSelected} />
+        <WeekStrip start={start} selected={selected} trained={trained} onSelect={setSelected} />
       </View>
 
       <View className="flex-1">
-        <ScrollView contentContainerClassName="gap-3 px-5 pb-8 pt-5" refreshControl={pull.control}>
-          <Text className="font-bold text-[16px] tracking-tight text-ink">{dayLabel}</Text>
-          <DayContent program={program} date={selected} />
-          <Pressable
-            onPress={() => router.push(`/(app)/programas/${program.id}`)}
-            className="flex-row items-center gap-1 self-start py-2"
-          >
-            <Text className="font-semibold text-[13px] text-ink-2">Ver {program.name}</Text>
-            <ChevronRightIcon size={16} color={colors.ink3} />
-          </Pressable>
+        <ScrollView contentContainerClassName="gap-6 pb-8 pt-5" refreshControl={pull.control}>
+          <View className="gap-3 px-5">
+            <Text className="font-bold text-[16px] tracking-tight text-ink">{dayTitle}</Text>
+            {ofDay.length ? (
+              <View className="overflow-hidden rounded-2xl border border-line bg-surface">
+                {ofDay.map((l, i) => (
+                  <Pressable
+                    key={l.id}
+                    disabled={!l.workoutId}
+                    onPress={() =>
+                      l.workoutId &&
+                      router.push({
+                        pathname: '/(app)/sesiones/[workoutId]',
+                        params: { workoutId: l.workoutId, session: l.id },
+                      })
+                    }
+                    className={`flex-row items-center gap-3 px-4 py-3 ${i ? 'border-t border-line-2' : ''}`}
+                  >
+                    <View className="min-w-0 flex-1 gap-0.5">
+                      <Text numberOfLines={1} className="font-semibold text-[15px] text-ink">
+                        {l.workoutName}
+                      </Text>
+                      {l.segmentLabel || l.durationSeconds ? (
+                        <Text className="font-mono text-[11px] text-ink-3">
+                          {[l.segmentLabel, durationLabel(l.durationSeconds)].filter(Boolean).join(' · ')}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {l.workoutId ? <ChevronRightIcon size={18} color={colors.ink4} /> : null}
+                  </Pressable>
+                ))}
+              </View>
+            ) : (
+              <View className="gap-1 rounded-2xl border border-line bg-surface px-4 py-4">
+                <Text className="font-sans text-[13px] leading-5 text-ink-3">
+                  {daysBetween(today(), selected) > 0 ? 'Aún no llega este día.' : 'No entrenaste este día.'}
+                </Text>
+              </View>
+            )}
+          </View>
+          {program.data ? <NextSection program={program.data} /> : null}
         </ScrollView>
         <RefreshSpinner visible={pull.refreshing} />
       </View>

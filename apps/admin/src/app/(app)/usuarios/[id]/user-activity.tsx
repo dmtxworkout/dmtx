@@ -54,7 +54,7 @@ function trained(minutes: number): string {
 
 function Section({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="rounded-xl border border-line-2 bg-surface p-5">
+    <section className="rounded-xl border border-line-2 bg-surface shadow-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <MonoLabel>{title}</MonoLabel>
         {action}

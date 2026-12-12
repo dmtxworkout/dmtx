@@ -15,7 +15,7 @@ export interface ContentCardData {
 /** Thumbnail content card used by Rutinas and Programas grids. */
 export function ContentCard({ c }: { c: ContentCardData }) {
   return (
-    <div className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-line-2">
+    <div className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-card transition-colors hover:border-line-2">
       <Thumb>
         <span className="absolute left-2.5 top-2.5 rounded-md bg-ink px-1.5 py-1 font-mono text-[10px] font-semibold tracking-[0.06em] text-white">
           {c.format}

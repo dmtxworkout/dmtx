@@ -38,7 +38,7 @@ export function SubscriptionHistory({ userId }: { userId: string }) {
         ) : history.length === 0 ? (
           <div className="p-10 text-center text-sm text-muted">Sin suscripciones.</div>
         ) : (
-          <div className="mx-auto w-full max-w-2xl overflow-hidden rounded-xl border border-line-2 bg-surface">
+          <div className="mx-auto w-full max-w-2xl overflow-hidden rounded-xl border border-line-2 bg-surface shadow-card">
             {history.map((h, i) => {
               const hl = historyLabel(h);
               const price = h.unitAmount > 0 ? formatMoney(h.unitAmount, h.currency) : null;

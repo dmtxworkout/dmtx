@@ -42,7 +42,18 @@ export interface SerializableBlock {
   format?: WorkoutFormat | null;
   formatConfig?: FormatConfig | null;
   blocks?: SerializableBlock[];
+  /** The segment of the main section a top-level block sits in («== Fuerza ==»). */
+  segmentIndex?: number | null;
+  segmentLabel?: string | null;
+  segmentVariant?: string | null;
 }
+
+/** A segment header as written: «== Fuerza ==», «== Fuerza · Escalada ==» for a version, «==» alone for one without a name. */
+export const segmentHeader = (label: string | null | undefined, variant?: string | null) => {
+  const inner = [label, variant].filter(Boolean).join(' · ');
+  if (variant && !label) return `== · ${variant} ==`;
+  return inner ? `== ${inner} ==` : '==';
+};
 export interface SerializableWorkout {
   blocks: SerializableBlock[];
 }
@@ -221,7 +232,20 @@ export function serializeRutina(
     if (out.length) out.push('');
     if (section !== 'main') out.push(SECTION_TITLE[section]);
     afterHeader = section !== 'main';
-    blocks.forEach((b) => writeBlock(b, pad, null));
+    // Main: a «== … ==» header where a new segment starts (written for every segment when there are several).
+    const segmented = section === 'main' && blocks.some((b) => (b.segmentIndex ?? 0) > 0 || b.segmentLabel || b.segmentVariant);
+    let segment: string | null = null;
+    blocks.forEach((b) => {
+      const id = `${b.segmentIndex ?? 0}:${b.segmentVariant ?? ''}`;
+      if (segmented && id !== segment) {
+        segment = id;
+        while (out[out.length - 1] === '') out.pop();
+        if (out.length) out.push('');
+        out.push(segmentHeader(b.segmentLabel, b.segmentVariant));
+        afterHeader = false;
+      }
+      writeBlock(b, pad, null);
+    });
     while (out[out.length - 1] === '') out.pop();
   };
 

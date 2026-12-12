@@ -1,5 +1,6 @@
 import { Catalog } from './catalog';
-import { parseRutina } from './parse';
+import { parseRutina, parseSegmentHeader, SEGMENT_RE } from './parse';
+import { segmentHeader } from './serialize';
 import type { BlockSection } from '@dmtx/schemas';
 
 /**
@@ -38,6 +39,64 @@ export function joinSections(parts: SectionTexts): string {
   push('cooldown');
   push('goal');
   return out.length ? out.join('\n\n') + '\n' : '';
+}
+
+/** A segment of the main section as the admin edits it: the block's name, the version it is (or ''), and its text, without the «== … ==» header. */
+export interface SegmentText {
+  label: string;
+  variant: string;
+  text: string;
+}
+
+/**
+ * The main section's text as its segments («== Fuerza ==» headers): one per
+ * header, plus an unnamed one for content written before the first header.
+ * A text with no header is one segment with no name.
+ */
+export function splitSegments(main: string): SegmentText[] {
+  const lines = main.split('\n');
+  const info = parseRutina(main, { catalog: EMPTY }).lines;
+  const out: SegmentText[] = [];
+  // `headed`: opened by a «== … ==» line (kept even when empty: a block just added); the unnamed lead
+  // segment only exists when it has content.
+  let cur: { label: string; variant: string; lines: string[]; headed: boolean } | null = null;
+  const flush = () => {
+    if (!cur) return;
+    const ls = cur.lines;
+    while (ls.length && !ls[0]!.trim()) ls.shift();
+    while (ls.length && !ls[ls.length - 1]!.trim()) ls.pop();
+    if (ls.length || cur.headed) out.push({ label: cur.label, variant: cur.variant, text: ls.length ? ls.join('\n') + '\n' : '' });
+    cur = null;
+  };
+  lines.forEach((line, i) => {
+    if (info[i]?.kind === 'segment') {
+      flush();
+      const h = parseSegmentHeader(line.replace(/\/\/.*$/, '').match(SEGMENT_RE)?.[1] ?? '');
+      cur = { label: h.label ?? '', variant: h.variant ?? '', lines: [], headed: true };
+      return;
+    }
+    if (!cur) {
+      if (!line.trim()) return;
+      cur = { label: '', variant: '', lines: [], headed: false };
+    }
+    cur.lines.push(line);
+  });
+  flush();
+  return out.length ? out : [{ label: '', variant: '', text: '' }];
+}
+
+/** The main section's text from its segments: headers only when there are several segments or the one has a name or a version. */
+export function joinSegments(segments: SegmentText[]): string {
+  const kept = segments.map((s) => ({ label: s.label.trim(), variant: s.variant.trim(), text: s.text.replace(/\s+$/, '') }));
+  const headed = kept.length > 1 || !!kept[0]?.label || !!kept[0]?.variant;
+  const out: string[] = [];
+  for (const s of kept) {
+    if (headed) out.push(segmentHeader(s.label || null, s.variant || null));
+    if (s.text.trim()) out.push(s.text);
+    out.push('');
+  }
+  while (out.length && out[out.length - 1] === '') out.pop();
+  return out.length ? out.join('\n') + '\n' : '';
 }
 
 /** The three section texts of a document, each dedented and without its header. */

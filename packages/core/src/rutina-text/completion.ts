@@ -48,6 +48,8 @@ export interface CompletionResult {
   from: number;
   to: number;
   options: Completion[];
+  /** The name typed already is an exercise of the catalog (plural or singular): Enter should break the line, not replace it. */
+  exact?: boolean;
 }
 
 // --- Static option lists ------------------------------------------------------
@@ -140,6 +142,7 @@ const SECTIONS: Completion[] = [
   { label: 'Calentamiento', detail: 'lo indentado debajo es el calentamiento', type: 'section', apply: 'Calentamiento' },
   { label: 'Estiramiento', detail: 'lo indentado debajo es el estiramiento', type: 'section', apply: 'Estiramiento' },
   { label: 'Rutina', detail: 'vuelve a la parte principal (o quita la sangría)', type: 'section', apply: 'Rutina' },
+  { label: '== Bloque ==', detail: 'empieza un bloque: se hace y se registra por separado', type: 'section', apply: '== ' },
 ];
 
 const LOADS: Completion[] = [
@@ -367,7 +370,8 @@ export function completionsAt(
     return { from: offset, to: offset, options: exerciseOptions(cat, '') };
   }
   const endsWithSpace = /\s$/.test(afterName);
-  const exact = cat.resolve(query).match?.confidence === 'exact';
+  const resolved = cat.resolve(query).match;
+  const exact = resolved?.confidence === 'exact';
   // "41 Test flexión " → the exercise is complete; what can follow it.
   if (endsWithSpace && exact) return { from: offset, to: offset, options: ALL_MODIFIERS };
   // "10 burpees te" → the exercise is already written; the last word starts a modifier.
@@ -379,7 +383,9 @@ export function completionsAt(
       return { from: wordStart, to: offset, options: mods };
     }
   }
-  const options: Completion[] = exerciseOptions(cat, query);
+  // A name already written in full («10 sentadillas» for «Sentadilla») is not offered back: the popup would only
+  // swap the word on Enter. Other exercises that start the same way still show (Tab picks them).
+  const options: Completion[] = exerciseOptions(cat, query).filter((o) => !(exact && o.apply === resolved!.name));
   // Nothing but indentation before the word: whole-line things are possible.
   const atLineStart = before.slice(0, nameStart).trim() === '';
   if (atLineStart && structure) options.unshift(...restOptions(fold(query)));
@@ -398,7 +404,7 @@ export function completionsAt(
     });
   }
   const qFrom = lineStart + nameStart + (afterName.length - afterName.trimStart().length);
-  return { from: qFrom, to: offset, options };
+  return { from: qFrom, to: offset, options, exact };
 }
 
 const EXTRA_DETAIL: Record<CompletionExtra['kind'], string> = {

@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { CardSection } from '@/components/ui/card';
 import { MediaField } from '@/components/media-field';
 import { RichTextField } from '@/components/rich-text';
 import { toast } from '@/components/ui/toast';
@@ -139,12 +139,8 @@ export function ExerciseForm({
   const router = useRouter();
   const qc = useQueryClient();
   const [serverError, setServerError] = useState<string | null>(null);
-  const [thumbnailAssetId, setThumbnailAssetId] = useState<string | null>(
-    exercise?.thumbnailAssetId ?? null,
-  );
-  const [demoVideoAssetId, setDemoVideoAssetId] = useState<string | null>(
-    exercise?.demoVideoAssetId ?? null,
-  );
+  const [thumbnailAssetId, setThumbnailAssetId] = useState<string | null>(exercise?.thumbnailAssetId ?? null);
+  const [demoVideoAssetId, setDemoVideoAssetId] = useState<string | null>(exercise?.demoVideoAssetId ?? null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [cues, setCues] = useState<string[]>(exercise?.cues ?? []);
   const [aliases, setAliases] = useState<string[]>(exercise?.aliases ?? []);
@@ -306,9 +302,7 @@ export function ExerciseForm({
           </div>
           {exercise && (
             <div className="flex items-center gap-3">
-              {exercise.archivedAt && (
-                <span className="font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-muted">Archivado</span>
-              )}
+              {exercise.archivedAt && <span className="font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-muted">Archivado</span>}
               <ActionsMenu
                 items={[
                   {
@@ -334,83 +328,35 @@ export function ExerciseForm({
         <div className={cn('grid gap-5', embedded ? 'px-5 py-5' : 'px-8 py-6 lg:grid-cols-[minmax(0,1fr)_360px]')}>
           {/* Left: details, cues, aliases */}
           <div className="flex min-w-0 flex-col gap-5">
-            <Card>
-              <CardContent className="space-y-4 py-5">
-                <div>
-                  <Label htmlFor="name">{es.exercises.fields.name}</Label>
-                  <Input id="name" autoFocus={!exercise} {...form.register('name')} />
-                  {form.formState.errors.name && (
-                    <p className="mt-1 text-xs text-accent-dark">
-                      {form.formState.errors.name.message}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <Label>{es.exercises.fields.description}</Label>
-                  <RichTextField
-                    value={watched.description}
-                    onChange={(md) => form.setValue('description', md, { shouldDirty: true })}
-                    placeholder="Cómo se hace, qué cuidar…"
-                  />
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>{es.exercises.fields.media}</CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-6 py-5 sm:grid sm:grid-cols-2">
-                <MediaField
-                  kind="image"
-                  label={es.exercises.fields.thumbnail}
-                  value={thumbnailAssetId}
-                  onChange={setThumbnailAssetId}
-                />
-                <MediaField
-                  kind="video"
-                  label={es.exercises.fields.demoVideo}
-                  value={demoVideoAssetId}
-                  onChange={setDemoVideoAssetId}
-                />
-              </CardContent>
-            </Card>
+            <CardSection>
+              <div>
+                <Label htmlFor="name">{es.exercises.fields.name}</Label>
+                <Input id="name" autoFocus={!exercise} {...form.register('name')} />
+                {form.formState.errors.name && <p className="mt-1 text-xs text-accent-dark">{form.formState.errors.name.message}</p>}
+              </div>
+              <div>
+                <Label>{es.exercises.fields.description}</Label>
+                <RichTextField value={watched.description} onChange={(md) => form.setValue('description', md, { shouldDirty: true })} placeholder="Cómo se hace, qué cuidar…" />
+              </div>
+            </CardSection>
+            <CardSection title={es.exercises.fields.media} className="gap-6 sm:grid sm:grid-cols-2">
+              <MediaField kind="image" label={es.exercises.fields.thumbnail} value={thumbnailAssetId} onChange={setThumbnailAssetId} />
+              <MediaField kind="video" label={es.exercises.fields.demoVideo} value={demoVideoAssetId} onChange={setDemoVideoAssetId} />
+            </CardSection>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>{es.exercises.fields.cues}</CardTitle>
-              </CardHeader>
-              <CardContent className="py-4">
-                <GrowingList
-                  values={cues}
-                  onChange={setCues}
-                  placeholder="p. ej. Espalda recta, mirada al frente"
-                  addPlaceholder={es.exercises.fields.addCue}
-                  removeLabel="Quitar indicación"
-                />
-              </CardContent>
-            </Card>
+            <CardSection title={es.exercises.fields.cues}>
+              <GrowingList values={cues} onChange={setCues} placeholder="p. ej. Espalda recta, mirada al frente" addPlaceholder={es.exercises.fields.addCue} removeLabel="Quitar indicación" />
+            </CardSection>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>{es.exercises.fields.aliases}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3 py-4">
-                <p className="text-xs text-zinc-500">{es.exercises.fields.aliasesHelp}</p>
-                <GrowingList
-                  values={aliases}
-                  onChange={setAliases}
-                  placeholder="p. ej. push up"
-                  addPlaceholder={es.exercises.fields.addAlias}
-                  removeLabel="Quitar alias"
-                />
-              </CardContent>
-            </Card>
+            <CardSection title={es.exercises.fields.aliases} hint={es.exercises.fields.aliasesHelp}>
+              <GrowingList values={aliases} onChange={setAliases} placeholder="p. ej. push up" addPlaceholder={es.exercises.fields.addAlias} removeLabel="Quitar alias" />
+            </CardSection>
           </div>
 
           {/* Right: difficulty, media */}
           <div className={cn('flex flex-col gap-5', !embedded && 'lg:sticky lg:top-6')}>
-            <Card>
-              <CardContent className="py-5">
+            <CardSection>
+              <div>
                 <Label htmlFor="difficulty">{es.exercises.fields.difficulty}</Label>
                 <Select id="difficulty" {...form.register('difficulty')}>
                   {DIFFICULTY.map((d) => (
@@ -419,50 +365,29 @@ export function ExerciseForm({
                     </option>
                   ))}
                 </Select>
-              </CardContent>
-            </Card>
-            {/* overflow-visible: the muscle dropdown hangs below the card. */}
-            <Card className="overflow-visible">
-              <CardHeader className="rounded-t-[11px]">
-                <CardTitle>Músculos</CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-4 rounded-b-[11px] bg-paper py-4">
-                <MusclePicker value={muscleIds} onChange={setMuscleIds} />
-                {bodyParts.length > 0 && <BodyFigure size="sm" lit={bodyParts} />}
-              </CardContent>
-            </Card>
-            <Card className="overflow-visible">
-              <CardHeader className="rounded-t-[11px]">
-                <CardTitle>Equipo</CardTitle>
-              </CardHeader>
-              <CardContent className="py-4">
-                <EquipmentPicker value={equipmentIds} onChange={setEquipmentIds} />
-              </CardContent>
-            </Card>
-            <Card className="overflow-visible">
-              <CardHeader className="rounded-t-[11px]">
-                <CardTitle>Alternativas</CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-2 py-4">
-                <AlternativesPicker selfId={exercise?.id ?? null} value={alternativeIds} onChange={setAlternativeIds} />
-                <p className="text-[11.5px] leading-4 text-ink-3">
-                  Ejercicios que el usuario puede hacer en su lugar (otro equipo, una versión más fácil). La app los ofrece en cada rutina que use este ejercicio.
-                </p>
-              </CardContent>
-            </Card>
+              </div>
+            </CardSection>
+            <CardSection title="Músculos">
+              <MusclePicker value={muscleIds} onChange={setMuscleIds} />
+              {bodyParts.length > 0 && <BodyFigure size="sm" lit={bodyParts} />}
+            </CardSection>
+            <CardSection title="Equipo">
+              <EquipmentPicker value={equipmentIds} onChange={setEquipmentIds} />
+            </CardSection>
+            <CardSection title="Alternativas" hint="Ejercicios que el usuario puede hacer en su lugar (otro equipo, una versión más fácil). La app los ofrece en cada rutina que use este ejercicio.">
+              <AlternativesPicker selfId={exercise?.id ?? null} value={alternativeIds} onChange={setAlternativeIds} />
+            </CardSection>
           </div>
         </div>
       </div>
 
-      {embedded && (
-        <div className="flex justify-end border-t border-line-3 bg-surface px-5 py-3">{dialogActions}</div>
-      )}
+      {embedded && <div className="flex justify-end border-t border-line-3 bg-surface px-5 py-3">{dialogActions}</div>}
 
       <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)} title="Eliminar ejercicio" className="max-w-sm">
         <div className="flex flex-col gap-4 p-5">
           <p className="text-[14px] leading-relaxed text-ink-2">
-            ¿Eliminar <strong className="font-semibold text-ink">{exercise?.name}</strong>? Solo se puede eliminar un ejercicio que ninguna rutina ni ningún resultado de
-            usuario use. Si está en uso, archívalo.
+            ¿Eliminar <strong className="font-semibold text-ink">{exercise?.name}</strong>? Solo se puede eliminar un ejercicio que ninguna rutina ni ningún resultado de usuario use. Si está en uso,
+            archívalo.
           </p>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setConfirmDelete(false)}>

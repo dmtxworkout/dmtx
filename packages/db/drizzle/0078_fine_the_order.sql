@@ -1,0 +1,1 @@
+ALTER TABLE "workout_logs" ADD COLUMN "program_day_removed" boolean DEFAULT false NOT NULL;

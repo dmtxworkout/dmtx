@@ -318,7 +318,7 @@ export function useImageEditor({
   }
 
   const px = (n: number) => Math.round(n * scale);
-  const sideClass = 'rounded-xl border border-line-2 bg-surface';
+  const sideClass = 'rounded-xl border border-line-2 bg-surface shadow-card';
   const sectionBtn = (id: 'info' | 'usage' | 'subtitles' | 'poster' | 'crop' | 'resize', label: string, icon: ReactNode, extra?: ReactNode) => (
     <button
       type="button"

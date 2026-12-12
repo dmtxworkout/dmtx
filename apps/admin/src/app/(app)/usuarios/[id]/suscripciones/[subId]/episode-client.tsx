@@ -57,7 +57,7 @@ export function EpisodeDetail({ userId, subId }: { userId: string; subId: string
           <div className="p-10 text-center text-sm text-accent-dark">Episodio no encontrado.</div>
         ) : (
           <div className="mx-auto w-full max-w-2xl">
-            <section className="flex flex-col gap-4 rounded-xl border border-line-2 bg-surface p-5">
+            <section className="flex flex-col gap-4 rounded-xl border border-line-2 bg-surface shadow-card p-5">
               <MonoLabel>Detalle</MonoLabel>
               <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
                 <Field label="Plan" value={planLabel(ep)} />

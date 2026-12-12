@@ -13,7 +13,7 @@ export function StatCard({
   deltaTone?: 'pos' | 'neg' | 'neutral';
 }) {
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface px-[18px] py-4">
+    <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface shadow-card px-[18px] py-4">
       <MonoLabel>{label}</MonoLabel>
       <span className="text-[28px] font-bold leading-none tracking-[-0.03em]">{value}</span>
       {delta && (

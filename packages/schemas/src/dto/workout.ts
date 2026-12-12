@@ -12,6 +12,7 @@ import {
 } from '../enums';
 import { formatConfigSchema } from '../format-config';
 import { goalSchema } from '../goal';
+import { rutinaGoalSchema } from './skill-goal';
 import { loadPrescriptionSchema } from '../load';
 import { tempoSchema } from '../tempo';
 import { coverCropSchema, slugSchema, updateSchemaOf, uuidSchema } from '../common';
@@ -42,6 +43,11 @@ const workoutBlockInputBase = z.object({
   rounds: z.number().int().positive().nullish(),
   label: z.string().max(200).nullish(),
   notes: z.string().max(2000).nullish(),
+  // The segment of the main section («== Fuerza ==») the block sits in: the app plays and logs each segment on its own.
+  segmentIndex: z.number().int().nonnegative().default(0),
+  segmentLabel: z.string().max(200).nullish(),
+  /** The version of the segment this block is («Escalada»); null for the segment itself. */
+  segmentVariant: z.string().max(200).nullish(),
   // A part (kind 'part') carries its own format + timing and holds `blocks`.
   format: workoutFormatSchema.nullish(),
   formatConfig: formatConfigSchema.nullish(),
@@ -75,9 +81,13 @@ export const createWorkoutSchema = z.object({
   // section's video, and the warm-up's and the stretch's. Durations come from
   // the media assets.
   videoAssetId: uuidSchema.nullish(),
+  /** A video class per segment («bloque») of the main section, by segment index; `videoAssetId` is the class of a rutina with one segment. */
+  segmentVideos: z.record(z.string(), uuidSchema).nullish(),
   warmupVideoAssetId: uuidSchema.nullish(),
   cooldownVideoAssetId: uuidSchema.nullish(),
   scoringGoal: goalSchema.nullish(),
+  /** The marks the user works towards (its «Objetivo», per block): derived from the text on save. */
+  goals: z.array(rutinaGoalSchema).optional(),
   // The rutina as the admin wrote it (comments and spacing included); the
   // editor reopens this text instead of regenerating it from the blocks.
   sourceText: z.string().max(50000).nullish(),
@@ -111,6 +121,9 @@ const workoutBlockBase = z.object({
   rounds: z.number().nullable(),
   label: z.string().nullable(),
   notes: z.string().nullable(),
+  segmentIndex: z.number().int(),
+  segmentLabel: z.string().nullable(),
+  segmentVariant: z.string().nullable(),
   format: workoutFormatSchema.nullable(),
   formatConfig: formatConfigSchema.nullable(),
   items: z.array(workoutItemSchema),
@@ -141,9 +154,11 @@ export const workoutSchema = z.object({
   /** The program it was written in, if any (it follows that program's status and difficulty while not listed). */
   createdInProgram: z.object({ id: uuidSchema, name: z.string() }).nullable(),
   videoAssetId: uuidSchema.nullable(),
+  segmentVideos: z.record(z.string(), uuidSchema).nullable(),
   warmupVideoAssetId: uuidSchema.nullable(),
   cooldownVideoAssetId: uuidSchema.nullable(),
   scoringGoal: goalSchema.nullable(),
+  goals: z.array(rutinaGoalSchema),
   sourceText: z.string().nullable(),
   variantOfId: uuidSchema.nullable(),
   variantLabel: z.string().nullable(),
@@ -164,9 +179,9 @@ export type Workout = z.infer<typeof workoutSchema>;
 export const workoutListItemSchema = workoutSchema.omit({
   blocks: true,
   scoringGoal: true,
+  goals: true,
   sourceText: true,
   variants: true,
   muscles: true,
-  usedIn: true,
 });
 export type WorkoutListItem = z.infer<typeof workoutListItemSchema>;

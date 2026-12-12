@@ -47,6 +47,9 @@ export const programDays = pgTable('program_days', {
     .notNull()
     .references(() => programs.id, { onDelete: 'cascade' }),
   position: integer().notNull().default(0),
+  // The week it belongs to (0-based). A week holds 1 to 7 days, rest days included; the member
+  // does them in order, whenever they want (no dates).
+  week: integer().notNull().default(0),
   isRestDay: boolean().notNull().default(false),
   // The day's rutina (written in the editor, owned by the program); null on a rest day.
   workoutId: uuid().references(() => workouts.id, { onDelete: 'set null' }),

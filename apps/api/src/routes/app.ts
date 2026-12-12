@@ -66,8 +66,8 @@ const cover = (m: Map<string, ResolvedMedia>, id: string | null, crop: CoverCrop
 };
 
 /** The class video whose frame stands in for a rutina's missing cover: the main section's, else the warm-up's or the stretch's. */
-const coverVideoId = (w: Pick<WorkoutRow, 'thumbnailAssetId' | 'videoAssetId' | 'warmupVideoAssetId' | 'cooldownVideoAssetId'>): string | null =>
-  w.thumbnailAssetId ? null : (w.videoAssetId ?? w.warmupVideoAssetId ?? w.cooldownVideoAssetId);
+const coverVideoId = (w: Pick<WorkoutRow, 'thumbnailAssetId' | 'videoAssetId' | 'segmentVideos' | 'warmupVideoAssetId' | 'cooldownVideoAssetId'>): string | null =>
+  w.thumbnailAssetId ? null : (w.videoAssetId ?? Object.values(w.segmentVideos ?? {})[0] ?? w.warmupVideoAssetId ?? w.cooldownVideoAssetId);
 
 /**
  * A rutina's covers: the ones the admin set, else a frame of its class video
@@ -140,8 +140,7 @@ function workoutCard(w: WorkoutRow, covers: Covers) {
   };
 }
 
-function programCard(p: ProgramRow, covers: Covers, dayCount: number) {
-  const weeks = Math.ceil(dayCount / 7);
+function programCard(p: ProgramRow, covers: Covers, dayCount: number, weeks: number) {
   return {
     id: p.id,
     kind: 'program' as const,
@@ -178,19 +177,19 @@ function skillCard(s: SkillRow, covers: Covers, levels: number, unlocked = 1) {
 type Marks = { reps: number; seconds: number; distance: number; loads: { kg: number; reps: number }[] };
 /** One logged session's best marks per exercise. */
 type Session = Map<string, Marks>;
+/** A logged session: its marks, and the block (and version of it) it was — blocks are done and logged apart. */
+type Logged = { id: string; marks: Session; segmentIndex: number | null; variant: string | null };
 
-/**
- * The user's sessions of each of these workouts (a skill level's rutina), each
- * with its best mark per exercise. A level's goals count only when they are all
- * met in one session of the level's own rutina.
- */
-async function levelSessions(db: Database, userId: string, workoutIds: string[]): Promise<Map<string, Session[]>> {
-  const out = new Map<string, Session[]>();
+/** The user's sessions of each of these workouts, each with its best mark per exercise and the block it was. */
+async function levelSessions(db: Database, userId: string, workoutIds: string[]): Promise<Map<string, Logged[]>> {
+  const out = new Map<string, Logged[]>();
   if (!workoutIds.length) return out;
   const rows = await db
     .select({
       logId: workoutLogs.id,
       workoutId: workoutLogs.workoutId,
+      segmentIndex: workoutLogs.segmentIndex,
+      variant: workoutLogs.segmentVariant,
       exerciseId: setResults.exerciseId,
       reps: setResults.reps,
       seconds: setResults.seconds,
@@ -200,19 +199,19 @@ async function levelSessions(db: Database, userId: string, workoutIds: string[])
     .from(setResults)
     .innerJoin(workoutLogs, eq(workoutLogs.id, setResults.workoutLogId))
     .where(and(eq(workoutLogs.userId, userId), inArray(workoutLogs.workoutId, workoutIds)));
-  const byLog = new Map<string, { workoutId: string; session: Session }>();
+  const byLog = new Map<string, { workoutId: string; logged: Logged }>();
   for (const r of rows) {
     if (!r.exerciseId || !r.workoutId) continue;
-    const log = byLog.get(r.logId) ?? { workoutId: r.workoutId, session: new Map() };
+    const log = byLog.get(r.logId) ?? { workoutId: r.workoutId, logged: { id: r.logId, marks: new Map(), segmentIndex: r.segmentIndex ?? null, variant: r.variant ?? null } };
     byLog.set(r.logId, log);
-    const m = log.session.get(r.exerciseId) ?? { reps: 0, seconds: 0, distance: 0, loads: [] };
+    const m = log.logged.marks.get(r.exerciseId) ?? { reps: 0, seconds: 0, distance: 0, loads: [] };
     if (r.reps) m.reps = Math.max(m.reps, r.reps);
     if (r.seconds) m.seconds = Math.max(m.seconds, r.seconds);
     if (r.distance) m.distance = Math.max(m.distance, r.distance);
     if (r.loadKg) m.loads.push({ kg: r.loadKg, reps: r.reps ?? 1 });
-    log.session.set(r.exerciseId, m);
+    log.logged.marks.set(r.exerciseId, m);
   }
-  for (const { workoutId, session } of byLog.values()) out.set(workoutId, [...(out.get(workoutId) ?? []), session]);
+  for (const { workoutId, logged } of byLog.values()) out.set(workoutId, [...(out.get(workoutId) ?? []), logged]);
   return out;
 }
 
@@ -236,9 +235,26 @@ function bestFor(goal: SkillGoal, session: Session | undefined): number | null {
 
 const goalMet = (goal: SkillGoal, session: Session | undefined) => (bestFor(goal, session) ?? 0) >= goal.value;
 
-/** A session in which every goal of the level was met, if any. */
-const passingSession = (goals: SkillGoal[], sessions: Session[]) =>
-  goals.length ? sessions.find((s) => goals.every((g) => goalMet(g, s))) : undefined;
+/** Where a goal belongs: its block (-1 on a rutina of one block) and the version of it (a version has its own goals). */
+const goalPlace = (g: SkillGoal) => `${g.segmentIndex ?? -1}|${g.segmentVariant ?? ''}`;
+
+/**
+ * The goals by block and version: each group is met in a session of that very block and version (any day). A
+ * goal with no block (a rutina of one block, no versions) counts every session of the rutina.
+ */
+function goalGroups(goals: SkillGoal[], sessions: Logged[]) {
+  const places = [...new Set(goals.map(goalPlace))];
+  return places.map((place) => {
+    const mine = goals.filter((g) => goalPlace(g) === place);
+    const index = mine[0]!.segmentIndex ?? -1;
+    const variant = mine[0]!.segmentVariant ?? null;
+    return { place, goals: mine, sessions: sessions.filter((s) => (index < 0 || s.segmentIndex === index) && (s.variant ?? null) === variant) };
+  });
+}
+
+/** Whether every block has a session in which all of its goals were met. */
+const goalsPassed = (goals: SkillGoal[], sessions: Logged[]) =>
+  goals.length > 0 && goalGroups(goals, sessions).every((grp) => grp.sessions.some((s) => grp.goals.every((g) => goalMet(g, s.marks))));
 
 /**
  * The session to show the user's progress from: the passing one, else the one
@@ -252,9 +268,41 @@ function bestSession(goals: SkillGoal[], sessions: Session[]): Session | undefin
   return best;
 }
 
+/** Each goal with the user's best towards it: from their best session of its block. */
+function goalsProgress(goals: SkillGoal[], sessions: Logged[]): (SkillGoal & { best: number | null; met: boolean })[] {
+  const shownOf = new Map<string, Session | undefined>();
+  for (const grp of goalGroups(goals, sessions)) shownOf.set(grp.place, bestSession(grp.goals, grp.sessions.map((s) => s.marks)));
+  return goals.map((g) => {
+    const shown = shownOf.get(goalPlace(g));
+    return { ...g, best: bestFor(g, shown), met: goalMet(g, shown) };
+  });
+}
+
+/**
+ * The goals this session reached for the first time (none of the user's other sessions of that block had):
+ * the app celebrates them in the summary. A level's goals, or the rutina's own.
+ */
+async function goalsReached(db: Database, userId: string, workoutId: string, logId: string): Promise<SkillGoal[]> {
+  const [w] = await db.select({ goals: workouts.goals }).from(workouts).where(eq(workouts.id, workoutId)).limit(1);
+  const [lvl] = await db.select({ goals: skillLevels.unlockGoals }).from(skillLevels).where(eq(skillLevels.workoutId, workoutId)).limit(1);
+  const goals = lvl ? (lvl.goals ?? []) : (w?.goals ?? []);
+  if (!goals.length) return [];
+  const sessions = (await levelSessions(db, userId, [workoutId])).get(workoutId) ?? [];
+  const now = sessions.find((s) => s.id === logId);
+  if (!now) return [];
+  const out: SkillGoal[] = [];
+  for (const grp of goalGroups(goals, sessions)) {
+    if (!grp.sessions.includes(now)) continue;
+    for (const g of grp.goals) {
+      if (goalMet(g, now.marks) && !grp.sessions.some((s) => s !== now && goalMet(g, s.marks))) out.push(g);
+    }
+  }
+  return out;
+}
+
 /**
  * For a skill level's rutina: the level's goals with the user's best towards
- * them (from their best session of the level), and whether it is the last level.
+ * them (from their best session of each block), and whether it is the last level.
  */
 async function levelGoalsOf(
   db: Database,
@@ -271,11 +319,7 @@ async function levelGoalsOf(
   if (at < 0) return null;
   const goals = lvls[at]!.unlockGoals ?? [];
   const sessions = await levelSessions(db, userId, [w.id]);
-  const shown = bestSession(goals, sessions.get(w.id) ?? []);
-  return {
-    goals: goals.map((g) => ({ ...g, best: bestFor(g, shown), met: goalMet(g, shown) })),
-    lastLevel: at === lvls.length - 1,
-  };
+  return { goals: goalsProgress(goals, sessions.get(w.id) ?? []), lastLevel: at === lvls.length - 1 };
 }
 
 /** Levels of a skill the user has unlocked (1 = only the first). */
@@ -316,7 +360,7 @@ async function advanceSkills(db: Database, userId: string, workoutId: string): P
     let advanced = false;
     while (unlocked < lvls.length) {
       const current = lvls[unlocked - 1]!;
-      if (!passingSession(current.unlockGoals, sessions.get(current.workoutId) ?? [])) break;
+      if (!goalsPassed(current.unlockGoals ?? [], sessions.get(current.workoutId) ?? [])) break;
       unlocked += 1;
       advanced = true;
     }
@@ -567,7 +611,7 @@ async function ownersOf(
     programIds.length ? db.select({ id: programs.id, name: programs.name }).from(programs).where(inArray(programs.id, programIds)) : [],
     skillIds.length ? db.select({ id: skills.id, name: skills.name }).from(skills).where(inArray(skills.id, skillIds)) : [],
     programIds.length
-      ? db.select({ workoutId: programDays.workoutId, position: programDays.position }).from(programDays).where(inArray(programDays.workoutId, ids))
+      ? db.select({ workoutId: programDays.workoutId, position: programDays.position, week: programDays.week }).from(programDays).where(inArray(programDays.workoutId, ids))
       : [],
     skillIds.length
       ? db.select({ workoutId: skillLevels.workoutId, position: skillLevels.position, name: skillLevels.name }).from(skillLevels).where(inArray(skillLevels.workoutId, ids))
@@ -578,7 +622,7 @@ async function ownersOf(
     if (r.ownerProgramId) {
       const p = ps.find((x) => x.id === r.ownerProgramId);
       const d = days.find((x) => x.workoutId === r.id);
-      if (p) out.set(r.id, { kind: 'program', id: p.id, name: p.name, label: d ? `Semana ${Math.floor(d.position / 7) + 1} · Día ${d.position + 1}` : null });
+      if (p) out.set(r.id, { kind: 'program', id: p.id, name: p.name, label: d ? `Semana ${d.week + 1}` : null });
     } else if (r.ownerSkillId) {
       const sk = ss.find((x) => x.id === r.ownerSkillId);
       const l = levels.find((x) => x.workoutId === r.id);
@@ -684,12 +728,13 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
 
   const dayCounts = pRows.length
     ? await db
-        .select({ programId: programDays.programId, value: count() })
+        .select({ programId: programDays.programId, value: count(), weeks: sql<number>`max(${programDays.week}) + 1`.mapWith(Number) })
         .from(programDays)
         .where(inArray(programDays.programId, pRows.map((p) => p.id)))
         .groupBy(programDays.programId)
     : [];
   const dayCountBy = new Map(dayCounts.map((r) => [r.programId, r.value]));
+  const weekCountBy = new Map(dayCounts.map((r) => [r.programId, r.weeks]));
 
   const media = await resolveMediaUrls(db, env, [
     ...[...wRows, ...pRows, ...sRows].flatMap((r) => [r.thumbnailAssetId, r.posterAssetId]),
@@ -701,7 +746,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
       ...(wTags.get(w.id) ?? { muscles: [], equipment: [] }),
       partOf: owners.get(w.id) ?? null,
     })),
-    programs: inRank(pRows, rank?.program).map((p) => programCard(p, coversOf(media, p), dayCountBy.get(p.id) ?? 0)),
+    programs: inRank(pRows, rank?.program).map((p) => programCard(p, coversOf(media, p), dayCountBy.get(p.id) ?? 0, weekCountBy.get(p.id) ?? 0)),
     skills: inRank(sRows, rank?.skill).map((s) => skillCard(s, coversOf(media, s), levelCountBy.get(s.id) ?? 0, unlockedBy.get(s.id) ?? 1)),
   };
 }
@@ -1275,10 +1320,15 @@ appRoute.get('/workouts/:id', async (c) => {
     }
   }
 
-  // Most recent session of this rutina by the user (for AMRAP "última vez").
-  const [lastLog] = await db
+  // The user's most recent sessions of this rutina: the last one overall (for AMRAP "última vez"),
+  // and the last one of each segment (the rutina screen checks the segments done).
+  const recentLogs = await db
     .select({
       id: workoutLogs.id,
+      segmentIndex: workoutLogs.segmentIndex,
+      segmentLabel: workoutLogs.segmentLabel,
+      segmentVariant: workoutLogs.segmentVariant,
+      programDayId: workoutLogs.programDayId,
       roundsCompleted: workoutLogs.roundsCompleted,
       totalVolume: workoutLogs.totalVolume,
       durationSeconds: workoutLogs.durationSeconds,
@@ -1289,12 +1339,56 @@ appRoute.get('/workouts/:id', async (c) => {
     .from(workoutLogs)
     .where(and(eq(workoutLogs.userId, c.get('user')!.id), eq(workoutLogs.workoutId, w.id)))
     .orderBy(desc(workoutLogs.createdAt))
-    .limit(1);
+    .limit(60);
+  const lastLog = recentLogs[0];
+  const lastBySegment = new Map<number | null, (typeof recentLogs)[number]>();
+  for (const l of recentLogs) if (!lastBySegment.has(l.segmentIndex)) lastBySegment.set(l.segmentIndex, l);
+  const logJson = (l: (typeof recentLogs)[number]) => ({
+    id: l.id,
+    segmentIndex: l.segmentIndex,
+    segmentLabel: l.segmentLabel,
+    segmentVariant: l.segmentVariant,
+    programDayId: l.programDayId,
+    roundsCompleted: l.roundsCompleted,
+    totalVolume: l.totalVolume,
+    durationSeconds: l.durationSeconds,
+    startedAt: l.startedAt ? l.startedAt.toISOString() : null,
+    completedAt: l.completedAt ? l.completedAt.toISOString() : null,
+    notes: l.notes,
+  });
+  // The segments of the main section («== Fuerza ==»), in order: the pieces the member does and logs one at
+  // a time. A segment, or a version of one, may be a video class (`segmentVideos`, keyed «N» for the block's
+  // own text and «N:Versión» for a version), with or without written work.
+  const segVideos = w.segmentVideos ?? {};
+  const segments = segmentsOf(blocks);
+  for (const k of Object.keys(segVideos)) {
+    const { index, variant } = segmentVideoKey(k);
+    let s = segments.find((x) => x.index === index);
+    if (!s) {
+      s = { index, label: null, base: false, variants: [] };
+      segments.push(s);
+    }
+    if (variant) {
+      if (!s.variants.includes(variant)) s.variants.push(variant);
+    } else s.base = true;
+  }
+  segments.sort((a, b) => a.index - b.index);
+  const segVideoJson = (id: string | null) =>
+    id
+      ? {
+          url: video(id),
+          durationSeconds: duration(media, id),
+          aspect: aspect(media, id),
+          captions: !locked && captions(media, id),
+          pending: !locked && !url(media, id),
+        }
+      : null;
 
   const media = await resolveMediaUrls(db, c.env, [
     w.thumbnailAssetId,
     w.posterAssetId,
     w.videoAssetId,
+    ...Object.values(segVideos),
     w.warmupVideoAssetId,
     w.cooldownVideoAssetId,
     ...exRows.map((e) => e.demoVideoAssetId),
@@ -1342,7 +1436,8 @@ appRoute.get('/workouts/:id', async (c) => {
     warmupVideoUrl: video(w.warmupVideoAssetId),
     cooldownVideoUrl: video(w.cooldownVideoAssetId),
     // The admin attached a video that is still uploading or processing.
-    videoPending: !locked && [w.videoAssetId, w.warmupVideoAssetId, w.cooldownVideoAssetId].some((id) => !!id && !url(media, id)),
+    videoPending:
+      !locked && [w.videoAssetId, w.warmupVideoAssetId, w.cooldownVideoAssetId, ...Object.values(segVideos)].some((id) => !!id && !url(media, id)),
     videoDurationSeconds: duration(media, w.videoAssetId),
     warmupVideoDurationSeconds: duration(media, w.warmupVideoAssetId),
     cooldownVideoDurationSeconds: duration(media, w.cooldownVideoAssetId),
@@ -1370,17 +1465,22 @@ appRoute.get('/workouts/:id', async (c) => {
       if (!owner) return null;
       return owner.kind === 'skill' ? { ...owner, ...(await levelGoalsOf(db, c.get('user')!.id, w)) } : owner;
     })(),
-    lastLog: lastLog
-      ? {
-          id: lastLog.id,
-          roundsCompleted: lastLog.roundsCompleted,
-          totalVolume: lastLog.totalVolume,
-          durationSeconds: lastLog.durationSeconds,
-          startedAt: lastLog.startedAt ? lastLog.startedAt.toISOString() : null,
-          completedAt: lastLog.completedAt ? lastLog.completedAt.toISOString() : null,
-          notes: lastLog.notes,
-        }
-      : null,
+    // Its «Objetivo»: the marks to work towards, each with the user's best from a session of its block.
+    goals: w.goals?.length ? goalsProgress(w.goals, (await levelSessions(db, c.get('user')!.id, [w.id])).get(w.id) ?? []) : [],
+    lastLog: lastLog ? logJson(lastLog) : null,
+    // The segments («== Fuerza ==») with their video class when they have one (`video`: the block's own text's;
+    // `variantVideos`: each version's, by name), and the user's last session of each.
+    segments: segments.map((s) => ({
+      ...s,
+      video: segVideoJson(segVideos[String(s.index)] ?? null),
+      variantVideos: Object.fromEntries(
+        s.variants.flatMap((v) => {
+          const id = segVideos[`${s.index}:${v}`];
+          return id ? [[v, segVideoJson(id)]] : [];
+        }),
+      ),
+    })),
+    lastLogs: [...lastBySegment.values()].map(logJson),
     blocks: (locked ? [] : nestBlocks(blocks)).map(function tree(b: Nested<AppBlockRow>): AppBlockOut {
       return { ...appBlock(b), blocks: b.blocks.map(tree) };
     }),
@@ -1397,6 +1497,9 @@ appRoute.get('/workouts/:id', async (c) => {
       label: b.label,
       rounds: b.rounds,
       notes: b.notes,
+      segmentIndex: b.segmentIndex,
+      segmentLabel: b.segmentLabel,
+      segmentVariant: b.segmentVariant,
       format: b.format ?? null,
       formatConfig: b.formatConfig ?? null,
       items: (itemsByBlock.get(b.id) ?? []).map((it) => {
@@ -1442,6 +1545,8 @@ async function programDaysOf(db: Database, programId: string) {
     .orderBy(programDays.position);
 }
 type ProgramDayRows = Awaited<ReturnType<typeof programDaysOf>>;
+/** How many weeks the program has (its days carry them, 0-based). */
+const weekCount = (days: ProgramDayRows) => (days.length ? Math.max(...days.map((d) => d.day.week)) + 1 : 0);
 
 /** The member's running program, if any. */
 async function runningEnrollment(db: Database, userId: string) {
@@ -1458,15 +1563,69 @@ function range(values: number[]): { min: number; max: number } | null {
   return values.length ? { min: Math.min(...values), max: Math.max(...values) } : null;
 }
 
-function programDaysJson(days: ProgramDayRows, media: Map<string, ResolvedMedia>, access: boolean, done?: Set<string>) {
-  return days.map(({ day: d, workout: w }) => ({
-    id: d.id,
-    position: d.position,
-    week: Math.floor(d.position / 7) + 1,
-    isRestDay: d.isRestDay,
-    workout: w ? workoutSummary(w, workoutCover(media, w, access)) : null,
-    ...(done ? { done: done.has(d.id) } : {}),
-  }));
+/** A day's progress: done once every segment of its rutina was trained from it («2 de 3» meanwhile). */
+export interface DayProgress {
+  done: boolean;
+  segments: number;
+  segmentsDone: number;
+}
+
+function programDaysJson(days: ProgramDayRows, media: Map<string, ResolvedMedia>, access: boolean, progress?: Map<string, DayProgress>) {
+  return days.map(({ day: d, workout: w }) => {
+    const p = progress?.get(d.id);
+    return {
+      id: d.id,
+      position: d.position,
+      week: d.week + 1,
+      isRestDay: d.isRestDay,
+      workout: w ? workoutSummary(w, workoutCover(media, w, access)) : null,
+      ...(progress ? { done: p?.done ?? false, segments: p?.segments ?? 1, segmentsDone: p?.segmentsDone ?? 0 } : {}),
+    };
+  });
+}
+
+/**
+ * The segments («bloques») of a rutina's main section, in order: distinct `segmentIndex` of its
+ * top blocks, with their names and the versions written for them («Escalada», «RX»; `base` says
+ * whether the block has text of its own besides its versions).
+ */
+export function segmentsOf(
+  blocks: { section: string; parentBlockId: string | null; segmentIndex: number; segmentLabel: string | null; segmentVariant: string | null }[],
+) {
+  const out = new Map<number, { label: string | null; base: boolean; variants: string[] }>();
+  for (const b of blocks) {
+    if (b.section !== 'main' || b.parentBlockId) continue;
+    const s = out.get(b.segmentIndex) ?? { label: b.segmentLabel, base: false, variants: [] };
+    if (b.segmentVariant) {
+      if (!s.variants.includes(b.segmentVariant)) s.variants.push(b.segmentVariant);
+    } else s.base = true;
+    out.set(b.segmentIndex, s);
+  }
+  return [...out.entries()].sort((a, b) => a[0] - b[0]).map(([index, s]) => ({ index, ...s }));
+}
+
+/** How many segments each rutina has (1 when it has none written, or is only a video). */
+async function segmentCounts(db: Database, workoutIds: string[]): Promise<Map<string, number>> {
+  if (!workoutIds.length) return new Map();
+  const rows = await db
+    .selectDistinct({ workoutId: workoutBlocks.workoutId, segmentIndex: workoutBlocks.segmentIndex })
+    .from(workoutBlocks)
+    .where(and(inArray(workoutBlocks.workoutId, workoutIds), eq(workoutBlocks.section, 'main'), isNull(workoutBlocks.parentBlockId)));
+  const seen = new Map<string, Set<number>>();
+  for (const r of rows) seen.set(r.workoutId, (seen.get(r.workoutId) ?? new Set()).add(r.segmentIndex));
+  // A segment that is only a video class has no blocks: it counts from the rutina's `segmentVideos`.
+  const withVideos = await db
+    .select({ id: workouts.id, segmentVideos: workouts.segmentVideos })
+    .from(workouts)
+    .where(and(inArray(workouts.id, workoutIds), isNotNull(workouts.segmentVideos)));
+  for (const w of withVideos) for (const k of Object.keys(w.segmentVideos ?? {})) seen.set(w.id, (seen.get(w.id) ?? new Set()).add(segmentVideoKey(k).index));
+  return new Map([...seen.entries()].map(([id, s]) => [id, s.size]));
+}
+
+/** A `segment_videos` key: «2» is block 2's own class, «2:Escalada» the class of its version «Escalada». */
+export function segmentVideoKey(key: string): { index: number; variant: string | null } {
+  const at = key.indexOf(':');
+  return at < 0 ? { index: Number(key), variant: null } : { index: Number(key.slice(0, at)), variant: key.slice(at + 1) || null };
 }
 
 // GET /api/app/programs/:id — full program: its trailer, what a week asks
@@ -1485,8 +1644,8 @@ appRoute.get('/programs/:id', async (c) => {
 
   const days = await programDaysOf(db, p.id);
   const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, p.posterAssetId, p.trailerAssetId, ...dayCoverIds(days, !!c.get('access'))]);
-  const weeks = Math.ceil(days.length / 7);
-  const perWeek = Array.from({ length: weeks }, (_, wk) => days.filter((d) => Math.floor(d.day.position / 7) === wk && d.workout && !d.day.isRestDay).length);
+  const weeks = weekCount(days);
+  const perWeek = Array.from({ length: weeks }, (_, wk) => days.filter((d) => d.day.week === wk && d.workout && !d.day.isRestDay).length);
   const minutes = days.map((d) => mins(d.workout?.estimatedDurationSeconds ?? null)).filter((m): m is number => m !== null);
 
   const running = await runningEnrollment(db, c.get('user')!.id);
@@ -1571,9 +1730,10 @@ appRoute.post('/programs/:id/leave', requireAccess, async (c) => {
 });
 
 // GET /api/app/my-program — the program the member is following: when it
-// started, from which day, and each day with whether its rutina was done
-// (logged on or after the start date, Ecuador time). The app places the days
-// on its calendar from the start date. `null` when following none.
+// started, from which day, and each day (with its week) with whether its rutina
+// was done (logged on or after the start date, Ecuador time). There are no
+// dates: the member does the days in order, whenever they want; the next one is
+// the first not done. `null` when following none.
 appRoute.get('/my-program', async (c) => {
   const db = c.get('db');
   const userId = c.get('user')!.id;
@@ -1584,11 +1744,12 @@ appRoute.get('/my-program', async (c) => {
 
   const days = await programDaysOf(db, p.id);
   const workoutIds = days.map((d) => d.workout?.id).filter((x): x is string => Boolean(x));
-  // A day is done once trained from it since the start. A session saved without its day (older
-  // app builds) counts for every day with that rutina.
+  // A day is done once every segment of its rutina was trained from it since the start (a session
+  // without a segment, a rutina with one, counts as the whole). A session saved without its day
+  // (older app builds) counts for every day with that rutina.
   const logged = workoutIds.length
     ? await db
-        .selectDistinct({ workoutId: workoutLogs.workoutId, programDayId: workoutLogs.programDayId })
+        .selectDistinct({ workoutId: workoutLogs.workoutId, programDayId: workoutLogs.programDayId, programDayRemoved: workoutLogs.programDayRemoved, segmentIndex: workoutLogs.segmentIndex })
         .from(workoutLogs)
         .where(
           and(
@@ -1598,19 +1759,26 @@ appRoute.get('/my-program', async (c) => {
           ),
         )
     : [];
-  const doneDays = new Set(logged.map((l) => l.programDayId).filter((x): x is string => Boolean(x)));
-  const doneWorkouts = new Set(logged.filter((l) => !l.programDayId).map((l) => l.workoutId).filter((x): x is string => Boolean(x)));
-  const done = new Set(days.filter((d) => doneDays.has(d.day.id) || (d.workout && doneWorkouts.has(d.workout.id))).map((d) => d.day.id));
+  const counts = await segmentCounts(db, workoutIds);
+  const doneWorkouts = new Set(logged.filter((l) => !l.programDayId && !l.programDayRemoved && l.segmentIndex == null).map((l) => l.workoutId));
+  const progress = new Map<string, DayProgress>();
+  for (const d of days) {
+    const total = d.workout ? (counts.get(d.workout.id) ?? 1) : 1;
+    const mine = logged.filter((l) => l.programDayId === d.day.id);
+    const whole = mine.some((l) => l.segmentIndex == null) || (d.workout ? doneWorkouts.has(d.workout.id) : false);
+    const segmentsDone = whole ? total : new Set(mine.map((l) => l.segmentIndex)).size;
+    progress.set(d.day.id, { done: segmentsDone >= total, segments: total, segmentsDone: Math.min(total, segmentsDone) });
+  }
   const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, ...dayCoverIds(days, !!c.get('access'))]);
   return c.json({
     program: {
       id: p.id,
       name: p.name,
       thumbnailUrl: cover(media, p.thumbnailAssetId, p.thumbnailCrop),
-      weeks: Math.ceil(days.length / 7),
+      weeks: weekCount(days),
       startDate: running.startDate,
       startPosition: running.startPosition,
-      days: programDaysJson(days, media, !!c.get('access'), done),
+      days: programDaysJson(days, media, !!c.get('access'), progress),
     },
   });
 });
@@ -1667,14 +1835,13 @@ appRoute.get('/skills/:id', async (c) => {
     levels: levels.map((l, i) => {
       const w = wBy.get(l.workoutId);
       const goals = l.unlockGoals ?? [];
-      const shown = bestSession(goals, sessions.get(l.workoutId) ?? []);
       return {
         id: l.id,
         position: l.position,
         name: l.name,
         description: l.description,
         // Goals carry the user's marks from their best session of this level so the app can show "7 de 10".
-        unlockGoals: goals.map((g) => ({ ...g, best: bestFor(g, shown), met: goalMet(g, shown) })),
+        unlockGoals: goalsProgress(goals, sessions.get(l.workoutId) ?? []),
         locked: i >= unlocked,
         completed: i < unlocked - 1,
         thumbnailUrl: url(media, l.thumbnailAssetId),
@@ -1712,6 +1879,7 @@ appRoute.post('/logs', async (c) => {
   }
 
   let unlocked: LevelUnlocked | null = null;
+  let reached: SkillGoal[] = [];
   const [log] = await db
     .insert(workoutLogs)
     .values({
@@ -1719,6 +1887,9 @@ appRoute.post('/logs', async (c) => {
       workoutId: input.workoutId,
       programDayId: input.programDayId ?? null,
       workoutName: input.workoutName,
+      segmentIndex: input.segmentIndex ?? null,
+      segmentLabel: input.segmentLabel ?? null,
+      segmentVariant: input.segmentVariant ?? null,
       format: input.format ?? null,
       mode: input.mode ?? null,
       startedAt: input.startedAt ? new Date(input.startedAt) : null,
@@ -1748,11 +1919,14 @@ appRoute.post('/logs', async (c) => {
         loadKg: r.loadKg != null ? Math.round(r.loadKg * 100) / 100 : null,
       })),
     );
-    if (input.workoutId) unlocked = await advanceSkills(db, user.id, input.workoutId);
+    if (input.workoutId) {
+      unlocked = await advanceSkills(db, user.id, input.workoutId);
+      reached = await goalsReached(db, user.id, input.workoutId, log.id);
+    }
   }
 
-  // With what the session opened (a skill level), for the screen after the summary.
-  return c.json({ id: log.id, unlocked }, 201);
+  // With what the session opened (a skill level) and the goals it reached first, for the screens after the summary.
+  return c.json({ id: log.id, unlocked, goalsReached: reached }, 201);
 });
 
 const editLogSchema = z.object({
@@ -1786,6 +1960,7 @@ appRoute.patch('/logs/:id', async (c) => {
   // New marks replace the old ones; the skills are looked at again (a level may open, or the
   // session may stop being the one that opened it: what is open stays open).
   let unlocked: LevelUnlocked | null = null;
+  let reached: SkillGoal[] = [];
   if (b.results) {
     await db.delete(setResults).where(eq(setResults.workoutLogId, row.id));
     if (b.results.length) {
@@ -1806,9 +1981,12 @@ appRoute.patch('/logs/:id', async (c) => {
         })),
       );
     }
-    if (row.workoutId) unlocked = await advanceSkills(db, userId, row.workoutId);
+    if (row.workoutId) {
+      unlocked = await advanceSkills(db, userId, row.workoutId);
+      reached = await goalsReached(db, userId, row.workoutId, row.id);
+    }
   }
-  return c.json({ id: row.id, unlocked });
+  return c.json({ id: row.id, unlocked, goalsReached: reached });
 });
 
 // DELETE /api/app/logs/:id — a session that shouldn't be there (marked by mistake); its marks go with it.
@@ -1874,6 +2052,10 @@ appRoute.get('/logs', async (c) => {
       id: l.id,
       workoutId: l.workoutId,
       workoutName: l.workoutName,
+      segmentIndex: l.segmentIndex,
+      segmentLabel: l.segmentLabel,
+      segmentVariant: l.segmentVariant,
+      programDayId: l.programDayId,
       format: l.format,
       mode: l.mode,
       durationSeconds: l.durationSeconds,

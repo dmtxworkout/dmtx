@@ -1,7 +1,7 @@
 import { Catalog } from './catalog';
 import { describe, expect, it } from 'vitest';
 import { completionsAt } from './completion';
-import { goalLine, goalsFrom, parseRutina, toWorkoutInput, hasErrors } from './parse';
+import { goalLine, goalsFrom, goalsText, parseRutina, toWorkoutInput, hasErrors } from './parse';
 import { splitSections } from './sections';
 import { pluralName } from './normalize';
 import { serializeRutina } from './serialize';
@@ -321,6 +321,17 @@ describe('completionsAt', () => {
     ]);
     expect(at('For time\n10 felx')?.options[0]?.label).toBe('Flexiones de pecho');
     expect(at('For time\n10 power cl')?.options[0]?.label).toBe('Cargada de potencia');
+  });
+
+  it('does not offer back a name already written in full (plural or singular), and says so', () => {
+    // «burpees» is the catalog's name: nothing to swap it for; Enter should break the line.
+    const c = at('For time\n10 burpees');
+    expect(c?.exact).toBe(true);
+    expect(c?.options.some((o) => o.label === 'Burpees')).toBe(false);
+    // The singular resolves to the same exercise, so the same holds.
+    expect(at('For time\n10 burpee')?.exact).toBe(true);
+    // A name still being typed is not exact and keeps its suggestions.
+    expect(at('For time\n10 burp')?.exact).toBe(false);
   });
 
   it('suggests loads and modifiers after the exercise', () => {
@@ -729,6 +740,90 @@ Objetivo
       [3, 'goal_needs_amount'],
     ]);
     expect(goalsFrom(p)).toEqual([]);
+  });
+
+  it('ties each goal to its block on a rutina of several blocks', () => {
+    const p = parse(`== Fuerza ==
+5x5 sentadilla @100 kg
+
+== Metcon ==
+AMRAP 10 min
+  10 burpees
+
+Objetivo
+  Fuerza:
+    sentadilla 1x5 @110 kg
+  Metcon:
+    120 burpees
+`);
+    expect(hasErrors(p)).toBe(false);
+    expect(goalsFrom(p).map((g) => [g.exerciseId, g.segmentIndex, g.segmentLabel])).toEqual([
+      ['squat', 0, 'Fuerza'],
+      ['burpee', 1, 'Metcon'],
+    ]);
+  });
+
+  it('asks for the block when a rutina has several, and refuses a block that is not there', () => {
+    const p = parse(`== Fuerza ==
+5x5 sentadilla @100 kg
+
+== Metcon ==
+10 burpees
+
+Objetivo
+  20 burpees
+  Cardio:
+    plancha 60s
+`);
+    expect(p.diagnostics.map((d) => d.code)).toEqual(expect.arrayContaining(['goal_needs_block', 'goal_unknown_block']));
+  });
+
+  it('gives each version of a block its own goals', () => {
+    const src = `== Metcon ==
+10 burpees
+
+== Metcon · Escalada ==
+5 burpees
+`;
+    const p = parse(`${src}
+Objetivo
+  20 burpees
+  Metcon · Escalada:
+    10 burpees
+`);
+    expect(hasErrors(p)).toBe(false);
+    const goals = goalsFrom(p);
+    expect(goals.map((g) => [g.value, g.segmentIndex, g.segmentVariant ?? null])).toEqual([
+      [20, 0, null],
+      [10, 0, 'Escalada'],
+    ]);
+    const text = goalsText(goals, ['Metcon']);
+    expect(text).toBe('20 Burpees\nMetcon · Escalada:\n  10 Burpees');
+    const bad = parse(`${src}\nObjetivo\n  Metcon · RX:\n    10 burpees\n`);
+    expect(bad.diagnostics.map((d) => d.code)).toContain('goal_unknown_block');
+  });
+
+  it('writes the goals grouped by block, and reads them back the same', () => {
+    const src = `== Fuerza ==
+5x5 sentadilla @100 kg
+
+== Metcon ==
+10 burpees
+`;
+    const goals = goalsFrom(parse(`${src}
+Objetivo
+  Metcon:
+    120 burpees
+  Fuerza:
+    sentadilla 1x5 @110 kg
+`));
+    const text = goalsText(goals, ['Fuerza', 'Metcon']);
+    expect(text).toBe('Fuerza:\n  Sentadilla 1x5 @110 kg\nMetcon:\n  120 Burpees');
+    const again = goalsFrom(parse(`${src}\nObjetivo\n${text.split('\n').map((l) => `  ${l}`).join('\n')}\n`));
+    expect(again.map((g) => [g.exerciseId, g.segmentIndex])).toEqual([
+      ['squat', 0],
+      ['burpee', 1],
+    ]);
   });
 });
 

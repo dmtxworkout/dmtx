@@ -74,6 +74,8 @@ function base(w: WorkoutRow, createdInProgram: { id: string; name: string } | nu
     listed: w.listed,
     createdInProgram,
     videoAssetId: w.videoAssetId,
+    segmentVideos: w.segmentVideos ?? null,
+    goals: w.goals ?? [],
     warmupVideoAssetId: w.warmupVideoAssetId,
     cooldownVideoAssetId: w.cooldownVideoAssetId,
     variantOfId: w.variantOfId,
@@ -152,6 +154,9 @@ function serializeBlock(b: BlockRow, byBlock: Map<string, ItemRow[]>) {
     rounds: b.rounds,
     label: b.label,
     notes: b.notes,
+    segmentIndex: b.segmentIndex,
+    segmentLabel: b.segmentLabel,
+    segmentVariant: b.segmentVariant,
     format: b.format ?? null,
     formatConfig: b.formatConfig ?? null,
     items: (byBlock.get(b.id) ?? []).map(serializeItem),
@@ -179,6 +184,9 @@ export async function insertBlocks(
         rounds: b.rounds ?? null,
         label: b.label ?? null,
         notes: b.notes ?? null,
+        segmentIndex: b.segmentIndex ?? 0,
+        segmentLabel: b.segmentLabel ?? null,
+        segmentVariant: b.segmentVariant ?? null,
         format: b.kind === 'part' ? (b.format ?? null) : null,
         formatConfig: b.kind === 'part' ? (b.formatConfig ?? null) : null,
       })),
@@ -269,8 +277,17 @@ workoutsRoute.openapi(
         .offset((page - 1) * pageSize),
       db.select({ value: count() }).from(workouts).where(where),
     ]);
-    const written = await programsWritingThese(db, rows);
-    return c.json({ data: rows.map((w) => base(w, written.get(w.id) ?? null)), total: totals?.value ?? 0, page, pageSize }, 200);
+    // Where each is used (the programs' days and the skills that link it): the list's «Usos».
+    const [written, usage] = await Promise.all([programsWritingThese(db, rows), workoutUsage(db, rows.map((w) => w.id))]);
+    return c.json(
+      {
+        data: rows.map((w) => ({ ...base(w, written.get(w.id) ?? null), usedIn: usage.get(w.id) ?? { programs: [], skills: [] } })),
+        total: totals?.value ?? 0,
+        page,
+        pageSize,
+      },
+      200,
+    );
   },
 );
 
@@ -340,9 +357,11 @@ workoutsRoute.openapi(
         featuredAt: input.featured ? new Date() : null,
         listed: input.listed ?? true,
         videoAssetId: sections.videoAssetId,
+        segmentVideos: sections.segmentVideos,
         warmupVideoAssetId: sections.warmupVideoAssetId,
         cooldownVideoAssetId: sections.cooldownVideoAssetId,
         scoringGoal: input.scoringGoal ?? null,
+        goals: input.goals ?? [],
         sourceText: input.sourceText ?? null,
         variantOfId: input.variantOfId ?? null,
         variantLabel: input.variantLabel ?? null,
@@ -384,6 +403,7 @@ workoutsRoute.openapi(
           {
             warmupVideoAssetId: input.warmupVideoAssetId !== undefined ? input.warmupVideoAssetId : now.warmupVideoAssetId,
             videoAssetId: input.videoAssetId !== undefined ? input.videoAssetId : now.videoAssetId,
+            segmentVideos: input.segmentVideos !== undefined ? input.segmentVideos : now.segmentVideos,
             cooldownVideoAssetId: input.cooldownVideoAssetId !== undefined ? input.cooldownVideoAssetId : now.cooldownVideoAssetId,
           },
         ]);
@@ -405,7 +425,13 @@ workoutsRoute.openapi(
     if (input.listed !== undefined) set.listed = input.listed;
     // The sections travel together: blocks plus the three videos (the editor always sends them all).
     let blocks: WorkoutBlockInput[] | undefined;
-    if (input.blocks !== undefined || input.videoAssetId !== undefined || input.warmupVideoAssetId !== undefined || input.cooldownVideoAssetId !== undefined) {
+    if (
+      input.blocks !== undefined ||
+      input.videoAssetId !== undefined ||
+      input.segmentVideos !== undefined ||
+      input.warmupVideoAssetId !== undefined ||
+      input.cooldownVideoAssetId !== undefined
+    ) {
       const [current] = await db.select().from(workouts).where(eq(workouts.id, id)).limit(1);
       if (!current) return c.json({ error: 'No encontrado' }, 404);
       // Without blocks in the request, the stored ones stay (and still count for the estimate).
@@ -414,6 +440,7 @@ workoutsRoute.openapi(
         blocks: input.blocks ?? (existing as unknown as WorkoutBlockInput[]),
         format: input.format !== undefined ? input.format : current.format,
         videoAssetId: input.videoAssetId !== undefined ? input.videoAssetId : current.videoAssetId,
+        segmentVideos: input.segmentVideos !== undefined ? input.segmentVideos : current.segmentVideos,
         warmupVideoAssetId: input.warmupVideoAssetId !== undefined ? input.warmupVideoAssetId : current.warmupVideoAssetId,
         cooldownVideoAssetId: input.cooldownVideoAssetId !== undefined ? input.cooldownVideoAssetId : current.cooldownVideoAssetId,
       });
@@ -421,12 +448,14 @@ workoutsRoute.openapi(
       set.isGuided = sections.isGuided;
       set.format = sections.format;
       set.videoAssetId = sections.videoAssetId;
+      set.segmentVideos = sections.segmentVideos;
       set.warmupVideoAssetId = sections.warmupVideoAssetId;
       set.cooldownVideoAssetId = sections.cooldownVideoAssetId;
       set.estimatedDurationSeconds = sections.estimatedDurationSeconds;
       if (input.blocks !== undefined) blocks = sections.blocks;
     } else if (input.format !== undefined) set.format = input.format ?? null;
     if (input.scoringGoal !== undefined) set.scoringGoal = input.scoringGoal ?? null;
+    if (input.goals !== undefined) set.goals = input.goals;
     if (input.sourceText !== undefined) set.sourceText = input.sourceText ?? null;
     if (input.variantOfId !== undefined) set.variantOfId = input.variantOfId ?? null;
     if (input.variantLabel !== undefined) set.variantLabel = input.variantLabel ?? null;

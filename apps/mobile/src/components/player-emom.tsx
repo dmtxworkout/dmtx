@@ -11,6 +11,7 @@ import { emomHeading, markText, valuesOf } from './results-editor';
 import { Button } from './ui';
 import { mmss } from '../lib/format';
 import { partTitle } from '../lib/parts';
+import { segmentFields } from '../lib/segments';
 import { weightToKg } from '../lib/units';
 import { useUnits } from '../lib/units-context';
 import { CircuitView } from './circuit-view';
@@ -176,6 +177,7 @@ export function EmomPlayer({
       workoutId: workout.id,
       programDayId: programDayId ?? null,
       workoutName: workout.name,
+      ...segmentFields(workout),
       mode: 'guided',
       format: 'emom',
       startedAt: startRef.current ? new Date(startRef.current).toISOString() : null,

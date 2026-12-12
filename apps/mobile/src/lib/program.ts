@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
 import { useAccess } from './access';
-import type { MyProgram, ProgramDay } from './types';
+import type { MyProgram, ProgramDay, SessionLog } from './types';
 
 // Calendar days are the member's local days, written YYYY-MM-DD.
 
@@ -50,26 +50,76 @@ export function relativeDay(d: Date): string {
   return diff === 0 ? 'Hoy' : diff === 1 ? 'Mañana' : shortDate(d);
 }
 
-/** The program day that falls on a calendar day (null before the start or after the end). */
-export function dayOn(p: MyProgram, date: Date): ProgramDay | null {
-  const pos = p.startPosition + daysBetween(parseDay(p.startDate), date);
-  if (pos < p.startPosition) return null;
-  return p.days.find((d) => d.position === pos) ?? null;
+// A program has no dates: the member does its days in order, whenever they
+// want, and nothing is ever "missed". Weeks are the program's own (1–7 days
+// each, rest days included), not seven-day blocks.
+
+/** A day with a rutina to train (not a rest day). */
+const trains = (d: ProgramDay) => Boolean(d.workout) && !d.isRestDay;
+
+/**
+ * The day to do next: the first rutina from the start day on not done yet.
+ * Rest days never block; null once every rutina is done.
+ */
+export function nextDay(p: MyProgram): ProgramDay | null {
+  return p.days.find((d) => d.position >= p.startPosition && trains(d) && !d.done) ?? null;
 }
 
-/** The calendar day a program day falls on. */
-export function dateOf(p: MyProgram, position: number): Date {
-  return addDays(parseDay(p.startDate), position - p.startPosition);
+/**
+ * A rest day right before the next day (after the start): what to suggest
+ * between the last day done and the next one. Guidance only — the next day
+ * stays playable.
+ */
+export function restBefore(p: MyProgram, next: ProgramDay): boolean {
+  const prev = p.days.find((d) => d.position === next.position - 1);
+  return !!prev && prev.position >= p.startPosition && prev.isRestDay;
+}
+
+/** The days of a program by its weeks, in order. */
+export function weeksOf(days: ProgramDay[]): { week: number; days: ProgramDay[] }[] {
+  const weeks: { week: number; days: ProgramDay[] }[] = [];
+  for (const d of [...days].sort((a, b) => a.position - b.position)) {
+    const last = weeks[weeks.length - 1];
+    if (last?.week === d.week) last.days.push(d);
+    else weeks.push({ week: d.week, days: [d] });
+  }
+  return weeks;
+}
+
+/** A day's number within its week, 1-based (rest days count). */
+export function dayInWeek(days: ProgramDay[], d: ProgramDay): number {
+  return days.filter((x) => x.week === d.week && x.position <= d.position).length;
 }
 
 /** "S1 · D2" for a program day. */
-export const dayCode = (d: ProgramDay) => `S${d.week} · D${d.position + 1}`;
+export const dayCode = (days: ProgramDay[], d: ProgramDay) => `S${d.week} · D${dayInWeek(days, d)}`;
+
+/** "Semana 1 · Día 2" for a program day. */
+export const dayLabel = (days: ProgramDay[], d: ProgramDay) => `Semana ${d.week} · Día ${dayInWeek(days, d)}`;
+
+/** The position of the first day of a week (where «Empezar desde la semana N» starts). */
+export function weekStartPosition(days: ProgramDay[], week: number): number {
+  return weeksOf(days).find((w) => w.week === week)?.days[0]?.position ?? 0;
+}
 
 /** Done rutinas over the rutinas from the start day on, 0–100. */
 export function progressOf(p: MyProgram): number {
-  const days = p.days.filter((d) => d.position >= p.startPosition && d.workout && !d.isRestDay);
+  const days = p.days.filter((d) => d.position >= p.startPosition && trains(d));
   if (!days.length) return 0;
   return Math.round((days.filter((d) => d.done).length / days.length) * 100);
+}
+
+/** The local day a session happened on (when it ended, else when it began or was saved). */
+export const logDay = (l: SessionLog) => parseDay(isoDay(new Date(l.completedAt ?? l.startedAt ?? l.createdAt)));
+
+/** The member's latest sessions (the API's last 30), for the calendar and «trained today». */
+export function useRecentLogs() {
+  const active = useAccess();
+  return useQuery({
+    queryKey: ['logs', 'recent', active],
+    queryFn: () => (active ? api.recentLogs() : Promise.resolve<{ data: SessionLog[] }>({ data: [] })),
+    select: (r) => r.data,
+  });
 }
 
 /** The program the member follows (null when none, or without a subscription). */

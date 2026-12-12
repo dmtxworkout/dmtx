@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { activityKindEnum, measurementTypeEnum, primaryId, timestamps, trainingModeEnum, workoutFormatEnum } from './_shared';
 import { user } from './auth';
 import { workouts } from './workouts';
@@ -21,7 +21,15 @@ export const workoutLogs = pgTable(
     workoutId: uuid().references(() => workouts.id, { onDelete: 'set null' }),
     // Trained from a program's day: that day counts as done (the same rutina may sit on several days).
     programDayId: uuid().references(() => programDays.id, { onDelete: 'set null' }),
+    // Trained from a program's day that was later removed: it no longer counts for any day (a session
+    // without a day — older app builds — counts for every day with its rutina; this one must not).
+    programDayRemoved: boolean().notNull().default(false),
     workoutName: text().notNull(),
+    // The segment of the rutina this session is (its index and name as written); null on a rutina with one.
+    segmentIndex: integer(),
+    segmentLabel: text(),
+    // The version of the segment done («Escalada»); null for the segment itself.
+    segmentVariant: text(),
     format: workoutFormatEnum(),
     // Followed the video class or guided exercise by exercise (null: logged before modes existed).
     mode: trainingModeEnum(),

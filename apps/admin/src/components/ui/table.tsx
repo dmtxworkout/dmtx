@@ -3,14 +3,14 @@ import { cn } from '@/lib/utils';
 
 export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
   return (
-    <div className="w-full overflow-x-auto">
-      <table className={cn('w-full border-collapse text-sm', className)} {...props} />
+    <div className="w-full pt-3">
+      <table className={cn('w-full border-separate border-spacing-0 text-sm', className)} {...props} />
     </div>
   );
 }
 
 export function THead({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
-  return <thead className={cn('border-b border-line-3 bg-surface-2', className)} {...props} />;
+  return <thead className={cn('sticky top-0 z-10', className)} {...props} />;
 }
 
 export function TBody(props: HTMLAttributes<HTMLTableSectionElement>) {
@@ -18,14 +18,14 @@ export function TBody(props: HTMLAttributes<HTMLTableSectionElement>) {
 }
 
 export function TR({ className, ...props }: HTMLAttributes<HTMLTableRowElement>) {
-  return <tr className={cn('border-b border-line-4 hover:bg-surface-2/60', className)} {...props} />;
+  return <tr className={cn('hover:bg-surface-2', className)} {...props} />;
 }
 
 export function TH({ className, ...props }: ThHTMLAttributes<HTMLTableCellElement>) {
   return (
     <th
       className={cn(
-        'px-4 py-2.5 text-left font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-2',
+        'h-11 bg-surface-2 px-4 text-left font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-muted-2 first:rounded-l-lg last:rounded-r-lg',
         className,
       )}
       {...props}
@@ -34,5 +34,5 @@ export function TH({ className, ...props }: ThHTMLAttributes<HTMLTableCellElemen
 }
 
 export function TD({ className, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td className={cn('px-4 py-2.5 text-ink-2', className)} {...props} />;
+  return <td className={cn('border-b border-line px-4 py-2.5 text-ink-2', className)} {...props} />;
 }

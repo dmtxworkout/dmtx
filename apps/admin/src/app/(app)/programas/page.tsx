@@ -10,11 +10,11 @@ import { formatDateEs } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/page-header';
-import { Thumb } from '@/components/ui/thumb';
-import { MediaThumb } from '@/components/media-thumb';
 import { Loader } from '@/components/ui/gorilla-loader';
+import { SearchField } from '@/components/ui/search-field';
+import { ListBody, TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
 
-const COLS = 'grid-cols-[74px_minmax(0,1fr)_260px_150px] gap-3.5 px-[18px]';
+const COLS = 'grid-cols-[minmax(0,1fr)_260px_150px] items-center gap-3.5 px-4';
 
 export default function ProgramasPage() {
   const [search, setSearch] = useState('');
@@ -40,29 +40,14 @@ export default function ProgramasPage() {
           </Link>
         }
       >
-        <div className="flex h-9 w-[300px] items-center gap-2 rounded-lg border border-line-2 bg-surface px-2.5">
-          <span className="text-muted-2">⌕</span>
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar programa"
-            className="h-full flex-1 bg-transparent text-sm text-ink placeholder:text-muted-2 focus:outline-none"
-          />
-        </div>
+        <SearchField value={search} onChange={setSearch} placeholder="Buscar programa" />
       </PageHeader>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-5">
-        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-          <div className={`grid min-w-[640px] ${COLS} h-[42px] items-center border-b border-line-3 bg-surface-2`}>
-            {['', 'Nombre', 'Estado', 'Actualizado'].map((h, i) => (
-              <span
-                key={i}
-                className={`font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-2 ${i === 3 ? 'text-right' : ''}`}
-              >
-                {h}
-              </span>
-            ))}
-          </div>
+      <ListBody>
+        <div>
+          <TableHead cols={COLS}>
+            <TableLabels labels={['Nombre', 'Estado', 'Actualizado']} right={[2]} />
+          </TableHead>
 
           {isError ? (
             <div className="p-8 text-center text-sm text-accent-dark">{es.app.error}</div>
@@ -74,13 +59,8 @@ export default function ProgramasPage() {
                 <div
                   key={p.id}
                   onClick={() => router.push(`/programas/${p.id}`)}
-                  className={`grid min-w-[640px] cursor-pointer ${COLS} items-center border-b border-line-4 py-2.5 last:border-0 hover:bg-surface-2/60`}
+                  className={rowClass(COLS)}
                 >
-                  {p.thumbnailAssetId ? (
-                    <MediaThumb assetId={p.thumbnailAssetId} className="h-[46px] w-[74px] rounded-[7px]" />
-                  ) : (
-                    <Thumb className="h-[46px] w-[74px] rounded-[7px]" ratio="auto" />
-                  )}
                   <div className="min-w-0 truncate text-sm font-semibold">{p.name}</div>
                   {/* Work autosaved in the editor and not yet published shows beside the published state. */}
                   <span className="flex flex-wrap items-center gap-1.5">
@@ -97,7 +77,7 @@ export default function ProgramasPage() {
             })
           )}
         </div>
-      </div>
+      </ListBody>
     </div>
   );
 }

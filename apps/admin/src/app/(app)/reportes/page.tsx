@@ -37,7 +37,7 @@ export default function ReportesPage() {
           ))}
         </div>
 
-        <div className="flex flex-col gap-4 rounded-xl border border-line bg-surface px-5 pb-3.5 pt-[18px]">
+        <div className="flex flex-col gap-4 rounded-xl border border-line bg-surface shadow-card px-5 pb-3.5 pt-[18px]">
           <div className="flex items-baseline justify-between">
             <h2 className="text-[15px] font-bold">Ingresos por mes</h2>
             <div className="flex items-center gap-3.5 font-mono text-[11px] font-medium text-ink-3">

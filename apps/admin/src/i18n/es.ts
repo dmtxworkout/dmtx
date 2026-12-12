@@ -29,7 +29,7 @@ export const es = {
     dashboard: 'Panel',
     exercises: 'Ejercicios',
     workouts: 'Rutinas',
-    reusableBlocks: 'Bloques reutilizables',
+    reusableBlocks: 'Fragmentos reutilizables',
     programs: 'Programas',
     skills: 'Skills',
     muscles: 'Músculos',
@@ -130,7 +130,7 @@ export const es = {
     featuredHint: 'Aparece arriba en la app. Si hay varios destacados, se muestra el último que destacaste.',
     trailer: 'Tráiler',
     trailerHint: 'Opcional. Se ve arriba en la pantalla del programa: la portada horizontal hace de imagen del video y al tocar «play» se reproduce.',
-    startAnyDay: 'Se puede empezar desde cualquier día',
+    startAnyDay: 'Empezar cualquier día',
     startAnyDayHint: 'Al empezar el programa, el usuario elige desde qué semana y día. Si no, siempre empieza en el día 1.',
   },
   workouts: {
@@ -162,10 +162,10 @@ export const es = {
     video: 'Video',
   },
   reusableBlocks: {
-    title: 'Bloques reutilizables',
-    subtitle: 'Bloques de rutina reutilizables; aparecen como sugerencia al escribir',
-    empty: 'Aún no hay bloques reutilizables. Selecciona líneas en una rutina y pulsa "Guardar bloque".',
-    count: (n: number) => `${n} bloque${n === 1 ? '' : 's'}`,
+    title: 'Fragmentos reutilizables',
+    subtitle: 'Trozos de rutina para insertar; aparecen como sugerencia al escribir su nombre',
+    empty: 'Aún no hay fragmentos reutilizables. Selecciona líneas en una rutina y pulsa "Guardar fragmento".',
+    count: (n: number) => `${n} fragmento${n === 1 ? '' : 's'}`,
   },
   programs: {
     title: 'Programas',

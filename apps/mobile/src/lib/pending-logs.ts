@@ -7,7 +7,7 @@
 import { AppState } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import type { QueryClient } from '@tanstack/react-query';
-import type { CreateWorkoutLogInput } from '@dmtx/schemas';
+import type { CreateWorkoutLogInput, SkillGoal } from '@dmtx/schemas';
 import { ApiError, api } from './api';
 import type { LevelUnlocked } from './types';
 
@@ -47,16 +47,16 @@ function load() {
  */
 export async function saveLog(
   payload: CreateWorkoutLogInput,
-): Promise<{ queued: boolean; id: string | null; unlocked: LevelUnlocked | null }> {
+): Promise<{ queued: boolean; id: string | null; unlocked: LevelUnlocked | null; goalsReached: SkillGoal[] }> {
   try {
     const res = await api.saveLog(payload);
     void client?.invalidateQueries();
-    return { queued: false, id: res.id, unlocked: res.unlocked ?? null };
+    return { queued: false, id: res.id, unlocked: res.unlocked ?? null, goalsReached: res.goalsReached ?? [] };
   } catch (e) {
     if (e instanceof ApiError) throw e;
     queue = [...queue, payload];
     save();
-    return { queued: true, id: null, unlocked: null };
+    return { queued: true, id: null, unlocked: null, goalsReached: [] };
   }
 }
 

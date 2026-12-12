@@ -35,7 +35,9 @@ export type DiagnosticCode =
   | 'two_items'
   | 'archived_exercise'
   | 'goal_structure'
-  | 'goal_needs_amount';
+  | 'goal_needs_amount'
+  | 'goal_unknown_block'
+  | 'goal_needs_block';
 
 /** A problem on one line. `from`/`to` are column offsets within that line. */
 export interface Diagnostic {
@@ -95,6 +97,22 @@ export interface ParsedBlock {
   format?: FormatConfig | null;
   /** Blocks nested under this one (a part's content, or a group holding parts/blocks). A container holds either `items` or `children`, not both. */
   children?: ParsedBlock[];
+  /** The segment («== Fuerza ==», or a version of it «== Fuerza · Escalada ==») a top-level main block belongs to; the app plays and logs each block on its own. */
+  segment?: { index: number; label: string | null; variant: string | null } | null;
+}
+
+/**
+ * A segment of the main section: a «== Nombre ==» header, or the unnamed
+ * content before the first one. `index` is the BLOCK it is: headers with the
+ * same name and a version («== Metcon · Escalada ==») share it.
+ */
+export interface ParsedSegment {
+  index: number;
+  label: string | null;
+  /** The version of the block this text is; null for the block itself. */
+  variant: string | null;
+  /** The header's line; -1 for the unnamed content before the first header. */
+  line: number;
 }
 
 export interface SectionFormat {
@@ -103,7 +121,7 @@ export interface SectionFormat {
   line: number;
 }
 
-export type LineKind = 'blank' | 'comment' | 'note' | 'section' | 'format' | 'group' | 'rest' | 'item';
+export type LineKind = 'blank' | 'comment' | 'note' | 'section' | 'segment' | 'format' | 'group' | 'rest' | 'item';
 
 export interface LineInfo {
   kind: LineKind;
@@ -116,6 +134,8 @@ export interface ParsedRutina {
   warmup: SectionFormat | null;
   cooldown: SectionFormat | null;
   blocks: ParsedBlock[];
+  /** The main section's segments, in order; empty when it has no «== … ==» header (one implicit segment). */
+  segments: ParsedSegment[];
   diagnostics: Diagnostic[];
   lines: LineInfo[];
 }

@@ -7,12 +7,14 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import type { BulkExerciseInput } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
-import { cn, formatDateEs } from '@/lib/utils';
+import { formatDateEs } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog } from '@/components/ui/dialog';
 import { PageHeader } from '@/components/ui/page-header';
+import { SearchField } from '@/components/ui/search-field';
+import { ListBody, SelectionBar, TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
 import { Select } from '@/components/ui/select';
 import { Thumb } from '@/components/ui/thumb';
 import { ActionsMenu } from '@/components/ui/actions-menu';
@@ -21,7 +23,7 @@ import { MediaThumb } from '@/components/media-thumb';
 import { EquipmentPicker, MusclePicker, useTaxonomy } from '@/components/tag-pickers';
 import { Loader } from '@/components/ui/gorilla-loader';
 
-const COLS = 'grid-cols-[36px_74px_minmax(0,1.6fr)_minmax(0,1.4fr)_120px_104px_150px] gap-3.5 px-[18px]';
+const COLS = 'grid-cols-[36px_74px_minmax(0,1.6fr)_minmax(0,1.4fr)_120px_104px_150px] items-center gap-3.5 px-4';
 
 type Archived = 'false' | 'true' | 'all';
 /** A bulk dialog: which tags to add or remove, or the delete confirmation. */
@@ -112,7 +114,6 @@ export default function ExercisesPage() {
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <PageHeader
         title={es.exercises.title}
-        subtitle={data ? es.exercises.count(data.total) : es.exercises.title}
         actions={
           <>
             <Button variant="outline">Exportar</Button>
@@ -122,23 +123,15 @@ export default function ExercisesPage() {
           </>
         }
       >
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex h-9 w-[300px] items-center gap-2 rounded-lg border border-line-2 bg-surface px-2.5">
-            <span className="text-muted-2">⌕</span>
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por nombre o alias"
-              className="h-full flex-1 bg-transparent text-sm text-ink placeholder:text-muted-2 focus:outline-none"
-            />
-          </div>
+        <div className="flex items-center gap-2.5">
+          <SearchField value={search} onChange={setSearch} placeholder="Buscar por nombre o alias" />
           <Select
             value={archived}
             onChange={(e) => {
               setArchived(e.target.value as Archived);
               clear();
             }}
-            className="w-[150px]"
+            className="h-10 w-[150px] shrink-0"
             aria-label="Estado"
           >
             <option value="false">Activos</option>
@@ -148,65 +141,60 @@ export default function ExercisesPage() {
         </div>
       </PageHeader>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-5">
-        <div className="relative overflow-x-auto rounded-xl border border-line bg-surface">
-          {/* The bulk bar covers the header row instead of pushing the list down. */}
-          {selected.size > 0 && (
-            <div className={`absolute inset-x-0 top-0 z-10 grid min-w-[1060px] h-[42px] ${COLS} items-center border-b border-line-3 bg-surface-2`}>
-              <Checkbox checked={allSelected} indeterminate={!allSelected} onChange={clear} label="Quitar la selección" />
-              <div className="col-span-6 flex items-center gap-2">
-                <span className="text-[13px] font-semibold text-ink">
-                  {selected.size} {selected.size === 1 ? 'seleccionado' : 'seleccionados'}
-                </span>
-                <button type="button" onClick={clear} className="mr-2 text-[12px] text-muted underline underline-offset-2 hover:text-ink">
-                  Quitar selección
-                </button>
-                <Button type="button" variant="outline" size="sm" onClick={() => openBulk('add_muscles')} disabled={run.isPending}>
-                  Agregar músculos
-                </Button>
-                <Button type="button" variant="outline" size="sm" onClick={() => openBulk('add_equipment')} disabled={run.isPending}>
-                  Agregar equipo
-                </Button>
-                {archived !== 'true' && (
-                  <Button type="button" variant="outline" size="sm" onClick={() => run.mutate({ action: 'archive', muscleIds: [], equipmentIds: [] })} disabled={run.isPending}>
-                    Archivar
-                  </Button>
-                )}
-                {archived !== 'false' && (
-                  <Button type="button" variant="outline" size="sm" onClick={() => run.mutate({ action: 'restore', muscleIds: [], equipmentIds: [] })} disabled={run.isPending}>
-                    Restaurar
-                  </Button>
-                )}
-                <ActionsMenu
-                  label="···"
-                  chevron={false}
-                  align="left"
-                  size="sm"
-                  ariaLabel="Más acciones"
-                  items={[
-                    { label: 'Quitar músculos', onSelect: () => openBulk('remove_muscles'), disabled: removable.muscles.length === 0 },
-                    { label: 'Quitar equipo', onSelect: () => openBulk('remove_equipment'), disabled: removable.equipment.length === 0 },
-                    { label: 'Eliminar', onSelect: () => openBulk('delete'), danger: true },
-                  ]}
-                />
-              </div>
-            </div>
-          )}
-          <div className={`grid min-w-[1060px] ${COLS} h-[42px] items-center border-b border-line-3 bg-surface-2`}>
+      <ListBody>
+        <div>
+          <TableHead cols={COLS}>
             <Checkbox
               checked={allSelected}
+              indeterminate={!allSelected && selected.size > 0}
               onChange={(on) => setSelected(on ? new Set(pageIds) : new Set())}
               label={allSelected ? 'Quitar la selección' : 'Seleccionar todo'}
             />
-            {['', 'Nombre', 'Músculos', 'Dificultad', '', 'Actualizado'].map((h, i) => (
-              <span
-                key={i}
-                className={`font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-2 ${i === 5 ? 'text-right' : ''}`}
-              >
-                {h}
-              </span>
-            ))}
-          </div>
+            {selected.size > 0 ? (
+              <SelectionBar
+                count={selected.size}
+                noun={['seleccionado', 'seleccionados']}
+                pageCount={pageIds.length}
+                allSelected={allSelected}
+                onSelectPage={() => setSelected(new Set(pageIds))}
+                onClear={clear}
+                span={6}
+                actions={
+                  <>
+                    <Button type="button" variant="outline" size="sm" onClick={() => openBulk('add_muscles')} disabled={run.isPending}>
+                      Agregar músculos
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" onClick={() => openBulk('add_equipment')} disabled={run.isPending}>
+                      Agregar equipo
+                    </Button>
+                    {archived !== 'true' && (
+                      <Button type="button" variant="outline" size="sm" onClick={() => run.mutate({ action: 'archive', muscleIds: [], equipmentIds: [] })} disabled={run.isPending}>
+                        Archivar
+                      </Button>
+                    )}
+                    {archived !== 'false' && (
+                      <Button type="button" variant="outline" size="sm" onClick={() => run.mutate({ action: 'restore', muscleIds: [], equipmentIds: [] })} disabled={run.isPending}>
+                        Restaurar
+                      </Button>
+                    )}
+                    <ActionsMenu
+                      label="···"
+                      chevron={false}
+                      size="sm"
+                      ariaLabel="Más acciones"
+                      items={[
+                        { label: 'Quitar músculos', onSelect: () => openBulk('remove_muscles'), disabled: removable.muscles.length === 0 },
+                        { label: 'Quitar equipo', onSelect: () => openBulk('remove_equipment'), disabled: removable.equipment.length === 0 },
+                        { label: 'Eliminar', onSelect: () => openBulk('delete'), danger: true },
+                      ]}
+                    />
+                  </>
+                }
+              />
+            ) : (
+              <TableLabels labels={['', 'Nombre', 'Músculos', 'Dificultad', '', 'Actualizado']} right={[5]} />
+            )}
+          </TableHead>
 
           {isError ? (
             <div className="p-8 text-center text-sm text-accent-dark">{es.app.error}</div>
@@ -219,10 +207,7 @@ export default function ExercisesPage() {
                 <div
                   key={e.id}
                   onClick={() => router.push(`/ejercicios/${e.id}`)}
-                  className={cn(
-                    `grid min-w-[1060px] cursor-pointer ${COLS} items-center border-b border-line-4 py-2.5 last:border-0`,
-                    on ? 'bg-accent-tint/40' : 'hover:bg-surface-2/60',
-                  )}
+                  className={rowClass(COLS, { on })}
                 >
                   <Checkbox
                     checked={on}
@@ -256,7 +241,7 @@ export default function ExercisesPage() {
             })
           )}
         </div>
-      </div>
+      </ListBody>
 
       {/* Add tags: the same pickers as the exercise form, applied to every selected exercise. */}
       <Dialog

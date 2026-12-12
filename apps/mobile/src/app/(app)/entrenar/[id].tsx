@@ -8,6 +8,7 @@ import { SummaryScreen } from '../../../components/player';
 import { entriesOfSteps, partHeading, toResult, valuesOf } from '../../../components/results-editor';
 import { amrapItems } from '../../../components/amrap-score';
 import { partTitle, sectionParts } from '../../../lib/parts';
+import { scopeToSegment, segmentFields, segmentsOf } from '../../../lib/segments';
 import type { PhotoContext } from '../../../components/photo-share';
 import { StepPlayer, type StepResult } from '../../../components/step-player';
 import { AmrapPlayer } from '../../../components/player-amrap';
@@ -15,7 +16,7 @@ import { EmomPlayer } from '../../../components/player-emom';
 import { CooldownFlow, SectionIntro, SegmentPlayer } from '../../../components/player-guided';
 import { VideoPhase } from '../../../components/video-phase';
 import { ModeChoice } from '../../../components/mode-choice';
-import { localVideoUri, useDownload, withLocalDemos } from '../../../lib/downloads';
+import { localVideoUri, segmentVideoKey, useDownload, withLocalDemos } from '../../../lib/downloads';
 import type { WorkoutDetail } from '../../../lib/types';
 import { api } from '../../../lib/api';
 import { saveLog } from '../../../lib/pending-logs';
@@ -32,7 +33,8 @@ import { es, formatLabel } from '../../../i18n';
 export default function Entrenar() {
   // `mode`: picked on the rutina screen (its «Clase en video» or a guided tab), so no choice here.
   // `day`: the program day this is trained from, saved with the session so that day counts as done.
-  const { id, mode, day } = useLocalSearchParams<{ id: string; mode?: TrainingMode; day?: string }>();
+  // `segment`: the segment («bloque») of a rutina with several to play, on its own; `variant`: the version of it picked.
+  const { id, mode, day, segment, variant } = useLocalSearchParams<{ id: string; mode?: TrainingMode; day?: string; segment?: string; variant?: string }>();
   const q = useQuery({ queryKey: ['workout', id], queryFn: () => api.workout(id) });
   useTrackActivity('start_workout', id);
   // Saved for offline use: without the API it plays from the copy kept with
@@ -42,7 +44,21 @@ export default function Entrenar() {
   const loaded = q.data ?? saved?.workout;
   // The exercises the member swapped for an alternative on the rutina screen.
   const swaps = useSwaps(id);
-  const workout = useMemo(() => (loaded ? applySwaps(withLocalDemos(loaded, saved), swaps) : null), [loaded, saved, swaps]);
+  const workout = useMemo(() => {
+    if (!loaded) return null;
+    const full = applySwaps(withLocalDemos(loaded, saved), swaps);
+    // One segment of several: its main work, the warm-up when it is the first of the day, the stretch when it is the last left.
+    const segments = segmentsOf(full, day ?? null);
+    const index = segment == null ? 0 : Number(segment);
+    const seg = segments.find((s) => s.index === index);
+    if (!seg || (segments.length < 2 && !seg.variants.length)) return full;
+    const others = segments.filter((s) => s.index !== index);
+    return scopeToSegment(full, index, {
+      warmup: others.every((s) => !s.done),
+      cooldown: others.every((s) => s.done),
+      variant: variant === undefined ? undefined : variant || null,
+    });
+  }, [loaded, saved, swaps, segment, variant, day]);
 
   if (q.isLoading && !saved) return <Loading />;
   if (!workout) {
@@ -143,7 +159,8 @@ function Session({ workout, initialMode, programDayId }: { workout: WorkoutDetai
   // with only one of the two plays that one either way.
   const download = useDownload(workout.id);
   const warmupUrl = workout.warmupVideoUrl ? (localVideoUri(download, 'warmup') ?? workout.warmupVideoUrl) : null;
-  const mainVideo = workout.videoUrl ? (localVideoUri(download, 'main') ?? workout.videoUrl) : null;
+  // A segment's class is kept under its own key in a download.
+  const mainVideo = workout.videoUrl ? (localVideoUri(download, workout.segment ? segmentVideoKey(workout.segment.index, workout.segment.variant ?? null) : 'main') ?? workout.videoUrl) : null;
   const cooldownUrl = workout.cooldownVideoUrl ? (localVideoUri(download, 'cooldown') ?? workout.cooldownVideoUrl) : null;
   const mainGuided = workout.isGuided && mainParts.length > 0;
   const canChoose =
@@ -188,6 +205,7 @@ function Session({ workout, initialMode, programDayId }: { workout: WorkoutDetai
     workoutId: workout.id,
     programDayId,
     workoutName: workout.name,
+    ...segmentFields(workout),
     format: mainParts[0]?.format ?? workout.format,
     mode: 'guided',
     startedAt: new Date(startRef.current).toISOString(),
@@ -207,6 +225,7 @@ function Session({ workout, initialMode, programDayId }: { workout: WorkoutDetai
       workoutId: workout.id,
       programDayId,
       workoutName: workout.name,
+      ...segmentFields(workout),
       format: null,
       mode: loggedMode,
       startedAt: new Date(startRef.current).toISOString(),
@@ -481,6 +500,7 @@ function Player({
       workoutId: session.workoutId,
       programDayId,
       workoutName: session.name,
+      ...segmentFields(workout),
       format: session.format,
       mode: 'guided',
       startedAt: startRef.current ? new Date(startRef.current).toISOString() : null,

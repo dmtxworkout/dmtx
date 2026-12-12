@@ -1,4 +1,4 @@
-import type { CreateWorkoutLogInput, SetResultInput, TrackActivityInput, UpdateProfileInput } from '@dmtx/schemas';
+import type { CreateWorkoutLogInput, SetResultInput, SkillGoal, TrackActivityInput, UpdateProfileInput } from '@dmtx/schemas';
 import { API_URL, getSessionCookie } from './auth';
 import type {
   Browse,
@@ -104,7 +104,9 @@ export const api = {
   track: (payload: TrackActivityInput) =>
     req<{ ok: true }>('/app/activity', { method: 'POST', body: JSON.stringify(payload) }),
   saveLog: (payload: CreateWorkoutLogInput) =>
-    req<{ id: string; unlocked: LevelUnlocked | null }>('/app/logs', { method: 'POST', body: JSON.stringify(payload) }),
+    req<{ id: string; unlocked: LevelUnlocked | null; goalsReached?: SkillGoal[] }>('/app/logs', { method: 'POST', body: JSON.stringify(payload) }),
+  /** The member's latest sessions (any rutina), newest first, without their marks. */
+  recentLogs: () => req<{ data: SessionLog[] }>('/app/logs'),
   /** The member's sessions of one rutina, newest first, with their marks. */
   workoutLogs: (workoutId: string) => req<{ data: SessionLog[] }>(`/app/logs?workoutId=${encodeURIComponent(workoutId)}`),
   /** Correct a session of one's own: when it happened, how long, the note; `results` replaces its marks. */
@@ -117,6 +119,6 @@ export const api = {
       notes?: string | null;
       results?: SetResultInput[];
     },
-  ) => req<{ id: string; unlocked: LevelUnlocked | null }>(`/app/logs/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  ) => req<{ id: string; unlocked: LevelUnlocked | null; goalsReached?: SkillGoal[] }>(`/app/logs/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteLog: (id: string) => req<void>(`/app/logs/${id}`, { method: 'DELETE' }),
 };

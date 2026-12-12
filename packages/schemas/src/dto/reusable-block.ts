@@ -19,6 +19,16 @@ export const reusableBlockSchema = z.object({
   id: uuidSchema,
   name: z.string(),
   text: z.string(),
+  /**
+   * Where it is used (the list only): the rutinas and the skills (by a level) whose text still holds it as it is.
+   * A fragment is pasted as a copy, so a copy edited since no longer counts.
+   */
+  usedIn: z
+    .object({
+      workouts: z.array(z.object({ id: uuidSchema, name: z.string() })),
+      skills: z.array(z.object({ id: uuidSchema, name: z.string() })),
+    })
+    .optional(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });

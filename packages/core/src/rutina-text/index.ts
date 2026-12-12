@@ -1,10 +1,11 @@
 export * from './types';
 export { Catalog, similarity, damerauLevenshtein } from './catalog';
 export { fold, parseDuration, parseDistance, formatDuration, formatDistance, pluralName } from './normalize';
-export { parseRutina, parseItemLine, toWorkoutInput, goalsFrom, goalLine, hasErrors } from './parse';
+export { parseRutina, parseItemLine, parseSegmentHeader, toWorkoutInput, goalsFrom, goalLine, goalsText, hasErrors } from './parse';
 export type { ParseOptions, RutinaStructureInput } from './parse';
 export {
   serializeRutina,
+  segmentHeader,
   formatHeader,
   itemLine,
   loadText,
@@ -19,5 +20,5 @@ export type {
   CompletionExtra,
   CompletionOptions,
 } from './completion';
-export { joinSections, splitSections } from './sections';
-export type { SectionTexts } from './sections';
+export { joinSections, splitSections, joinSegments, splitSegments } from './sections';
+export type { SectionTexts, SegmentText } from './sections';

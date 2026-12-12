@@ -24,7 +24,7 @@ export function LevelUnlockedScreen({ unlocked, onDone }: { unlocked: LevelUnloc
           <Text className="text-center font-sans text-[15px] text-ink-3">{unlocked.skillName}</Text>
         </View>
         <Text className="text-center font-sans text-[14px] leading-6 text-ink-2">
-          Cumpliste el objetivo del nivel en esta sesión. El siguiente ya está abierto.
+          Cumpliste el objetivo del nivel. El siguiente ya está abierto.
         </Text>
       </View>
       <View className="gap-2.5">

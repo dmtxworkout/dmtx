@@ -1,5 +1,5 @@
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
-import type { CoverCrop, FormatConfig, Goal, LoadPrescription, Tempo } from '@dmtx/schemas';
+import type { CoverCrop, FormatConfig, Goal, LoadPrescription, RutinaGoal, Tempo } from '@dmtx/schemas';
 import {
   blockKindEnum,
   blockSectionEnum,
@@ -52,6 +52,8 @@ export const workouts = pgTable('workouts', {
   /** Set when an admin features it: the newest featured piece leads the app's home. */
   featuredAt: timestamp({ withTimezone: true }),
   scoringGoal: jsonb().$type<Goal>(),
+  // The marks the user works towards («Objetivo»), each tied to its block; a skill level's live on the level.
+  goals: jsonb().$type<RutinaGoal[]>().notNull().default([]),
   // The text the admin wrote in the editor; blocks are derived from it on save.
   sourceText: text(),
   // A skill level's rutina belongs to the skill: edited there, hidden from the
@@ -66,6 +68,9 @@ export const workouts = pgTable('workouts', {
   // through them. The admin's Rutinas list shows both.
   listed: boolean().notNull().default(true),
   videoAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
+  // A video class per segment («bloque») of the main section, by segment index («{"1": "<asset id>"}»);
+  // `videoAssetId` stays the class of a rutina with one segment (and of older apps).
+  segmentVideos: jsonb().$type<Record<string, string>>(),
   warmupVideoAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   cooldownVideoAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   // A variant (RX / Escalada / …) is a full rutina linked to its base rutina.
@@ -95,6 +100,12 @@ export const workoutBlocks = pgTable('workout_blocks', {
   rounds: integer(),
   label: text(),
   notes: text(),
+  // The segment of the main section («== Fuerza ==») the block sits in, with its name: the app
+  // plays and logs each segment on its own (a day of strength, then a metcon, then accessory work).
+  segmentIndex: integer().notNull().default(0),
+  segmentLabel: text(),
+  // The version of the segment this block is («== Metcon · Escalada ==»); null for the segment itself.
+  segmentVariant: text(),
   ...timestamps,
 }, (t) => [index('workout_blocks_workout_idx').on(t.workoutId)]);
 

@@ -11,7 +11,7 @@ import { BodyMap } from '../../../components/body-map';
 import { useTrackActivity } from '../../../lib/activity';
 import { DownloadButton } from '../../../components/download-button';
 import { LikeButton } from '../../../components/like-button';
-import { goalTarget, listOf } from '../../../components/level-goal';
+import { GoalsCard, goalTarget, listOf } from '../../../components/level-goal';
 import { useStickyHeader } from '../../../components/sticky-header';
 import { api } from '../../../lib/api';
 import { canDownload, useDownload } from '../../../lib/downloads';
@@ -22,9 +22,11 @@ import { useUnits } from '../../../lib/units-context';
 import { formatDistance, formatWeight, weightToKg, type Units } from '../../../lib/units';
 import type { PlayerExercise, WorkoutBlock, WorkoutDetail, WorkoutItem } from '../../../lib/types';
 import { swapExercise, useSwaps } from '../../../lib/swaps';
+import { defaultVersion, nextSegment, segmentVideo, segmentsOf, versionsOf, type Segment } from '../../../lib/segments';
 import { AlternativesSheet, ExerciseSheet } from '../../../components/exercise-sheet';
 import {
   CheckCircleIcon,
+  CheckIcon,
   ChevronRightIcon,
   PlayIcon,
   SwapIcon,
@@ -135,6 +137,10 @@ type Tab = { key: string; id: string; mode: 'class' | 'guided'; label: string };
  * «Clase en video» / «Guiada»; with several, each takes its version's name.
  */
 function tabsOf(base: WorkoutDetail): Tab[] {
+  // A rutina in segments («bloques») plays block by block: a class belongs to a block, and each block
+  // with one offers it in its row, so the rutina itself has no tabs.
+  const segs = segmentsOf(base);
+  if (segs.length > 1 || segs.some((s) => s.variants.length > 0)) return [{ key: `${base.id}:guided`, id: base.id, mode: 'guided', label: 'Guiada' }];
   const versions = [
     {
       id: base.id,
@@ -198,9 +204,12 @@ export default function RutinaDetalle() {
       <LikeButton kind="workout" id={loaded.id} liked={!!loaded.liked} variant="round" />
       <Pressable
         // «Marcar como completada»: the sessions screen logs the rutina without playing it (and lists the sessions on record).
-        onPress={() =>
-          router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: loaded.id, ...(day ? { day } : {}) } })
-        }
+        onPress={() => {
+          // With segments, it opens on the next one to log.
+          const seg = nextSegment(segmentsOf(loaded, day ?? null));
+          const segs = segmentsOf(loaded).length > 1 && seg ? { segment: String(seg.index) } : {};
+          router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: loaded.id, ...(day ? { day } : {}), ...segs } });
+        }}
         hitSlop={6}
         accessibilityRole="button"
         accessibilityLabel="Marcar como completada"
@@ -221,6 +230,8 @@ export default function RutinaDetalle() {
     | { kind: 'alternatives'; item: WorkoutItem; target: string }
     | null
   >(null);
+  // The version picked for each segment («Escalada»; null: the segment's own text), by segment index.
+  const [chosen, setChosen] = useState<Record<number, string | null>>({});
 
   if (q.isLoading && !loaded) return <Loading />;
   if (!loaded) {
@@ -257,8 +268,9 @@ export default function RutinaDetalle() {
 
   // Warmup → main → cooldown, each grouped like the admin Vista previa.
   // Each section lists its parts (a format + its blocks) and its loose blocks.
-  const partsOf = (section: 'warmup' | 'main' | 'cooldown', base: string) => {
-    const blocks = w.blocks.filter((b) => (b.section ?? 'main') === section);
+  // `only`: the blocks to take instead of the whole section (one segment's); `base` '' leaves loose runs without a label.
+  const partsOf = (section: 'warmup' | 'main' | 'cooldown', base: string, only?: WorkoutBlock[]) => {
+    const blocks = only ?? w.blocks.filter((b) => (b.section ?? 'main') === section);
     const out: { key: string; label: string; units: PvUnit[] }[] = [];
     let loose: WorkoutBlock[] = [];
     const flush = () => {
@@ -272,7 +284,7 @@ export default function RutinaDetalle() {
         const h = formatHeadline(b.format, b.formatConfig);
         out.push({
           key: b.id,
-          label: `${base === 'Rutina' ? '' : `${base} · `}${formatLabel(b.format)}${h ? ` ${h}` : ''}`,
+          label: `${base === 'Rutina' || base === '' ? '' : `${base} · `}${formatLabel(b.format)}${h ? ` ${h}` : ''}`,
           units: unitsFor(flattenBlocks(b.blocks)),
         });
       } else loose.push(...flattenBlocks([b]));
@@ -280,10 +292,58 @@ export default function RutinaDetalle() {
     flush();
     return out;
   };
+  // The segments («bloques») of the main section: each is done, and logged, on its own, in the version picked
+  // (`chosen`; picking one applies it to every segment that has a version of that name). One segment with
+  // versions still shows as a list of one, with its picker.
+  const segments = classMode ? [] : segmentsOf(w, day ?? null);
+  const segmented = segments.length > 1 || segments.some((s) => s.variants.length > 0);
+  const next = nextSegment(segments);
+  const versionOf = (seg: Segment): string | null => (seg.index in chosen ? (chosen[seg.index] ?? null) : defaultVersion(seg));
+  const pickVersion = (seg: Segment, variant: string | null) =>
+    setChosen((c) => {
+      const out = { ...c, [seg.index]: variant };
+      for (const s of segments) if (s !== seg && (variant === null ? s.base : s.variants.includes(variant))) out[s.index] = variant;
+      return out;
+    });
   // Each section as the player will run it in this tab: the class plays a
   // section's video where it has one, guided plays its exercises where it has
   // them; a section with only one of the two plays that one either way.
-  type Sec = { key: string; label: string; units: PvUnit[]; video?: { seconds: number | null } };
+  // `play`: a block's class, started from its row.
+  type Sec = { key: string; label: string; units: PvUnit[]; video?: { seconds: number | null }; play?: () => void };
+  const segmentGroups = segmented
+    ? segments.map((seg) => {
+        const parts = partsOf(
+          'main',
+          '',
+          w.blocks.filter(
+            (b) => (b.section ?? 'main') === 'main' && (b.segmentIndex ?? 0) === seg.index && (b.segmentVariant ?? null) === versionOf(seg),
+          ),
+        ).filter((p) => p.units.length > 0);
+        // The class video of the version picked, above its exercises: with both, the member picks one when starting.
+        const v = segmentVideo(seg, versionOf(seg));
+        const video: Sec[] = v ? [{ key: `video-seg-${seg.index}`, label: '', units: [], video: { seconds: v.durationSeconds }, play: () => play(seg, 'class') }] : [];
+        return { segment: seg, secs: [...video, ...parts] };
+      })
+    : [];
+  /** Start the rutina, or one block of it; `mode` when the row says which way (a block with a class and exercises asks). */
+  function play(segment?: Segment, mode?: 'class' | 'guided') {
+    const blockMode = segment
+      ? segmentVideo(segment, versionOf(segment))
+        ? segmentGroups.find((g) => g.segment === segment)?.secs.some((s) => s.units.length)
+          ? mode
+          : 'class'
+        : 'guided'
+      : tab?.mode;
+    router.push({
+      pathname: '/(app)/entrenar/[id]',
+      params: {
+        id: playId,
+        ...(blockMode ? { mode: blockMode } : {}),
+        ...(day ? { day } : {}),
+        ...(segment ? { segment: String(segment.index), variant: versionOf(segment) ?? '' } : {}),
+      },
+    });
+  }
   const sectionOf = (
     section: 'warmup' | 'main' | 'cooldown',
     label: string,
@@ -296,16 +356,25 @@ export default function RutinaDetalle() {
       : [];
     return (classMode ? video.length : !parts.length) ? video : parts;
   };
-  // A skill level: its goal next to the reps of the exercise that counts for it («objetivo 12 reps», «objetivo 12 reps y 60 kg × 5»).
-  const goals = base.partOf?.kind === 'skill' ? (base.partOf.goals ?? []) : [];
+  // Its goals (a skill level's, or the rutina's own): next to the reps of the exercise that counts («objetivo 12 reps»).
+  const goals = base.partOf?.kind === 'skill' ? (base.partOf.goals ?? []) : (base.goals ?? []);
   const goalOf = (it: WorkoutItem) => {
     const mine = goals.filter((g) => g.exerciseId === it.exerciseId);
     return mine.length ? listOf(mine.map((g) => goalTarget(g, units))) : '';
   };
-  const sections: Sec[] = [
-    ...sectionOf('warmup', 'Calentamiento', !!w.warmupVideoUrl, w.warmupVideoDurationSeconds),
-    ...sectionOf('main', 'Rutina', w.hasVideo, w.videoDurationSeconds),
-    ...sectionOf('cooldown', 'Estiramiento', !!w.cooldownVideoUrl, w.cooldownVideoDurationSeconds),
+  // With segments, the main section is drawn per segment (`segmentGroups`) between the warm-up and the stretch.
+  const warmupSecs = sectionOf('warmup', 'Calentamiento', !!w.warmupVideoUrl, w.warmupVideoDurationSeconds);
+  const mainSecs = segmented ? [] : sectionOf('main', 'Rutina', w.hasVideo, w.videoDurationSeconds);
+  const cooldownSecs = sectionOf('cooldown', 'Estiramiento', !!w.cooldownVideoUrl, w.cooldownVideoDurationSeconds);
+  type Row = { kind: 'sec'; sec: Sec } | { kind: 'segment'; segment: Segment } | { kind: 'frame'; name: string; note: string };
+  const asRows = (secs: Sec[]): Row[] => secs.map((sec) => ({ kind: 'sec', sec }));
+  // With segments, the warm-up and the stretch read as rows of the same list («Opcional»), their own label dropped.
+  const framed = (secs: Sec[], name: string, note: string): Row[] =>
+    secs.length ? [{ kind: 'frame', name, note }, ...asRows(secs.map((s) => (s.video ? s : { ...s, label: '' })))] : [];
+  const rows: Row[] = [
+    ...(segmented ? framed(warmupSecs, 'Calentamiento', 'Opcional · con el primer bloque del día') : asRows(warmupSecs)),
+    ...(segmented ? segmentGroups.flatMap((g): Row[] => [{ kind: 'segment', segment: g.segment }, ...asRows(g.secs)]) : asRows(mainSecs)),
+    ...(segmented ? framed(cooldownSecs, 'Estiramiento', 'Opcional · con el último bloque') : asRows(cooldownSecs)),
   ];
 
   const sheetItem = sheet?.kind === 'alternatives' ? sheet.item : null;
@@ -389,6 +458,9 @@ export default function RutinaDetalle() {
             ) : null}
           </View>
 
+          {/* What to work towards: each block's goals, with the member's best so far */}
+          <GoalsCard goals={goals} title={base.partOf?.kind === 'skill' && !base.partOf.lastLevel ? 'Para pasar al siguiente nivel' : 'Tu objetivo'} />
+
           {/* Its format, length and level; with what it works, stacked beside the body */}
           {bodyParts.length ? (
             <View className="flex-row items-center border-y border-line-2 py-3">
@@ -435,11 +507,84 @@ export default function RutinaDetalle() {
 
           {/* Blocks — grouped by section (calentamiento · rutina · enfriamiento) */}
           <View className="gap-5 pt-1">
-            {sections.map((sec) => (
+            {rows.map((row) => {
+              if (row.kind === 'segment') {
+                // A segment's heading: its number or check, its name, and its own play button.
+                const seg = row.segment;
+                const versions = versionsOf(seg);
+                const current = versionOf(seg);
+                return (
+                  <View key={`seg-${seg.index}`} className="gap-2.5 pt-2">
+                    <View className="flex-row items-center gap-3">
+                      <View className={`h-8 w-8 items-center justify-center rounded-full ${seg.done ? 'bg-accent' : 'bg-surface-2'}`}>
+                        {seg.done ? <CheckIcon size={16} color={colors.white} /> : <Text className="font-bold text-[14px] text-ink">{seg.index + 1}</Text>}
+                      </View>
+                      <View className="min-w-0 flex-1">
+                        <Text numberOfLines={1} className="font-bold text-[18px] text-ink">
+                          {seg.name}
+                        </Text>
+                        <Text className="font-mono text-[11px] text-ink-3">
+                          {seg.done ? 'Hecho' : segments.length > 1 ? `Bloque ${seg.index + 1} de ${segments.length}` : 'Rutina'}
+                        </Text>
+                      </View>
+                      {!locked ? (
+                        <Pressable
+                          onPress={() => play(seg)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Empezar ${seg.name}`}
+                          className="h-10 w-10 items-center justify-center rounded-full bg-ink active:opacity-80"
+                        >
+                          <PlayIcon size={16} color={colors.bg} />
+                        </Pressable>
+                      ) : null}
+                    </View>
+                    {/* The versions of the segment («Principal · Escalada · RX»): the one picked is the one played. */}
+                    {versions.length ? (
+                      <View className="flex-row flex-wrap gap-2 pl-11">
+                        {versions.map((v) => {
+                          const on = v.variant === current;
+                          return (
+                            <Pressable
+                              key={v.variant ?? ''}
+                              onPress={() => pickVersion(seg, v.variant)}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: on }}
+                              className={`h-8 justify-center rounded-full border px-3 ${on ? 'border-ink bg-ink' : 'border-line-2 bg-bg'}`}
+                            >
+                              <Text className={`font-semibold text-[13px] ${on ? 'text-bg' : 'text-ink'}`}>{v.name}</Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              }
+              if (row.kind === 'frame') {
+                return (
+                  <View key={`frame-${row.name}`} className="flex-row items-center gap-3 pt-2">
+                    <View className="h-8 w-8 items-center justify-center rounded-full bg-surface-2">
+                      <View className="h-2 w-2 rounded-full bg-ink-3" />
+                    </View>
+                    <View className="min-w-0 flex-1">
+                      <Text className="font-bold text-[18px] text-ink">{row.name}</Text>
+                      <Text className="font-mono text-[11px] text-ink-3">{row.note}</Text>
+                    </View>
+                  </View>
+                );
+              }
+              const sec = row.sec;
+              return (
               <View key={sec.key} className="gap-2.5">
-                <Text className="font-bold text-[16px] text-accent">{sec.label}</Text>
+                {sec.label ? <Text className="font-bold text-[16px] text-accent">{sec.label}</Text> : null}
                 {sec.video ? (
-                  <View className="flex-row items-center gap-3">
+                  <Pressable
+                    disabled={!sec.play || locked}
+                    onPress={sec.play}
+                    accessibilityRole={sec.play ? 'button' : undefined}
+                    accessibilityLabel={sec.play ? 'Ver la clase en video' : undefined}
+                    className="flex-row items-center gap-3 active:opacity-70"
+                  >
                     <View className="h-14 w-14 items-center justify-center rounded-full bg-surface-2">
                       <PlayIcon size={18} color={colors.ink} />
                     </View>
@@ -451,7 +596,7 @@ export default function RutinaDetalle() {
                           : durationLabel(sec.video.seconds)}
                       </Text>
                     </View>
-                  </View>
+                  </Pressable>
                 ) : null}
                 {sec.units.map((u, ui) => {
                   const multi = u.rounds != null && u.rounds > 1;
@@ -570,7 +715,8 @@ export default function RutinaDetalle() {
                   );
                 })}
               </View>
-            ))}
+              );
+            })}
             {locked && !classMode ? (
               <Text className="font-sans text-[13px] leading-6 text-ink-3">
                 Los ejercicios se ven con tu suscripción.
@@ -599,14 +745,16 @@ export default function RutinaDetalle() {
           />
         ) : (
           <Button
-            label={versionId && !vq.data ? 'Cargando…' : es.common.start}
-            className="flex-1"
-            onPress={() =>
-              router.push({
-                pathname: '/(app)/entrenar/[id]',
-                params: { id: playId, ...(tab ? { mode: tab.mode } : {}), ...(day ? { day } : {}) },
-              })
+            // With segments, the next one to do («Empezar · Fuerza», «Seguir · Metcon»), or the first again when all are done.
+            label={
+              versionId && !vq.data
+                ? 'Cargando…'
+                : segmented && next
+                  ? `${segments.every((s) => s.done) ? 'Repetir' : segments.some((s) => s.done) ? 'Seguir' : 'Empezar'} · ${next.name}`
+                  : es.common.start
             }
+            className="flex-1"
+            onPress={() => play(segmented && next ? next : undefined)}
           />
         )}
       </View>

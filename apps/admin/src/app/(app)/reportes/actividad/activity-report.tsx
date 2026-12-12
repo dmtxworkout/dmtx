@@ -39,7 +39,7 @@ function Ranking({
 }) {
   const max = Math.max(1, ...items.map((i) => i.total));
   return (
-    <section className="rounded-xl border border-line-2 bg-surface p-5">
+    <section className="rounded-xl border border-line-2 bg-surface shadow-card p-5">
       <MonoLabel>{title}</MonoLabel>
       {hint && <p className="mt-1.5 text-[13px] text-ink-3">{hint}</p>}
       <div className="mt-3 flex flex-col gap-3">

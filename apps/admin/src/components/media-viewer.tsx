@@ -351,7 +351,7 @@ export function MediaViewer({ id, onClose }: { id: string; onClose?: () => void 
             editor.section === 'subtitles' ? 'overflow-hidden' : 'overflow-y-auto',
           )}
         >
-          <section className="rounded-xl border border-line-2 bg-surface">
+          <section className="rounded-xl border border-line-2 bg-surface shadow-card">
             {editor.sectionBtn(
               'info',
               'Información',
@@ -394,7 +394,7 @@ export function MediaViewer({ id, onClose }: { id: string; onClose?: () => void 
             </div>
           </section>
           {a.kind === 'video' && a.status === 'ready' && (
-            <section className="rounded-xl border border-line-2 bg-surface">
+            <section className="rounded-xl border border-line-2 bg-surface shadow-card">
               {editor.sectionBtn(
                 'poster',
                 'Portada',
@@ -453,7 +453,7 @@ export function MediaViewer({ id, onClose }: { id: string; onClose?: () => void 
               </div>
             </section>
           )}
-          <section className="rounded-xl border border-line-2 bg-surface">
+          <section className="rounded-xl border border-line-2 bg-surface shadow-card">
             {editor.sectionBtn(
               'usage',
               'Usado en',
@@ -508,7 +508,7 @@ export function MediaViewer({ id, onClose }: { id: string; onClose?: () => void 
             </div>
           </section>
           {captions.enabled && (
-            <section className={cn('rounded-xl border border-line-2 bg-surface', editor.section === 'subtitles' && 'flex min-h-0 flex-1 flex-col')}>
+            <section className={cn('rounded-xl border border-line-2 bg-surface shadow-card', editor.section === 'subtitles' && 'flex min-h-0 flex-1 flex-col')}>
               {editor.sectionBtn(
                 'subtitles',
                 'Subtítulos',

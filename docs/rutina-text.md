@@ -46,6 +46,8 @@ switched from the same bar.
 | Line | Meaning |
 |---|---|
 | `Calentamiento` / `Estiramiento` (/ `Rutina`) | Section header (`warmup` / `cooldown` / `main`). Content indented under it belongs to it; dedent returns to `main`. Also `Warmup`, `Stretch`, `Cooldown`, `Enfriamiento`, `Vuelta a la calma` (the serializer writes `Estiramiento`). |
+| `== Fuerza ==` (also `== Fuerza`, or `==` alone for one without a name) | **Segment** («bloque») header of the main section: from here to the next header (or a section header) is one segment, the piece the member does and logs in one go; the parts inside it chain. Main content before the first header is an unnamed first segment. Top-level main blocks carry `segment` {index, label, variant}; `ParsedRutina.segments` lists the headers (empty without any). The admin edits segments in tabs (`splitSegments` / `joinSegments`); the serializer writes a header per segment when there are several. |
+| `== Metcon · Escalada ==` (also `== Metcon @ Escalada ==`; `== · Casa ==` for an unnamed block) | A **version** of a block: the text after ` · ` (or `@`) names it. It joins the block of the same name (case-insensitive), or, unnamed, the block right before it; a version with no block of its name opens the block itself. Versions share the block's `index`; the member picks one on the rutina screen and the session records it (`segment_variant`). «Principal» in the UI is the block's own text, when it has one besides its versions. |
 | `AMRAP 12 min` | **Part**: a format header; the blocks indented under it play on that format. A section can hold several parts in sequence, plus loose blocks outside any part (played once, in order). Parts and groups nest freely by indentation: `EMOM … › 3 rondas › AMRAP 3 min › exercises`. A container holds either exercise lines or child blocks; lines after a nested block become loose runs among the children, order kept. Main without any part defaults to `For time`. |
 | `3 rondas, descanso 1 min - Pierna:` | **Group header** → block with `rounds`, optional trailing rest item and label. Also `Superserie`, `Circuito 3 rondas`, `Bloque:`, `5 series`. Its items are the lines indented under it; blank lines change nothing, dedenting to the header's column leaves the group. A header with no exercise indented under it gets an `empty_group` warning. |
 | `41 burpees` | **Item**: count + exercise + modifiers (see below). A loose item is its own single block. |
@@ -117,9 +119,14 @@ Each diagnostic carries a 0-based `line`, column `from/to`, `severity`
 alias resolves, and the closest catalog name comes first in `suggestions`),
 `missing_exercise`, `ambiguous_exercise`, `missing_count`, `format_needs_config`. `lines[i].kind` classifies every line for editor styling.
 
-**Objetivo** (skills only): a fourth section, `Objetivo` header like the others,
-holding the marks that unlock the next level — one exercise line each, with an
-amount: `3 Dominadas`, `Plancha 60s`, `400 m Carrera`, `Sentadilla 1x5 @100 kg`.
+**Objetivo**: a fourth section, `Objetivo` header like the others, holding the marks the user works towards
+(a skill level's unlock the next level; a rutina's are goals of its own) — one exercise line each, with an
+amount: `3 Dominadas`, `Plancha 60s`, `400 m Carrera`, `Sentadilla 1x5 @100 kg`. On a rutina of several blocks
+each goal belongs to a block: the goals go under the block's name and a colon (`Fuerza:`, or `Bloque 2:` for an
+unnamed one), indented; a version of a block has goals of its own, under `Metcon · Escalada:` (a version that is
+not there is `goal_unknown_block` too); a block's name wins over a format word (`Fuerza:` is the block). A goal outside a block
+when there are several is an error (`goal_needs_block`), and so is a name that is no block (`goal_unknown_block`).
+`goalsText(goals, blockNames)` writes the section grouped that way.
 It is not typed by hand: the admin's goal panel (`skill-goals.tsx`) writes it with
 `goalLine(goal)` from the exercises the level's rutina uses, and it is not offered
 by autocomplete. What a goal measures is decided by the rutina's line, never picked:
@@ -127,7 +134,9 @@ an exercise with a load is always reps at a weight (`5 reps @80 kg`), else its
 reps, time or distance; when the line changes, the panel offers «Ajustar». Formats, rondas and descansos are errors there (`goal_structure`),
 as is a line without an amount (`goal_needs_amount`). `goalsFrom(parsed)` turns
 them into `SkillGoal[]` (metric reps / time_seconds / distance_meters / load_kg
-with reps); `toWorkoutInput` leaves the section out of the blocks.
+with reps, and `segmentIndex` / `segmentLabel` — the block — on a rutina of several, plus `segmentVariant` for a
+version's); `toWorkoutInput` leaves the
+section out of the blocks.
 
 `toWorkoutInput(parsed)` yields the `format*`/`blocks` fields of
 `CreateWorkoutInput`; `completionsAt(text, offset, catalog, opts)` powers the

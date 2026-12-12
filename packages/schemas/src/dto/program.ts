@@ -30,6 +30,8 @@ export const programWorkoutInputSchema = z.object({
   format: workoutFormatSchema.nullish(),
   blocks: z.array(workoutBlockInputSchema).default([]),
   videoAssetId: uuidSchema.nullish(),
+  /** A video class per segment («bloque») of the main section, by segment index. */
+  segmentVideos: z.record(z.string(), uuidSchema).nullish(),
   warmupVideoAssetId: uuidSchema.nullish(),
   cooldownVideoAssetId: uuidSchema.nullish(),
   /** Its own version's name (e.g. «Gym»), when it has other versions. */
@@ -50,14 +52,19 @@ export const programWorkoutInputSchema = z.object({
 });
 export type ProgramWorkoutInput = z.infer<typeof programWorkoutInputSchema>;
 
+/** At most this many days in a week, rest days included. */
+export const PROGRAM_WEEK_MAX_DAYS = 7;
+
 /**
- * A day as the admin saves it. A program is whole weeks of days (seven per
- * week, `position` = index in the array); each day is a rest day or links one
- * of the request's rutinas by key (null: an empty day).
+ * A day as the admin saves it, in order (`position` = index in the array). A
+ * program is weeks of 1 to 7 days, rest days included; each day is a rest day
+ * or links one of the request's rutinas by key (null: an empty day).
  */
 export const programDayInputSchema = z.object({
   /** Present for a day that already exists; missing days are deleted. */
   id: uuidSchema.optional(),
+  /** Its week (0-based); omitted (older drafts) puts it by sevens. */
+  week: z.number().int().min(0).max(199).optional(),
   isRestDay: z.boolean().default(false),
   workoutKey: z.string().max(60).nullish(),
 });
@@ -101,6 +108,8 @@ export type ProgramDraft = z.infer<typeof programDraftSchema>;
 export const programDaySchema = z.object({
   id: uuidSchema,
   position: z.number().int(),
+  /** Its week, 0-based. */
+  week: z.number().int(),
   isRestDay: z.boolean(),
   /** The linked rutina (one of `workouts`); null on a rest day or an empty day. */
   workoutId: uuidSchema.nullable(),
@@ -126,6 +135,7 @@ export const programWorkoutSchema = z.object({
   isGuided: z.boolean(),
   sourceText: z.string(),
   videoAssetId: uuidSchema.nullable(),
+  segmentVideos: z.record(z.string(), uuidSchema).nullable(),
   warmupVideoAssetId: uuidSchema.nullable(),
   cooldownVideoAssetId: uuidSchema.nullable(),
   variantLabel: z.string().nullable(),
@@ -156,10 +166,12 @@ export const programSchema = z.object({
   /** Unpublished work the editor left (autosaved); null when what is published is the latest. */
   draft: programDraftSchema.nullable(),
   draftUpdatedAt: z.iso.datetime().nullable(),
+  /** Members following the program now (their progress follows its days). */
+  enrolledCount: z.number().int(),
 });
 export type Program = z.infer<typeof programSchema>;
 
-export const programListItemSchema = programSchema.omit({ days: true, workouts: true, draft: true }).extend({
+export const programListItemSchema = programSchema.omit({ days: true, workouts: true, draft: true, enrolledCount: true }).extend({
   dayCount: z.number().int(),
 });
 export type ProgramListItem = z.infer<typeof programListItemSchema>;

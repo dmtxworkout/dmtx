@@ -12,12 +12,11 @@ import { LikeButton } from '../../../components/like-button';
 import { CollectionDownloadButton } from '../../../components/collection-download-button';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
-import { addDays, isoDay, today } from '../../../lib/program';
-import { MonthCalendar, longDay } from '../../../components/month-calendar';
+import { dayLabel, isoDay, nextDay, today, useMyProgram, weekStartPosition, weeksOf } from '../../../lib/program';
 import { WheelPicker } from '../../../components/wheel-picker';
 import { BottomSheet, type BottomSheetHandle } from '../../../components/bottom-sheet';
 import { es } from '../../../i18n';
-import { ChevronRightIcon, DownloadCircleIcon } from '../../../components/icons';
+import { CheckIcon, ChevronRightIcon, DownloadCircleIcon } from '../../../components/icons';
 import { ConfirmDialog } from '../../../components/confirm';
 import {
   hasDownloadsFor,
@@ -80,6 +79,11 @@ export default function ProgramaDetalle() {
     onTitleLayout,
   } = useStickyHeader(data?.name ?? '', actions);
   const [starting, setStarting] = useState(false);
+  // Followed: which days are done and which one is next come from «my program».
+  const mine = useMyProgram();
+  const followed = data?.enrollment && mine.data?.id === id ? mine.data : null;
+  const next = followed ? nextDay(followed) : null;
+  const doneIds = new Set(followed?.days.filter((d) => d.done).map((d) => d.id) ?? []);
   const leave = useMutation({
     mutationFn: () => api.leaveProgram(id),
     onSuccess: () => {
@@ -130,79 +134,95 @@ export default function ProgramaDetalle() {
 
           {p.description ? <Markdown text={p.description} /> : null}
 
-          {/* Every week, day by day */}
+          {/* Every week (the program's own, 1–7 days), day by day */}
           <View>
-            {p.days.map((d) => {
-              const w = d.workout;
-              return (
-                <View key={d.id}>
-                  {d.position % 7 === 0 ? (
-                    <Text className="border-b border-line-2 pb-2 pt-5 font-bold text-[17px] text-ink">
-                      Semana {d.week}
-                    </Text>
-                  ) : null}
-                  {d.isRestDay || !w ? (
-                    <View className="flex-row items-center gap-3 py-2.5">
-                      <View className="h-14 w-14 items-center justify-center rounded-full bg-surface">
-                        <Text className="font-mono text-[10px] text-ink-4">—</Text>
-                      </View>
-                      <View>
-                        <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-ink-4">
-                          Día {d.position + 1}
-                        </Text>
-                        <Text className="font-sans text-[14px] text-ink-3">Descanso</Text>
-                      </View>
+            {weeksOf(p.days).map((wk) => (
+              <View key={wk.week}>
+                <Text className="border-b border-line-2 pb-2 pt-5 font-bold text-[17px] text-ink">
+                  Semana {wk.week}
+                </Text>
+                {wk.days.map((d, i) => {
+                  const w = d.workout;
+                  const isNext = next?.id === d.id;
+                  const done = doneIds.has(d.id);
+                  return (
+                    <View key={d.id}>
+                      {d.isRestDay || !w ? (
+                        <View className="flex-row items-center gap-3 py-2.5">
+                          <View className="h-14 w-14 items-center justify-center rounded-full bg-surface">
+                            <Text className="font-mono text-[10px] text-ink-4">—</Text>
+                          </View>
+                          <View>
+                            <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-ink-4">
+                              Día {i + 1}
+                            </Text>
+                            <Text className="font-sans text-[14px] text-ink-3">Descanso</Text>
+                          </View>
+                        </View>
+                      ) : (
+                        <Pressable
+                          // The day travels with the rutina: training from it marks this day done (the same rutina may be on several).
+                          // Without network, a rutina that is not on the phone only explains itself.
+                          onPress={() =>
+                            offline && !onPhone(w.id)
+                              ? setOfflineNotice(true)
+                              : router.push({
+                                  pathname: '/(app)/rutinas/[id]',
+                                  params: { id: w.id, day: d.id },
+                                })
+                          }
+                          className={`flex-row items-center gap-3 py-2.5 ${offline && !onPhone(w.id) ? 'opacity-40' : ''}`}
+                        >
+                          <Thumb uri={w.thumbnailUrl} className="h-14 w-14" radius={28} />
+                          <View className="min-w-0 flex-1 gap-0.5">
+                            <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-accent">
+                              Día {i + 1}
+                              {isNext ? ' · Te toca' : ''}
+                            </Text>
+                            <Text numberOfLines={2} className="font-semibold text-[15px] text-ink">
+                              {w.name}
+                            </Text>
+                            {w.meta ? (
+                              <Text className="font-mono text-[11px] text-ink-3">{w.meta}</Text>
+                            ) : null}
+                          </View>
+                          {done ? <CheckIcon size={16} color={colors.success} /> : null}
+                          {/* On the phone already. */}
+                          {onPhone(w.id) ? <DownloadCircleIcon size={16} color={colors.accent} filled /> : null}
+                          <ChevronRightIcon size={18} color={colors.ink4} />
+                        </Pressable>
+                      )}
                     </View>
-                  ) : (
-                    <Pressable
-                      // The day travels with the rutina: training from it marks this day done (the same rutina may be on several).
-                      // Without network, a rutina that is not on the phone only explains itself.
-                      onPress={() =>
-                        offline && !onPhone(w.id)
-                          ? setOfflineNotice(true)
-                          : router.push({
-                              pathname: '/(app)/rutinas/[id]',
-                              params: { id: w.id, day: d.id },
-                            })
-                      }
-                      className={`flex-row items-center gap-3 py-2.5 ${offline && !onPhone(w.id) ? 'opacity-40' : ''}`}
-                    >
-                      <Thumb uri={w.thumbnailUrl} className="h-14 w-14" radius={28} />
-                      <View className="min-w-0 flex-1 gap-0.5">
-                        <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-accent">
-                          Día {d.position + 1}
-                        </Text>
-                        <Text numberOfLines={2} className="font-semibold text-[15px] text-ink">
-                          {w.name}
-                        </Text>
-                        {w.meta ? (
-                          <Text className="font-mono text-[11px] text-ink-3">{w.meta}</Text>
-                        ) : null}
-                      </View>
-                      {/* On the phone already. */}
-                      {onPhone(w.id) ? <DownloadCircleIcon size={16} color={colors.accent} filled /> : null}
-                      <ChevronRightIcon size={18} color={colors.ink4} />
-                    </Pressable>
-                  )}
-                </View>
-              );
-            })}
+                  );
+                })}
+              </View>
+            ))}
           </View>
         </View>
       </Animated.ScrollView>
 
-      {/* Start it, or see it in the calendar once followed */}
+      {/* Start it, or go on with the next day once followed */}
       <View
         className="absolute inset-x-0 bottom-0 gap-2 border-t border-line-2 bg-bg px-5 pt-3"
         style={{ paddingBottom: insets.bottom + 10 }}
       >
         {p.enrollment ? (
           <>
-            <Button
-              label="Ver en mi calendario"
-              variant="light"
-              onPress={() => router.push('/(app)/(tabs)/calendario')}
-            />
+            {next?.workout && followed ? (
+              <Button
+                label={`Continuar: ${dayLabel(followed.days, next)}`}
+                variant="light"
+                onPress={() =>
+                  router.push({ pathname: '/(app)/rutinas/[id]', params: { id: next.workout!.id, day: next.id } })
+                }
+              />
+            ) : (
+              <Button
+                label="Ver en mi calendario"
+                variant="light"
+                onPress={() => router.push('/(app)/(tabs)/calendario')}
+              />
+            )}
             <Pressable
               onPress={() => leave.mutate()}
               disabled={leave.isPending}
@@ -253,23 +273,26 @@ function Stat({ value, label }: { value: string; label: string }) {
 }
 
 /**
- * «Empezar programa»: the day it starts on (today, or any day in the next
- * three months, from a calendar) and, when the program allows it, the week of
- * the program to start from (its first day). Its rutinas then fill the member's calendar from
- * that date.
+ * «Empezar programa»: no dates — the member does the days in order, whenever
+ * they want. When the program allows it, they pick the week to start from (its
+ * first day). `startDate` is today: the API only counts sessions from then on.
  */
 function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: () => void }) {
   const router = useRouter();
   const qc = useQueryClient();
-  const [date, setDate] = useState(() => today());
-  const [position, setPosition] = useState(0);
-  // «Cambiar» opens a second sheet in this one's place — the calendar, or the program's days; «Listo» comes back.
-  const [sub, setSub] = useState<'date' | 'week' | null>(null);
+  const weeks = weeksOf(p.days).map((w) => w.week);
+  const [week, setWeek] = useState(weeks[0] ?? 1);
+  // «Cambiar» opens the week wheel in this one's place; «Listo» comes back.
+  const [picking, setPicking] = useState(false);
   // The sheet's own close (plays its exit), for after the program starts.
   const sheet = useRef<BottomSheetHandle>(null);
-  const week = Math.floor(position / 7);
+  const pickWeek = p.startAnyDay && weeks.length > 1;
   const start = useMutation({
-    mutationFn: () => api.startProgram(p.id, { startDate: isoDay(date), startPosition: position }),
+    mutationFn: () =>
+      api.startProgram(p.id, {
+        startDate: isoDay(today()),
+        startPosition: pickWeek ? weekStartPosition(p.days, week) : 0,
+      }),
     onSuccess: async () => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['my-program'] }),
@@ -277,99 +300,71 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
       ]);
       sheet.current?.close(() => {
         onClose();
-        router.push({ pathname: '/(app)/(tabs)/calendario', params: { date: isoDay(date) } });
+        router.push('/(app)/(tabs)/inicio');
       });
     },
   });
 
-  const row = (label: string, value: string, onPress: () => void) => (
-    <Pressable
-      onPress={onPress}
-      className="flex-row items-center gap-3 rounded-2xl border border-line bg-surface-2 px-4 py-3"
-    >
-      <View className="flex-1 gap-0.5">
-        <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-ink-3">
-          {label}
-        </Text>
-        <Text className="font-semibold text-[15px] text-ink">{value}</Text>
-      </View>
-      <Text className="font-semibold text-[13px] text-accent">Cambiar</Text>
-    </Pressable>
-  );
-
   return (
     <BottomSheet ref={sheet} onClose={onClose}>
-      {(close) => {
-        return (
-          <View className="gap-5">
-            {sub === 'date' ? (
-              <>
-                <View className="gap-1.5">
-                  <Text className="font-extrabold text-[22px] text-ink">¿Qué día empiezas?</Text>
-                  <Text className="font-sans text-[13px] leading-5 text-ink-3">
-                    Desde hoy hasta dentro de tres meses.
-                  </Text>
-                </View>
-                <MonthCalendar
-                  value={date}
-                  onChange={setDate}
-                  min={today()}
-                  max={addDays(today(), 92)}
-                />
-                <Button label="Listo" variant="primary" onPress={() => setSub(null)} />
-              </>
-            ) : sub === 'week' ? (
-              <>
-                <View className="gap-1.5">
-                  <Text className="font-extrabold text-[22px] text-ink">¿Desde qué semana?</Text>
-                  <Text className="font-sans text-[13px] leading-5 text-ink-3">
-                    El programa empieza por el primer día de la semana que elijas.
-                  </Text>
-                </View>
-                <WheelPicker
-                  options={Array.from({ length: p.weeks }, (_, i) => ({
-                    value: i,
-                    label: `Semana ${i + 1}`,
-                  }))}
-                  value={week}
-                  onChange={(w) => setPosition(w * 7)}
-                />
-                <Button label="Listo" variant="primary" onPress={() => setSub(null)} />
-              </>
-            ) : (
-              <>
-                <View className="gap-1.5">
-                  <Text className="font-extrabold text-[22px] text-ink">¿Cuándo empiezas?</Text>
-                  <Text className="font-sans text-[13px] leading-5 text-ink-3">
-                    Las rutinas del programa se agregan a tu calendario desde el día que elijas.
-                  </Text>
-                </View>
-                <View className="gap-2.5">
-                  {row('Fecha de inicio', longDay(date), () => setSub('date'))}
-                  {p.startAnyDay && p.weeks > 1
-                    ? row('Semana de inicio', `Semana ${week + 1}`, () => setSub('week'))
-                    : null}
-                </View>
-                {p.otherProgram ? (
-                  <Text className="font-sans text-[13px] leading-5 text-ink-3">
-                    Ahora sigues <Text className="font-bold text-ink">{p.otherProgram}</Text>. Al
-                    empezar este, ese sale de tu calendario.
-                  </Text>
-                ) : null}
-                {start.isError ? (
-                  <Text className="font-sans text-[13px] text-accent">{es.common.error}</Text>
-                ) : null}
-                <Button
-                  label="Agregar a mi calendario"
-                  variant="primary"
-                  loading={start.isPending}
-                  onPress={() => start.mutate()}
-                />
-              </>
-            )}
-          </View>
-        );
-      }}
+      {() => (
+        <View className="gap-5">
+          {picking ? (
+            <>
+              <View className="gap-1.5">
+                <Text className="font-extrabold text-[22px] text-ink">¿Desde qué semana?</Text>
+                <Text className="font-sans text-[13px] leading-5 text-ink-3">
+                  El programa empieza por el primer día de la semana que elijas.
+                </Text>
+              </View>
+              <WheelPicker
+                options={weeks.map((w) => ({ value: w, label: `Semana ${w}` }))}
+                value={week}
+                onChange={setWeek}
+              />
+              <Button label="Listo" variant="primary" onPress={() => setPicking(false)} />
+            </>
+          ) : (
+            <>
+              <View className="gap-1.5">
+                <Text className="font-extrabold text-[22px] text-ink">Empezar programa</Text>
+                <Text className="font-sans text-[13px] leading-5 text-ink-3">
+                  Haz los días en orden, cuando quieras. Siempre verás cuál te toca.
+                </Text>
+              </View>
+              {pickWeek ? (
+                <Pressable
+                  onPress={() => setPicking(true)}
+                  className="flex-row items-center gap-3 rounded-2xl border border-line bg-surface-2 px-4 py-3"
+                >
+                  <View className="flex-1 gap-0.5">
+                    <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-ink-3">
+                      Semana de inicio
+                    </Text>
+                    <Text className="font-semibold text-[15px] text-ink">Semana {week}</Text>
+                  </View>
+                  <Text className="font-semibold text-[13px] text-accent">Cambiar</Text>
+                </Pressable>
+              ) : null}
+              {p.otherProgram ? (
+                <Text className="font-sans text-[13px] leading-5 text-ink-3">
+                  Ahora sigues <Text className="font-bold text-ink">{p.otherProgram}</Text>. Al
+                  empezar este, dejas ese.
+                </Text>
+              ) : null}
+              {start.isError ? (
+                <Text className="font-sans text-[13px] text-accent">{es.common.error}</Text>
+              ) : null}
+              <Button
+                label="Empezar"
+                variant="primary"
+                loading={start.isPending}
+                onPress={() => start.mutate()}
+              />
+            </>
+          )}
+        </View>
+      )}
     </BottomSheet>
   );
 }

@@ -389,7 +389,7 @@ function SceneSections() {
         .${n} .g-doc-a { animation:${n}-doc-a 8s ease-out infinite; }
         .${n} .g-doc-b { position:absolute; left:8px; right:8px; top:44px; animation:${n}-doc-b 8s ease-out infinite; }
       `}
-      caption="Encima del editor hay una pestaña por sección: Rutina, Calentamiento y Estiramiento. Cada una se escribe igual que la rutina; en la vista previa salen como secciones separadas y una pestaña vacía no se muestra."
+      caption="La página de la rutina lista las partes del día como tarjetas: Calentamiento, la rutina (en uno o varios bloques) y Estiramiento. Cada tarjeta se abre con un clic y se escribe igual que la rutina; la miga de pan de arriba («Rutinas / Murph / Calentamiento») vuelve a la lista. El calentamiento y el estiramiento se añaden con «Agregar ▾»; a la derecha del editor, la vista previa muestra la parte tal como la verá el alumno; una parte vacía no se muestra en la app."
     >
       <div className="-mx-2 -mt-2 mb-2 flex h-8 items-stretch border-b border-line bg-surface-2 font-mono text-[11px]">
         <span className="g-tab-a flex items-center border-r border-line px-3">Rutina</span>
@@ -612,7 +612,7 @@ type Ref = { k: string; v: string };
 /** One way of writing it per pill; the alternatives in `k` are separated by " · ". */
 function Reference({ rows }: { rows: Ref[] }) {
   return (
-    <div className="flex flex-col divide-y divide-line-3 rounded-xl border border-line-2 bg-surface">
+    <div className="flex flex-col divide-y divide-line-3 rounded-xl border border-line-2 bg-surface shadow-card">
       {rows.map((g) => (
         <div key={g.k} className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] items-start gap-4 px-3 py-2.5">
           <div className="flex flex-wrap gap-1.5">
@@ -794,13 +794,15 @@ For time cap 20 min
             guardado en Ejercicios). No hace falta subir ningún video para que la rutina tenga videos.
           </p>
           <p className="text-[13px] leading-relaxed text-ink-2">
-            Aparte, cada sección puede tener una <strong className="font-semibold">clase en video</strong>: una clase completa,
-            grabada de principio a fin, que el usuario sigue en lugar de la versión guiada. Es opcional; se agrega con
-            la línea encima del editor de cada pestaña: «+ Agregar rutina en video», «+ Agregar calentamiento en video» o «+ Agregar estiramiento en video».
+            Aparte, cada parte del día puede tener una <strong className="font-semibold">clase en video</strong>: una clase completa,
+            grabada de principio a fin, que el usuario sigue en lugar de la versión guiada. Es opcional; se agrega con el conmutador «Texto | Video» de
+            arriba a la derecha al editar la parte (uno por versión del bloque: «Rutina en video», «Calentamiento en video», «Estiramiento en
+            video» o, con varios bloques, «Metcon en video · Escalada»: cada bloque, y cada versión de un bloque, tiene la suya).
           </p>
           <p className="text-[13px] leading-relaxed text-ink-2">
-            Una sección puede tener la rutina escrita, la clase en video o las dos. Con las dos, al empezar el usuario elige
-            «Ver la clase» o «Guiada». Solo con la clase, la ve directamente; solo escrita, la hace guiada.
+            Una parte puede tener la rutina escrita, la clase en video o las dos. Con las dos, al empezar el usuario elige
+            «Ver la clase» o «Guiada». Solo con la clase, la ve directamente; solo escrita, la hace guiada. La tarjeta de cada
+            parte dice lo que tiene: sus primeras líneas, «Clase en video · 8:43», o que está vacía.
           </p>
         </>
       ),
@@ -808,8 +810,55 @@ For time cap 20 min
     {
       id: 'sections',
       title: 'Calentamiento y estiramiento',
-      keywords: 'calentamiento enfriamiento estiramiento pestaña seccion',
+      keywords: 'calentamiento enfriamiento estiramiento tarjeta parte seccion miga',
       body: <SceneSections />,
+    },
+    {
+      id: 'segments',
+      title: 'Bloques: un día en varias partes',
+      keywords: 'bloque bloques == separar fuerza metcon accesorio dia partes registrar por separado',
+      body: (
+        <>
+          <p className="text-[13px] leading-relaxed text-ink-2">
+            Un entrenamiento puede tener varios bloques, por ejemplo fuerza, luego un metcon y luego accesorio. El alumno elige
+            cada bloque, lo hace de una vez y queda registrado por separado; puede saltarse uno o hacerlo en otro momento. En
+            la app, la rutina muestra sus bloques con un check cada uno, y el día de un programa se completa cuando todos
+            tienen sesión.
+          </p>
+          <p className="text-[13px] leading-relaxed text-ink-2">
+            En la página de la rutina, los bloques son tarjetas en el orden en que se hacen; el calentamiento y el estiramiento
+            aparecen como tarjetas solo cuando tienen algo («Agregar ▾» los añade, igual que un bloque).
+            Un clic en la tarjeta abre el bloque; arrastrándola se cambia el orden (la lista se reacomoda mientras arrastras).
+            Al pasar por una tarjeta aparecen un lápiz junto al nombre (cambiarlo ahí mismo) y una papelera a la derecha
+            (quitarla; pide confirmación si tiene texto, y el aviso de después permite deshacerlo). Un bloque recién creado pregunta cómo
+            empezar: desde cero, con una plantilla, con un fragmento reutilizable, copiando otra rutina o con una clase en video.
+            Dentro de un bloque, la miga de pan de arriba («Rutinas / Murph / Metcon») lleva su nombre y la rutina vuelve a la lista. En el texto, un bloque empieza con una línea «== Nombre ==»; lo que hay dentro,
+            formatos incluidos, se hace seguido. Cada bloque puede tener su propia clase en video.
+          </p>
+          <p className="text-[13px] leading-relaxed text-ink-2">
+            Un bloque puede tener <strong className="font-semibold text-ink">versiones</strong> (RX, Escalada, Casa…): la última miga
+            de pan («Metcon · Principal ▾») las despliega: cambiar de una a otra, «Nueva versión», cambiar el nombre o eliminar la
+            abierta. Cada versión tiene su propio texto y su propia clase en video; el alumno elige cuál hace y la sesión lo guarda. En el texto, la versión va tras el nombre: «== Metcon · Escalada ==».
+          </p>
+          <Example
+            text={`== Fuerza ==
+Peso muerto 3x5 @60 kg desc 90s
+
+== Metcon ==
+AMRAP 4 min
+  5 Flexiones
+  10 Sentadillas
+EMOM 4 min
+  8 Remo
+
+== Accesorio ==
+Circuito 3 rondas
+  12 Remo
+  15 Flexiones
+`}
+          />
+        </>
+      ),
     },
     {
       id: 'plus',
@@ -892,7 +941,7 @@ For time cap 20 min
       body: (
         <>
           <p className="text-[13px] leading-relaxed text-ink-2">
-            La pestaña Objetivo no se escribe: lista los ejercicios de la rutina de ese nivel y marcas los que el usuario tiene
+            La tarjeta Objetivo no se escribe: lista los ejercicios de la rutina de ese nivel y marcas los que el usuario tiene
             que lograr, cada uno con su marca. La marca se mide como lo pide la rutina: «10 sentadillas» en repeticiones,
             «30s plancha» en segundos, «400 m trote» en metros, y «10 sentadillas @45 lb» en repeticiones o en kg. Así el
             objetivo siempre es algo que el nivel entrena. Para pasar al siguiente nivel hay que cumplirlos todos en una misma sesión de la rutina de ese nivel.
@@ -915,7 +964,7 @@ For time cap 20 min
           { k: 'Enter', v: 'tras una cabecera indenta; en una línea vacía indentada sube un nivel por pulsación' },
           { k: 'Tab · Shift+Tab', v: 'indenta y desindenta; con huecos, salta entre ellos; acepta una sugerencia' },
           { k: '⌘S / Ctrl+S', v: 'guardar' },
-          { k: '⌘Z / ⇧⌘Z', v: 'deshacer y rehacer (también los botones junto a las pestañas)' },
+          { k: '⌘Z / ⇧⌘Z', v: 'deshacer y rehacer' },
           { k: 'Esc', v: 'cierra el menú, la sugerencia o la tarjeta' },
         ]}
       />

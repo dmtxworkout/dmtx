@@ -29,6 +29,11 @@ export const createWorkoutLogSchema = z.object({
   /** Trained from a program's day: that day is marked done (the same rutina may be on several days). */
   programDayId: z.uuid().nullish(),
   workoutName: z.string(),
+  /** The segment of the rutina this session is («== Fuerza ==»: its index and name); null on a rutina with one. */
+  segmentIndex: z.number().int().nonnegative().nullish(),
+  segmentLabel: z.string().nullish(),
+  /** The version of the segment that was done («Escalada»); null for the segment itself. */
+  segmentVariant: z.string().nullish(),
   format: workoutFormatSchema.nullish(),
   /** Followed the video class or guided exercise by exercise. */
   mode: trainingModeSchema.nullish(),

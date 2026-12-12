@@ -21,6 +21,8 @@ export function ActionsMenu({
   align = 'right',
   size,
   ariaLabel,
+  className,
+  menuClassName,
 }: {
   label?: ReactNode;
   items: ActionItem[];
@@ -28,6 +30,10 @@ export function ActionsMenu({
   align?: 'left' | 'right';
   size?: 'sm' | 'default';
   ariaLabel?: string;
+  /** Extra classes for the button (e.g. the accent pill of a selection count). */
+  className?: string;
+  /** Extra classes for the dropped menu (e.g. a wider one). */
+  menuClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -40,6 +46,13 @@ export function ActionsMenu({
     const r = ref.current?.getBoundingClientRect();
     if (r) setPos(align === 'right' ? { top: r.bottom + 4, right: window.innerWidth - r.right } : { top: r.bottom + 4, left: r.left });
   }, [open, align]);
+  // Without room below (near the bottom of the window), the menu opens above the button instead.
+  useLayoutEffect(() => {
+    if (!pos || !menu.current || !ref.current) return;
+    const m = menu.current.getBoundingClientRect();
+    const r = ref.current.getBoundingClientRect();
+    if (m.bottom > window.innerHeight - 8 && r.top - m.height - 4 > 8 && pos.top > r.top) setPos({ ...pos, top: r.top - m.height - 4 });
+  }, [pos]);
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
@@ -63,7 +76,7 @@ export function ActionsMenu({
 
   return (
     <div ref={ref} className="relative">
-      <Button type="button" variant="outline" size={size} onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label={ariaLabel}>
+      <Button type="button" variant="outline" size={size} className={className} onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label={ariaLabel}>
         {label}
         {chevron && (
         <svg
@@ -75,7 +88,7 @@ export function ActionsMenu({
           strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className={cn('ml-1.5 text-ink-3 transition-transform', open && 'rotate-180')}
+          className={cn('ml-1.5 opacity-60 transition-transform', open && 'rotate-180')}
         >
           <path d="M6 9l6 6 6-6" />
         </svg>
@@ -86,7 +99,7 @@ export function ActionsMenu({
           ref={menu}
           role="menu"
           style={{ position: 'fixed', ...pos }}
-          className="z-[80] w-52 rounded-xl border border-line-2 bg-surface p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]"
+          className={cn('z-[80] w-52 rounded-xl border border-line-2 bg-surface p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]', menuClassName)}
         >
           {items.map((it, i) => (
             <button

@@ -88,6 +88,11 @@ export interface SessionLog {
   id: string;
   workoutId: string | null;
   workoutName: string;
+  /** The segment of the rutina it is («Fuerza»); null on a rutina with one. */
+  segmentIndex?: number | null;
+  segmentLabel?: string | null;
+  segmentVariant?: string | null;
+  programDayId?: string | null;
   durationSeconds: number | null;
   roundsCompleted: number | null;
   totalVolume: number | null;
@@ -206,8 +211,28 @@ export interface WorkoutBlock {
   notes: string | null;
   format: WorkoutFormat | null;
   formatConfig: unknown;
+  /** The segment («== Fuerza ==») a main block sits in. Absent on a rutina downloaded before segments existed. */
+  segmentIndex?: number;
+  segmentLabel?: string | null;
+  /** The version of the segment this block is («Escalada»); null for the segment itself. */
+  segmentVariant?: string | null;
   items: WorkoutItem[];
   blocks: WorkoutBlock[];
+}
+
+/** One of the user's sessions of a rutina, as its screen needs it. */
+export interface LastLog {
+  id: string;
+  segmentIndex?: number | null;
+  segmentLabel?: string | null;
+  segmentVariant?: string | null;
+  programDayId?: string | null;
+  roundsCompleted: number | null;
+  totalVolume: number | null;
+  durationSeconds: number | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  notes: string | null;
 }
 
 export interface WorkoutDetail {
@@ -254,34 +279,44 @@ export interface WorkoutDetail {
   /** Timing of the part being played; null on the rutina itself (parts carry it). */
   formatConfig: unknown;
   scoringGoal: Goal | null;
+  /** Its «Objetivo»: the marks to work towards, each tied to its block, with the member's best (absent on an older copy). */
+  goals?: LevelGoal[];
   /** Variants (RX / Escalada / …) of a base rutina; a variant points back via variantOfId. */
   variantOfId: string | null;
   variantLabel: string | null;
   /** The other versions of a base rutina (Gym / Casa / …): each may be a video class, guided, or both. */
   variants: { id: string; label: string; hasVideo: boolean; isGuided: boolean }[];
   /** The member's most recent session of this rutina (to beat, and to correct or remove). */
-  lastLog: {
-    id: string;
-    roundsCompleted: number | null;
-    totalVolume: number | null;
-    durationSeconds: number | null;
-    startedAt: string | null;
-    completedAt: string | null;
-    notes: string | null;
-  } | null;
+  lastLog: LastLog | null;
+  /** The segments of the main section («== Fuerza ==»), and the member's last session of each. Absent on an older copy. */
+  segments?: {
+    index: number;
+    label: string | null;
+    base?: boolean;
+    variants?: string[];
+    /** The segment's own video class, when it has one (signed HLS manifest). */
+    video?: { url: string | null; durationSeconds: number | null; aspect: number | null; captions: boolean; pending: boolean } | null;
+    /** The class of each version that has one, by the version's name. */
+    variantVideos?: Record<string, { url: string | null; durationSeconds: number | null; aspect: number | null; captions: boolean; pending: boolean }>;
+  }[];
+  lastLogs?: LastLog[];
+  /** Set on a copy cut down to one segment (`scopeToSegment`): the segment, and the version, its session is of. */
+  segment?: { index: number; label: string | null; variant?: string | null } | null;
   blocks: WorkoutBlock[];
 }
 
 export interface ProgramDay {
   id: string;
   position: number;
-  /** 1-based week the day falls in (seven days per week). */
+  /** 1-based week of the program the day belongs to (a week has 1–7 days, rest days included). */
   week: number;
   isRestDay: boolean;
   /** The day's own rutina (structured or a video); null on a rest day. */
   workout: WorkoutSummary | null;
-  /** Only in «my program»: its rutina was logged since the start. */
+  /** Only in «my program»: every segment of its rutina was logged since the start; `segmentsDone` of `segments` meanwhile. */
   done?: boolean;
+  segments?: number;
+  segmentsDone?: number;
 }
 
 export interface Range {
@@ -309,7 +344,7 @@ export interface ProgramDetail {
   trailerPosterUrl: string | null;
   trailerAspect: number | null;
   trailerCaptions: boolean;
-  /** The member may pick the day to start from (otherwise day 1). */
+  /** The member may pick the week to start from (otherwise week 1). */
   startAnyDay: boolean;
   workoutsPerWeek: Range | null;
   minutesPerWorkout: Range | null;
@@ -320,7 +355,11 @@ export interface ProgramDetail {
   days: ProgramDay[];
 }
 
-/** The program the member follows: day `startPosition` falls on `startDate` (YYYY-MM-DD). */
+/**
+ * The program the member follows, from day `startPosition` on. `startDate`
+ * (YYYY-MM-DD) is only when they started: sessions since then count; the days
+ * have no dates of their own.
+ */
 export interface MyProgram {
   id: string;
   name: string;

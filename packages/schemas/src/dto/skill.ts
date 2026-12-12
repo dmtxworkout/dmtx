@@ -4,23 +4,8 @@ import { coverCropSchema, slugSchema, uuidSchema, updateSchemaOf } from '../comm
 import { workoutBlockInputSchema } from './workout';
 import { workoutFormatSchema } from '../enums';
 
-/**
- * What unlocks the next level, one entry per line of the level's "Objetivo"
- * section: an exercise and the mark to reach (always "at least"). Derived from
- * the level's text on save, never typed by hand.
- */
-export const SKILL_GOAL_METRIC = ['reps', 'time_seconds', 'distance_meters', 'load_kg'] as const;
-export const skillGoalMetricSchema = z.enum(SKILL_GOAL_METRIC);
-export type SkillGoalMetric = z.infer<typeof skillGoalMetricSchema>;
-export const skillGoalSchema = z.object({
-  exerciseId: uuidSchema,
-  exerciseName: z.string(),
-  metric: skillGoalMetricSchema,
-  value: z.number().positive(),
-  /** For `load_kg`: the reps that load must be lifted for (e.g. 5 reps at 100 kg). */
-  reps: z.number().int().positive().nullish(),
-});
-export type SkillGoal = z.infer<typeof skillGoalSchema>;
+export { SKILL_GOAL_METRIC, skillGoalMetricSchema, skillGoalSchema, rutinaGoalSchema, type SkillGoalMetric, type SkillGoal, type RutinaGoal } from './skill-goal';
+import { skillGoalSchema } from './skill-goal';
 
 /**
  * A level as the admin saves it: its rutina written in the editor (text +

@@ -58,7 +58,7 @@ export default function PanelPage() {
           </div>
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
             {resumeCards.map((r) => (
-              <div key={r.name} className="overflow-hidden rounded-xl border border-line bg-surface">
+              <div key={r.name} className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
                 <Thumb ratio="16 / 8">
                   <span className="absolute bottom-2.5 left-2.5 rounded-md bg-surface px-1.5 py-1 font-mono text-[11px] font-medium text-ink-3">
                     {r.dur}
@@ -78,7 +78,7 @@ export default function PanelPage() {
         </section>
 
         <div className="grid gap-3.5 lg:grid-cols-2">
-          <div className="overflow-hidden rounded-xl border border-line bg-surface">
+          <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
             <div className="flex items-center justify-between border-b border-line-3 px-[18px] py-3.5">
               <h2 className="text-[15px] font-bold">Publicado esta semana</h2>
               <MonoLabel className="normal-case tracking-normal text-muted-2">7 ítems</MonoLabel>
@@ -95,7 +95,7 @@ export default function PanelPage() {
             ))}
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-line bg-surface">
+          <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
             <div className="flex items-center justify-between border-b border-line-3 px-[18px] py-3.5">
               <h2 className="text-[15px] font-bold">Necesita atención</h2>
               <span className="font-mono text-[11px] font-medium text-accent">5</span>

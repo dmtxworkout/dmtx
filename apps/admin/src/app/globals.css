@@ -30,6 +30,9 @@
   --color-accent-hover: #bd4522;
   --color-accent-dark: #9c3618;
   --color-accent-tint: #fbe3dc;
+
+  /* A card: its border plus a soft shade under it, so it stands off the page (Shopify's look). */
+  --shadow-card: 0 1px 2px rgba(26, 26, 26, 0.03), 0 4px 18px rgba(26, 26, 26, 0.06);
 }
 
 html,

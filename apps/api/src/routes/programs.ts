@@ -1,13 +1,14 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
-import { programDays, programs, workoutBlocks, workoutMuscles, workouts } from '@dmtx/db';
+import { programDays, programEnrollments, programs, workoutBlocks, workoutLogs, workoutMuscles, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import { missingVideosMessage, sectionValues } from '../lib/workout-sections';
 import {
   createProgramSchema,
   paginated,
   paginationQuerySchema,
+  PROGRAM_WEEK_MAX_DAYS,
   programDraftSchema,
   programListItemSchema,
   programSchema,
@@ -48,7 +49,29 @@ function base(p: ProgramRow) {
   };
 }
 
-type DayRowOut = { id: string; position: number; isRestDay: boolean; workoutId: string | null };
+type DayRowOut = { id: string; position: number; week: number; isRestDay: boolean; workoutId: string | null };
+
+/** The days in order with their weeks: by week (stable), weeks renumbered 0, 1, 2… (a day without one — older drafts — goes by sevens). */
+function normalizeDays(days: ProgramDayInput[]): (ProgramDayInput & { week: number })[] {
+  const withWeek = days.map((d, i) => ({ ...d, week: d.week ?? Math.floor(i / 7) }));
+  const sorted = withWeek.map((d, i) => ({ d, i })).sort((a, b) => a.d.week - b.d.week || a.i - b.i);
+  const ranks = new Map([...new Set(sorted.map((x) => x.d.week))].map((w, k) => [w, k]));
+  return sorted.map(({ d }) => ({ ...d, week: ranks.get(d.week)! }));
+}
+
+/** «Semana 2 · Día 3» for each day, by its place in its week. */
+function dayLabels(days: ProgramDayInput[]): string[] {
+  const norm = days.map((d, i) => d.week ?? Math.floor(i / 7));
+  return norm.map((w, i) => `Semana ${w + 1} · Día ${norm.slice(0, i).filter((x) => x === w).length + 1}`);
+}
+
+/** A week holds at most seven days, rest days included. */
+function longWeekMessage(days: (ProgramDayInput & { week: number })[]): string | null {
+  const counts = new Map<number, number>();
+  for (const d of days) counts.set(d.week, (counts.get(d.week) ?? 0) + 1);
+  const long = [...counts].find(([, n]) => n > PROGRAM_WEEK_MAX_DAYS);
+  return long ? `La semana ${long[0] + 1} tiene ${long[1]} días: una semana tiene ${PROGRAM_WEEK_MAX_DAYS} como máximo, contando los descansos.` : null;
+}
 
 
 /**
@@ -71,7 +94,7 @@ async function loadFull(db: Database, p: ProgramRow) {
   ]);
   const ids = rows.map((w) => w.id);
   const live = new Set(rows.map((w) => w.id));
-  const [variants, manual, usage] = await Promise.all([
+  const [variants, manual, usage, enrolled] = await Promise.all([
     ids.length
       ? db
           .select()
@@ -86,12 +109,19 @@ async function loadFull(db: Database, p: ProgramRow) {
           .where(and(inArray(workoutMuscles.workoutId, ids), eq(workoutMuscles.manual, true)))
       : [],
     workoutUsage(db, ids, p.id),
+    // Members following the program now: changing its days changes their progress.
+    db
+      .select({ n: count() })
+      .from(programEnrollments)
+      .where(and(eq(programEnrollments.programId, p.id), isNull(programEnrollments.endedAt)))
+      .then((r) => r[0]?.n ?? 0),
   ]);
   return {
     ...base(p),
+    enrolledCount: enrolled,
     draft: p.draft ?? null,
     // A day whose rutina is gone (deleted from the catalog) reads as empty.
-    days: days.map((d): DayRowOut => ({ id: d.id, position: d.position, isRestDay: d.isRestDay, workoutId: d.workoutId && live.has(d.workoutId) ? d.workoutId : null })),
+    days: days.map((d): DayRowOut => ({ id: d.id, position: d.position, week: d.week, isRestDay: d.isRestDay, workoutId: d.workoutId && live.has(d.workoutId) ? d.workoutId : null })),
     workouts: rows.map((w) => ({
       id: w.id,
       name: w.name,
@@ -109,6 +139,7 @@ async function loadFull(db: Database, p: ProgramRow) {
       isGuided: w.isGuided,
       sourceText: w.sourceText ?? '',
       videoAssetId: w.videoAssetId,
+      segmentVideos: w.segmentVideos ?? null,
       warmupVideoAssetId: w.warmupVideoAssetId,
       cooldownVideoAssetId: w.cooldownVideoAssetId,
       variantLabel: w.variantLabel,
@@ -119,15 +150,19 @@ async function loadFull(db: Database, p: ProgramRow) {
 }
 
 /** The rutinas' videos, labelled by the days they sit on («Día 3»), for the missing-video check. */
-const dayRutinas = (ws: Pick<ProgramWorkoutInput, 'key' | 'name' | 'warmupVideoAssetId' | 'videoAssetId' | 'cooldownVideoAssetId'>[], days: ProgramDayInput[]) =>
+const dayRutinas = (
+  ws: Pick<ProgramWorkoutInput, 'key' | 'name' | 'warmupVideoAssetId' | 'videoAssetId' | 'segmentVideos' | 'cooldownVideoAssetId'>[],
+  days: ProgramDayInput[],
+) =>
   ws.map((w) => ({
     label:
       days
-        .map((d, i) => (!d.isRestDay && d.workoutKey === w.key ? `Día ${i + 1}` : null))
+        .map((d, i) => (!d.isRestDay && d.workoutKey === w.key ? dayLabels(days)[i]! : null))
         .filter(Boolean)
         .join(', ') || w.name,
     warmupVideoAssetId: w.warmupVideoAssetId,
     videoAssetId: w.videoAssetId,
+    segmentVideos: w.segmentVideos,
     cooldownVideoAssetId: w.cooldownVideoAssetId,
   }));
 
@@ -150,7 +185,12 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
   const existingDays = await db.select().from(programDays).where(eq(programDays.programId, program.id));
   const keepDays = new Set(days.map((d) => d.id).filter((id): id is string => !!id));
   const goneDays = existingDays.filter((d) => !keepDays.has(d.id));
-  if (goneDays.length) await db.delete(programDays).where(inArray(programDays.id, goneDays.map((d) => d.id)));
+  if (goneDays.length) {
+    const goneIds = goneDays.map((d) => d.id);
+    // Their sessions stay in the history, but no longer count for any day of the program.
+    await db.update(workoutLogs).set({ programDayRemoved: true }).where(inArray(workoutLogs.programDayId, goneIds));
+    await db.delete(programDays).where(inArray(programDays.id, goneIds));
+  }
 
   // Only the rutinas a day links are written.
   const linkedKeys = new Set(days.flatMap((d) => (!d.isRestDay && d.workoutKey ? [d.workoutKey] : [])));
@@ -190,6 +230,7 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
       estimatedDurationSeconds: sections.estimatedDurationSeconds,
       sourceText: w.sourceText ?? null,
       videoAssetId: sections.videoAssetId,
+      segmentVideos: sections.segmentVideos,
       warmupVideoAssetId: sections.warmupVideoAssetId,
       cooldownVideoAssetId: sections.cooldownVideoAssetId,
       variantLabel: w.variants.length ? w.variantLabel?.trim() || null : null,
@@ -227,9 +268,10 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
     const d = days[i]!;
     const current = d.id ? byId.get(d.id) : undefined;
     const workoutId = !d.isRestDay && d.workoutKey ? (idByKey.get(d.workoutKey) ?? null) : null;
-    const dayValues = { position: i, isRestDay: d.isRestDay, workoutId };
+    const week = d.week ?? Math.floor(i / 7);
+    const dayValues = { position: i, week, isRestDay: d.isRestDay, workoutId };
     if (current) {
-      if (current.position === i && current.isRestDay === d.isRestDay && current.workoutId === workoutId) continue;
+      if (current.position === i && current.week === week && current.isRestDay === d.isRestDay && current.workoutId === workoutId) continue;
       if (current.workoutId && current.workoutId !== workoutId) lostLinks = true;
       writes.push(db.update(programDays).set(dayValues).where(eq(programDays.id, current.id)));
     } else writes.push(db.insert(programDays).values({ programId: program.id, ...dayValues }));
@@ -260,6 +302,7 @@ async function syncVariants(db: Database, program: ProgramRow, w: ProgramWorkout
   for (const v of w.variants) {
     const sections = await sectionValues(db, {
       videoAssetId: w.videoAssetId,
+      segmentVideos: w.segmentVideos,
       warmupVideoAssetId: w.warmupVideoAssetId,
       cooldownVideoAssetId: w.cooldownVideoAssetId,
       format: v.format,
@@ -275,6 +318,7 @@ async function syncVariants(db: Database, program: ProgramRow, w: ProgramWorkout
       estimatedDurationSeconds: sections.estimatedDurationSeconds,
       sourceText: v.sourceText ?? null,
       videoAssetId: sections.videoAssetId,
+      segmentVideos: sections.segmentVideos,
       warmupVideoAssetId: sections.warmupVideoAssetId,
       cooldownVideoAssetId: sections.cooldownVideoAssetId,
       ownerProgramId: own ? program.id : undefined,
@@ -312,7 +356,8 @@ async function unpublishedDaysMessage(db: Database, programId: string, ws: Progr
     const listed = w.listed ?? row.listed;
     if (followsProgram({ ownerProgramId: row.ownerProgramId, listed }, programId)) continue;
     if (row.status === 'published') continue;
-    const onDays = days.map((d, i) => (!d.isRestDay && d.workoutKey === w.key ? `Día ${i + 1}` : null)).filter(Boolean);
+    const labels = dayLabels(days);
+    const onDays = days.map((d, i) => (!d.isRestDay && d.workoutKey === w.key ? labels[i]! : null)).filter(Boolean);
     if (onDays.length) bad.push(`${onDays.join(', ')} usa «${w.name.trim() || row.name}», que no está publicada`);
   }
   return bad.length ? `No se puede publicar: ${bad.join('; ')}. Publícala en Rutinas o escribe otra para ese día.` : null;
@@ -399,6 +444,9 @@ programsRoute.openapi(
   async (c) => {
     const db = c.get('db');
     const input = c.req.valid('json');
+    input.days = normalizeDays(input.days);
+    const long = longWeekMessage(input.days as (ProgramDayInput & { week: number })[]);
+    if (long) return c.json({ error: long }, 400);
     if (input.status === 'published') {
       const missing = await missingVideosMessage(db, dayRutinas(input.workouts, input.days));
       if (missing) return c.json({ error: missing }, 400);
@@ -445,6 +493,12 @@ programsRoute.openapi(
     const db = c.get('db');
     const { id } = c.req.valid('param');
     const input = c.req.valid('json');
+    // A week holds seven days at most, whatever the status: the editor lets them be arranged past it, never saved.
+    if (input.days !== undefined) {
+      input.days = normalizeDays(input.days);
+      const long = longWeekMessage(input.days as (ProgramDayInput & { week: number })[]);
+      if (long) return c.json({ error: long }, 400);
+    }
     // Published (now or already): no day may point at a video that is gone, nor at a rutina of the catalog that isn't published.
     {
       const [now] = await db.select().from(programs).where(and(eq(programs.id, id), isNull(programs.deletedAt))).limit(1);
@@ -458,7 +512,7 @@ programsRoute.openapi(
         } else {
           const full = await loadFull(db, now);
           ws = full.workouts.map((w) => ({ ...w, key: w.id, variants: [], blocks: [] }));
-          days = full.days.map((d) => ({ id: d.id, isRestDay: d.isRestDay, workoutKey: d.workoutId }));
+          days = full.days.map((d) => ({ id: d.id, week: d.week, isRestDay: d.isRestDay, workoutKey: d.workoutId }));
         }
         const missing = await missingVideosMessage(db, dayRutinas(ws, days));
         if (missing) return c.json({ error: missing }, 400);

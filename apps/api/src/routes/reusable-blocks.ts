@@ -1,6 +1,7 @@
 import { createRoute, z } from '@hono/zod-openapi';
-import { and, count, desc, eq, ilike } from 'drizzle-orm';
-import { reusableBlocks } from '@dmtx/db';
+import { and, count, desc, eq, ilike, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { reusableBlocks, skills, workouts } from '@dmtx/db';
+import type { Database } from '@dmtx/db';
 import {
   createReusableBlockSchema,
   paginated,
@@ -22,6 +23,56 @@ const serialize = (r: Row) => ({
   createdAt: r.createdAt.toISOString(),
   updatedAt: r.updatedAt.toISOString(),
 });
+
+/** A text as the lines that matter: no blank lines, no indentation, no case (a pasted fragment is indented to its place). */
+const linesOf = (text: string) =>
+  text
+    .split('\n')
+    .map((l) => l.trim().replace(/\s+/g, ' ').toLowerCase())
+    .filter(Boolean);
+/** Whether `hay` holds `needle`'s lines one after another. */
+const holds = (hay: string[], needle: string[]) => {
+  if (!needle.length || needle.length > hay.length) return false;
+  for (let i = 0; i + needle.length <= hay.length; i += 1) if (needle.every((l, k) => hay[i + k] === l)) return true;
+  return false;
+};
+
+/**
+ * Where each fragment is used: the rutinas (a version counts for its rutina) and the skills (by a level) whose
+ * written text still holds the fragment's lines as they are.
+ */
+async function fragmentUsage(db: Database, rows: Row[]) {
+  const out = new Map<string, { workouts: { id: string; name: string }[]; skills: { id: string; name: string }[] }>();
+  if (!rows.length) return out;
+  const texts = await db
+    .select({ id: workouts.id, name: workouts.name, sourceText: workouts.sourceText, ownerSkillId: workouts.ownerSkillId, variantOfId: workouts.variantOfId })
+    .from(workouts)
+    .where(and(isNull(workouts.deletedAt), isNotNull(workouts.sourceText)));
+  const ownerIds = [...new Set(texts.map((t) => t.ownerSkillId).filter((x): x is string => !!x))];
+  const skillNames = new Map(
+    ownerIds.length ? (await db.select({ id: skills.id, name: skills.name }).from(skills).where(inArray(skills.id, ownerIds))).map((s) => [s.id, s.name]) : [],
+  );
+  const nameOf = new Map(texts.map((t) => [t.id, t.name]));
+  const parsed = texts.map((t) => ({ ...t, lines: linesOf(t.sourceText ?? '') }));
+  for (const r of rows) {
+    const needle = linesOf(r.text);
+    const ws = new Map<string, string>();
+    const sk = new Map<string, string>();
+    for (const t of parsed) {
+      if (!holds(t.lines, needle)) continue;
+      if (t.ownerSkillId) sk.set(t.ownerSkillId, skillNames.get(t.ownerSkillId) ?? 'Skill');
+      else {
+        const id = t.variantOfId ?? t.id;
+        ws.set(id, nameOf.get(id) ?? t.name);
+      }
+    }
+    out.set(r.id, {
+      workouts: [...ws].map(([id, name]) => ({ id, name })),
+      skills: [...sk].map(([id, name]) => ({ id, name })),
+    });
+  }
+  return out;
+}
 
 export const reusableBlocksRoute = createApp();
 reusableBlocksRoute.use('*', requireAdmin);
@@ -53,7 +104,8 @@ reusableBlocksRoute.openapi(
         .offset((page - 1) * pageSize),
       db.select({ value: count() }).from(reusableBlocks).where(where),
     ]);
-    return c.json({ data: rows.map(serialize), total: totals?.value ?? 0, page, pageSize }, 200);
+    const usage = await fragmentUsage(db, rows);
+    return c.json({ data: rows.map((r) => ({ ...serialize(r), usedIn: usage.get(r.id) })), total: totals?.value ?? 0, page, pageSize }, 200);
   },
 );
 

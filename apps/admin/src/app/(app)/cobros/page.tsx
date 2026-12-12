@@ -12,6 +12,7 @@ import { api } from '@/lib/api';
 import { formatDateEs } from '@/lib/utils';
 import { PAYMENT_STATUS, money } from '@/lib/payments';
 import { PageHeader } from '@/components/ui/page-header';
+import { ListBody, TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
 import { StatCard } from '@/components/ui/stat-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -67,13 +68,16 @@ export default function CobrosPage() {
   const rows = q.data.pages.flatMap((p) => p.data);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <PageHeader title="Cobros" subtitle="Lo que cobramos con Stripe">
-        <Button variant="outline" disabled={run.isPending} onClick={() => run.mutate()}>
-          {run.isPending ? 'Cobrando…' : 'Cobrar ahora'}
-        </Button>
-      </PageHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-[22px]">
-        <div className="grid grid-cols-4 gap-3">
+      <PageHeader
+        title="Cobros"
+        actions={
+          <Button variant="outline" disabled={run.isPending} onClick={() => run.mutate()}>
+            {run.isPending ? 'Cobrando…' : 'Cobrar ahora'}
+          </Button>
+        }
+      />
+      <ListBody>
+        <div className="grid grid-cols-4 gap-3 pt-5">
           <StatCard label="Ingresos del mes" value={money(first.month.revenue)} />
           <StatCard label="Suscriptores que pagan" value={String(first.subscribers.paying)} />
           <StatCard label="En prueba con tarjeta" value={String(first.subscribers.trialWithCard)} />
@@ -93,16 +97,10 @@ export default function CobrosPage() {
           ))}
         </div>
 
-        <div className="mt-3 overflow-hidden rounded-xl border border-line bg-surface">
-          <div
-            className={`grid border-b border-line bg-surface-2 py-2.5 font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-muted-2 ${COLS}`}
-          >
-            <span>Fecha</span>
-            <span>Usuario</span>
-            <span className="text-right">Monto</span>
-            <span>Estado</span>
-            <span>Detalle</span>
-          </div>
+        <div>
+          <TableHead cols={COLS}>
+            <TableLabels labels={['Fecha', 'Usuario', 'Monto', 'Estado', 'Detalle']} right={[2]} />
+          </TableHead>
           {rows.length === 0 ? (
             <div className="p-10 text-center text-sm text-muted">Todavía no hay cobros.</div>
           ) : (
@@ -112,7 +110,7 @@ export default function CobrosPage() {
                 <div
                   key={p.id}
                   onClick={() => router.push(`/usuarios/${p.userId}`)}
-                  className={`grid cursor-pointer border-b border-line-2 py-2.5 text-sm transition-colors last:border-b-0 hover:bg-surface-2 ${COLS}`}
+                  className={rowClass(COLS)}
                 >
                   <span className="font-mono text-[12px] text-muted">
                     {formatDateEs(p.createdAt)}
@@ -152,7 +150,7 @@ export default function CobrosPage() {
             </Button>
           </div>
         ) : null}
-      </div>
+      </ListBody>
     </div>
   );
 }

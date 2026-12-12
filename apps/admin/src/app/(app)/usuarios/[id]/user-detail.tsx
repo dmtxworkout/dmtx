@@ -138,7 +138,7 @@ export function UserDetail({ id }: { id: string }) {
 
             <div className="flex min-w-0 flex-col gap-5">
               {/* Datos */}
-              <section className="flex flex-col gap-4 rounded-xl border border-line-2 bg-surface p-5">
+              <section className="flex flex-col gap-4 rounded-xl border border-line-2 bg-surface shadow-card p-5">
                 <MonoLabel>Datos</MonoLabel>
                 <div className="grid gap-4">
                   <div>
@@ -166,7 +166,7 @@ export function UserDetail({ id }: { id: string }) {
 
               {/* Perfil */}
               {profile && (
-                <section className="flex flex-col gap-2.5 rounded-xl border border-line-2 bg-surface p-5">
+                <section className="flex flex-col gap-2.5 rounded-xl border border-line-2 bg-surface shadow-card p-5">
                   <MonoLabel>Perfil</MonoLabel>
                   {profile.dateOfBirth ||
                   profile.gender ||
@@ -207,7 +207,7 @@ export function UserDetail({ id }: { id: string }) {
               )}
 
               {/* Suscripción */}
-              <section className="flex flex-col gap-4 rounded-xl border border-line-2 bg-surface p-5">
+              <section className="flex flex-col gap-4 rounded-xl border border-line-2 bg-surface shadow-card p-5">
                 <div className="flex items-center justify-between">
                   <MonoLabel>Suscripción</MonoLabel>
                   <Link
@@ -335,7 +335,7 @@ export function UserDetail({ id }: { id: string }) {
               </section>
 
               {/* Cobros */}
-              <section className="flex flex-col gap-3 rounded-xl border border-line-2 bg-surface p-5">
+              <section className="flex flex-col gap-3 rounded-xl border border-line-2 bg-surface shadow-card p-5">
                 <MonoLabel>Cobros</MonoLabel>
                 {pay.data?.data.length ? (
                   <ul className="divide-y divide-line-3">
@@ -368,7 +368,7 @@ export function UserDetail({ id }: { id: string }) {
               </section>
 
               {/* Contraseña */}
-              <section className="flex items-center justify-between gap-3 rounded-xl border border-line-2 bg-surface p-5">
+              <section className="flex items-center justify-between gap-3 rounded-xl border border-line-2 bg-surface shadow-card p-5">
                 <div>
                   <MonoLabel>Contraseña</MonoLabel>
                   <p className="mt-1.5 text-[13px] text-ink-3">

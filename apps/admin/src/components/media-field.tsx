@@ -39,6 +39,7 @@ export function MediaField({
   help,
   fallbackSrc = null,
   fallbackNote,
+  compact = false,
 }: {
   kind: 'image' | 'video';
   label: string;
@@ -60,6 +61,8 @@ export function MediaField({
   /** Image only: what the app shows while the field is empty (e.g. a frame of the video), and a line saying so. */
   fallbackSrc?: string | null;
   fallbackNote?: string;
+  /** A small tile (a row of covers): empty, it shows just the «+». */
+  compact?: boolean;
 }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   // The field's asset while its bytes are still travelling (from the global queue).
@@ -340,7 +343,7 @@ export function MediaField({
             : `${label} · o arrastra un archivo aquí`;
 
   if (variant === 'bar' && !value && !inFlight) {
-    // Nothing yet: one quiet line, plainly optional (the written rutina is what most sections are); it still takes a drop.
+    // Nothing yet: the same row as a file's, dashed, with «+» where its thumbnail goes; a click picks, a drop uploads.
     return (
       <div>
         <button
@@ -352,15 +355,16 @@ export function MediaField({
           }}
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
-          title="Una clase completa que el usuario puede seguir en lugar de la versión guiada"
           className={cn(
-            'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors',
-            dragging ? 'bg-accent-tint/40 text-accent-dark ring-1 ring-accent' : 'text-ink-3 hover:bg-surface-3 hover:text-ink',
+            'flex h-14 w-full items-center gap-3 rounded-lg border border-dashed px-2 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30',
+            dragging ? 'border-accent bg-accent-tint/40' : 'border-line-2 bg-surface hover:bg-surface-2',
           )}
         >
-          <span className="text-[15px] leading-none">+</span>
-          {dragging ? 'Suelta el video aquí' : `Agregar ${label.toLowerCase()}`}
-          <span className="text-muted">(opcional)</span>
+          <span className="flex h-10 w-[72px] flex-none items-center justify-center rounded-md bg-surface-2 text-[16px] leading-none text-muted">+</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-semibold text-ink">{dragging ? 'Suelta el archivo aquí' : `Agregar ${kind === 'image' ? 'imagen' : 'video'}`}</span>
+            <span className="block truncate text-[11.5px] text-muted">{help ?? 'o arrastra un archivo aquí'}</span>
+          </span>
         </button>
         {error && <p className="mt-1 px-2 text-xs text-accent-dark">{error}</p>}
         {dialogs}
@@ -400,7 +404,8 @@ export function MediaField({
               <span aria-hidden className="absolute inset-0 animate-pulse bg-line-2/60" />
             ) : poster ? (
               <>
-                <FadeImg src={poster} />
+                {/* A vertical cover shows whole in the row's box (the rows line up whatever the shape). */}
+                <FadeImg src={poster} className={aspect === '9:16' ? 'object-contain' : undefined} />
                 {kind === 'video' && (
                   <span className="relative flex h-5 w-5 items-center justify-center rounded-full bg-white/90">
                     <svg viewBox="0 0 24 24" className="ml-px h-2.5 w-2.5 text-ink" fill="currentColor" aria-hidden="true">
@@ -555,8 +560,12 @@ export function MediaField({
               <path d="M12 5v14" />
               <path d="M5 12h14" />
             </svg>
-            <span className="font-semibold text-ink-2">Elegir {kind === 'image' ? 'una imagen' : 'un video'}</span>
-            <br />o arrastra el archivo aquí
+            {!compact && (
+              <>
+                <span className="font-semibold text-ink-2">Elegir {kind === 'image' ? 'una imagen' : 'un video'}</span>
+                <br />o arrastra el archivo aquí
+              </>
+            )}
           </div>
         )}
         {loading && <div className="absolute inset-0 animate-pulse bg-surface-2" />}

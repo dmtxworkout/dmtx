@@ -7,8 +7,9 @@ import { useMemo, useState, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
-import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/ui/page-header';
+import { SearchField } from '@/components/ui/search-field';
+import { ListBody, SelectionBar, TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog } from '@/components/ui/dialog';
@@ -42,7 +43,7 @@ export const EQUIPMENT: Kind = {
   remove: (id) => api.taxonomy.removeEquipment(id),
 };
 
-const COLS = 'grid-cols-[36px_minmax(0,1fr)_140px] gap-3.5 px-[18px]';
+const COLS = 'grid-cols-[36px_minmax(0,1fr)_140px] items-center gap-3.5 px-4';
 
 export function TagTable({ kind }: { kind: Kind }) {
   const qc = useQueryClient();
@@ -126,71 +127,40 @@ export function TagTable({ kind }: { kind: Kind }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <PageHeader title={kind.title}>
-        <div className="flex h-9 w-[300px] items-center gap-2 rounded-lg border border-line-2 bg-surface px-2.5">
-          <span className="text-muted-2">⌕</span>
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar"
-            className="h-full flex-1 bg-transparent text-sm text-ink placeholder:text-muted-2 focus:outline-none"
-          />
-        </div>
+        <SearchField value={search} onChange={setSearch} placeholder="Buscar" />
       </PageHeader>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-5">
-        <div className="relative overflow-hidden rounded-xl border border-line bg-surface">
-          {/* The bulk bar covers the header row instead of pushing the list down. */}
-          {selected.size > 0 ? (
-            <div
-              className={`absolute inset-x-0 top-0 z-10 grid h-[42px] ${COLS} items-center border-b border-line-3 bg-surface-2`}
-            >
-              <Checkbox
-                checked={allSelected}
-                indeterminate={!allSelected}
-                onChange={() => setSelected(new Set())}
-                label="Quitar la selección"
-              />
-              <div className="flex items-center gap-3">
-                <span className="text-[13px] font-semibold text-ink">
-                  {selected.size} {selected.size === 1 ? 'seleccionado' : 'seleccionados'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelected(new Set())}
-                  className="text-[12px] text-muted underline underline-offset-2 hover:text-ink"
-                >
-                  Quitar selección
-                </button>
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setConfirm(true)}
-                  disabled={remove.isPending}
-                >
-                  {es.app.delete}
-                </Button>
-              </div>
-            </div>
-          ) : null}
-          <div className={`grid ${COLS} h-[42px] items-center border-b border-line-3 bg-surface-2`}>
+      <ListBody>
+        <div>
+          <TableHead cols={COLS}>
             <Checkbox
               checked={allSelected}
+              indeterminate={!allSelected && selected.size > 0}
               onChange={(on) => setSelected(on ? new Set(pageIds) : new Set())}
               label={allSelected ? 'Quitar la selección' : 'Seleccionar todo'}
             />
-            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-2">
-              Nombre
-            </span>
-            <span className="text-right font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-2">
-              Ejercicios
-            </span>
-          </div>
+            {selected.size > 0 ? (
+              <SelectionBar
+                count={selected.size}
+                noun={['seleccionado', 'seleccionados']}
+                pageCount={pageIds.length}
+                allSelected={allSelected}
+                onSelectPage={() => setSelected(new Set(pageIds))}
+                onClear={() => setSelected(new Set())}
+                span={2}
+                actions={
+                  <Button type="button" variant="outline" size="sm" onClick={() => setConfirm(true)} disabled={remove.isPending}>
+                    {es.app.delete}
+                  </Button>
+                }
+              />
+            ) : (
+              <TableLabels labels={['Nombre', 'Ejercicios']} right={[1]} />
+            )}
+          </TableHead>
 
           {/* The add row opens the list: type a name, Enter, and keep typing the next one. */}
-          <div className={`grid ${COLS} items-center border-b border-line-4 py-2`}>
+          <div className={`grid ${COLS} border-b border-line py-2`}>
               <input
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
@@ -204,7 +174,7 @@ export function TagTable({ kind }: { kind: Kind }) {
           {adding.map((name, i) => (
             <div
               key={`adding-${i}`}
-              className={`grid ${COLS} items-center border-b border-line-4 py-2.5 opacity-70`}
+              className={`grid ${COLS} border-b border-line py-2.5 opacity-70`}
               aria-busy="true"
             >
               <span
@@ -228,10 +198,7 @@ export function TagTable({ kind }: { kind: Kind }) {
               return (
                 <div
                   key={r.id}
-                  className={cn(
-                    `grid ${COLS} items-center border-b border-line-4 py-2.5 last:border-0`,
-                    on ? 'bg-accent-tint/40' : 'hover:bg-surface-2/60',
-                  )}
+                  className={rowClass(COLS, { on, clickable: false })}
                 >
                   <Checkbox
                     checked={on}
@@ -278,7 +245,7 @@ export function TagTable({ kind }: { kind: Kind }) {
             })
           )}
         </div>
-      </div>
+      </ListBody>
 
       <Dialog
         open={confirm}

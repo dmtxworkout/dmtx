@@ -39,8 +39,70 @@ export function LevelGoals({ goals, last, className = '' }: { goals: LevelGoal[]
       </Text>
       {goals.map((g, i) => (
         <Text key={i} numberOfLines={1} className="font-sans text-[14px] leading-6 text-ink">
+          {goalPlace(g) ? <Text className="text-ink-3">{goalPlace(g)} · </Text> : null}
           {g.exerciseName} <Text className="font-semibold">{goalTarget(g, units)}</Text>
         </Text>
+      ))}
+    </View>
+  );
+}
+
+/** Where a goal belongs, as the member reads it: «Fuerza», «Metcon · Escalada» (null on a rutina of one block). */
+export const goalPlace = (g: SkillGoal): string | null => {
+  if (g.segmentIndex == null) return null;
+  const block = g.segmentLabel ?? `Bloque ${g.segmentIndex + 1}`;
+  return g.segmentVariant ? `${block} · ${g.segmentVariant}` : block;
+};
+
+/** The goals by block and version, in the blocks' order (one group with no name on a rutina of one block). */
+export function goalsByBlock<T extends SkillGoal>(goals: T[]): { label: string | null; goals: T[] }[] {
+  const out: { key: string; order: number; label: string | null; goals: T[] }[] = [];
+  for (const g of goals) {
+    const key = `${g.segmentIndex ?? -1}|${g.segmentVariant ?? ''}`;
+    let grp = out.find((x) => x.key === key);
+    if (!grp) {
+      grp = { key, order: (g.segmentIndex ?? -1) * 1000 + (g.segmentVariant ? 1 + out.length : 0), label: goalPlace(g), goals: [] };
+      out.push(grp);
+    }
+    grp.goals.push(g);
+  }
+  return out.sort((a, b) => a.order - b.order);
+}
+
+/**
+ * On a rutina's screen: «Tu objetivo», the marks to work towards, block by block (each block's are reached in
+ * a session of it), each with the member's best so far or a check once reached.
+ */
+export function GoalsCard({ goals, title = 'Tu objetivo' }: { goals: LevelGoal[]; title?: string }) {
+  const { units } = useUnits();
+  if (!goals.length) return null;
+  const groups = goalsByBlock(goals);
+  const reached = goals.filter((g) => g.met).length;
+  return (
+    <View className="gap-2 rounded-2xl bg-surface p-4">
+      <View className="flex-row items-baseline justify-between">
+        <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-accent">{title}</Text>
+        <Text className="font-mono-medium text-[11px] text-ink-3">
+          {reached} de {goals.length}
+        </Text>
+      </View>
+      {groups.map((grp, gi) => (
+        <View key={gi} className="gap-1">
+          {grp.label ? <Text className="pt-1 font-mono-semibold text-[10px] uppercase tracking-widest text-ink-3">{grp.label}</Text> : null}
+          {grp.goals.map((g, i) => (
+            <View key={i} className="flex-row items-center gap-2.5">
+              <View className={`h-5 w-5 items-center justify-center rounded-full ${g.met ? 'bg-accent' : 'border-2 border-line-2'}`}>
+                {g.met ? <Text className="font-bold text-[11px] leading-none text-white">✓</Text> : null}
+              </View>
+              <Text numberOfLines={1} className={`min-w-0 flex-1 font-sans text-[15px] ${g.met ? 'text-ink-3' : 'text-ink'}`}>
+                {g.exerciseName} <Text className="font-semibold">{goalTarget(g, units)}</Text>
+              </Text>
+              {!g.met && g.best != null ? (
+                <Text className="font-mono text-[11px] text-ink-3">Mejor: {goalMark(g, g.best, units)}</Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
       ))}
     </View>
   );

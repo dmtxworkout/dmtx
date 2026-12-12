@@ -41,8 +41,8 @@ export function SplitButton({
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
-  const h = size === 'sm' ? 'h-8 text-[13px]' : 'h-[38px] text-sm';
-  const radius = size === 'sm' ? 'rounded-[7px]' : 'rounded-lg';
+  const h = size === 'sm' ? 'h-7 text-[12px]' : 'h-8 text-[13px]';
+  const radius = size === 'sm' ? 'rounded-[6px]' : 'rounded-lg';
   const base =
     'inline-flex items-center justify-center bg-accent font-bold text-white transition-colors hover:bg-accent-hover disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30';
   return (

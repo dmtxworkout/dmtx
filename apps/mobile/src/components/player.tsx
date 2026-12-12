@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SetResultInput } from '@dmtx/schemas';
 import { PhotoShare, type PhotoContext } from './photo-share';
 import { LevelUnlockedScreen } from './level-unlocked';
+import { GoalsReachedScreen } from './goals-reached';
 import { entriesOfParts, resultsOfParts, useResultsEditor, type ResultsPart } from './results-editor';
 import type { MarkValues } from './marks-sheet';
 import { saveLabel, type SaveState } from '../lib/session-save';
@@ -47,8 +48,8 @@ export function SummaryScreen({
   const insets = useSafeAreaInsets();
   const { units } = useUnits();
   const [taking, setTaking] = useState(false);
-  // «Listo» after a session that opened a skill level shows it first.
-  const [celebrating, setCelebrating] = useState(false);
+  // «Listo» after a session that opened a skill level shows it first; one that reached goals of the rutina, those.
+  const [celebrating, setCelebrating] = useState<'level' | 'goals' | null>(null);
   // The list reads the results as stored; a correction becomes the new results at once.
   const entries = entriesOfParts(parts, units);
   const [values, setValues] = useState<Record<string, MarkValues>>({});
@@ -61,8 +62,10 @@ export function SummaryScreen({
       onParts(resultsOfParts(parts, entries, next, units));
     },
   });
-  if (celebrating && save.unlocked) return <LevelUnlockedScreen unlocked={save.unlocked} onDone={onDone} />;
-  const done = () => (save.unlocked ? setCelebrating(true) : onDone());
+  if (celebrating === 'level' && save.unlocked) return <LevelUnlockedScreen unlocked={save.unlocked} onDone={onDone} />;
+  if (celebrating === 'goals' && save.goalsReached.length) return <GoalsReachedScreen goals={save.goalsReached} onDone={onDone} />;
+  // A level opened says its goal was met; otherwise the goals reached for the first time.
+  const done = () => (save.unlocked ? setCelebrating('level') : save.goalsReached.length ? setCelebrating('goals') : onDone());
   return (
     <View className="flex-1 bg-bg">
       <ScrollView contentContainerClassName="px-5 pb-6" style={{ paddingTop: insets.top + 24 }} showsVerticalScrollIndicator={false}>

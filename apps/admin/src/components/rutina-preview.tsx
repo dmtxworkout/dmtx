@@ -75,6 +75,8 @@ export type PvModel = {
   headline: string;
   warmup: PvSection | null;
   main: PvBlock[];
+  /** The main section's segments («== Fuerza ==», the «bloques» the member does one at a time), when it has several. */
+  segments?: { name: string | null; index: number; blocks: PvBlock[] }[];
   cooldown: PvSection | null;
   /** A skill level: the marks that unlock the next level, as the athlete reads them. */
   goals?: string[];
@@ -222,7 +224,7 @@ function VideoSection({ label, video, blocks }: { label: string; video: PvVideo;
   });
   return (
     <section>
-      <div className="mb-2 border-b border-line-2 pb-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-2">{label}</div>
+      {label && <div className="mb-2 border-b border-line-2 pb-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-2">{label}</div>}
       {video.missing ? (
         <div className="flex aspect-video w-full items-center justify-center rounded-lg border border-dashed border-line-2 text-[13px] text-muted">
           Sube un video para esta sección
@@ -267,10 +269,16 @@ export function RutinaPreview({
   model,
   name,
   hideHeader = false,
+  emptyText,
+  part,
 }: {
   model: PvModel;
   name: string;
   hideHeader?: boolean;
+  /** What to say when there is nothing yet (the part being edited, when the preview is of one part). */
+  emptyText?: string;
+  /** Only this part of the model (the one being edited), without its section label: the title says which it is. */
+  part?: 'warmup' | 'main' | 'cooldown' | 'goal';
 }) {
   const hasContent = (blocks: PvBlock[]): boolean => blocks.some((b) => b.items.length > 0 || hasContent(b.blocks ?? []));
   const mainHasContent = hasContent(model.main);
@@ -294,34 +302,33 @@ export function RutinaPreview({
           <div className="py-8 text-center">
             <div className="text-[13px] font-semibold text-ink-3">Aún no hay nada que mostrar</div>
             <div className="mt-1 text-[12px] leading-snug text-muted">
-              Añade ejercicios, un calentamiento o un estiramiento y aparecerán aquí tal como los verá
-              el usuario.
+              {emptyText ?? 'Añade ejercicios, un calentamiento o un estiramiento y aparecerán aquí tal como los verá el usuario.'}
             </div>
           </div>
         ) : (
           <div className="flex flex-col gap-6">
-            {model.videos.warmup ? (
-              <VideoSection label="Calentamiento" video={model.videos.warmup} blocks={model.warmup?.blocks} />
-            ) : (
-              model.warmup && (
-                <Section
-                  label={`Calentamiento${model.warmup.formatLabel ? ` · ${model.warmup.formatLabel}` : ''}`}
-                  blocks={model.warmup.blocks}
-                />
-              )
-            )}
-            {model.videos.main ? <VideoSection label={mainHasContent ? mainLabel : 'Rutina'} video={model.videos.main} blocks={model.main} /> : <Section label={mainLabel} blocks={model.main} />}
-            {model.videos.cooldown ? (
-              <VideoSection label="Estiramiento" video={model.videos.cooldown} blocks={model.cooldown?.blocks} />
-            ) : (
-              model.cooldown && (
-                <Section
-                  label={`Estiramiento${model.cooldown.formatLabel ? ` · ${model.cooldown.formatLabel}` : ''}`}
-                  blocks={model.cooldown.blocks}
-                />
-              )
-            )}
-            {goals.length > 0 && (
+            {(!part || part === 'warmup') &&
+              (model.videos.warmup ? (
+                <VideoSection label={part ? '' : 'Calentamiento'} video={model.videos.warmup} blocks={model.warmup?.blocks} />
+              ) : (
+                model.warmup && <Section label={part ? '' : `Calentamiento${model.warmup.formatLabel ? ` · ${model.warmup.formatLabel}` : ''}`} blocks={model.warmup.blocks} />
+              ))}
+            {(!part || part === 'main') &&
+              (model.videos.main ? (
+                <VideoSection label={part ? '' : mainHasContent ? mainLabel : 'Rutina'} video={model.videos.main} blocks={model.main} />
+              ) : model.segments ? (
+                // Several segments: each is its own list, headed «Bloque 1 · Fuerza» (the app does and logs them one at a time).
+                model.segments.map((s, i) => <Section key={i} label={`Bloque ${s.index + 1}${s.name ? ` · ${s.name}` : ''}`} blocks={s.blocks} />)
+              ) : (
+                <Section label={part ? '' : mainLabel} blocks={model.main} />
+              ))}
+            {(!part || part === 'cooldown') &&
+              (model.videos.cooldown ? (
+                <VideoSection label={part ? '' : 'Estiramiento'} video={model.videos.cooldown} blocks={model.cooldown?.blocks} />
+              ) : (
+                model.cooldown && <Section label={part ? '' : `Estiramiento${model.cooldown.formatLabel ? ` · ${model.cooldown.formatLabel}` : ''}`} blocks={model.cooldown.blocks} />
+              ))}
+            {(!part || part === 'goal') && goals.length > 0 && (
               <section>
                 <div className="mb-2 border-b border-line-2 pb-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-2">
                   Objetivo · para pasar al siguiente nivel
@@ -434,6 +441,15 @@ export function previewFrom(
     headline: '',
     warmup: section('warmup'),
     main: pvBlocks(parsed.blocks.filter((b) => b.section === 'main')),
+    // One list per segment text: a block, or a version of it («Bloque 2 · Metcon · Escalada»).
+    segments:
+      parsed.segments.length > 1
+        ? parsed.segments.map((s) => ({
+            name: [s.label, s.variant].filter(Boolean).join(' · ') || null,
+            index: s.index,
+            blocks: pvBlocks(parsed.blocks.filter((b) => b.section === 'main' && b.segment?.index === s.index && (b.segment?.variant ?? null) === s.variant)),
+          }))
+        : undefined,
     cooldown: section('cooldown'),
     goals: goalsFrom(parsed).map(skillGoalLabel),
   };

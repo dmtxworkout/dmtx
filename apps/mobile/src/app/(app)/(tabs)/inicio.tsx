@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Center, Loading, LogoMark, Fade, Thumb } from '../../../components/ui';
 import { Row, hrefForCard } from '../../../components/content';
-import { TodaySection } from '../../../components/calendar';
+import { NextSection } from '../../../components/calendar';
 import { RefreshSpinner, usePullRefresh } from '../../../components/pull-refresh';
 import { useMyProgram } from '../../../lib/program';
 import { ApiError, api } from '../../../lib/api';
@@ -28,7 +28,7 @@ export default function Inicio() {
     Promise.all([home.refetch(), me.refetch(), myProgram.refetch()]),
   );
 
-  // The whole screen at once: the rows and the program of the day together.
+  // The whole screen at once: the rows and the next day of the program together.
   if (home.isLoading || myProgram.isLoading) return <Loading />;
   if (home.isError || !home.data) {
     // The API did not answer (no network) or answered with an error. Without
@@ -177,10 +177,10 @@ export default function Inicio() {
           ) : null}
         </View>
 
-        {/* Today, for a member following a program */}
+        {/* The next day of the program the member follows */}
         {myProgram.data ? (
           <View className="pt-4">
-            <TodaySection program={myProgram.data} />
+            <NextSection program={myProgram.data} />
           </View>
         ) : null}
 
