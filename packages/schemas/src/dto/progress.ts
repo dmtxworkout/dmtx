@@ -5,6 +5,8 @@ import { measurementTypeSchema, trainingModeSchema, workoutFormatSchema } from '
 export const setResultInputSchema = z.object({
   exerciseId: z.uuid(),
   exerciseName: z.string(),
+  /** The block's line it is a mark of, when the app knows it. */
+  blockItemId: z.uuid().nullish(),
   position: z.number().int().nonnegative().default(0),
   round: z.number().int().positive().nullish(),
   setNumber: z.number().int().positive().nullish(),
@@ -23,17 +25,22 @@ export const trackActivitySchema = z.object({
 });
 export type TrackActivityInput = z.infer<typeof trackActivitySchema>;
 
-/** Payload the mobile player sends after a workout. */
+/**
+ * Payload the mobile player sends after a session: one session is one BLOCK
+ * of a rutina. The revision ids are filled by the API from the current
+ * revisions when the app does not know them.
+ */
 export const createWorkoutLogSchema = z.object({
   workoutId: z.uuid(),
+  /** The block of the rutina this session is; null on an older copy that does not know its blocks. */
+  workoutBlockId: z.uuid().nullish(),
+  workoutRevisionId: z.uuid().nullish(),
+  blockRevisionId: z.uuid().nullish(),
   /** Trained from a program's day: that day is marked done (the same rutina may be on several days). */
   programDayId: z.uuid().nullish(),
   workoutName: z.string(),
-  /** The segment of the rutina this session is («== Fuerza ==»: its index and name); null on a rutina with one. */
-  segmentIndex: z.number().int().nonnegative().nullish(),
-  segmentLabel: z.string().nullish(),
-  /** The version of the segment that was done («Escalada»); null for the segment itself. */
-  segmentVariant: z.string().nullish(),
+  /** The block's name as it was («Fuerza»); null for an unnamed one. */
+  blockName: z.string().nullish(),
   format: workoutFormatSchema.nullish(),
   /** Followed the video class or guided exercise by exercise. */
   mode: trainingModeSchema.nullish(),
@@ -46,3 +53,13 @@ export const createWorkoutLogSchema = z.object({
   results: z.array(setResultInputSchema),
 });
 export type CreateWorkoutLogInput = z.infer<typeof createWorkoutLogSchema>;
+
+/** Correct a session of one's own: when, how long, the note; `results` replaces its marks. */
+export const updateWorkoutLogSchema = z.object({
+  startedAt: z.iso.datetime().nullish(),
+  completedAt: z.iso.datetime().nullish(),
+  durationSeconds: z.number().int().nonnegative().nullish(),
+  notes: z.string().nullish(),
+  results: z.array(setResultInputSchema).optional(),
+});
+export type UpdateWorkoutLogInput = z.infer<typeof updateWorkoutLogSchema>;

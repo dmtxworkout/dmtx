@@ -15,7 +15,8 @@
     "format:check": "prettier --check \"**/*.{ts,tsx,js,json,md,css}\"",
     "db:generate": "pnpm --filter @dmtx/db generate",
     "db:migrate": "pnpm --filter @dmtx/db migrate",
-    "db:studio": "pnpm --filter @dmtx/db studio"
+    "db:studio": "pnpm --filter @dmtx/db studio",
+    "db:seed": "pnpm --filter @dmtx/db seed"
   },
   "devDependencies": {
     "prettier": "^3.9.6",

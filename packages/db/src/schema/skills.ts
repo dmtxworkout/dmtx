@@ -1,5 +1,5 @@
-import { integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import type { CoverCrop, SkillGoal } from '@dmtx/schemas';
+import { integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import type { CoverCrop, SkillGoal, SkillRevisionSnapshot } from '@dmtx/schemas';
 import {
   contentStatusEnum,
   difficultyEnum,
@@ -8,6 +8,7 @@ import {
   softDelete,
   timestamps,
 } from './_shared';
+import { user } from './auth';
 import { mediaAssets } from './media';
 import { workouts } from './workouts';
 
@@ -28,13 +29,19 @@ export const skills = pgTable('skills', {
   trailerAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   /** Set when an admin features it: the newest featured piece leads the app's home. */
   featuredAt: timestamp({ withTimezone: true }),
+  /** The live revision (set on publish); a member's progress follows one revision. */
+  currentRevisionId: uuid().references((): AnyPgColumn => skillRevisions.id, { onDelete: 'set null' }),
   status: contentStatusEnum().notNull().default('draft'),
   ...publishable,
   ...timestamps,
   ...softDelete,
 });
 
-/** A level within a skill: a workout to train + the goals (from its "Objetivo" section) that unlock the next level. */
+/**
+ * A level within a skill (the LIVE structure; revisions snapshot it): a
+ * workout to train + the goals that unlock the next level — the goals of every
+ * block of its rutina, each with its `workoutBlockId`, copied here on save.
+ */
 export const skillLevels = pgTable('skill_levels', {
   id: primaryId(),
   skillId: uuid()
@@ -50,3 +57,21 @@ export const skillLevels = pgTable('skill_levels', {
   thumbnailAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   ...timestamps,
 });
+
+/** A skill's published versions: details and levels (with their goals) as they were. */
+export const skillRevisions = pgTable(
+  'skill_revisions',
+  {
+    id: primaryId(),
+    skillId: uuid()
+      .notNull()
+      .references(() => skills.id, { onDelete: 'cascade' }),
+    number: integer().notNull(),
+    snapshot: jsonb().$type<SkillRevisionSnapshot>().notNull(),
+    publishedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+    publishedBy: text().references(() => user.id, { onDelete: 'set null' }),
+    /** In the trash: hidden with its progress rows, purged 30 days later. */
+    deletedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [uniqueIndex('skill_revisions_number').on(t.skillId, t.number)],
+);

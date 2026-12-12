@@ -1,5 +1,19 @@
-import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
-import type { CoverCrop, FormatConfig, Goal, LoadPrescription, RutinaGoal, Tempo } from '@dmtx/schemas';
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  type AnyPgColumn,
+} from 'drizzle-orm/pg-core';
+import type { CoverCrop, FormatConfig, LoadPrescription, RutinaGoal, Tempo, WorkoutRevisionSnapshot } from '@dmtx/schemas';
 import {
   blockKindEnum,
   blockSectionEnum,
@@ -9,39 +23,57 @@ import {
   itemKindEnum,
   measurementTypeEnum,
   muscleRoleEnum,
+  placeEnum,
   primaryId,
   publishable,
   softDelete,
   timestamps,
   workoutFormatEnum,
 } from './_shared';
+import { user } from './auth';
 import { mediaAssets } from './media';
 import { exercises } from './exercises';
 import { muscles } from './taxonomy';
 import { skills } from './skills';
 import { programs } from './programs';
 
+/** The caches a block carries, recomputed from its own content when it changes (a linked block reads its saved block's). */
+const blockCaches = {
+  // The first part's format («AMRAP»), for lists and the node's heading; null for a plain sequence or a video.
+  format: workoutFormatEnum(),
+  // The video's length when it has one, else the text's estimate.
+  durationSeconds: integer(),
+  hasVideo: boolean().notNull().default(false),
+  isGuided: boolean().notNull().default(false),
+};
+
+/** A block's own content: the text as written, its class video and its «Objetivo». */
+const blockContent = {
+  sourceText: text(),
+  videoAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
+  goals: jsonb().$type<RutinaGoal[]>().notNull().default([]),
+};
+
 /**
- * A workout (rutina) in three sections (warm-up, main, stretch), each written
- * (blocks with that `section`), a video (`warmupVideoAssetId`, `videoAssetId`,
- * `cooldownVideoAssetId`) or both — the app then lets the user follow the
- * class or be guided. `hasVideo` / `isGuided` say what the main section has,
- * for lists, filters and analytics; `format` is the main section's first
- * part's. Video durations come from media_assets.
+ * A rutina: an ordered list of BLOCKS (`workoutBlocks`), each done and logged
+ * as one session. Its caches (`format`, `estimatedDurationSeconds`,
+ * `hasVideo`, `isGuided`, `fullBody`) are recomputed when its blocks change.
+ * A home version («Casa») is another rutina with `place = 'home'`.
  */
 export const workouts = pgTable('workouts', {
   id: primaryId(),
   slug: text().notNull().unique(),
   name: text().notNull(),
   description: text(),
-  // Derived on save from the main section, for lists, filters and analytics:
-  // it has a video class / it has a written rutina the app guides. Both can be true.
+  // Derived from the blocks: some block has a video class / some block is written and guided. Both can be true.
   hasVideo: boolean().notNull().default(false),
   isGuided: boolean().notNull().default(false),
-  // Derived on save from `workout_muscles`: works at least four zones as primary.
+  // Derived from `workout_muscles`: works at least four zones as primary.
   fullBody: boolean().notNull().default(false),
+  // The first main block's format.
   format: workoutFormatEnum(),
   difficulty: difficultyEnum().notNull(),
+  place: placeEnum().notNull().default('gym'),
   estimatedDurationSeconds: integer(),
   thumbnailAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   /** The vertical (9:16) cover, optional: poster rows use it; without it, the horizontal one. */
@@ -51,11 +83,6 @@ export const workouts = pgTable('workouts', {
   posterCrop: jsonb().$type<CoverCrop>(),
   /** Set when an admin features it: the newest featured piece leads the app's home. */
   featuredAt: timestamp({ withTimezone: true }),
-  scoringGoal: jsonb().$type<Goal>(),
-  // The marks the user works towards («Objetivo»), each tied to its block; a skill level's live on the level.
-  goals: jsonb().$type<RutinaGoal[]>().notNull().default([]),
-  // The text the admin wrote in the editor; blocks are derived from it on save.
-  sourceText: text(),
   // A skill level's rutina belongs to the skill: edited there, hidden from the
   // catalog, deleted with it.
   ownerSkillId: uuid().references(() => skills.id, { onDelete: 'cascade' }),
@@ -67,78 +94,176 @@ export const workouts = pgTable('workouts', {
   // Off for a rutina written for a program or a skill: the app only reaches it
   // through them. The admin's Rutinas list shows both.
   listed: boolean().notNull().default(true),
-  videoAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
-  // A video class per segment («bloque») of the main section, by segment index («{"1": "<asset id>"}»);
-  // `videoAssetId` stays the class of a rutina with one segment (and of older apps).
-  segmentVideos: jsonb().$type<Record<string, string>>(),
-  warmupVideoAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
-  cooldownVideoAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
-  // A variant (RX / Escalada / …) is a full rutina linked to its base rutina.
-  variantOfId: uuid().references((): AnyPgColumn => workouts.id, { onDelete: 'cascade' }),
-  variantLabel: text(),
+  /** The live revision (set on publish). */
+  currentRevisionId: uuid().references((): AnyPgColumn => workoutRevisions.id, { onDelete: 'set null' }),
   status: contentStatusEnum().notNull().default('draft'),
   ...publishable,
   ...timestamps,
   ...softDelete,
 });
 
-/** An ordered group of items within a structured workout (superset/circuit/…). */
-export const workoutBlocks = pgTable('workout_blocks', {
+/**
+ * A saved block («Bloque guardado»): a block shared by many rutinas through
+ * `workoutBlocks.savedBlockId`. Editing it rewrites its groups once; the
+ * rutinas read them through the link. Deleting is refused while any block
+ * links it.
+ */
+export const savedBlocks = pgTable('saved_blocks', {
   id: primaryId(),
-  workoutId: uuid()
-    .notNull()
-    .references(() => workouts.id, { onDelete: 'cascade' }),
-  // A part's children point at it; top-level blocks have no parent.
-  parentBlockId: uuid().references((): AnyPgColumn => workoutBlocks.id, { onDelete: 'cascade' }),
-  position: integer().notNull().default(0),
-  kind: blockKindEnum().notNull().default('group'),
-  // A part (kind 'part') plays on its own format; null for ordinary blocks.
-  format: workoutFormatEnum(),
-  formatConfig: jsonb().$type<FormatConfig>(),
+  name: text().notNull(),
   section: blockSectionEnum().notNull().default('main'),
-  type: blockTypeEnum().notNull().default('single'),
-  rounds: integer(),
-  label: text(),
-  notes: text(),
-  // The segment of the main section («== Fuerza ==») the block sits in, with its name: the app
-  // plays and logs each segment on its own (a day of strength, then a metcon, then accessory work).
-  segmentIndex: integer().notNull().default(0),
-  segmentLabel: text(),
-  // The version of the segment this block is («== Metcon · Escalada ==»); null for the segment itself.
-  segmentVariant: text(),
+  ...blockContent,
+  ...blockCaches,
+  // What it works and needs, from its exercises: a rutina linking it adds these to its own.
+  muscleIds: jsonb().$type<string[]>().notNull().default([]),
+  equipmentIds: jsonb().$type<string[]>().notNull().default([]),
+  currentRevisionId: uuid().references((): AnyPgColumn => blockRevisions.id, { onDelete: 'set null' }),
   ...timestamps,
-}, (t) => [index('workout_blocks_workout_idx').on(t.workoutId)]);
+  ...softDelete,
+});
 
-/** One exercise instance (a prescription) inside a block. */
-export const workoutItems = pgTable('workout_items', {
-  id: primaryId(),
-  blockId: uuid()
-    .notNull()
-    .references(() => workoutBlocks.id, { onDelete: 'cascade' }),
-  position: integer().notNull().default(0),
-  kind: itemKindEnum().notNull().default('exercise'),
-  exerciseId: uuid().references(() => exercises.id, { onDelete: 'restrict' }),
-  // Per-item measurement override; null falls back to the exercise's type.
-  measure: measurementTypeEnum(),
-  // EMOM/Tabata: which minute/interval this item belongs to
-  intervalIndex: integer(),
-  sets: integer(),
-  reps: integer(),
-  workSeconds: integer(),
-  distanceMeters: integer(),
-  restBetweenSeconds: integer(),
-  tempoOverride: jsonb().$type<Tempo>(),
-  loadPrescription: jsonb().$type<LoadPrescription>(),
-  perSide: boolean().notNull().default(false),
-  goal: jsonb().$type<Goal>(),
-  notes: text(),
-  ...timestamps,
-}, (t) => [index('workout_items_block_idx').on(t.blockId), index('workout_items_exercise_idx').on(t.exerciseId)]);
+/**
+ * A BLOCK («Bloque») of a rutina: one card in the builder, done and logged as
+ * one session. Either its own content (`sourceText`, `videoAssetId`, its own
+ * `blockGroups`) or a link to a saved block (no content of its own).
+ */
+export const workoutBlocks = pgTable(
+  'workout_blocks',
+  {
+    id: primaryId(),
+    workoutId: uuid()
+      .notNull()
+      .references(() => workouts.id, { onDelete: 'cascade' }),
+    position: integer().notNull().default(0),
+    section: blockSectionEnum().notNull().default('main'),
+    // «Fuerza», «Metcon»; null for an unnamed one (the heading is then its format).
+    name: text(),
+    savedBlockId: uuid().references(() => savedBlocks.id, { onDelete: 'restrict' }),
+    ...blockContent,
+    ...blockCaches,
+    /** The live revision of its own content (a linked block's is the saved block's). */
+    currentRevisionId: uuid().references((): AnyPgColumn => blockRevisions.id, { onDelete: 'set null' }),
+    ...timestamps,
+  },
+  (t) => [
+    index('workout_blocks_workout_idx').on(t.workoutId, t.position),
+    index('workout_blocks_saved_idx').on(t.savedBlockId),
+    check('workout_blocks_content_xor_link', sql`${t.savedBlockId} is null or (${t.sourceText} is null and ${t.videoAssetId} is null)`),
+  ],
+);
+
+/**
+ * The structure inside a block: a PART (kind `part`: a format such as
+ * `EMOM 10 min` holding the groups indented under it), a group of items
+ * (`3 rondas`), a loose exercise, or a rest. Owned by a rutina's block or by a
+ * saved block (exactly one). Groups nest through `parentGroupId`.
+ */
+export const blockGroups = pgTable(
+  'block_groups',
+  {
+    id: primaryId(),
+    workoutBlockId: uuid().references(() => workoutBlocks.id, { onDelete: 'cascade' }),
+    savedBlockId: uuid().references(() => savedBlocks.id, { onDelete: 'cascade' }),
+    // A part's children point at it; top-level groups have no parent.
+    parentGroupId: uuid().references((): AnyPgColumn => blockGroups.id, { onDelete: 'cascade' }),
+    position: integer().notNull().default(0),
+    kind: blockKindEnum().notNull().default('group'),
+    // A part plays on its own format; null for ordinary groups.
+    format: workoutFormatEnum(),
+    formatConfig: jsonb().$type<FormatConfig>(),
+    type: blockTypeEnum().notNull().default('single'),
+    rounds: integer(),
+    label: text(),
+    notes: text(),
+    ...timestamps,
+  },
+  (t) => [
+    index('block_groups_workout_block_idx').on(t.workoutBlockId),
+    index('block_groups_saved_block_idx').on(t.savedBlockId),
+    index('block_groups_parent_idx').on(t.parentGroupId),
+    check('block_groups_one_owner', sql`(${t.workoutBlockId} is null) <> (${t.savedBlockId} is null)`),
+  ],
+);
+
+/** One exercise instance (a prescription) inside a group. */
+export const blockItems = pgTable(
+  'block_items',
+  {
+    id: primaryId(),
+    groupId: uuid()
+      .notNull()
+      .references(() => blockGroups.id, { onDelete: 'cascade' }),
+    position: integer().notNull().default(0),
+    kind: itemKindEnum().notNull().default('exercise'),
+    exerciseId: uuid().references(() => exercises.id, { onDelete: 'restrict' }),
+    // Per-item measurement override; null falls back to the exercise's type.
+    measure: measurementTypeEnum(),
+    // EMOM/Tabata: which minute/interval this item belongs to
+    intervalIndex: integer(),
+    sets: integer(),
+    reps: integer(),
+    workSeconds: integer(),
+    distanceMeters: integer(),
+    restBetweenSeconds: integer(),
+    tempoOverride: jsonb().$type<Tempo>(),
+    loadPrescription: jsonb().$type<LoadPrescription>(),
+    perSide: boolean().notNull().default(false),
+    notes: text(),
+    ...timestamps,
+  },
+  (t) => [index('block_items_group_idx').on(t.groupId), index('block_items_exercise_idx').on(t.exerciseId)],
+);
+
+/**
+ * Immutable snapshots of a block's content, one per publish (`number` 1, 2,
+ * 3… per block). Owned by a rutina's block or a saved block (exactly one). A
+ * session pins the revision it was done on; a trashed one (`deletedAt`) hides
+ * its sessions until purged 30 days later.
+ */
+export const blockRevisions = pgTable(
+  'block_revisions',
+  {
+    id: primaryId(),
+    workoutBlockId: uuid().references(() => workoutBlocks.id, { onDelete: 'cascade' }),
+    savedBlockId: uuid().references(() => savedBlocks.id, { onDelete: 'cascade' }),
+    number: integer().notNull(),
+    name: text(),
+    sourceText: text(),
+    videoAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
+    goals: jsonb().$type<RutinaGoal[]>().notNull().default([]),
+    publishedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+    publishedBy: text().references(() => user.id, { onDelete: 'set null' }),
+    deletedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('block_revisions_workout_block_number').on(t.workoutBlockId, t.number).where(sql`${t.workoutBlockId} is not null`),
+    uniqueIndex('block_revisions_saved_block_number').on(t.savedBlockId, t.number).where(sql`${t.savedBlockId} is not null`),
+    check('block_revisions_one_owner', sql`(${t.workoutBlockId} is null) <> (${t.savedBlockId} is null)`),
+  ],
+);
+
+/** A rutina's published versions: its details and block list as they were (the blocks' content is pinned per session). */
+export const workoutRevisions = pgTable(
+  'workout_revisions',
+  {
+    id: primaryId(),
+    workoutId: uuid()
+      .notNull()
+      .references(() => workouts.id, { onDelete: 'cascade' }),
+    number: integer().notNull(),
+    snapshot: jsonb().$type<WorkoutRevisionSnapshot>().notNull(),
+    publishedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+    publishedBy: text().references(() => user.id, { onDelete: 'set null' }),
+    deletedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [uniqueIndex('workout_revisions_number').on(t.workoutId, t.number)],
+);
 
 /**
  * What a rutina works, stored on save so the app can browse by zone and muscle
- * with one indexed query: derived from the main section's exercises (`manual`
- * false, primary when at least a quarter of them work it) plus the muscles the
+ * with one indexed query: derived from its main blocks' exercises (its own
+ * blocks' items plus its linked saved blocks' `muscleIds`; `manual` false,
+ * primary when at least a quarter of them work it) plus the muscles the
  * admin adds by hand (`manual`, primary) — all a video-only rutina has.
  */
 export const workoutMuscles = pgTable(

@@ -1,13 +1,15 @@
-import type { CoverCrop, ProgramDraft } from '@dmtx/schemas';
-import { boolean, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { contentStatusEnum, difficultyEnum, primaryId, publishable, softDelete, timestamps } from './_shared';
+import type { CoverCrop, ProgramDraft, ProgramRevisionSnapshot } from '@dmtx/schemas';
+import { boolean, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { contentStatusEnum, difficultyEnum, placeEnum, primaryId, publishable, softDelete, timestamps } from './_shared';
+import { user } from './auth';
 import { mediaAssets } from './media';
 import { workouts } from './workouts';
 
 /**
- * A program: a calendar in whole weeks (`programDays`, seven per week). Each
- * day is a rest day or has its own rutina, written in the editor and owned by
- * the program (`workouts.owner_program_id`), structured or a video.
+ * A program: weeks of days (`programDays`, 1 to 7 per week). Each day is a
+ * rest day or links a rutina of the portal (one written in the builder for
+ * that day, `workouts.owner_program_id`, or any other). A home version
+ * («Casa») is another program with `place = 'home'`.
  */
 export const programs = pgTable('programs', {
   id: primaryId(),
@@ -15,6 +17,7 @@ export const programs = pgTable('programs', {
   name: text().notNull(),
   description: text(),
   difficulty: difficultyEnum().notNull(),
+  place: placeEnum().notNull().default('gym'),
   thumbnailAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   /** The vertical (9:16) cover, optional: poster rows use it; without it, the horizontal one. */
   posterAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
@@ -28,19 +31,24 @@ export const programs = pgTable('programs', {
   /** Whether a member may start it from any day instead of day 1. */
   startAnyDay: boolean().notNull().default(true),
   /**
-   * The editor's unpublished work: the whole program as the admin last left it
+   * The builder's unpublished work: the whole program as the admin last left it
    * (the same shape «Publicar» applies), saved every few seconds while editing
    * and never seen by the app. Null once published or discarded.
    */
   draft: jsonb().$type<ProgramDraft>(),
   draftUpdatedAt: timestamp({ withTimezone: true }),
+  /** The live revision (set on publish); members follow one revision each. */
+  currentRevisionId: uuid().references((): AnyPgColumn => programRevisions.id, { onDelete: 'set null' }),
   status: contentStatusEnum().notNull().default('draft'),
   ...publishable,
   ...timestamps,
   ...softDelete,
 });
 
-/** A single day of a program: `position` is the absolute day index (week = position / 7). */
+/**
+ * A single day of a program (the LIVE structure; revisions snapshot it):
+ * `position` is the absolute day index across the program, `week` its week.
+ */
 export const programDays = pgTable('program_days', {
   id: primaryId(),
   programId: uuid()
@@ -51,7 +59,25 @@ export const programDays = pgTable('program_days', {
   // does them in order, whenever they want (no dates).
   week: integer().notNull().default(0),
   isRestDay: boolean().notNull().default(false),
-  // The day's rutina (written in the editor, owned by the program); null on a rest day.
+  // The day's rutina; null on a rest day or an empty day.
   workoutId: uuid().references(() => workouts.id, { onDelete: 'set null' }),
   ...timestamps,
 });
+
+/** A program's published versions: details and days as they were. An enrollment reads its days from here. */
+export const programRevisions = pgTable(
+  'program_revisions',
+  {
+    id: primaryId(),
+    programId: uuid()
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    number: integer().notNull(),
+    snapshot: jsonb().$type<ProgramRevisionSnapshot>().notNull(),
+    publishedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+    publishedBy: text().references(() => user.id, { onDelete: 'set null' }),
+    /** In the trash: hidden with its enrollments and sessions, purged 30 days later. */
+    deletedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [uniqueIndex('program_revisions_number').on(t.programId, t.number)],
+);

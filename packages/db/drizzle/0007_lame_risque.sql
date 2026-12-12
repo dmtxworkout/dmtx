@@ -1,1 +1,0 @@
-ALTER TABLE "exercises" DROP COLUMN "measurement_type";

@@ -2,14 +2,16 @@ import { sql } from 'drizzle-orm';
 import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { activityKindEnum, measurementTypeEnum, primaryId, timestamps, trainingModeEnum, workoutFormatEnum } from './_shared';
 import { user } from './auth';
-import { workouts } from './workouts';
+import { blockItems, blockRevisions, workoutBlocks, workoutRevisions, workouts } from './workouts';
 import { exercises } from './exercises';
-import { skills } from './skills';
-import { programDays, programs } from './programs';
+import { skillRevisions, skills } from './skills';
+import { programDays, programRevisions, programs } from './programs';
 
 /**
- * One workout session performed by a user. Names are snapshotted so history
- * survives edits/deletes of the underlying content.
+ * One session of ONE BLOCK of a rutina performed by a user. Names are
+ * snapshotted so history survives edits/deletes of the underlying content, and
+ * the revision ids pin exactly what the member did: `blockRevisionId` is the
+ * block's content as it was (a linked saved block's own revision).
  */
 export const workoutLogs = pgTable(
   'workout_logs',
@@ -19,17 +21,18 @@ export const workoutLogs = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     workoutId: uuid().references(() => workouts.id, { onDelete: 'set null' }),
+    workoutRevisionId: uuid().references(() => workoutRevisions.id, { onDelete: 'set null' }),
+    // The block this session is (one session per block); null on a session of an older app build.
+    workoutBlockId: uuid().references(() => workoutBlocks.id, { onDelete: 'set null' }),
+    blockRevisionId: uuid().references(() => blockRevisions.id, { onDelete: 'set null' }),
     // Trained from a program's day: that day counts as done (the same rutina may sit on several days).
     programDayId: uuid().references(() => programDays.id, { onDelete: 'set null' }),
     // Trained from a program's day that was later removed: it no longer counts for any day (a session
     // without a day — older app builds — counts for every day with its rutina; this one must not).
     programDayRemoved: boolean().notNull().default(false),
     workoutName: text().notNull(),
-    // The segment of the rutina this session is (its index and name as written); null on a rutina with one.
-    segmentIndex: integer(),
-    segmentLabel: text(),
-    // The version of the segment done («Escalada»); null for the segment itself.
-    segmentVariant: text(),
+    // The block's name as it was («Fuerza»); null for an unnamed one.
+    blockName: text(),
     format: workoutFormatEnum(),
     // Followed the video class or guided exercise by exercise (null: logged before modes existed).
     mode: trainingModeEnum(),
@@ -42,7 +45,12 @@ export const workoutLogs = pgTable(
     notes: text(),
     ...timestamps,
   },
-  (t) => [index('workout_logs_user_idx').on(t.userId, t.createdAt), index('workout_logs_created_brin').using('brin', t.createdAt)],
+  (t) => [
+    index('workout_logs_user_idx').on(t.userId, t.createdAt),
+    index('workout_logs_block_revision_idx').on(t.blockRevisionId),
+    index('workout_logs_workout_revision_idx').on(t.workoutRevisionId),
+    index('workout_logs_created_brin').using('brin', t.createdAt),
+  ],
 );
 
 /** One logged mark within a session (per exercise instance / round / set). */
@@ -55,6 +63,8 @@ export const setResults = pgTable(
       .references(() => workoutLogs.id, { onDelete: 'cascade' }),
     exerciseId: uuid().references(() => exercises.id, { onDelete: 'set null' }),
     exerciseName: text().notNull(),
+    // The block's line this is a mark of, when the app knew it.
+    blockItemId: uuid().references(() => blockItems.id, { onDelete: 'set null' }),
     position: integer().notNull().default(0),
     round: integer(),
     setNumber: integer(),
@@ -69,9 +79,10 @@ export const setResults = pgTable(
 );
 
 /**
- * How far a user got in a skill: the number of levels unlocked (1 = only the
- * first). Advanced by the server when a logged session meets the current
- * level's goals.
+ * How far a user got in a skill, on one revision of it: the ids of the levels
+ * unlocked (the first is always open; kept by id so progress survives
+ * reordering and new revisions — a level unlocked that no longer exists counts
+ * as passed). Advanced by the server when a logged session meets a level's goals.
  */
 export const skillProgress = pgTable(
   'skill_progress',
@@ -83,17 +94,22 @@ export const skillProgress = pgTable(
     skillId: uuid()
       .notNull()
       .references(() => skills.id, { onDelete: 'cascade' }),
-    unlockedLevels: integer().notNull().default(1),
+    skillRevisionId: uuid()
+      .notNull()
+      .references(() => skillRevisions.id, { onDelete: 'cascade' }),
+    unlockedLevelIds: jsonb().$type<string[]>().notNull().default([]),
     ...timestamps,
   },
-  (t) => [uniqueIndex('skill_progress_user_skill_idx').on(t.userId, t.skillId)],
+  (t) => [uniqueIndex('skill_progress_user_skill_idx').on(t.userId, t.skillId), index('skill_progress_revision_idx').on(t.skillRevisionId)],
 );
 
 /**
- * A member following a program: day `startPosition` of the program falls on
- * `startDate` and each next day on the next calendar day. One running program
- * per member; starting another ends it (`endedAt`). A day is done when the
- * member logged its rutina on or after the start.
+ * A member following a program, on ONE revision of it (its days come from the
+ * revision's snapshot): `startDate` is when they started and `startPosition`
+ * the day they started at; they do the days in order, whenever they want. A
+ * member may follow several programs at once, one revision each; «Dejar este
+ * programa» ends only that one (`endedAt`). A day is done when the member
+ * logged every block of its rutina from it since the start.
  */
 export const programEnrollments = pgTable(
   'program_enrollments',
@@ -105,12 +121,18 @@ export const programEnrollments = pgTable(
     programId: uuid()
       .notNull()
       .references(() => programs.id, { onDelete: 'cascade' }),
+    programRevisionId: uuid()
+      .notNull()
+      .references(() => programRevisions.id, { onDelete: 'cascade' }),
     startDate: date().notNull(),
     startPosition: integer().notNull().default(0),
     endedAt: timestamp({ withTimezone: true }),
     ...timestamps,
   },
-  (t) => [uniqueIndex('program_enrollments_running_idx').on(t.userId).where(sql`${t.endedAt} is null`)],
+  (t) => [
+    uniqueIndex('program_enrollments_running_idx').on(t.userId, t.programId).where(sql`${t.endedAt} is null`),
+    index('program_enrollments_revision_idx').on(t.programRevisionId),
+  ],
 );
 
 /**

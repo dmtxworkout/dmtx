@@ -137,8 +137,6 @@ export const TRAINING_MODE = ['class', 'guided'] as const;
 export const trainingModeSchema = enumOf(TRAINING_MODE);
 export type TrainingMode = z.infer<typeof trainingModeSchema>;
 
-// A rutina is trackable content; a segment is a reusable warmup/cooldown piece
-// (untracked, no nested warmup/cooldown, kept out of the main catalog).
 export const WORKOUT_FORMAT = [
   'amrap',
   'emom',
@@ -166,11 +164,24 @@ export const BLOCK_KIND = ['group', 'rest', 'part'] as const;
 export const blockKindSchema = enumOf(BLOCK_KIND);
 export type BlockKind = z.infer<typeof blockKindSchema>;
 
-// Which part of the workout a block belongs to. Warmup/cooldown are optional
-// and skippable in the app, and don't count toward results/progress.
-export const BLOCK_SECTION = ['warmup', 'main', 'cooldown', 'goal'] as const;
+// Which part of the day a BLOCK («Bloque») is: the warm-up and the stretch are
+// optional and skippable in the app, and don't count toward results/progress.
+export const BLOCK_SECTION = ['warmup', 'main', 'cooldown'] as const;
 export const blockSectionSchema = enumOf(BLOCK_SECTION);
 export type BlockSection = z.infer<typeof blockSectionSchema>;
+
+// The sections a block's TEXT can have: its content, and an «Objetivo» with the
+// marks to reach (a skill level's unlock the next level).
+export const TEXT_SECTION = ['main', 'goal'] as const;
+export const textSectionSchema = enumOf(TEXT_SECTION);
+export type TextSection = z.infer<typeof textSectionSchema>;
+
+// Where a rutina or a program is done. A home version is another rutina or
+// program with `place = 'home'` («Casa»), sharing its saved blocks with the gym one.
+export const PLACE = ['gym', 'home'] as const;
+export const placeSchema = enumOf(PLACE);
+export type Place = z.infer<typeof placeSchema>;
+export const PLACE_LABEL: Record<Place, string> = { gym: 'Gym', home: 'Casa' };
 
 // --- Media -------------------------------------------------------------------
 export const MEDIA_KIND = ['video', 'image'] as const;

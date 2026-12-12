@@ -21,6 +21,7 @@ import {
   BODY_PART,
   MUSCLE_ZONE,
   PAYMENT_STATUS,
+  PLACE,
   SUBSCRIPTION_STATUS,
   WORKOUT_FORMAT,
   TRAINING_MODE,
@@ -35,6 +36,7 @@ export const workoutFormatEnum = pgEnum('workout_format', WORKOUT_FORMAT);
 export const blockTypeEnum = pgEnum('block_type', BLOCK_TYPE);
 export const blockKindEnum = pgEnum('block_kind', BLOCK_KIND);
 export const blockSectionEnum = pgEnum('block_section', BLOCK_SECTION);
+export const placeEnum = pgEnum('place', PLACE);
 export const itemKindEnum = pgEnum('item_kind', ITEM_KIND);
 export const muscleZoneEnum = pgEnum('muscle_zone', MUSCLE_ZONE);
 export const bodyPartEnum = pgEnum('body_part', BODY_PART);

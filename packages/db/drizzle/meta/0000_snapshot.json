@@ -1,5 +1,5 @@
 {
-  "id": "07c48eb8-491e-4699-a445-45e9436394ad",
+  "id": "414f987a-9f03-4557-8b3e-fe660a748cdd",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -355,17 +355,24 @@
           "primaryKey": true,
           "notNull": true
         },
-        "r2_key": {
-          "name": "r2_key",
+        "external_id": {
+          "name": "external_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "bucket": {
-          "name": "bucket",
+        "uploaded_in": {
+          "name": "uploaded_in",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'production'"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         },
         "kind": {
           "name": "kind",
@@ -398,15 +405,22 @@
           "primaryKey": false,
           "notNull": false
         },
-        "size_bytes": {
-          "name": "size_bytes",
-          "type": "bigint",
+        "captions_enabled": {
+          "name": "captions_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "poster_seconds": {
+          "name": "poster_seconds",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
-        "checksum": {
-          "name": "checksum",
-          "type": "text",
+        "size_bytes": {
+          "name": "size_bytes",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         },
@@ -416,14 +430,7 @@
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
-          "default": "'uploaded'"
-        },
-        "variants": {
-          "name": "variants",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
+          "default": "'uploading'"
         },
         "alt_text": {
           "name": "alt_text",
@@ -431,9 +438,9 @@
           "primaryKey": false,
           "notNull": false
         },
-        "blurhash": {
-          "name": "blurhash",
-          "type": "text",
+        "folder_id": {
+          "name": "folder_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
@@ -459,17 +466,90 @@
         }
       },
       "indexes": {},
-      "foreignKeys": {},
+      "foreignKeys": {
+        "media_assets_folder_id_media_folders_id_fk": {
+          "name": "media_assets_folder_id_media_folders_id_fk",
+          "tableFrom": "media_assets",
+          "tableTo": "media_folders",
+          "columnsFrom": [
+            "folder_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "media_assets_r2Key_unique": {
-          "name": "media_assets_r2Key_unique",
+        "media_assets_externalId_unique": {
+          "name": "media_assets_externalId_unique",
           "nullsNotDistinct": false,
           "columns": [
-            "r2_key"
+            "external_id"
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.media_folders": {
+      "name": "media_folders",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "parent_id": {
+          "name": "parent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "media_folders_parent_id_media_folders_id_fk": {
+          "name": "media_folders_parent_id_media_folders_id_fk",
+          "tableFrom": "media_folders",
+          "tableTo": "media_folders",
+          "columnsFrom": [
+            "parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -554,8 +634,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.muscle_groups": {
-      "name": "muscle_groups",
+    "public.muscles": {
+      "name": "muscles",
       "schema": "",
       "columns": {
         "id": {
@@ -576,12 +656,26 @@
           "primaryKey": false,
           "notNull": true
         },
-        "body_region": {
-          "name": "body_region",
-          "type": "body_region",
+        "zone": {
+          "name": "zone",
+          "type": "muscle_zone",
           "typeSchema": "public",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "aliases": {
+          "name": "aliases",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "body_part": {
+          "name": "body_part",
+          "type": "body_part",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
         },
         "position": {
           "name": "position",
@@ -609,8 +703,8 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "muscle_groups_slug_unique": {
-          "name": "muscle_groups_slug_unique",
+        "muscles_slug_unique": {
+          "name": "muscles_slug_unique",
           "nullsNotDistinct": false,
           "columns": [
             "slug"
@@ -621,30 +715,18 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.muscles": {
-      "name": "muscles",
+    "public.exercise_alternatives": {
+      "name": "exercise_alternatives",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
+        "exercise_id": {
+          "name": "exercise_id",
           "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "slug": {
-          "name": "slug",
-          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "muscle_group_id": {
-          "name": "muscle_group_id",
+        "alternative_id": {
+          "name": "alternative_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
@@ -655,48 +737,47 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         }
       },
       "indexes": {},
       "foreignKeys": {
-        "muscles_muscle_group_id_muscle_groups_id_fk": {
-          "name": "muscles_muscle_group_id_muscle_groups_id_fk",
-          "tableFrom": "muscles",
-          "tableTo": "muscle_groups",
+        "exercise_alternatives_exercise_id_exercises_id_fk": {
+          "name": "exercise_alternatives_exercise_id_exercises_id_fk",
+          "tableFrom": "exercise_alternatives",
+          "tableTo": "exercises",
           "columnsFrom": [
-            "muscle_group_id"
+            "exercise_id"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "exercise_alternatives_alternative_id_exercises_id_fk": {
+          "name": "exercise_alternatives_alternative_id_exercises_id_fk",
+          "tableFrom": "exercise_alternatives",
+          "tableTo": "exercises",
+          "columnsFrom": [
+            "alternative_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "muscles_slug_unique": {
-          "name": "muscles_slug_unique",
-          "nullsNotDistinct": false,
+      "compositePrimaryKeys": {
+        "exercise_alternatives_exercise_id_alternative_id_pk": {
+          "name": "exercise_alternatives_exercise_id_alternative_id_pk",
           "columns": [
-            "slug"
+            "exercise_id",
+            "alternative_id"
           ]
         }
       },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -776,16 +857,25 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
-        },
-        "role": {
-          "name": "role",
-          "type": "muscle_role",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "exercise_muscles_muscle_idx": {
+          "name": "exercise_muscles_muscle_idx",
+          "columns": [
+            {
+              "expression": "muscle_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "exercise_muscles_exercise_id_exercises_id_fk": {
           "name": "exercise_muscles_exercise_id_exercises_id_fk",
@@ -863,26 +953,19 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "aliases": {
+          "name": "aliases",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
         "difficulty": {
           "name": "difficulty",
           "type": "difficulty",
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
-        },
-        "measurement_type": {
-          "name": "measurement_type",
-          "type": "measurement_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "is_unilateral": {
-          "name": "is_unilateral",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "default_tempo": {
           "name": "default_tempo",
@@ -902,13 +985,11 @@
           "primaryKey": false,
           "notNull": false
         },
-        "status": {
-          "name": "status",
-          "type": "content_status",
-          "typeSchema": "public",
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'draft'"
+          "notNull": false
         },
         "published_at": {
           "name": "published_at",
@@ -980,8 +1061,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.workout_blocks": {
-      "name": "workout_blocks",
+    "public.block_groups": {
+      "name": "block_groups",
       "schema": "",
       "columns": {
         "id": {
@@ -990,11 +1071,23 @@
           "primaryKey": true,
           "notNull": true
         },
-        "workout_id": {
-          "name": "workout_id",
+        "workout_block_id": {
+          "name": "workout_block_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "saved_block_id": {
+          "name": "saved_block_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "parent_group_id": {
+          "name": "parent_group_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "position": {
           "name": "position",
@@ -1002,6 +1095,27 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "kind": {
+          "name": "kind",
+          "type": "block_kind",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'group'"
+        },
+        "format": {
+          "name": "format",
+          "type": "workout_format",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "format_config": {
+          "name": "format_config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "type": {
           "name": "type",
@@ -1013,12 +1127,6 @@
         },
         "rounds": {
           "name": "rounds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "rest_after_seconds": {
-          "name": "rest_after_seconds",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -1050,14 +1158,86 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "block_groups_workout_block_idx": {
+          "name": "block_groups_workout_block_idx",
+          "columns": [
+            {
+              "expression": "workout_block_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "block_groups_saved_block_idx": {
+          "name": "block_groups_saved_block_idx",
+          "columns": [
+            {
+              "expression": "saved_block_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "block_groups_parent_idx": {
+          "name": "block_groups_parent_idx",
+          "columns": [
+            {
+              "expression": "parent_group_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "workout_blocks_workout_id_workouts_id_fk": {
-          "name": "workout_blocks_workout_id_workouts_id_fk",
-          "tableFrom": "workout_blocks",
-          "tableTo": "workouts",
+        "block_groups_workout_block_id_workout_blocks_id_fk": {
+          "name": "block_groups_workout_block_id_workout_blocks_id_fk",
+          "tableFrom": "block_groups",
+          "tableTo": "workout_blocks",
           "columnsFrom": [
-            "workout_id"
+            "workout_block_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "block_groups_saved_block_id_saved_blocks_id_fk": {
+          "name": "block_groups_saved_block_id_saved_blocks_id_fk",
+          "tableFrom": "block_groups",
+          "tableTo": "saved_blocks",
+          "columnsFrom": [
+            "saved_block_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "block_groups_parent_group_id_block_groups_id_fk": {
+          "name": "block_groups_parent_group_id_block_groups_id_fk",
+          "tableFrom": "block_groups",
+          "tableTo": "block_groups",
+          "columnsFrom": [
+            "parent_group_id"
           ],
           "columnsTo": [
             "id"
@@ -1069,11 +1249,16 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "block_groups_one_owner": {
+          "name": "block_groups_one_owner",
+          "value": "(\"block_groups\".\"workout_block_id\" is null) <> (\"block_groups\".\"saved_block_id\" is null)"
+        }
+      },
       "isRLSEnabled": false
     },
-    "public.workout_items": {
-      "name": "workout_items",
+    "public.block_items": {
+      "name": "block_items",
       "schema": "",
       "columns": {
         "id": {
@@ -1082,8 +1267,8 @@
           "primaryKey": true,
           "notNull": true
         },
-        "block_id": {
-          "name": "block_id",
+        "group_id": {
+          "name": "group_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
@@ -1095,11 +1280,26 @@
           "notNull": true,
           "default": 0
         },
+        "kind": {
+          "name": "kind",
+          "type": "item_kind",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'exercise'"
+        },
         "exercise_id": {
           "name": "exercise_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "measure": {
+          "name": "measure",
+          "type": "measurement_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
         },
         "interval_index": {
           "name": "interval_index",
@@ -1156,12 +1356,6 @@
           "notNull": true,
           "default": false
         },
-        "goal": {
-          "name": "goal",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "notes": {
           "name": "notes",
           "type": "text",
@@ -1183,14 +1377,45 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "block_items_group_idx": {
+          "name": "block_items_group_idx",
+          "columns": [
+            {
+              "expression": "group_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "block_items_exercise_idx": {
+          "name": "block_items_exercise_idx",
+          "columns": [
+            {
+              "expression": "exercise_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "workout_items_block_id_workout_blocks_id_fk": {
-          "name": "workout_items_block_id_workout_blocks_id_fk",
-          "tableFrom": "workout_items",
-          "tableTo": "workout_blocks",
+        "block_items_group_id_block_groups_id_fk": {
+          "name": "block_items_group_id_block_groups_id_fk",
+          "tableFrom": "block_items",
+          "tableTo": "block_groups",
           "columnsFrom": [
-            "block_id"
+            "group_id"
           ],
           "columnsTo": [
             "id"
@@ -1198,9 +1423,9 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "workout_items_exercise_id_exercises_id_fk": {
-          "name": "workout_items_exercise_id_exercises_id_fk",
-          "tableFrom": "workout_items",
+        "block_items_exercise_id_exercises_id_fk": {
+          "name": "block_items_exercise_id_exercises_id_fk",
+          "tableFrom": "block_items",
           "tableTo": "exercises",
           "columnsFrom": [
             "exercise_id"
@@ -1209,6 +1434,750 @@
             "id"
           ],
           "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.block_revisions": {
+      "name": "block_revisions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workout_block_id": {
+          "name": "workout_block_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "saved_block_id": {
+          "name": "saved_block_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_text": {
+          "name": "source_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "video_asset_id": {
+          "name": "video_asset_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "goals": {
+          "name": "goals",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "published_at": {
+          "name": "published_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "published_by": {
+          "name": "published_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "block_revisions_workout_block_number": {
+          "name": "block_revisions_workout_block_number",
+          "columns": [
+            {
+              "expression": "workout_block_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"block_revisions\".\"workout_block_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "block_revisions_saved_block_number": {
+          "name": "block_revisions_saved_block_number",
+          "columns": [
+            {
+              "expression": "saved_block_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"block_revisions\".\"saved_block_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "block_revisions_workout_block_id_workout_blocks_id_fk": {
+          "name": "block_revisions_workout_block_id_workout_blocks_id_fk",
+          "tableFrom": "block_revisions",
+          "tableTo": "workout_blocks",
+          "columnsFrom": [
+            "workout_block_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "block_revisions_saved_block_id_saved_blocks_id_fk": {
+          "name": "block_revisions_saved_block_id_saved_blocks_id_fk",
+          "tableFrom": "block_revisions",
+          "tableTo": "saved_blocks",
+          "columnsFrom": [
+            "saved_block_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "block_revisions_video_asset_id_media_assets_id_fk": {
+          "name": "block_revisions_video_asset_id_media_assets_id_fk",
+          "tableFrom": "block_revisions",
+          "tableTo": "media_assets",
+          "columnsFrom": [
+            "video_asset_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "block_revisions_published_by_user_id_fk": {
+          "name": "block_revisions_published_by_user_id_fk",
+          "tableFrom": "block_revisions",
+          "tableTo": "user",
+          "columnsFrom": [
+            "published_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "block_revisions_one_owner": {
+          "name": "block_revisions_one_owner",
+          "value": "(\"block_revisions\".\"workout_block_id\" is null) <> (\"block_revisions\".\"saved_block_id\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.saved_blocks": {
+      "name": "saved_blocks",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "section": {
+          "name": "section",
+          "type": "block_section",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'main'"
+        },
+        "source_text": {
+          "name": "source_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "video_asset_id": {
+          "name": "video_asset_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "goals": {
+          "name": "goals",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "format": {
+          "name": "format",
+          "type": "workout_format",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "duration_seconds": {
+          "name": "duration_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "has_video": {
+          "name": "has_video",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "is_guided": {
+          "name": "is_guided",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "muscle_ids": {
+          "name": "muscle_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "equipment_ids": {
+          "name": "equipment_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "current_revision_id": {
+          "name": "current_revision_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "saved_blocks_video_asset_id_media_assets_id_fk": {
+          "name": "saved_blocks_video_asset_id_media_assets_id_fk",
+          "tableFrom": "saved_blocks",
+          "tableTo": "media_assets",
+          "columnsFrom": [
+            "video_asset_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "saved_blocks_current_revision_id_block_revisions_id_fk": {
+          "name": "saved_blocks_current_revision_id_block_revisions_id_fk",
+          "tableFrom": "saved_blocks",
+          "tableTo": "block_revisions",
+          "columnsFrom": [
+            "current_revision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.workout_blocks": {
+      "name": "workout_blocks",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workout_id": {
+          "name": "workout_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "section": {
+          "name": "section",
+          "type": "block_section",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'main'"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "saved_block_id": {
+          "name": "saved_block_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_text": {
+          "name": "source_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "video_asset_id": {
+          "name": "video_asset_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "goals": {
+          "name": "goals",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "format": {
+          "name": "format",
+          "type": "workout_format",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "duration_seconds": {
+          "name": "duration_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "has_video": {
+          "name": "has_video",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "is_guided": {
+          "name": "is_guided",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "current_revision_id": {
+          "name": "current_revision_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "workout_blocks_workout_idx": {
+          "name": "workout_blocks_workout_idx",
+          "columns": [
+            {
+              "expression": "workout_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "workout_blocks_saved_idx": {
+          "name": "workout_blocks_saved_idx",
+          "columns": [
+            {
+              "expression": "saved_block_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "workout_blocks_workout_id_workouts_id_fk": {
+          "name": "workout_blocks_workout_id_workouts_id_fk",
+          "tableFrom": "workout_blocks",
+          "tableTo": "workouts",
+          "columnsFrom": [
+            "workout_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "workout_blocks_saved_block_id_saved_blocks_id_fk": {
+          "name": "workout_blocks_saved_block_id_saved_blocks_id_fk",
+          "tableFrom": "workout_blocks",
+          "tableTo": "saved_blocks",
+          "columnsFrom": [
+            "saved_block_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "workout_blocks_video_asset_id_media_assets_id_fk": {
+          "name": "workout_blocks_video_asset_id_media_assets_id_fk",
+          "tableFrom": "workout_blocks",
+          "tableTo": "media_assets",
+          "columnsFrom": [
+            "video_asset_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "workout_blocks_current_revision_id_block_revisions_id_fk": {
+          "name": "workout_blocks_current_revision_id_block_revisions_id_fk",
+          "tableFrom": "workout_blocks",
+          "tableTo": "block_revisions",
+          "columnsFrom": [
+            "current_revision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "workout_blocks_content_xor_link": {
+          "name": "workout_blocks_content_xor_link",
+          "value": "\"workout_blocks\".\"saved_block_id\" is null or (\"workout_blocks\".\"source_text\" is null and \"workout_blocks\".\"video_asset_id\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.workout_muscles": {
+      "name": "workout_muscles",
+      "schema": "",
+      "columns": {
+        "workout_id": {
+          "name": "workout_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "muscle_id": {
+          "name": "muscle_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "muscle_role",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "manual": {
+          "name": "manual",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {
+        "workout_muscles_muscle_idx": {
+          "name": "workout_muscles_muscle_idx",
+          "columns": [
+            {
+              "expression": "muscle_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "workout_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "workout_muscles_workout_id_workouts_id_fk": {
+          "name": "workout_muscles_workout_id_workouts_id_fk",
+          "tableFrom": "workout_muscles",
+          "tableTo": "workouts",
+          "columnsFrom": [
+            "workout_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "workout_muscles_muscle_id_muscles_id_fk": {
+          "name": "workout_muscles_muscle_id_muscles_id_fk",
+          "tableFrom": "workout_muscles",
+          "tableTo": "muscles",
+          "columnsFrom": [
+            "muscle_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "workout_muscles_workout_id_muscle_id_pk": {
+          "name": "workout_muscles_workout_id_muscle_id_pk",
+          "columns": [
+            "workout_id",
+            "muscle_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.workout_revisions": {
+      "name": "workout_revisions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workout_id": {
+          "name": "workout_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "snapshot": {
+          "name": "snapshot",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "published_at": {
+          "name": "published_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "published_by": {
+          "name": "published_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "workout_revisions_number": {
+          "name": "workout_revisions_number",
+          "columns": [
+            {
+              "expression": "workout_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "workout_revisions_workout_id_workouts_id_fk": {
+          "name": "workout_revisions_workout_id_workouts_id_fk",
+          "tableFrom": "workout_revisions",
+          "tableTo": "workouts",
+          "columnsFrom": [
+            "workout_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "workout_revisions_published_by_user_id_fk": {
+          "name": "workout_revisions_published_by_user_id_fk",
+          "tableFrom": "workout_revisions",
+          "tableTo": "user",
+          "columnsFrom": [
+            "published_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -1246,12 +2215,26 @@
           "primaryKey": false,
           "notNull": false
         },
-        "type": {
-          "name": "type",
-          "type": "workout_type",
-          "typeSchema": "public",
+        "has_video": {
+          "name": "has_video",
+          "type": "boolean",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": false
+        },
+        "is_guided": {
+          "name": "is_guided",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "full_body": {
+          "name": "full_body",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "format": {
           "name": "format",
@@ -1267,6 +2250,14 @@
           "primaryKey": false,
           "notNull": true
         },
+        "place": {
+          "name": "place",
+          "type": "place",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'gym'"
+        },
         "estimated_duration_seconds": {
           "name": "estimated_duration_seconds",
           "type": "integer",
@@ -1279,27 +2270,52 @@
           "primaryKey": false,
           "notNull": false
         },
-        "format_config": {
-          "name": "format_config",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "scoring_goal": {
-          "name": "scoring_goal",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "video_asset_id": {
-          "name": "video_asset_id",
+        "poster_asset_id": {
+          "name": "poster_asset_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
-        "video_duration_seconds": {
-          "name": "video_duration_seconds",
-          "type": "integer",
+        "thumbnail_crop": {
+          "name": "thumbnail_crop",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "poster_crop": {
+          "name": "poster_crop",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "featured_at": {
+          "name": "featured_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "owner_skill_id": {
+          "name": "owner_skill_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "owner_program_id": {
+          "name": "owner_program_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "listed": {
+          "name": "listed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "current_revision_id": {
+          "name": "current_revision_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
@@ -1353,12 +2369,51 @@
           "onDelete": "set null",
           "onUpdate": "no action"
         },
-        "workouts_video_asset_id_media_assets_id_fk": {
-          "name": "workouts_video_asset_id_media_assets_id_fk",
+        "workouts_poster_asset_id_media_assets_id_fk": {
+          "name": "workouts_poster_asset_id_media_assets_id_fk",
           "tableFrom": "workouts",
           "tableTo": "media_assets",
           "columnsFrom": [
-            "video_asset_id"
+            "poster_asset_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "workouts_owner_skill_id_skills_id_fk": {
+          "name": "workouts_owner_skill_id_skills_id_fk",
+          "tableFrom": "workouts",
+          "tableTo": "skills",
+          "columnsFrom": [
+            "owner_skill_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "workouts_owner_program_id_programs_id_fk": {
+          "name": "workouts_owner_program_id_programs_id_fk",
+          "tableFrom": "workouts",
+          "tableTo": "programs",
+          "columnsFrom": [
+            "owner_program_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "workouts_current_revision_id_workout_revisions_id_fk": {
+          "name": "workouts_current_revision_id_workout_revisions_id_fk",
+          "tableFrom": "workouts",
+          "tableTo": "workout_revisions",
+          "columnsFrom": [
+            "current_revision_id"
           ],
           "columnsTo": [
             "id"
@@ -1371,59 +2426,6 @@
       "uniqueConstraints": {
         "workouts_slug_unique": {
           "name": "workouts_slug_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "slug"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.goal_tags": {
-      "name": "goal_tags",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "slug": {
-          "name": "slug",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "goal_tags_slug_unique": {
-          "name": "goal_tags_slug_unique",
           "nullsNotDistinct": false,
           "columns": [
             "slug"
@@ -1457,17 +2459,12 @@
           "notNull": true,
           "default": 0
         },
-        "week_number": {
-          "name": "week_number",
+        "week": {
+          "name": "week",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false
-        },
-        "day_of_week": {
-          "name": "day_of_week",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": 0
         },
         "is_rest_day": {
           "name": "is_rest_day",
@@ -1476,15 +2473,9 @@
           "notNull": true,
           "default": false
         },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
+        "workout_id": {
+          "name": "workout_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
@@ -1517,142 +2508,10 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.program_goal_tags": {
-      "name": "program_goal_tags",
-      "schema": "",
-      "columns": {
-        "program_id": {
-          "name": "program_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
         },
-        "goal_tag_id": {
-          "name": "goal_tag_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "program_goal_tags_program_id_programs_id_fk": {
-          "name": "program_goal_tags_program_id_programs_id_fk",
-          "tableFrom": "program_goal_tags",
-          "tableTo": "programs",
-          "columnsFrom": [
-            "program_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "program_goal_tags_goal_tag_id_goal_tags_id_fk": {
-          "name": "program_goal_tags_goal_tag_id_goal_tags_id_fk",
-          "tableFrom": "program_goal_tags",
-          "tableTo": "goal_tags",
-          "columnsFrom": [
-            "goal_tag_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "program_goal_tags_program_id_goal_tag_id_pk": {
-          "name": "program_goal_tags_program_id_goal_tag_id_pk",
-          "columns": [
-            "program_id",
-            "goal_tag_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.program_items": {
-      "name": "program_items",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "program_day_id": {
-          "name": "program_day_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "workout_id": {
-          "name": "workout_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "program_items_program_day_id_program_days_id_fk": {
-          "name": "program_items_program_day_id_program_days_id_fk",
-          "tableFrom": "program_items",
-          "tableTo": "program_days",
-          "columnsFrom": [
-            "program_day_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "program_items_workout_id_workouts_id_fk": {
-          "name": "program_items_workout_id_workouts_id_fk",
-          "tableFrom": "program_items",
+        "program_days_workout_id_workouts_id_fk": {
+          "name": "program_days_workout_id_workouts_id_fk",
+          "tableFrom": "program_days",
           "tableTo": "workouts",
           "columnsFrom": [
             "workout_id"
@@ -1660,7 +2519,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -1670,68 +2529,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.program_muscles": {
-      "name": "program_muscles",
-      "schema": "",
-      "columns": {
-        "program_id": {
-          "name": "program_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "muscle_id": {
-          "name": "muscle_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "program_muscles_program_id_programs_id_fk": {
-          "name": "program_muscles_program_id_programs_id_fk",
-          "tableFrom": "program_muscles",
-          "tableTo": "programs",
-          "columnsFrom": [
-            "program_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "program_muscles_muscle_id_muscles_id_fk": {
-          "name": "program_muscles_muscle_id_muscles_id_fk",
-          "tableFrom": "program_muscles",
-          "tableTo": "muscles",
-          "columnsFrom": [
-            "muscle_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "program_muscles_program_id_muscle_id_pk": {
-          "name": "program_muscles_program_id_muscle_id_pk",
-          "columns": [
-            "program_id",
-            "muscle_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.program_video_items": {
-      "name": "program_video_items",
+    "public.program_revisions": {
+      "name": "program_revisions",
       "schema": "",
       "columns": {
         "id": {
@@ -1746,57 +2545,65 @@
           "primaryKey": false,
           "notNull": true
         },
-        "position": {
-          "name": "position",
+        "number": {
+          "name": "number",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "media_asset_id": {
-          "name": "media_asset_id",
-          "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "title": {
-          "name": "title",
-          "type": "text",
+        "snapshot": {
+          "name": "snapshot",
+          "type": "jsonb",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "duration_seconds": {
-          "name": "duration_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
+        "published_at": {
+          "name": "published_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
         },
-        "updated_at": {
-          "name": "updated_at",
+        "published_by": {
+          "name": "published_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
+          "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "program_revisions_number": {
+          "name": "program_revisions_number",
+          "columns": [
+            {
+              "expression": "program_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "program_video_items_program_id_programs_id_fk": {
-          "name": "program_video_items_program_id_programs_id_fk",
-          "tableFrom": "program_video_items",
+        "program_revisions_program_id_programs_id_fk": {
+          "name": "program_revisions_program_id_programs_id_fk",
+          "tableFrom": "program_revisions",
           "tableTo": "programs",
           "columnsFrom": [
             "program_id"
@@ -1807,17 +2614,17 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "program_video_items_media_asset_id_media_assets_id_fk": {
-          "name": "program_video_items_media_asset_id_media_assets_id_fk",
-          "tableFrom": "program_video_items",
-          "tableTo": "media_assets",
+        "program_revisions_published_by_user_id_fk": {
+          "name": "program_revisions_published_by_user_id_fk",
+          "tableFrom": "program_revisions",
+          "tableTo": "user",
           "columnsFrom": [
-            "media_asset_id"
+            "published_by"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -1855,13 +2662,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "type": {
-          "name": "type",
-          "type": "program_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
         "difficulty": {
           "name": "difficulty",
           "type": "difficulty",
@@ -1869,14 +2669,71 @@
           "primaryKey": false,
           "notNull": true
         },
-        "duration_days": {
-          "name": "duration_days",
-          "type": "integer",
+        "place": {
+          "name": "place",
+          "type": "place",
+          "typeSchema": "public",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'gym'"
         },
         "thumbnail_asset_id": {
           "name": "thumbnail_asset_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "poster_asset_id": {
+          "name": "poster_asset_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thumbnail_crop": {
+          "name": "thumbnail_crop",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "poster_crop": {
+          "name": "poster_crop",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "featured_at": {
+          "name": "featured_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trailer_asset_id": {
+          "name": "trailer_asset_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_any_day": {
+          "name": "start_any_day",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "draft": {
+          "name": "draft",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "draft_updated_at": {
+          "name": "draft_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "current_revision_id": {
+          "name": "current_revision_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -1924,6 +2781,45 @@
           "tableTo": "media_assets",
           "columnsFrom": [
             "thumbnail_asset_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "programs_poster_asset_id_media_assets_id_fk": {
+          "name": "programs_poster_asset_id_media_assets_id_fk",
+          "tableFrom": "programs",
+          "tableTo": "media_assets",
+          "columnsFrom": [
+            "poster_asset_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "programs_trailer_asset_id_media_assets_id_fk": {
+          "name": "programs_trailer_asset_id_media_assets_id_fk",
+          "tableFrom": "programs",
+          "tableTo": "media_assets",
+          "columnsFrom": [
+            "trailer_asset_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "programs_current_revision_id_program_revisions_id_fk": {
+          "name": "programs_current_revision_id_program_revisions_id_fk",
+          "tableFrom": "programs",
+          "tableTo": "program_revisions",
+          "columnsFrom": [
+            "current_revision_id"
           ],
           "columnsTo": [
             "id"
@@ -1987,11 +2883,12 @@
           "primaryKey": false,
           "notNull": true
         },
-        "unlock_goal": {
-          "name": "unlock_goal",
+        "unlock_goals": {
+          "name": "unlock_goals",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "thumbnail_asset_id": {
           "name": "thumbnail_asset_id",
@@ -2062,28 +2959,81 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.skill_muscles": {
-      "name": "skill_muscles",
+    "public.skill_revisions": {
+      "name": "skill_revisions",
       "schema": "",
       "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
         "skill_id": {
           "name": "skill_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "muscle_id": {
-          "name": "muscle_id",
-          "type": "uuid",
+        "number": {
+          "name": "number",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "snapshot": {
+          "name": "snapshot",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "published_at": {
+          "name": "published_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "published_by": {
+          "name": "published_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "skill_revisions_number": {
+          "name": "skill_revisions_number",
+          "columns": [
+            {
+              "expression": "skill_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "skill_muscles_skill_id_skills_id_fk": {
-          "name": "skill_muscles_skill_id_skills_id_fk",
-          "tableFrom": "skill_muscles",
+        "skill_revisions_skill_id_skills_id_fk": {
+          "name": "skill_revisions_skill_id_skills_id_fk",
+          "tableFrom": "skill_revisions",
           "tableTo": "skills",
           "columnsFrom": [
             "skill_id"
@@ -2094,29 +3044,21 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "skill_muscles_muscle_id_muscles_id_fk": {
-          "name": "skill_muscles_muscle_id_muscles_id_fk",
-          "tableFrom": "skill_muscles",
-          "tableTo": "muscles",
+        "skill_revisions_published_by_user_id_fk": {
+          "name": "skill_revisions_published_by_user_id_fk",
+          "tableFrom": "skill_revisions",
+          "tableTo": "user",
           "columnsFrom": [
-            "muscle_id"
+            "published_by"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {
-        "skill_muscles_skill_id_muscle_id_pk": {
-          "name": "skill_muscles_skill_id_muscle_id_pk",
-          "columns": [
-            "skill_id",
-            "muscle_id"
-          ]
-        }
-      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -2159,6 +3101,42 @@
         },
         "thumbnail_asset_id": {
           "name": "thumbnail_asset_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "poster_asset_id": {
+          "name": "poster_asset_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thumbnail_crop": {
+          "name": "thumbnail_crop",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "poster_crop": {
+          "name": "poster_crop",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trailer_asset_id": {
+          "name": "trailer_asset_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "featured_at": {
+          "name": "featured_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "current_revision_id": {
+          "name": "current_revision_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -2212,236 +3190,39 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "skills_slug_unique": {
-          "name": "skills_slug_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "slug"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.collection_items": {
-      "name": "collection_items",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
         },
-        "collection_id": {
-          "name": "collection_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "workout_id": {
-          "name": "workout_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "program_id": {
-          "name": "program_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "skill_id": {
-          "name": "skill_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "collection_items_collection_id_collections_id_fk": {
-          "name": "collection_items_collection_id_collections_id_fk",
-          "tableFrom": "collection_items",
-          "tableTo": "collections",
-          "columnsFrom": [
-            "collection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "collection_items_workout_id_workouts_id_fk": {
-          "name": "collection_items_workout_id_workouts_id_fk",
-          "tableFrom": "collection_items",
-          "tableTo": "workouts",
-          "columnsFrom": [
-            "workout_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "collection_items_program_id_programs_id_fk": {
-          "name": "collection_items_program_id_programs_id_fk",
-          "tableFrom": "collection_items",
-          "tableTo": "programs",
-          "columnsFrom": [
-            "program_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "collection_items_skill_id_skills_id_fk": {
-          "name": "collection_items_skill_id_skills_id_fk",
-          "tableFrom": "collection_items",
-          "tableTo": "skills",
-          "columnsFrom": [
-            "skill_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "collection_item_exactly_one_target": {
-          "name": "collection_item_exactly_one_target",
-          "value": "(\n        (case when \"collection_items\".\"workout_id\" is not null then 1 else 0 end) +\n        (case when \"collection_items\".\"program_id\" is not null then 1 else 0 end) +\n        (case when \"collection_items\".\"skill_id\" is not null then 1 else 0 end)\n      ) = 1"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.collections": {
-      "name": "collections",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "slug": {
-          "name": "slug",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "layout": {
-          "name": "layout",
-          "type": "collection_layout",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'row'"
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "thumbnail_asset_id": {
-          "name": "thumbnail_asset_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "content_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'draft'"
-        },
-        "published_at": {
-          "name": "published_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "collections_thumbnail_asset_id_media_assets_id_fk": {
-          "name": "collections_thumbnail_asset_id_media_assets_id_fk",
-          "tableFrom": "collections",
+        "skills_poster_asset_id_media_assets_id_fk": {
+          "name": "skills_poster_asset_id_media_assets_id_fk",
+          "tableFrom": "skills",
           "tableTo": "media_assets",
           "columnsFrom": [
-            "thumbnail_asset_id"
+            "poster_asset_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "skills_trailer_asset_id_media_assets_id_fk": {
+          "name": "skills_trailer_asset_id_media_assets_id_fk",
+          "tableFrom": "skills",
+          "tableTo": "media_assets",
+          "columnsFrom": [
+            "trailer_asset_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "skills_current_revision_id_skill_revisions_id_fk": {
+          "name": "skills_current_revision_id_skill_revisions_id_fk",
+          "tableFrom": "skills",
+          "tableTo": "skill_revisions",
+          "columnsFrom": [
+            "current_revision_id"
           ],
           "columnsTo": [
             "id"
@@ -2452,8 +3233,8 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "collections_slug_unique": {
-          "name": "collections_slug_unique",
+        "skills_slug_unique": {
+          "name": "skills_slug_unique",
           "nullsNotDistinct": false,
           "columns": [
             "slug"
@@ -2708,6 +3489,75 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.plan_settings": {
+      "name": "plan_settings",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "'default'"
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'usd'"
+        },
+        "interval_unit": {
+          "name": "interval_unit",
+          "type": "billing_interval_unit",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'month'"
+        },
+        "interval_count": {
+          "name": "interval_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "trial_days": {
+          "name": "trial_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 7
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.profiles": {
       "name": "profiles",
       "schema": "",
@@ -2746,6 +3596,39 @@
         "date_of_birth": {
           "name": "date_of_birth",
           "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gender": {
+          "name": "gender",
+          "type": "gender",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "height_cm": {
+          "name": "height_cm",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "weight_kg": {
+          "name": "weight_kg",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "activity_level": {
+          "name": "activity_level",
+          "type": "activity_level",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "body_figure": {
+          "name": "body_figure",
+          "type": "body_figure",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": false
         },
@@ -2854,6 +3737,30 @@
           "primaryKey": false,
           "notNull": false
         },
+        "card_brand": {
+          "name": "card_brand",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "card_last4": {
+          "name": "card_last4",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "card_exp_month": {
+          "name": "card_exp_month",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "card_exp_year": {
+          "name": "card_exp_year",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "unit_amount": {
           "name": "unit_amount",
           "type": "integer",
@@ -2947,6 +3854,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "started_at": {
           "name": "started_at",
           "type": "timestamp with time zone",
@@ -2974,7 +3887,39 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "subscriptions_user_idx": {
+          "name": "subscriptions_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "subscriptions_one_live_per_user": {
+          "name": "subscriptions_one_live_per_user",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"subscriptions\".\"status\" in ('active', 'trialing', 'past_due', 'paused')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "subscriptions_user_id_user_id_fk": {
           "name": "subscriptions_user_id_user_id_fk",
@@ -3004,15 +3949,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "subscriptions_userId_unique": {
-          "name": "subscriptions_userId_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "user_id"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -3048,9 +3985,1093 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
+    },
+    "public.activity_daily": {
+      "name": "activity_daily",
+      "schema": "",
+      "columns": {
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metric": {
+          "name": "metric",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "activity_daily_day_metric_key_pk": {
+          "name": "activity_daily_day_metric_key_pk",
+          "columns": [
+            "day",
+            "metric",
+            "key"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.activity_daily_users": {
+      "name": "activity_daily_users",
+      "schema": "",
+      "columns": {
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metric": {
+          "name": "metric",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "activity_daily_users_user_idx": {
+          "name": "activity_daily_users_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "activity_daily_users_user_id_user_id_fk": {
+          "name": "activity_daily_users_user_id_user_id_fk",
+          "tableFrom": "activity_daily_users",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "activity_daily_users_day_metric_key_user_id_pk": {
+          "name": "activity_daily_users_day_metric_key_user_id_pk",
+          "columns": [
+            "day",
+            "metric",
+            "key",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.activity_events": {
+      "name": "activity_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "activity_kind",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content_id": {
+          "name": "content_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "content_name": {
+          "name": "content_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "query": {
+          "name": "query",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "filters": {
+          "name": "filters",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "results": {
+          "name": "results",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "activity_events_user_idx": {
+          "name": "activity_events_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "activity_events_created_brin": {
+          "name": "activity_events_created_brin",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "brin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "activity_events_user_id_user_id_fk": {
+          "name": "activity_events_user_id_user_id_fk",
+          "tableFrom": "activity_events",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.content_likes": {
+      "name": "content_likes",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content_id": {
+          "name": "content_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "content_likes_user_idx": {
+          "name": "content_likes_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "content_likes_user_id_user_id_fk": {
+          "name": "content_likes_user_id_user_id_fk",
+          "tableFrom": "content_likes",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "content_likes_user_id_kind_content_id_pk": {
+          "name": "content_likes_user_id_kind_content_id_pk",
+          "columns": [
+            "user_id",
+            "kind",
+            "content_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.program_enrollments": {
+      "name": "program_enrollments",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "program_id": {
+          "name": "program_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "program_revision_id": {
+          "name": "program_revision_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "start_date": {
+          "name": "start_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "start_position": {
+          "name": "start_position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "program_enrollments_running_idx": {
+          "name": "program_enrollments_running_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "program_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"program_enrollments\".\"ended_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "program_enrollments_revision_idx": {
+          "name": "program_enrollments_revision_idx",
+          "columns": [
+            {
+              "expression": "program_revision_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "program_enrollments_user_id_user_id_fk": {
+          "name": "program_enrollments_user_id_user_id_fk",
+          "tableFrom": "program_enrollments",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "program_enrollments_program_id_programs_id_fk": {
+          "name": "program_enrollments_program_id_programs_id_fk",
+          "tableFrom": "program_enrollments",
+          "tableTo": "programs",
+          "columnsFrom": [
+            "program_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "program_enrollments_program_revision_id_program_revisions_id_fk": {
+          "name": "program_enrollments_program_revision_id_program_revisions_id_fk",
+          "tableFrom": "program_enrollments",
+          "tableTo": "program_revisions",
+          "columnsFrom": [
+            "program_revision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.set_results": {
+      "name": "set_results",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workout_log_id": {
+          "name": "workout_log_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "exercise_id": {
+          "name": "exercise_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "exercise_name": {
+          "name": "exercise_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "block_item_id": {
+          "name": "block_item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "round": {
+          "name": "round",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "set_number": {
+          "name": "set_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "measure": {
+          "name": "measure",
+          "type": "measurement_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reps": {
+          "name": "reps",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "seconds": {
+          "name": "seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "distance_meters": {
+          "name": "distance_meters",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "load_kg": {
+          "name": "load_kg",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "set_results_log_idx": {
+          "name": "set_results_log_idx",
+          "columns": [
+            {
+              "expression": "workout_log_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "set_results_workout_log_id_workout_logs_id_fk": {
+          "name": "set_results_workout_log_id_workout_logs_id_fk",
+          "tableFrom": "set_results",
+          "tableTo": "workout_logs",
+          "columnsFrom": [
+            "workout_log_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "set_results_exercise_id_exercises_id_fk": {
+          "name": "set_results_exercise_id_exercises_id_fk",
+          "tableFrom": "set_results",
+          "tableTo": "exercises",
+          "columnsFrom": [
+            "exercise_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "set_results_block_item_id_block_items_id_fk": {
+          "name": "set_results_block_item_id_block_items_id_fk",
+          "tableFrom": "set_results",
+          "tableTo": "block_items",
+          "columnsFrom": [
+            "block_item_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.skill_progress": {
+      "name": "skill_progress",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "skill_id": {
+          "name": "skill_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "skill_revision_id": {
+          "name": "skill_revision_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unlocked_level_ids": {
+          "name": "unlocked_level_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "skill_progress_user_skill_idx": {
+          "name": "skill_progress_user_skill_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "skill_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "skill_progress_revision_idx": {
+          "name": "skill_progress_revision_idx",
+          "columns": [
+            {
+              "expression": "skill_revision_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "skill_progress_user_id_user_id_fk": {
+          "name": "skill_progress_user_id_user_id_fk",
+          "tableFrom": "skill_progress",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "skill_progress_skill_id_skills_id_fk": {
+          "name": "skill_progress_skill_id_skills_id_fk",
+          "tableFrom": "skill_progress",
+          "tableTo": "skills",
+          "columnsFrom": [
+            "skill_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "skill_progress_skill_revision_id_skill_revisions_id_fk": {
+          "name": "skill_progress_skill_revision_id_skill_revisions_id_fk",
+          "tableFrom": "skill_progress",
+          "tableTo": "skill_revisions",
+          "columnsFrom": [
+            "skill_revision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.workout_logs": {
+      "name": "workout_logs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workout_id": {
+          "name": "workout_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workout_revision_id": {
+          "name": "workout_revision_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workout_block_id": {
+          "name": "workout_block_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "block_revision_id": {
+          "name": "block_revision_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "program_day_id": {
+          "name": "program_day_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "program_day_removed": {
+          "name": "program_day_removed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "workout_name": {
+          "name": "workout_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "block_name": {
+          "name": "block_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "format": {
+          "name": "format",
+          "type": "workout_format",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mode": {
+          "name": "mode",
+          "type": "training_mode",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "duration_seconds": {
+          "name": "duration_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rounds_completed": {
+          "name": "rounds_completed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "total_volume": {
+          "name": "total_volume",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "workout_logs_user_idx": {
+          "name": "workout_logs_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "workout_logs_block_revision_idx": {
+          "name": "workout_logs_block_revision_idx",
+          "columns": [
+            {
+              "expression": "block_revision_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "workout_logs_workout_revision_idx": {
+          "name": "workout_logs_workout_revision_idx",
+          "columns": [
+            {
+              "expression": "workout_revision_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "workout_logs_created_brin": {
+          "name": "workout_logs_created_brin",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "brin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "workout_logs_user_id_user_id_fk": {
+          "name": "workout_logs_user_id_user_id_fk",
+          "tableFrom": "workout_logs",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "workout_logs_workout_id_workouts_id_fk": {
+          "name": "workout_logs_workout_id_workouts_id_fk",
+          "tableFrom": "workout_logs",
+          "tableTo": "workouts",
+          "columnsFrom": [
+            "workout_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "workout_logs_workout_revision_id_workout_revisions_id_fk": {
+          "name": "workout_logs_workout_revision_id_workout_revisions_id_fk",
+          "tableFrom": "workout_logs",
+          "tableTo": "workout_revisions",
+          "columnsFrom": [
+            "workout_revision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "workout_logs_workout_block_id_workout_blocks_id_fk": {
+          "name": "workout_logs_workout_block_id_workout_blocks_id_fk",
+          "tableFrom": "workout_logs",
+          "tableTo": "workout_blocks",
+          "columnsFrom": [
+            "workout_block_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "workout_logs_block_revision_id_block_revisions_id_fk": {
+          "name": "workout_logs_block_revision_id_block_revisions_id_fk",
+          "tableFrom": "workout_logs",
+          "tableTo": "block_revisions",
+          "columnsFrom": [
+            "block_revision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "workout_logs_program_day_id_program_days_id_fk": {
+          "name": "workout_logs_program_day_id_program_days_id_fk",
+          "tableFrom": "workout_logs",
+          "tableTo": "program_days",
+          "columnsFrom": [
+            "program_day_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
     }
   },
   "enums": {
+    "public.activity_kind": {
+      "name": "activity_kind",
+      "schema": "public",
+      "values": [
+        "view_workout",
+        "view_program",
+        "view_skill",
+        "start_workout",
+        "search"
+      ]
+    },
+    "public.activity_level": {
+      "name": "activity_level",
+      "schema": "public",
+      "values": [
+        "sedentary",
+        "light",
+        "moderate",
+        "active",
+        "very_active"
+      ]
+    },
     "public.billing_interval_unit": {
       "name": "billing_interval_unit",
       "schema": "public",
@@ -3059,6 +5080,24 @@
         "week",
         "month",
         "year"
+      ]
+    },
+    "public.block_kind": {
+      "name": "block_kind",
+      "schema": "public",
+      "values": [
+        "group",
+        "rest",
+        "part"
+      ]
+    },
+    "public.block_section": {
+      "name": "block_section",
+      "schema": "public",
+      "values": [
+        "warmup",
+        "main",
+        "cooldown"
       ]
     },
     "public.block_type": {
@@ -3072,24 +5111,38 @@
         "tabata"
       ]
     },
-    "public.body_region": {
-      "name": "body_region",
+    "public.body_figure": {
+      "name": "body_figure",
       "schema": "public",
       "values": [
-        "upper",
-        "lower",
-        "core",
-        "full_body"
+        "male",
+        "female"
       ]
     },
-    "public.collection_layout": {
-      "name": "collection_layout",
+    "public.body_part": {
+      "name": "body_part",
       "schema": "public",
       "values": [
-        "row",
-        "grid",
-        "hero",
-        "featured"
+        "chest",
+        "deltoids",
+        "biceps",
+        "triceps",
+        "forearm",
+        "abs",
+        "obliques",
+        "trapezius",
+        "upper-back",
+        "lower-back",
+        "gluteal",
+        "quadriceps",
+        "adductors",
+        "hamstring",
+        "calves",
+        "tibialis",
+        "neck-front",
+        "neck-back",
+        "hands",
+        "feet"
       ]
     },
     "public.content_status": {
@@ -3127,6 +5180,22 @@
         "fixed"
       ]
     },
+    "public.gender": {
+      "name": "gender",
+      "schema": "public",
+      "values": [
+        "male",
+        "female"
+      ]
+    },
+    "public.item_kind": {
+      "name": "item_kind",
+      "schema": "public",
+      "values": [
+        "exercise",
+        "rest"
+      ]
+    },
     "public.measurement_type": {
       "name": "measurement_type",
       "schema": "public",
@@ -3148,7 +5217,7 @@
       "name": "media_processing_status",
       "schema": "public",
       "values": [
-        "uploaded",
+        "uploading",
         "processing",
         "ready",
         "failed"
@@ -3162,6 +5231,18 @@
         "secondary"
       ]
     },
+    "public.muscle_zone": {
+      "name": "muscle_zone",
+      "schema": "public",
+      "values": [
+        "chest",
+        "back",
+        "shoulders",
+        "arms",
+        "core",
+        "legs"
+      ]
+    },
     "public.payment_status": {
       "name": "payment_status",
       "schema": "public",
@@ -3173,12 +5254,12 @@
         "refunded"
       ]
     },
-    "public.program_type": {
-      "name": "program_type",
+    "public.place": {
+      "name": "place",
       "schema": "public",
       "values": [
-        "structured",
-        "video_playlist"
+        "gym",
+        "home"
       ]
     },
     "public.subscription_status": {
@@ -3189,7 +5270,16 @@
         "trialing",
         "past_due",
         "paused",
-        "canceled"
+        "canceled",
+        "expired"
+      ]
+    },
+    "public.training_mode": {
+      "name": "training_mode",
+      "schema": "public",
+      "values": [
+        "class",
+        "guided"
       ]
     },
     "public.workout_format": {
@@ -3203,14 +5293,6 @@
         "chipper",
         "for_time",
         "circuit"
-      ]
-    },
-    "public.workout_type": {
-      "name": "workout_type",
-      "schema": "public",
-      "values": [
-        "structured",
-        "video"
       ]
     }
   },

@@ -1,2 +1,0 @@
-ALTER TABLE "skills" ADD COLUMN "trailer_asset_id" uuid;--> statement-breakpoint
-ALTER TABLE "skills" ADD CONSTRAINT "skills_trailer_asset_id_media_assets_id_fk" FOREIGN KEY ("trailer_asset_id") REFERENCES "public"."media_assets"("id") ON DELETE set null ON UPDATE no action;

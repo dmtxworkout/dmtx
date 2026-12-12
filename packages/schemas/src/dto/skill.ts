@@ -1,26 +1,23 @@
 import { z } from 'zod';
 import { contentStatusSchema, difficultySchema } from '../enums';
 import { coverCropSchema, slugSchema, uuidSchema, updateSchemaOf } from '../common';
-import { workoutBlockInputSchema } from './workout';
-import { workoutFormatSchema } from '../enums';
-
-export { SKILL_GOAL_METRIC, skillGoalMetricSchema, skillGoalSchema, rutinaGoalSchema, type SkillGoalMetric, type SkillGoal, type RutinaGoal } from './skill-goal';
+import { revisionRefSchema, workoutBlockInputSchema, workoutBlockSchema } from './workout';
 import { skillGoalSchema } from './skill-goal';
 
+export { SKILL_GOAL_METRIC, skillGoalMetricSchema, skillGoalSchema, rutinaGoalSchema, type SkillGoalMetric, type SkillGoal, type RutinaGoal } from './skill-goal';
+
 /**
- * A level as the admin saves it: its rutina written in the editor (text +
- * the parsed structure, like a workout) and the goals parsed from its
- * "Objetivo" section. The API owns the level's workout row.
+ * A level as the admin saves it: its rutina's blocks (each written in the
+ * editor, with its parsed groups and the goals of its «Objetivo»). The API owns
+ * the level's workout row; the level's unlock goals are the goals of every
+ * block of its rutina, each stamped with its block.
  */
 export const skillLevelInputSchema = z.object({
   /** Present for a level that already exists; missing levels are deleted. */
   id: uuidSchema.optional(),
   name: z.string().min(1).max(200),
   description: z.string().max(2000).nullish(),
-  sourceText: z.string().max(50000),
-  format: workoutFormatSchema.nullish(),
   blocks: z.array(workoutBlockInputSchema).default([]),
-  unlockGoals: z.array(skillGoalSchema).default([]),
   thumbnailAssetId: uuidSchema.nullish(),
 });
 export type SkillLevelInput = z.infer<typeof skillLevelInputSchema>;
@@ -45,18 +42,23 @@ export const createSkillSchema = z.object({
 });
 export type CreateSkillInput = z.infer<typeof createSkillSchema>;
 
-export const updateSkillSchema = updateSchemaOf(createSkillSchema);
+/** Publishing with members on older revisions: `moveMembers` passes them to the new one (default: leave them). */
+export const updateSkillSchema = updateSchemaOf(createSkillSchema).extend({
+  moveMembers: z.boolean().optional(),
+});
 export type UpdateSkillInput = z.infer<typeof updateSkillSchema>;
 
 // --- Responses ---------------------------------------------------------------
 export const skillLevelSchema = z.object({
   id: uuidSchema,
+  position: z.number().int(),
   name: z.string(),
   description: z.string().nullable(),
   workoutId: uuidSchema,
-  sourceText: z.string(),
+  /** The goals of its blocks, each with its block (`workoutBlockId`). */
   unlockGoals: z.array(skillGoalSchema),
   thumbnailAssetId: uuidSchema.nullable(),
+  blocks: z.array(workoutBlockSchema),
 });
 export type SkillLevel = z.infer<typeof skillLevelSchema>;
 
@@ -73,11 +75,17 @@ export const skillSchema = z.object({
   posterCrop: coverCropSchema.nullable(),
   featured: z.boolean(),
   trailerAssetId: uuidSchema.nullable(),
+  currentRevision: revisionRefSchema.nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   levels: z.array(skillLevelSchema),
+  /** Members with progress on it, and how many of them are on an older revision than the live one. */
+  memberCount: z.number().int(),
+  onOlderRevision: z.number().int(),
 });
 export type Skill = z.infer<typeof skillSchema>;
 
-export const skillListItemSchema = skillSchema.omit({ levels: true });
+export const skillListItemSchema = skillSchema.omit({ levels: true, memberCount: true, onOlderRevision: true }).extend({
+  levelCount: z.number().int(),
+});
 export type SkillListItem = z.infer<typeof skillListItemSchema>;
