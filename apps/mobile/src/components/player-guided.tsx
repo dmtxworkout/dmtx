@@ -5,7 +5,7 @@ import { StepPlayer } from './step-player';
 import { CircuitView } from './circuit-view';
 import { buildSession } from '../lib/session';
 import { mmss } from '../lib/format';
-import type { WorkoutDetail } from '../lib/types';
+import type { PlayView } from '../lib/types';
 import { CloseIcon } from './icons';
 import { useColors } from '../theme';
 
@@ -23,7 +23,7 @@ export function SectionIntro({
   onSkip,
   onExit,
 }: {
-  workout: WorkoutDetail;
+  workout: PlayView;
   /** The heading («Calentamiento», «Estiramiento»). */
   title: string;
   note?: string;
@@ -87,9 +87,9 @@ export function CooldownFlow({
   parts,
   onDone,
 }: {
-  workout: WorkoutDetail;
+  workout: PlayView;
   /** The cooldown's parts; defaults to the whole section as one. */
-  parts?: WorkoutDetail[];
+  parts?: PlayView[];
   onDone: () => void;
 }) {
   const [p, setP] = useState<'intro' | 'run'>('intro');
@@ -122,7 +122,7 @@ export function CooldownFlow({
 }
 
 /**
- * Plays a warmup/cooldown segment on its OWN format, untracked. AMRAP needs a cap
+ * Plays a warm-up/stretch part on its OWN format, untracked. AMRAP needs a cap
  * timer + repeating circuit (GuidedAmrap); every other format's structure is
  * already baked into `buildSession`'s steps, so GuidedPlayer just walks them.
  */
@@ -132,7 +132,7 @@ export function SegmentPlayer({
   onComplete,
   onExit,
 }: {
-  workout: WorkoutDetail;
+  workout: PlayView;
   /** «Calentamiento» or «Estiramiento». */
   section: string;
   onComplete: () => void;
@@ -154,7 +154,7 @@ export function GuidedAmrap({
   onComplete,
   onExit,
 }: {
-  workout: WorkoutDetail;
+  workout: PlayView;
   onComplete: () => void;
   onExit: () => void;
 }) {
@@ -233,7 +233,7 @@ export function GuidedPlayer({
   onComplete,
   onExit,
 }: {
-  workout: WorkoutDetail;
+  workout: PlayView;
   section: string;
   onComplete: () => void;
   onExit: () => void;

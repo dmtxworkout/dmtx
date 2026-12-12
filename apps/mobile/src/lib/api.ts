@@ -6,6 +6,7 @@ import type {
   Home,
   LevelUnlocked,
   Me,
+  MovePreview,
   Profile,
   ProgramDetail,
   MyProgram,
@@ -77,6 +78,8 @@ export const api = {
     guided?: boolean;
     /** Levels (beginner, intermediate, advanced); none is any. */
     levels?: string[];
+    /** Where it is done (gym / home); none is anywhere. */
+    place?: string;
   }) => {
     const p = new URLSearchParams();
     if (opts?.q) p.set('q', opts.q);
@@ -88,6 +91,7 @@ export const api = {
     if (opts?.video) p.set('video', '1');
     if (opts?.guided) p.set('guided', '1');
     if (opts?.levels?.length) p.set('levels', opts.levels.join(','));
+    if (opts?.place) p.set('place', opts.place);
     const qs = p.toString();
     return req<Browse>(`/app/browse${qs ? `?${qs}` : ''}`);
   },
@@ -96,8 +100,14 @@ export const api = {
   startProgram: (id: string, body: { startDate: string; startPosition: number }) =>
     req<{ ok: true }>(`/app/programs/${id}/start`, { method: 'POST', body: JSON.stringify(body) }),
   leaveProgram: (id: string) => req<{ ok: true }>(`/app/programs/${id}/leave`, { method: 'POST' }),
-  myProgram: () => req<{ program: MyProgram | null }>('/app/my-program'),
+  /** The programs the member follows, each on its revision. */
+  myPrograms: () => req<{ programs: MyProgram[] }>('/app/my-programs'),
+  /** What «Cambiarme» to a program's new version would do to this member. */
+  programMovePreview: (id: string) => req<MovePreview>(`/app/programs/${id}/move-preview`),
+  moveProgram: (id: string) => req<{ moved: number }>(`/app/programs/${id}/move`, { method: 'POST' }),
   skill: (id: string) => req<SkillDetail>(`/app/skills/${id}`),
+  /** «Cambiarme» to a skill's new version: the levels unlocked are kept. */
+  moveSkill: (id: string) => req<{ moved: number }>(`/app/skills/${id}/move`, { method: 'POST' }),
   likes: () => req<{ items: ContentCard[] }>('/app/likes'),
   setLiked: (kind: ContentKind, id: string, liked: boolean) =>
     req<{ liked: boolean }>(`/app/likes/${kind}/${id}`, { method: liked ? 'PUT' : 'DELETE' }),

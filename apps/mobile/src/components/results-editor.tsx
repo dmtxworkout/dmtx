@@ -8,13 +8,13 @@ import { Button } from './ui';
 import { CheckIcon, ChevronRightIcon, CloseIcon } from './icons';
 import { amrapItems, amrapLines, amrapPerRound, amrapResults, amrapSummary, amrapTotal, amrapWeights, type AmrapItem } from './amrap-score';
 import { buildSession, type ExerciseStep } from '../lib/session';
-import { flattenBlocks } from '../lib/blocks';
+import { flattenGroups } from '../lib/blocks';
 import { mmss } from '../lib/format';
-import { partTitle, sectionParts } from '../lib/parts';
+import { partTitle, partsOf } from '../lib/parts';
 import { formatWeight, weightPrefill, weightToKg, type Units } from '../lib/units';
 import { useUnits } from '../lib/units-context';
 import { useColors } from '../theme';
-import type { SessionResult, WorkoutDetail, WorkoutItem } from '../lib/types';
+import type { PlayView, SessionResult, WorkoutItem } from '../lib/types';
 
 /**
  * The results of a session as a list to correct: one row per pass of an
@@ -33,8 +33,10 @@ export interface Entry {
   spec: MarkSpec;
   round: number | null;
   setNumber: number | null;
-  /** The block of the rutina it sits in (a new session; a stored one has none). */
+  /** The group of the block it sits in (a new session; a stored one has none). */
   blockIndex: number | null;
+  /** The block's line it is a pass of, saved with the mark. */
+  itemId?: string | null;
   /** What the editor opens with: the prescription, or the mark as stored. */
   initial: MarkValues;
   /** The part of the rutina it belongs to (index in the list's parts). */
@@ -83,11 +85,11 @@ const itemLine = (it: WorkoutItem, units: Units): string => {
 };
 
 /** An EMOM's minutes, one per slot («Min 1 · 8 Sentadilla»; just the exercises when every minute is the same), and how many. */
-export function emomHeading(part: WorkoutDetail, units: Units): { note: string; foot: string; interval: number } {
+export function emomHeading(part: PlayView, units: Units): { note: string; foot: string; interval: number } {
   const cfg = part.formatConfig as { intervalSeconds?: number; rounds?: number } | null;
   const every = cfg?.intervalSeconds && cfg.intervalSeconds > 0 ? cfg.intervalSeconds : 60;
   const total = cfg?.rounds && cfg.rounds > 0 ? cfg.rounds : 1;
-  const slots = flattenBlocks(part.blocks)
+  const slots = flattenGroups(part.blocks)
     .map((b, i) => {
       const items = b.items.filter((it) => it.kind === 'exercise' && it.exercise);
       return { items, slot: items[0]?.intervalIndex ?? i };
@@ -103,20 +105,20 @@ export function emomHeading(part: WorkoutDetail, units: Units): { note: string; 
 }
 
 /** A Tabata's exercises as written (they alternate, one per interval) and its intervals: «8 intervalos de 0:20, descanso 0:10». */
-export function tabataHeading(part: WorkoutDetail, units: Units): { note: string; foot: string; interval: number } {
+export function tabataHeading(part: PlayView, units: Units): { note: string; foot: string; interval: number } {
   const cfg = part.formatConfig as { rounds?: number; workSeconds?: number; restSeconds?: number } | null;
   const rounds = cfg?.rounds ?? 8;
   const work = cfg?.workSeconds ?? 20;
   const rest = cfg?.restSeconds ?? 10;
-  const items = flattenBlocks(part.blocks).flatMap((b) => b.items.filter((it) => it.kind === 'exercise' && it.exercise));
+  const items = flattenGroups(part.blocks).flatMap((b) => b.items.filter((it) => it.kind === 'exercise' && it.exercise));
   const note = items.map((it) => (it.reps != null || it.workSeconds != null || it.distanceMeters != null ? itemLine(it, units) : (it.exercise?.name ?? ''))).join('\n');
   const foot = `${rounds} intervalos de ${mmss(work)}${rest ? `, descanso ${mmss(rest)}` : ''}${items.length > 1 ? ', alternando' : ''}`;
   return { note, foot, interval: work + rest };
 }
 
 /** An EMOM's slots in order: the work of each interval, repeating (`k` is 1-based). */
-export function emomSlots(part: WorkoutDetail): { items: WorkoutItem[]; blockIndex: number }[] {
-  return flattenBlocks(part.blocks)
+export function emomSlots(part: PlayView): { items: WorkoutItem[]; blockIndex: number }[] {
+  return flattenGroups(part.blocks)
     .map((b, i) => {
       const items = b.items.filter((it) => it.kind === 'exercise' && it.exercise && it.exerciseId);
       return { items, slot: items[0]?.intervalIndex ?? i, blockIndex: i };
@@ -124,7 +126,7 @@ export function emomSlots(part: WorkoutDetail): { items: WorkoutItem[]; blockInd
     .filter((s) => s.items.length > 0)
     .sort((a, b) => a.slot - b.slot);
 }
-export const emomIntervals = (part: WorkoutDetail): number => {
+export const emomIntervals = (part: PlayView): number => {
   const cfg = part.formatConfig as { rounds?: number } | null;
   return cfg?.rounds && cfg.rounds > 0 ? cfg.rounds : 1;
 };
@@ -200,9 +202,9 @@ export function resultsOfParts(parts: ResultsPart[], entries: Entry[], values: R
   });
 }
 
-/** The parts of a new session of a rutina, each on its prescription. */
-export function partsOfWorkout(workout: WorkoutDetail, units: Units): ResultsPart[] {
-  return sectionParts(workout, 'main').map((part) => {
+/** The parts of a new session of a block, each on its prescription. */
+export function partsOfWorkout(workout: PlayView, units: Units): ResultsPart[] {
+  return partsOf(workout).map((part) => {
     const title = partTitle(part);
     if (part.format === 'amrap') return { title, amrap: amrapItems(part), results: [] };
     if (part.format === 'emom') return { title, amrap: null, results: [], entries: emomEntries(part, units), ...emomHeading(part, units) };
@@ -217,8 +219,8 @@ export function partsOfWorkout(workout: WorkoutDetail, units: Units): ResultsPar
  * rest one mark per pass). When the results no longer line up with the rutina
  * (it was edited since), the session is one part, as stored.
  */
-export function partsOfSession(workout: WorkoutDetail, results: SessionResult[], units: Units): ResultsPart[] {
-  const parts = sectionParts(workout, 'main');
+export function partsOfSession(workout: PlayView, results: SessionResult[], units: Units): ResultsPart[] {
+  const parts = partsOf(workout);
   const out: ResultsPart[] = [];
   let pos = 0;
   for (const part of parts) {
@@ -238,21 +240,21 @@ export function partsOfSession(workout: WorkoutDetail, results: SessionResult[],
 }
 
 /** The heading under a part's title, for the formats that have one (an EMOM's minutes, a Tabata's intervals). */
-export function partHeading(part: WorkoutDetail, units: Units): Partial<Pick<ResultsPart, 'note' | 'foot' | 'interval'>> {
+export function partHeading(part: PlayView, units: Units): Partial<Pick<ResultsPart, 'note' | 'foot' | 'interval'>> {
   if (part.format === 'emom') return emomHeading(part, units);
   if (part.format === 'tabata') return tabataHeading(part, units);
   return {};
 }
 
 /** The exercise of each result a part of the rutina saves, in order. */
-function expectedIds(part: WorkoutDetail, units: Units): string[] {
+function expectedIds(part: PlayView, units: Units): string[] {
   if (part.format === 'amrap') return amrapItems(part).map((it) => it.exerciseId);
   if (part.format === 'emom') return emomEntries(part, units).map((e) => e.exerciseId);
   return entriesOfWorkout(part, units).map((e) => e.exerciseId);
 }
 
 /** An EMOM's rows for a new session: one per exercise per interval (`round` is the interval), on the prescription. */
-function emomEntries(part: WorkoutDetail, units: Units): Entry[] {
+function emomEntries(part: PlayView, units: Units): Entry[] {
   const slots = emomSlots(part);
   if (!slots.length) return [];
   const out: Entry[] = [];
@@ -267,6 +269,7 @@ function emomEntries(part: WorkoutDetail, units: Units): Entry[] {
         round: k,
         setNumber: null,
         blockIndex: s.blockIndex,
+        itemId: it.id,
         initial: valuesOf({ reps: it.reps, loadKg: loadKgOf(it), distanceMeters: it.distanceMeters, seconds: it.workSeconds }, units),
       });
     }
@@ -290,10 +293,10 @@ export const valuesOf = (
   seconds: r.seconds ?? 0,
 });
 
-/** The main work's passes as the player goes through them, each opening on the prescription. */
-export function entriesOfWorkout(workout: WorkoutDetail, units: Units): Entry[] {
-  // Parts (a format holding blocks) are flattened first, as the player does; else their blocks are missed.
-  const main = buildSession({ ...workout, blocks: flattenBlocks(workout.blocks).filter((b) => b.section === 'main') });
+/** The block's passes as the player goes through them, each opening on the prescription. */
+export function entriesOfWorkout(workout: PlayView, units: Units): Entry[] {
+  // Parts (a format holding groups) are flattened first, as the player does; else their groups are missed.
+  const main = buildSession({ ...workout, blocks: flattenGroups(workout.blocks) });
   return entriesOfSteps(main.steps.filter((s): s is ExerciseStep => s.type === 'exercise'), units);
 }
 
@@ -309,6 +312,7 @@ export function entriesOfSteps(steps: ExerciseStep[], units: Units): Entry[] {
       round: s.round,
       setNumber: s.set,
       blockIndex: s.blockIndex,
+      itemId: s.itemId,
       initial: valuesOf({ reps: s.targetReps, loadKg: s.loadKg, distanceMeters: s.targetDistance, seconds: s.targetSeconds }, units),
     }));
 }
@@ -329,6 +333,7 @@ export function entriesOfResults(results: (SessionResult | SetResultInput)[], un
       round: r.round ?? null,
       setNumber: r.setNumber ?? null,
       blockIndex: null,
+      itemId: r.blockItemId ?? null,
       initial: valuesOf(r, units),
     }));
 }
@@ -347,6 +352,7 @@ export function toResult(e: Entry, v: MarkValues, position: number, units: Units
   return {
     exerciseId: e.exerciseId,
     exerciseName: e.name,
+    blockItemId: e.itemId ?? null,
     position,
     round: e.round,
     setNumber: e.setNumber,

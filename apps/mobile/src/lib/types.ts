@@ -2,7 +2,7 @@
  * Response shapes from the consumer API (`/api/app/*`). Hand-written to mirror
  * apps/api/src/routes/app.ts (these endpoints aren't in the OpenAPI client).
  */
-import type { ActivityLevel, BodyFigure, BodyPart, Difficulty, Gender, Goal, LoadPrescription, SkillGoal, Tempo, WorkoutFormat } from '@dmtx/schemas';
+import type { ActivityLevel, BodyFigure, BodyPart, Difficulty, Gender, LoadPrescription, Place, SkillGoal, Tempo, WorkoutFormat } from '@dmtx/schemas';
 
 export type ContentKind = 'workout' | 'program' | 'skill';
 
@@ -47,6 +47,8 @@ export interface ContentCard {
   slug: string;
   name: string;
   difficulty: Difficulty | null;
+  /** Where it is done («Gym» / «Casa»); skills have none. */
+  place?: Place | null;
   /** The horizontal (16:9) cover. */
   thumbnailUrl: string | null;
   /** The vertical (9:16) cover, when the admin added one. */
@@ -66,13 +68,15 @@ export interface ContentCard {
   partOf?: PartOf | null;
 }
 
-/** A skill level's goal with how far this member got towards it. */
+/** A goal (a skill level's, or a block's own) with how far this member got towards it. */
 export type LevelGoal = SkillGoal & { best: number | null; met: boolean };
 
 /** One mark of a session as stored: an exercise on one pass. */
 export interface SessionResult {
   exerciseId: string | null;
   exerciseName: string;
+  /** The block's line it is a mark of, when the app knew it. */
+  blockItemId?: string | null;
   position: number;
   round: number | null;
   setNumber: number | null;
@@ -83,15 +87,25 @@ export interface SessionResult {
   loadKg: number | null;
 }
 
-/** A session of a rutina with its marks (`GET /app/logs?workoutId=`). */
+/** The block as it was when a session was done («v2»), and whether it changed since. */
+export interface BlockRevisionSnap {
+  id: string;
+  number: number;
+  name: string | null;
+  sourceText: string | null;
+  changed: boolean;
+}
+
+/** A session of one block of a rutina with its marks (`GET /app/logs?workoutId=`). */
 export interface SessionLog {
   id: string;
   workoutId: string | null;
   workoutName: string;
-  /** The segment of the rutina it is («Fuerza»); null on a rutina with one. */
-  segmentIndex?: number | null;
-  segmentLabel?: string | null;
-  segmentVariant?: string | null;
+  /** The block the session is of («Fuerza»); null on a session of an older app build. */
+  workoutBlockId: string | null;
+  blockName: string | null;
+  blockRevisionId: string | null;
+  blockRevision?: BlockRevisionSnap | null;
   programDayId?: string | null;
   durationSeconds: number | null;
   roundsCompleted: number | null;
@@ -114,9 +128,9 @@ export interface PartOf {
   kind: 'program' | 'skill';
   id: string;
   name: string;
-  /** «Semana 1 · Día 3», or the level's name. */
+  /** «Semana 1», or the level's name. */
   label: string | null;
-  /** A skill level: what it asks for, and whether it is the skill's last level. */
+  /** A skill level: what it asks for (each goal with its block), and whether it is the skill's last level. */
   goals?: LevelGoal[];
   lastLevel?: boolean;
 }
@@ -138,22 +152,24 @@ export interface Browse {
   rows: ContentRow[];
 }
 
-/** What the app can browse by: body zones with their muscles, «Cuerpo completo», and (rutinas only) equipment. */
+/** What the app can browse by: body zones with their muscles, «Cuerpo completo», (rutinas only) equipment, and the places. */
 export interface BrowseFilters {
   zones: { zone: string; name: string; muscles: { slug: string; name: string }[] }[];
   fullBody: boolean;
   equipment: { slug: string; name: string }[];
+  places: { place: Place; name: string }[];
 }
 
 export interface WorkoutSummary {
   id: string;
   slug: string;
   name: string;
-  /** The main section has a video class / a written rutina the app guides. Both can be true. */
+  /** Some block has a video class / some block is written and guided. Both can be true. */
   hasVideo: boolean;
   isGuided: boolean;
   format: WorkoutFormat | null;
   difficulty: Difficulty | null;
+  place?: Place;
   durationSeconds: number | null;
   thumbnailUrl: string | null;
   meta: string;
@@ -200,32 +216,38 @@ export interface WorkoutItem {
   exercise: PlayerExercise | null;
 }
 
-export interface WorkoutBlock {
+/**
+ * A GROUP inside a block: a part (a format such as AMRAP/EMOM holding the
+ * groups in `groups`), a group of items («3 rondas»), a loose exercise or a rest.
+ */
+export interface BlockGroup {
   id: string;
-  /** `part`: a format (AMRAP/EMOM/…) holding the blocks in `blocks`. */
   kind: 'group' | 'rest' | 'part';
-  section: 'warmup' | 'main' | 'cooldown';
   type: 'single' | 'superset' | 'circuit' | 'emom' | 'tabata';
   label: string | null;
   rounds: number | null;
   notes: string | null;
   format: WorkoutFormat | null;
   formatConfig: unknown;
-  /** The segment («== Fuerza ==») a main block sits in. Absent on a rutina downloaded before segments existed. */
-  segmentIndex?: number;
-  segmentLabel?: string | null;
-  /** The version of the segment this block is («Escalada»); null for the segment itself. */
-  segmentVariant?: string | null;
   items: WorkoutItem[];
-  blocks: WorkoutBlock[];
+  groups: BlockGroup[];
+}
+
+/** A block's class video: the signed HLS manifest (null without access), its length, shape and subtitles. */
+export interface BlockVideo {
+  url: string | null;
+  durationSeconds: number | null;
+  aspect: number | null;
+  captions: boolean;
+  pending: boolean;
 }
 
 /** One of the user's sessions of a rutina, as its screen needs it. */
 export interface LastLog {
   id: string;
-  segmentIndex?: number | null;
-  segmentLabel?: string | null;
-  segmentVariant?: string | null;
+  workoutBlockId?: string | null;
+  blockName?: string | null;
+  blockRevisionId?: string | null;
   programDayId?: string | null;
   roundsCompleted: number | null;
   totalVolume: number | null;
@@ -235,74 +257,94 @@ export interface LastLog {
   notes: string | null;
 }
 
+/**
+ * A BLOCK («Bloque») of a rutina: a warm-up, a strength piece, a metcon, a
+ * stretch. Each one plays and logs on its own. A linked block carries its
+ * saved block's content.
+ */
+export interface WorkoutBlock {
+  id: string;
+  section: 'warmup' | 'main' | 'cooldown';
+  /** «Fuerza», «Metcon»; null for an unnamed one (the heading is then its format). */
+  name: string | null;
+  savedBlockId: string | null;
+  format: WorkoutFormat | null;
+  durationSeconds: number | null;
+  hasVideo: boolean;
+  isGuided: boolean;
+  video: BlockVideo | null;
+  /** The live revision of its content: the session pins it. */
+  revisionId: string | null;
+  /** Its «Objetivo», each goal with the member's best from a session of this block. */
+  goals: LevelGoal[];
+  /** The member's last session of this block. */
+  lastLog: LastLog | null;
+  /** Empty without a subscription. */
+  groups: BlockGroup[];
+}
+
 export interface WorkoutDetail {
   id: string;
   slug: string;
   name: string;
   description: string | null;
-  /** The member has no subscription: no videos and no blocks come with it. */
+  /** The member has no subscription: no videos and no groups come with it. */
   locked: boolean;
   /** The member gave it a heart. */
   liked: boolean;
   partOf?: PartOf | null;
-  /** The main section has a video class / a written rutina the app guides. Both can be true. */
+  /** Some block has a video class / some block is written and guided. Both can be true. */
   hasVideo: boolean;
   isGuided: boolean;
+  /** The first main block's format. */
   format: WorkoutFormat | null;
   difficulty: Difficulty | null;
+  place?: Place;
   estimatedDurationSeconds: number | null;
   thumbnailUrl: string | null;
   /** The vertical (9:16) cover, when there is one: the screen's top shows it cut square. */
   posterUrl: string | null;
-  /** Each section may be a video (signed HLS manifest, 24 h): the main class, the warm-up, the stretch. expo-video plays them; the downloads module stores them offline. */
-  videoUrl: string | null;
-  warmupVideoUrl: string | null;
-  cooldownVideoUrl: string | null;
-  /** A video is attached but not playable yet (still uploading or processing). */
+  /** Some block's video is attached but not playable yet (still uploading or processing). */
   videoPending: boolean;
-  videoDurationSeconds: number | null;
-  warmupVideoDurationSeconds: number | null;
-  cooldownVideoDurationSeconds: number | null;
-  /** Width over height of each video, when known (absent on a rutina downloaded before it existed). */
-  videoAspect?: number | null;
-  warmupVideoAspect?: number | null;
-  cooldownVideoAspect?: number | null;
-  /** The app shows each video's subtitles (turned on in the library). */
-  videoCaptions?: boolean;
-  warmupVideoCaptions?: boolean;
-  cooldownVideoCaptions?: boolean;
+  /** The live revision of the rutina (its details and block list); the session pins it. */
+  revisionId: string | null;
   /** Tags derived from the exercises: muscle groups worked (primary) and equipment needed. */
   muscles: string[];
   /** What lights up on the drawn body. Absent on a rutina downloaded before it existed. */
   bodyParts?: { primary: BodyPart[]; secondary: BodyPart[] };
   equipment: string[];
-  /** Timing of the part being played; null on the rutina itself (parts carry it). */
-  formatConfig: unknown;
-  scoringGoal: Goal | null;
-  /** Its «Objetivo»: the marks to work towards, each tied to its block, with the member's best (absent on an older copy). */
-  goals?: LevelGoal[];
-  /** Variants (RX / Escalada / …) of a base rutina; a variant points back via variantOfId. */
-  variantOfId: string | null;
-  variantLabel: string | null;
-  /** The other versions of a base rutina (Gym / Casa / …): each may be a video class, guided, or both. */
-  variants: { id: string; label: string; hasVideo: boolean; isGuided: boolean }[];
   /** The member's most recent session of this rutina (to beat, and to correct or remove). */
   lastLog: LastLog | null;
-  /** The segments of the main section («== Fuerza ==»), and the member's last session of each. Absent on an older copy. */
-  segments?: {
-    index: number;
-    label: string | null;
-    base?: boolean;
-    variants?: string[];
-    /** The segment's own video class, when it has one (signed HLS manifest). */
-    video?: { url: string | null; durationSeconds: number | null; aspect: number | null; captions: boolean; pending: boolean } | null;
-    /** The class of each version that has one, by the version's name. */
-    variantVideos?: Record<string, { url: string | null; durationSeconds: number | null; aspect: number | null; captions: boolean; pending: boolean }>;
-  }[];
+  /** The member's last session of each block. */
   lastLogs?: LastLog[];
-  /** Set on a copy cut down to one segment (`scopeToSegment`): the segment, and the version, its session is of. */
-  segment?: { index: number; label: string | null; variant?: string | null } | null;
+  /** The blocks in order: each one plays and logs on its own. */
   blocks: WorkoutBlock[];
+}
+
+/**
+ * What the players consume: one BLOCK of a rutina as a rutina-shaped slice —
+ * the rutina's details, the block, and its groups in `blocks` (parts flatten
+ * further into their own views, see `lib/parts.ts`). `format` and
+ * `formatConfig` are the slice's own (a part's, or the block's first).
+ */
+export interface PlayView {
+  id: string;
+  name: string;
+  partOf?: PartOf | null;
+  /** The block this is a view of (null on a rutina kept before blocks existed). */
+  block: WorkoutBlock | null;
+  /** The rutina's live revision, saved with the session. */
+  revisionId: string | null;
+  format: WorkoutFormat | null;
+  formatConfig: unknown;
+  hasVideo: boolean;
+  isGuided: boolean;
+  video: BlockVideo | null;
+  estimatedDurationSeconds: number | null;
+  /** The slice's groups (the players call them blocks). */
+  blocks: BlockGroup[];
+  goals: LevelGoal[];
+  lastLog: LastLog | null;
 }
 
 export interface ProgramDay {
@@ -311,17 +353,26 @@ export interface ProgramDay {
   /** 1-based week of the program the day belongs to (a week has 1–7 days, rest days included). */
   week: number;
   isRestDay: boolean;
-  /** The day's own rutina (structured or a video); null on a rest day. */
+  /** The day's rutina; null on a rest day. */
   workout: WorkoutSummary | null;
-  /** Only in «my program»: every segment of its rutina was logged since the start; `segmentsDone` of `segments` meanwhile. */
+  /** Only in «my programs»: every main block of its rutina was logged since the start; `blocksDone` of `blocks` meanwhile. */
   done?: boolean;
-  segments?: number;
-  segmentsDone?: number;
+  blocks?: number;
+  blocksDone?: number;
 }
 
 export interface Range {
   min: number;
   max: number;
+}
+
+/** The member's enrollment in a program: on one revision of it, and whether a newer one exists. */
+export interface Enrollment {
+  id: string;
+  startDate: string;
+  startPosition: number;
+  revisionId: string;
+  outdated: boolean;
 }
 
 export interface ProgramDetail {
@@ -330,6 +381,7 @@ export interface ProgramDetail {
   name: string;
   description: string | null;
   difficulty: Difficulty | null;
+  place?: Place;
   durationDays: number;
   weeks: number;
   /** The member has no subscription: they can look, not follow it. */
@@ -348,25 +400,37 @@ export interface ProgramDetail {
   startAnyDay: boolean;
   workoutsPerWeek: Range | null;
   minutesPerWorkout: Range | null;
-  /** Set when the member follows this program. */
-  enrollment: { startDate: string; startPosition: number } | null;
-  /** The name of another program the member follows (starting this one ends it). */
-  otherProgram: string | null;
+  /** The program's live revision. */
+  revisionId?: string | null;
+  /** Set when the member follows this program (its days are then their revision's). */
+  enrollment: Enrollment | null;
   days: ProgramDay[];
 }
 
+/** What «Cambiarme» to the new version would do to this member. */
+export interface MovePreview {
+  total: number;
+  same: number;
+  advance: number;
+  finish: number;
+  /** Where they would land: «Semana 2 · Día 1». */
+  next: { position: number; week: number; label: string } | null;
+}
+
 /**
- * The program the member follows, from day `startPosition` on. `startDate`
- * (YYYY-MM-DD) is only when they started: sessions since then count; the days
- * have no dates of their own.
+ * A program the member follows, on its revision, from day `startPosition` on.
+ * `startDate` (YYYY-MM-DD) is only when they started: sessions since then
+ * count; the days have no dates of their own.
  */
 export interface MyProgram {
   id: string;
   name: string;
+  place?: Place;
   thumbnailUrl: string | null;
   weeks: number;
   startDate: string;
   startPosition: number;
+  enrollment: Enrollment;
   days: ProgramDay[];
 }
 
@@ -401,7 +465,11 @@ export interface SkillDetail {
   /** The member has no subscription. */
   locked: boolean;
   liked: boolean;
-  /** 1 = only the first level is open. */
-  unlockedLevels: number;
+  /** The revision the member follows (the live one until they have progress). */
+  revision: { id: string; number: number } | null;
+  /** The member's progress is on an older revision than the live one. */
+  outdated: boolean;
+  /** The levels open to the member (the first always is). */
+  unlockedLevelIds: string[];
   levels: SkillLevel[];
 }

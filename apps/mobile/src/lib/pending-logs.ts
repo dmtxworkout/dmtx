@@ -65,8 +65,13 @@ export async function saveLog(
  * summary): the one with that rutina and start is replaced with the patch
  * applied. True when one was found.
  */
-export function amendPendingLog(match: { workoutId: string; startedAt: string | null | undefined }, patch: Partial<CreateWorkoutLogInput>): boolean {
-  const i = queue.findIndex((p) => p.workoutId === match.workoutId && (p.startedAt ?? null) === (match.startedAt ?? null));
+export function amendPendingLog(
+  match: { workoutId: string; workoutBlockId?: string | null; startedAt: string | null | undefined },
+  patch: Partial<CreateWorkoutLogInput>,
+): boolean {
+  const i = queue.findIndex(
+    (p) => p.workoutId === match.workoutId && (p.workoutBlockId ?? null) === (match.workoutBlockId ?? null) && (p.startedAt ?? null) === (match.startedAt ?? null),
+  );
   if (i < 0) return false;
   queue = queue.map((p, k) => (k === i ? { ...p, ...patch } : p));
   save();

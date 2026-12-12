@@ -52,7 +52,8 @@ export function relativeDay(d: Date): string {
 
 // A program has no dates: the member does its days in order, whenever they
 // want, and nothing is ever "missed". Weeks are the program's own (1–7 days
-// each, rest days included), not seven-day blocks.
+// each, rest days included), not seven-day blocks. A member may follow several
+// programs at once, each on the revision they started.
 
 /** A day with a rutina to train (not a rest day). */
 const trains = (d: ProgramDay) => Boolean(d.workout) && !d.isRestDay;
@@ -122,12 +123,12 @@ export function useRecentLogs() {
   });
 }
 
-/** The program the member follows (null when none, or without a subscription). */
-export function useMyProgram() {
+/** The programs the member follows (empty when none, or without a subscription). */
+export function useMyPrograms() {
   const active = useAccess();
   return useQuery({
-    queryKey: ['my-program', active],
-    queryFn: () => (active ? api.myProgram() : Promise.resolve<{ program: MyProgram | null }>({ program: null })),
-    select: (r) => r.program,
+    queryKey: ['my-programs', active],
+    queryFn: () => (active ? api.myPrograms() : Promise.resolve<{ programs: MyProgram[] }>({ programs: [] })),
+    select: (r) => r.programs,
   });
 }

@@ -7,17 +7,17 @@ import { Loading } from '../../../components/ui';
 import { SummaryScreen } from '../../../components/player';
 import { entriesOfSteps, partHeading, toResult, valuesOf } from '../../../components/results-editor';
 import { amrapItems } from '../../../components/amrap-score';
-import { partTitle, sectionParts } from '../../../lib/parts';
-import { scopeToSegment, segmentFields, segmentsOf } from '../../../lib/segments';
+import { partTitle, partsOf } from '../../../lib/parts';
+import { blockDone, blockFields, blockTitle, blockVideoUrl, hasExercises, mainBlocks, playView, sectionBlocks } from '../../../lib/blocks';
 import type { PhotoContext } from '../../../components/photo-share';
 import { StepPlayer, type StepResult } from '../../../components/step-player';
 import { AmrapPlayer } from '../../../components/player-amrap';
 import { EmomPlayer } from '../../../components/player-emom';
-import { CooldownFlow, SectionIntro, SegmentPlayer } from '../../../components/player-guided';
+import { SectionIntro, SegmentPlayer } from '../../../components/player-guided';
 import { VideoPhase } from '../../../components/video-phase';
 import { ModeChoice } from '../../../components/mode-choice';
-import { localVideoUri, segmentVideoKey, useDownload, withLocalDemos } from '../../../lib/downloads';
-import type { WorkoutDetail } from '../../../lib/types';
+import { blockVideoKey, localVideoUri, useDownload, withLocalDemos, type Download } from '../../../lib/downloads';
+import type { PlayView, WorkoutBlock, WorkoutDetail } from '../../../lib/types';
 import { api } from '../../../lib/api';
 import { saveLog } from '../../../lib/pending-logs';
 import { useSessionSave } from '../../../lib/session-save';
@@ -29,12 +29,11 @@ import { useUnits } from '../../../lib/units-context';
 import { formatWeight } from '../../../lib/units';
 import { es, formatLabel } from '../../../i18n';
 
-
 export default function Entrenar() {
-  // `mode`: picked on the rutina screen (its «Clase en video» or a guided tab), so no choice here.
+  // `mode`: picked on the rutina screen (a block's «Clase en video» or its guide), so no choice here.
   // `day`: the program day this is trained from, saved with the session so that day counts as done.
-  // `segment`: the segment («bloque») of a rutina with several to play, on its own; `variant`: the version of it picked.
-  const { id, mode, day, segment, variant } = useLocalSearchParams<{ id: string; mode?: TrainingMode; day?: string; segment?: string; variant?: string }>();
+  // `block`: the block of the rutina to play; the first main block without it.
+  const { id, mode, day, block } = useLocalSearchParams<{ id: string; mode?: TrainingMode; day?: string; block?: string }>();
   const q = useQuery({ queryKey: ['workout', id], queryFn: () => api.workout(id) });
   useTrackActivity('start_workout', id);
   // Saved for offline use: without the API it plays from the copy kept with
@@ -44,36 +43,32 @@ export default function Entrenar() {
   const loaded = q.data ?? saved?.workout;
   // The exercises the member swapped for an alternative on the rutina screen.
   const swaps = useSwaps(id);
-  const workout = useMemo(() => {
-    if (!loaded) return null;
-    const full = applySwaps(withLocalDemos(loaded, saved), swaps);
-    // One segment of several: its main work, the warm-up when it is the first of the day, the stretch when it is the last left.
-    const segments = segmentsOf(full, day ?? null);
-    const index = segment == null ? 0 : Number(segment);
-    const seg = segments.find((s) => s.index === index);
-    if (!seg || (segments.length < 2 && !seg.variants.length)) return full;
-    const others = segments.filter((s) => s.index !== index);
-    return scopeToSegment(full, index, {
-      warmup: others.every((s) => !s.done),
-      cooldown: others.every((s) => s.done),
-      variant: variant === undefined ? undefined : variant || null,
-    });
-  }, [loaded, saved, swaps, segment, variant, day]);
+  const workout = useMemo(() => (loaded ? applySwaps(withLocalDemos(loaded, saved), swaps) : null), [loaded, saved, swaps]);
 
   if (q.isLoading && !saved) return <Loading />;
-  if (!workout) {
+  const main = workout ? (workout.blocks.find((b) => b.id === block) ?? mainBlocks(workout)[0] ?? workout.blocks[0]) : undefined;
+  if (!workout || !main) {
     return (
       <View className="flex-1 items-center justify-center bg-bg px-8">
         <Text className="text-center font-sans text-[15px] text-ink-3">{es.common.error}</Text>
       </View>
     );
   }
-  return <Session workout={workout} initialMode={mode === 'class' || mode === 'guided' ? mode : null} programDayId={day ?? null} />;
+  return (
+    <Session
+      key={main.id}
+      workout={workout}
+      block={main}
+      download={saved}
+      initialMode={mode === 'class' || mode === 'guided' ? mode : null}
+      programDayId={day ?? null}
+    />
+  );
 }
 
-/** The session on the photo card: the rutina, and the program or skill it belongs to. */
-const photoContext = (w: WorkoutDetail, durationSeconds: number): PhotoContext => ({
-  title: w.name,
+/** The session on the photo card: the rutina (and its block), and the program or skill it belongs to. */
+const photoContext = (w: WorkoutDetail, b: WorkoutBlock, durationSeconds: number): PhotoContext => ({
+  title: b.name ? `${w.name} · ${b.name}` : w.name,
   subtitle: w.partOf ? [w.partOf.name, w.partOf.label].filter(Boolean).join(' · ') : null,
   durationSeconds,
 });
@@ -82,109 +77,163 @@ const photoContext = (w: WorkoutDetail, durationSeconds: number): PhotoContext =
 const leave = (router: ReturnType<typeof useRouter>, workoutId: string) =>
   router.canGoBack() ? router.back() : router.replace(`/(app)/rutinas/${workoutId}`);
 
-const hasExercises = (w: WorkoutDetail) =>
-  w.blocks.some((b) => b.items.some((it) => it.kind === 'exercise' && it.exercise));
-
 /** What one tracked part reports when it ends, merged into a single log at the end. */
 export interface PartResult {
-  format: WorkoutDetail['format'];
+  format: PlayView['format'];
   durationSeconds: number;
   roundsCompleted: number | null;
   totalVolume: number | null;
   results: SetResultInput[];
 }
 
-/** The stretch: its video (if it has one), then its guided exercises (if any). */
-function CooldownSequence({
-  workout,
+/** A session's payload for an untracked block (a warm-up, a stretch, a class): what was done and when. */
+const plainLog = (view: PlayView, programDayId: string | null, mode: TrainingMode, startedAt: number): CreateWorkoutLogInput => ({
+  workoutId: view.id,
+  programDayId,
+  workoutName: view.name,
+  ...blockFields(view),
+  format: null,
+  mode,
+  startedAt: new Date(startedAt).toISOString(),
+  completedAt: new Date().toISOString(),
+  durationSeconds: Math.round((Date.now() - startedAt) / 1000),
+  results: [],
+});
+
+/**
+ * An optional block (the warm-up, the stretch) around the main one: its video
+ * (if it has one), else its guided parts; done or skipped, it moves on. Done,
+ * it logs a session of its own.
+ */
+function SideBlock({
   view,
-  parts,
-  videoUri,
-  offline,
+  download,
+  title,
+  note,
+  doLabel,
+  skipLabel,
+  programDayId,
   onDone,
+  onExit,
 }: {
-  workout: WorkoutDetail;
-  view: WorkoutDetail;
-  parts: WorkoutDetail[];
-  videoUri: string | null;
-  offline: boolean;
+  view: PlayView;
+  download: Download | undefined;
+  title: string;
+  note: string;
+  doLabel: string;
+  skipLabel: string;
+  programDayId: string | null;
   onDone: () => void;
+  onExit: () => void;
 }) {
-  const [step, setStep] = useState<'video' | 'parts'>(videoUri ? 'video' : 'parts');
+  const parts = useMemo(() => partsOf(view).filter(hasExercises), [view]);
+  const videoUri = view.block ? (localVideoUri(download, blockVideoKey(view.block.id)) ?? blockVideoUrl(view.block)) : null;
+  const [step, setStep] = useState<'intro' | 'video' | 'parts'>(videoUri && !parts.length ? 'video' : 'intro');
+  const [idx, setIdx] = useState(0);
+  const startRef = useRef(0);
+  useEffect(() => {
+    startRef.current = Date.now();
+  }, []);
+  const log = useMutation({ mutationFn: (payload: CreateWorkoutLogInput) => saveLog(payload) });
+  const finish = (mode: TrainingMode) => {
+    log.mutate(plainLog(view, programDayId, mode, startRef.current));
+    onDone();
+  };
+  if (step === 'intro') {
+    return (
+      <SectionIntro
+        workout={view}
+        title={title}
+        note={note}
+        doLabel={doLabel}
+        skipLabel={skipLabel}
+        onDo={() => setStep(videoUri ? 'video' : 'parts')}
+        onSkip={onDone}
+        onExit={onExit}
+      />
+    );
+  }
   if (step === 'video' && videoUri) {
     return (
       <VideoPhase
-        name={workout.name}
+        name={view.name}
         uri={videoUri}
-        offline={offline}
-        durationSeconds={workout.cooldownVideoDurationSeconds}
-        aspect={workout.cooldownVideoAspect ?? null}
-        captions={workout.cooldownVideoCaptions ?? false}
-        resumeKey={`${workout.id}#cooldown`}
-        doneLabel={parts.length ? 'Continuar' : 'Terminar'}
-        onDone={() => (parts.length ? setStep('parts') : onDone())}
+        offline={!!view.block && !!localVideoUri(download, blockVideoKey(view.block.id))}
+        durationSeconds={view.video?.durationSeconds ?? null}
+        aspect={view.video?.aspect ?? null}
+        captions={view.video?.captions ?? false}
+        resumeKey={`${view.id}#${view.block?.id ?? 'side'}`}
+        doneLabel="Continuar"
+        onDone={() => finish('class')}
         onExit={onDone}
       />
     );
   }
-  return <CooldownFlow workout={view} parts={parts} onDone={onDone} />;
+  const part = parts[idx];
+  if (!part) {
+    onDone();
+    return null;
+  }
+  return (
+    <SegmentPlayer
+      key={`s${idx}`}
+      workout={part}
+      section={title}
+      onComplete={() => (idx + 1 < parts.length ? setIdx(idx + 1) : finish('guided'))}
+      onExit={onDone}
+    />
+  );
 }
 
 /**
- * Sequences the optional warmup and cooldown around the tracked main workout.
- * Warmup/cooldown are guided but not recorded and never appear in the results.
+ * Sequences the optional warm-up and stretch blocks around the block played
+ * (each one its own session), and plays the block itself: its class, or its
+ * parts guided, with one summary and one log for the block.
  */
-function Session({ workout, initialMode, programDayId }: { workout: WorkoutDetail; initialMode: TrainingMode | null; programDayId: string | null }) {
+function Session({
+  workout,
+  block,
+  download,
+  initialMode,
+  programDayId,
+}: {
+  workout: WorkoutDetail;
+  block: WorkoutBlock;
+  download: Download | undefined;
+  initialMode: TrainingMode | null;
+  programDayId: string | null;
+}) {
   const router = useRouter();
   const { units } = useUnits();
-  const warmupParts = useMemo(() => sectionParts(workout, 'warmup').filter(hasExercises), [workout]);
-  const mainParts = useMemo(() => sectionParts(workout, 'main'), [workout]);
-  const cooldownParts = useMemo(() => sectionParts(workout, 'cooldown').filter(hasExercises), [workout]);
-  // Whole-section views for the intros (all parts, flattened by CircuitView).
-  const warmupView = useMemo<WorkoutDetail>(
-    () => ({ ...workout, blocks: workout.blocks.filter((b) => b.section === 'warmup') }),
-    [workout],
+  const view = useMemo(() => playView(workout, block), [workout, block]);
+  const mainParts = useMemo(() => partsOf(view), [view]);
+  // The warm-up goes with the first main block of the day, the stretch with the last one left.
+  const others = mainBlocks(workout).filter((b) => b.id !== block.id);
+  // Only blocks with something to do (a video, or exercises the app guides); played around a MAIN block only.
+  const sides = (section: 'warmup' | 'cooldown') =>
+    block.section === 'main' ? sectionBlocks(workout, section).map((b) => playView(workout, b)).filter((v) => !!v.video?.url || hasExercises(v)) : [];
+  const warmups = useMemo(
+    () => (others.every((b) => !blockDone(workout, b, programDayId)) ? sides('warmup') : []),
+    [workout, block, programDayId], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const mainView = useMemo<WorkoutDetail>(
-    () => ({ ...workout, blocks: workout.blocks.filter((b) => (b.section ?? 'main') === 'main') }),
-    [workout],
+  const cooldowns = useMemo(
+    () => (others.every((b) => blockDone(workout, b, programDayId)) ? sides('cooldown') : []),
+    [workout, block, programDayId], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const cooldownView = useMemo<WorkoutDetail>(
-    () => ({ ...workout, blocks: workout.blocks.filter((b) => b.section === 'cooldown') }),
-    [workout],
-  );
-  // Each section may be written, a video, or both. With both somewhere, the
-  // user chooses once: follow the class (each section's video where it has
-  // one) or be guided (each section's exercises where it has them). A section
-  // with only one of the two plays that one either way.
-  const download = useDownload(workout.id);
-  const warmupUrl = workout.warmupVideoUrl ? (localVideoUri(download, 'warmup') ?? workout.warmupVideoUrl) : null;
-  // A segment's class is kept under its own key in a download.
-  const mainVideo = workout.videoUrl ? (localVideoUri(download, workout.segment ? segmentVideoKey(workout.segment.index, workout.segment.variant ?? null) : 'main') ?? workout.videoUrl) : null;
-  const cooldownUrl = workout.cooldownVideoUrl ? (localVideoUri(download, 'cooldown') ?? workout.cooldownVideoUrl) : null;
-  const mainGuided = workout.isGuided && mainParts.length > 0;
-  const canChoose =
-    (!!warmupUrl && warmupParts.length > 0) || (workout.hasVideo && mainGuided) || (!!cooldownUrl && cooldownParts.length > 0);
+  const videoUri = localVideoUri(download, blockVideoKey(block.id)) ?? blockVideoUrl(block);
+  const mainGuided = block.isGuided && mainParts.length > 0;
+  // A block both written and on video: the user chooses once, follow the class or be guided.
+  const canChoose = block.hasVideo && mainGuided;
   const [mode, setMode] = useState<TrainingMode | null>(initialMode);
-  const classMode = mode === 'class';
-  const warmupVideo = warmupUrl && (classMode || warmupParts.length === 0) ? warmupUrl : null;
-  const warmupGuidedParts = warmupVideo ? [] : warmupParts;
-  const cooldownVideo = cooldownUrl && (classMode || cooldownParts.length === 0) ? cooldownUrl : null;
-  const cooldownGuidedParts = cooldownVideo ? [] : cooldownParts;
   // The video class replaces the tracked work (a pending video still counts: it shows «se está preparando»).
-  const mainIsVideo = workout.hasVideo && (classMode || !mainGuided);
-  const hasWarmup = warmupGuidedParts.length > 0;
-  const hasCooldown = cooldownGuidedParts.length > 0 || !!cooldownVideo;
-  // What gets recorded: how the main work was done, whether or not there was a choice.
+  const mainIsVideo = block.hasVideo && (mode === 'class' || !mainGuided);
   const loggedMode: TrainingMode = mainIsVideo ? 'class' : 'guided';
 
-  type Phase = 'choose' | 'warmup-video' | 'warmup-intro' | 'warmup' | 'warmup-done' | 'main-video' | 'main' | 'cooldown' | 'summary' | 'finished';
-  const firstPhase = (wv: boolean, hw: boolean, mv: boolean): Phase => (wv ? 'warmup-video' : hw ? 'warmup-intro' : mv ? 'main-video' : 'main');
-  const [phase, setPhase] = useState<Phase>(() =>
-    canChoose && !initialMode ? 'choose' : firstPhase(!!warmupVideo, hasWarmup, mainIsVideo),
-  );
+  type Phase = 'choose' | 'warmup' | 'main-video' | 'main' | 'cooldown' | 'summary' | 'finished';
+  const [phase, setPhase] = useState<Phase>(() => (canChoose && !initialMode ? 'choose' : warmups.length ? 'warmup' : mainIsVideo ? 'main-video' : 'main'));
   const goMain = () => setPhase(mainIsVideo ? 'main-video' : 'main');
   const [warmupIdx, setWarmupIdx] = useState(0);
+  const [cooldownIdx, setCooldownIdx] = useState(0);
   const [mainIdx, setMainIdx] = useState(0);
   const [results, setResults] = useState<PartResult[]>([]);
   // The parts' marks, as corrected on the combined summary; saved as one list.
@@ -205,8 +254,8 @@ function Session({ workout, initialMode, programDayId }: { workout: WorkoutDetai
     workoutId: workout.id,
     programDayId,
     workoutName: workout.name,
-    ...segmentFields(workout),
-    format: mainParts[0]?.format ?? workout.format,
+    ...blockFields(view),
+    format: mainParts[0]?.format ?? block.format,
     mode: 'guided',
     startedAt: new Date(startRef.current).toISOString(),
     completedAt: new Date().toISOString(),
@@ -221,113 +270,75 @@ function Session({ workout, initialMode, programDayId }: { workout: WorkoutDetai
   useEffect(() => {
     if (phase !== 'finished' || classLogged.current) return;
     classLogged.current = true;
-    classLog.mutate({
-      workoutId: workout.id,
-      programDayId,
-      workoutName: workout.name,
-      ...segmentFields(workout),
-      format: null,
-      mode: loggedMode,
-      startedAt: new Date(startRef.current).toISOString(),
-      completedAt: new Date().toISOString(),
-      durationSeconds: Math.round((Date.now() - startRef.current) / 1000),
-      results: [],
-    });
+    classLog.mutate(plainLog(view, programDayId, loggedMode, startRef.current));
   }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (phase === 'choose') {
     return (
       <ModeChoice
-        name={workout.name}
-        videoSeconds={workout.videoDurationSeconds}
+        name={block.name ? `${workout.name} · ${block.name}` : workout.name}
+        videoSeconds={block.video?.durationSeconds ?? null}
         onChoose={(m) => {
           setMode(m);
-          const cls = m === 'class';
-          const wv = !!warmupUrl && (cls || warmupParts.length === 0);
-          const hw = !wv && warmupParts.length > 0;
-          const mv = workout.hasVideo && (cls || !mainGuided);
-          setPhase(firstPhase(wv, hw, mv));
+          setPhase(warmups.length ? 'warmup' : block.hasVideo && (m === 'class' || !mainGuided) ? 'main-video' : 'main');
         }}
         onExit={exit}
       />
     );
   }
 
-  if (phase === 'warmup-video' && warmupVideo) {
+  if (phase === 'warmup') {
+    const w = warmups[warmupIdx];
+    if (!w) {
+      goMain();
+      return null;
+    }
+    const next = () => (warmupIdx + 1 < warmups.length ? setWarmupIdx(warmupIdx + 1) : goMain());
     return (
-      <VideoPhase
-        name={workout.name}
-        uri={warmupVideo}
-        offline={!!localVideoUri(download, 'warmup')}
-        durationSeconds={workout.warmupVideoDurationSeconds}
-        aspect={workout.warmupVideoAspect ?? null}
-        captions={workout.warmupVideoCaptions ?? false}
-        resumeKey={`${workout.id}#warmup`}
-        doneLabel={hasWarmup ? 'Continuar' : 'Empezar rutina'}
-        onDone={() => (hasWarmup ? setPhase('warmup-intro') : goMain())}
-        onExit={exit}
-      />
-    );
-  }
-  if (phase === 'warmup-intro') {
-    return (
-      <SectionIntro
-        workout={warmupView}
-        title="Calentamiento"
+      <SideBlock
+        key={`w${warmupIdx}`}
+        view={w}
+        download={download}
+        title={w.block ? blockTitle(w.block) : 'Calentamiento'}
         note="Calentar reduce el riesgo de lesión y te prepara para rendir mejor."
         doLabel="Hacer calentamiento"
         skipLabel="Saltar calentamiento"
-        onDo={() => setPhase('warmup')}
-        onSkip={goMain}
-        onExit={exit}
-      />
-    );
-  }
-  if (phase === 'warmup') {
-    const part = warmupGuidedParts[warmupIdx]!;
-    return (
-      <SegmentPlayer
-        key={`w${warmupIdx}`}
-        workout={part}
-        section="Calentamiento"
-        onComplete={() => {
-          if (warmupIdx + 1 < warmupGuidedParts.length) setWarmupIdx(warmupIdx + 1);
-          else setPhase('warmup-done');
-        }}
-        onExit={exit}
-      />
-    );
-  }
-  if (phase === 'warmup-done') {
-    return (
-      <SectionIntro
-        workout={mainView}
-        title="Calentamiento completo"
-        note="Ahora empieza la rutina."
-        doLabel="Empezar rutina"
-        onDo={goMain}
+        programDayId={programDayId}
+        onDone={next}
         onExit={exit}
       />
     );
   }
 
-  // The stretch runs after the work but before the results: its video first, then its exercises.
+  // The stretch runs after the work but before the results.
+  const hasCooldown = cooldowns.length > 0;
   const renderCooldown = hasCooldown
-    ? (onDone: () => void) => (
-        <CooldownSequence
-          workout={workout}
-          view={cooldownView}
-          parts={cooldownGuidedParts}
-          videoUri={cooldownVideo}
-          offline={!!localVideoUri(download, 'cooldown')}
-          onDone={onDone}
-        />
-      )
+    ? (onDone: () => void) => {
+        const c = cooldowns[cooldownIdx];
+        if (!c) {
+          onDone();
+          return null;
+        }
+        return (
+          <SideBlock
+            key={`c${cooldownIdx}`}
+            view={c}
+            download={download}
+            title={c.block ? blockTitle(c.block) : 'Estiramiento'}
+            note="Estirar ayuda a tu recuperación y baja las pulsaciones poco a poco."
+            doLabel="Hacer estiramiento"
+            skipLabel="Saltar y ver resultados"
+            programDayId={programDayId}
+            onDone={() => (cooldownIdx + 1 < cooldowns.length ? setCooldownIdx(cooldownIdx + 1) : onDone())}
+            onExit={onDone}
+          />
+        );
+      }
     : undefined;
 
   // A video class: nothing to track, so the stretch (if any) and a plain finish follow it.
   if (phase === 'main-video' && mainIsVideo) {
-    if (!mainVideo) {
+    if (!videoUri) {
       return (
         <View className="flex-1 items-center justify-center gap-4 bg-bg px-8">
           <Text className="text-center font-extrabold text-[20px] text-ink">{workout.name}</Text>
@@ -340,13 +351,13 @@ function Session({ workout, initialMode, programDayId }: { workout: WorkoutDetai
     }
     return (
       <VideoPhase
-        name={workout.name}
-        uri={mainVideo}
-        offline={!!localVideoUri(download, 'main')}
-        durationSeconds={workout.videoDurationSeconds}
-        aspect={workout.videoAspect ?? null}
-        captions={workout.videoCaptions ?? false}
-        resumeKey={`${workout.id}#main`}
+        name={block.name ? `${workout.name} · ${block.name}` : workout.name}
+        uri={videoUri}
+        offline={!!localVideoUri(download, blockVideoKey(block.id))}
+        durationSeconds={block.video?.durationSeconds ?? null}
+        aspect={block.video?.aspect ?? null}
+        captions={block.video?.captions ?? false}
+        resumeKey={`${workout.id}#${block.id}`}
         doneLabel={hasCooldown ? 'Continuar' : 'Terminar'}
         onDone={() => setPhase(hasCooldown ? 'cooldown' : 'finished')}
         onExit={exit}
@@ -356,8 +367,8 @@ function Session({ workout, initialMode, programDayId }: { workout: WorkoutDetai
   if (phase === 'finished') {
     return (
       <View className="flex-1 items-center justify-center gap-4 bg-bg px-8">
-        <Text className="text-center font-extrabold text-[24px] text-ink">¡Rutina completada!</Text>
-        <Text className="text-center font-sans text-[14px] leading-6 text-ink-3">{workout.name}</Text>
+        <Text className="text-center font-extrabold text-[24px] text-ink">¡{block.name ? 'Bloque' : 'Rutina'} completad{block.name ? 'o' : 'a'}!</Text>
+        <Text className="text-center font-sans text-[14px] leading-6 text-ink-3">{block.name ? `${workout.name} · ${block.name}` : workout.name}</Text>
         <Pressable onPress={exit} className="h-12 items-center justify-center rounded-xl bg-accent px-8">
           <Text className="font-bold text-[15px] text-white">Volver</Text>
         </Pressable>
@@ -365,12 +376,15 @@ function Session({ workout, initialMode, programDayId }: { workout: WorkoutDetai
     );
   }
 
-  // One main part: the players own their summary and save, as before.
+  const title = blockTitle(block);
+  const photo = (seconds: number) => photoContext(workout, block, seconds);
+
+  // One part: the players own their summary and save, as before.
   if (!mainIsVideo && mainParts.length <= 1) {
-    const main = mainParts[0] ?? { ...workout, blocks: [] };
+    const main = mainParts[0] ?? { ...view, blocks: [] };
     if (main.format === 'amrap') return <AmrapPlayer workout={main} programDayId={programDayId} onFinish={exit} renderCooldown={renderCooldown} />;
     if (main.format === 'emom') return <EmomPlayer workout={main} programDayId={programDayId} onFinish={exit} renderCooldown={renderCooldown} />;
-    return <Player workout={main} programDayId={programDayId} onFinish={exit} renderCooldown={renderCooldown} />;
+    return <Player workout={main} title={title} photo={photo} programDayId={programDayId} onFinish={exit} renderCooldown={renderCooldown} />;
   }
 
   // Several parts: each player reports its result; one combined summary + log.
@@ -385,7 +399,7 @@ function Session({ workout, initialMode, programDayId }: { workout: WorkoutDetai
     const key = `m${mainIdx}`;
     if (part.format === 'amrap') return <AmrapPlayer key={key} workout={part} partIndex={mainIdx + 1} partCount={mainParts.length} onPartDone={onPartDone} />;
     if (part.format === 'emom') return <EmomPlayer key={key} workout={part} partIndex={mainIdx + 1} partCount={mainParts.length} onPartDone={onPartDone} />;
-    return <Player key={key} workout={part} partIndex={mainIdx + 1} partCount={mainParts.length} onPartDone={onPartDone} />;
+    return <Player key={key} workout={part} title={title} photo={photo} partIndex={mainIdx + 1} partCount={mainParts.length} onPartDone={onPartDone} />;
   }
   if (phase === 'cooldown' && renderCooldown) {
     return <>{renderCooldown(() => setPhase(mainIsVideo ? 'finished' : 'summary'))}</>;
@@ -398,11 +412,11 @@ function Session({ workout, initialMode, programDayId }: { workout: WorkoutDetai
   const stats: { k: string; v: string }[] = [{ k: 'Partes', v: String(results.length) }];
   if (rounds != null) stats.push({ k: 'Rondas', v: String(rounds) });
   stats.push({ k: 'Tiempo', v: mmss(elapsed) });
-  if (volume > 0) stats.push({ k: 'Volumen', v: workout.format === 'strength' ? formatWeight(volume, units.weight) : `${volume}` });
+  if (volume > 0) stats.push({ k: 'Volumen', v: block.format === 'strength' ? formatWeight(volume, units.weight) : `${volume}` });
   return (
     <SummaryScreen
       title={results.map((r) => formatLabel(r.format) || 'Parte').join(' + ')}
-      name={workout.name}
+      name={block.name ? `${workout.name} · ${block.name}` : workout.name}
       stats={stats}
       parts={results.map((r, i) => ({
         title: partTitle(mainParts[i]!),
@@ -414,7 +428,7 @@ function Session({ workout, initialMode, programDayId }: { workout: WorkoutDetai
         setEdited(next);
         combinedSave.update(flat(next));
       }}
-      photo={photoContext(workout, elapsed)}
+      photo={photo(elapsed)}
       save={combinedSave.state}
       onRetry={combinedSave.retry}
       onDone={exit}
@@ -424,6 +438,8 @@ function Session({ workout, initialMode, programDayId }: { workout: WorkoutDetai
 
 function Player({
   workout,
+  title,
+  photo,
   programDayId = null,
   onFinish,
   renderCooldown,
@@ -431,7 +447,10 @@ function Player({
   partIndex,
   partCount,
 }: {
-  workout: NonNullable<Awaited<ReturnType<typeof api.workout>>>;
+  workout: PlayView;
+  /** The block's name for the player's heading. */
+  title: string;
+  photo: (seconds: number) => PhotoContext;
   /** The program day this is trained from, saved with the session. */
   programDayId?: string | null;
   onFinish?: () => void;
@@ -500,7 +519,7 @@ function Player({
       workoutId: session.workoutId,
       programDayId,
       workoutName: session.name,
-      ...segmentFields(workout),
+      ...blockFields(workout),
       format: session.format,
       mode: 'guided',
       startedAt: startRef.current ? new Date(startRef.current).toISOString() : null,
@@ -523,20 +542,14 @@ function Player({
   };
 
   // What the drawer got for a step (the weight as entered, else the prescribed one, in decimal kg).
-  const logExercise = (s: ExerciseStep, r: StepResult) =>
-    setMarks((m) => ({ ...m, [s.key]: { ...r, loadKg: r.loadKg ?? s.loadKg ?? undefined } }));
+  const logExercise = (s: ExerciseStep, r: StepResult) => setMarks((m) => ({ ...m, [s.key]: { ...r, loadKg: r.loadKg ?? s.loadKg ?? undefined } }));
 
   if (session.steps.length === 0) {
     return (
       <View className="flex-1 items-center justify-center gap-4 bg-bg px-8">
         <Text className="text-center font-extrabold text-[20px] text-ink">{workout.name}</Text>
-        <Text className="text-center font-sans text-[14px] leading-6 text-ink-3">
-          Esta rutina es un video, no tiene reproductor por pasos.
-        </Text>
-        <Pressable
-          onPress={() => leave(router, workout.id)}
-          className="h-12 items-center justify-center rounded-xl bg-surface-2 px-6"
-        >
+        <Text className="text-center font-sans text-[14px] leading-6 text-ink-3">Este bloque es un video, no tiene reproductor por pasos.</Text>
+        <Pressable onPress={() => leave(router, workout.id)} className="h-12 items-center justify-center rounded-xl bg-surface-2 px-6">
           <Text className="font-semibold text-[15px] text-ink">Volver</Text>
         </Pressable>
       </View>
@@ -553,20 +566,19 @@ function Player({
     if (r.roundsCompleted != null) stats.push({ k: 'Rondas', v: String(r.roundsCompleted) });
     stats.push({ k: 'Tiempo', v: mmss(elapsed) });
     stats.push({ k: 'Ejercicios', v: String(r.results.length) });
-    if (r.totalVolume)
-      stats.push({ k: 'Volumen', v: session.format === 'strength' ? formatWeight(r.totalVolume, units.weight) : `${r.totalVolume}` });
+    if (r.totalVolume) stats.push({ k: 'Volumen', v: session.format === 'strength' ? formatWeight(r.totalVolume, units.weight) : `${r.totalVolume}` });
 
     return (
       <SummaryScreen
-        title={`${formatLabel(session.format) || 'Rutina'} completada`}
-        name={workout.name}
+        title={`${formatLabel(session.format) || 'Bloque'} completad${formatLabel(session.format) ? 'o' : 'o'}`}
+        name={workout.block?.name ? `${workout.name} · ${workout.block.name}` : workout.name}
         stats={stats}
         parts={[{ title: partTitle(workout), amrap: null, results: r.results, ...partHeading(workout, units) }]}
         onParts={([next]) => {
           setEdited(next!);
           update(next!);
         }}
-        photo={photoContext(workout, elapsed)}
+        photo={photo(elapsed)}
         save={saveState}
         onRetry={retry}
         onDone={done}
@@ -577,7 +589,7 @@ function Player({
   return (
     <StepPlayer
       session={session}
-      section={partCount && partCount > 1 ? `Rutina · Parte ${partIndex}/${partCount}` : 'Rutina'}
+      section={partCount && partCount > 1 ? `${title} · Parte ${partIndex}/${partCount}` : title}
       track
       mustLog={workout.partOf?.kind === 'skill'}
       onStepDone={logExercise}

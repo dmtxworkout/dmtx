@@ -66,7 +66,7 @@ export function useSessionSave(when: boolean, build: () => CreateWorkoutLogInput
         if (res.goalsReached?.length) setGoalsReached(res.goalsReached);
         return;
       }
-      amendPendingLog({ workoutId: s.payload.workoutId, startedAt: s.payload.startedAt }, { results });
+      amendPendingLog({ workoutId: s.payload.workoutId, workoutBlockId: s.payload.workoutBlockId, startedAt: s.payload.startedAt }, { results });
     },
     onError: (e) => setError(e instanceof Error ? e.message : 'No se pudo guardar'),
   });

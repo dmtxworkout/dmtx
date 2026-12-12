@@ -118,11 +118,11 @@ export function DayCard({ day, program }: { day: ProgramDay; program: MyProgram 
           <CheckIcon size={12} color={colors.success} />
           <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-white">Hecho</Text>
         </View>
-      ) : day.segmentsDone ? (
-        // Some of the day's segments («bloques») done, not all yet.
+      ) : day.blocksDone ? (
+        // Some of the day's blocks done, not all yet.
         <View className="absolute right-3 top-3 rounded-full bg-black/70 px-2.5 py-1">
           <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-white">
-            {day.segmentsDone} de {day.segments} bloques
+            {day.blocksDone} de {day.blocks} bloques
           </Text>
         </View>
       ) : null}
@@ -153,9 +153,10 @@ function Note({ title, body }: { title: string; body: string }) {
  * program with how far they are, the week they are in and the next day's
  * rutina. The days go in order, whenever the member wants: no dates, nothing
  * missed. After training today, a rest day before the next one is suggested,
- * but the next day stays a tap away.
+ * but the next day stays a tap away. A member following several programs
+ * gets one section each (`title` only on the first).
  */
-export function NextSection({ program }: { program: MyProgram }) {
+export function NextSection({ program, title = 'Te toca' }: { program: MyProgram; title?: string | null }) {
   const colors = useColors();
   const router = useRouter();
   const logs = useRecentLogs();
@@ -168,7 +169,7 @@ export function NextSection({ program }: { program: MyProgram }) {
   const week = next?.week ?? weeks[weeks.length - 1]?.week ?? 1;
   return (
     <View className="gap-3 px-5">
-      <Text className="font-bold text-[16px] tracking-tight text-ink">Te toca</Text>
+      {title ? <Text className="font-bold text-[16px] tracking-tight text-ink">{title}</Text> : null}
       <Pressable
         onPress={() => router.push(`/(app)/programas/${program.id}`)}
         className="flex-row items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3"
@@ -182,6 +183,7 @@ export function NextSection({ program }: { program: MyProgram }) {
           </View>
           <Text numberOfLines={1} className="font-mono text-[11px] text-ink-3">
             {next ? `${dayLabel(program.days, next)} — ${next.workout?.name ?? ''}` : 'Terminado'}
+            {program.enrollment.outdated ? ' · Hay una versión nueva' : ''}
           </Text>
         </View>
         <View className="h-12 w-12 items-center justify-center rounded-full border-2 border-line">

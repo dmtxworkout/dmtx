@@ -9,13 +9,13 @@ import { amrapItems, amrapResults, amrapTotal, amrapWeights, roundReps, splitTot
 import { entriesOfParts, resultsOfParts, useResultsEditor, type ResultsPart } from './results-editor';
 import type { MarkValues } from './marks-sheet';
 import { partTitle } from '../lib/parts';
-import { segmentFields } from '../lib/segments';
+import { blockFields } from '../lib/blocks';
 import { NumPad } from './num-pad';
 import { mmss } from '../lib/format';
 import { useUnits } from '../lib/units-context';
 import { formatDistance, formatWeight, weightToKg } from '../lib/units';
 import type { DistanceUnit } from '../lib/units';
-import type { WorkoutDetail, WorkoutItem } from '../lib/types';
+import type { PlayView, WorkoutItem } from '../lib/types';
 import type { PartResult } from '../app/(app)/entrenar/[id]';
 import { ChevronRightIcon, CloseIcon } from './icons';
 import { ExerciseSheet } from './exercise-sheet';
@@ -49,7 +49,7 @@ export function AmrapPlayer({
   partIndex,
   partCount,
 }: {
-  workout: WorkoutDetail;
+  workout: PlayView;
   /** The program day this is trained from, saved with the session (that day counts as done). */
   programDayId?: string | null;
   onFinish?: () => void;
@@ -145,7 +145,7 @@ export function AmrapPlayer({
     workoutId: workout.id,
     programDayId: programDayId ?? null,
     workoutName: workout.name,
-    ...segmentFields(workout),
+    ...blockFields(workout),
     mode: 'guided',
     format: 'amrap',
     startedAt: startRef.current ? new Date(startRef.current).toISOString() : null,

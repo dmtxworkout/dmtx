@@ -51,6 +51,8 @@ export default function Explorar() {
   const [equipment, setEquipment] = useState<string | null>(null);
   const [video, setVideo] = useState(false);
   const [guided, setGuided] = useState(false);
+  // Where it is done (Gym / Casa): rutinas and programs; null is anywhere.
+  const [place, setPlace] = useState<string | null>(null);
   const showTags = types.length === 0 || types.includes('workout');
   const filters = useQuery({ queryKey: ['browse-filters'], queryFn: api.filters });
   const browse = useQuery({
@@ -65,6 +67,7 @@ export default function Explorar() {
       showTags ? equipment : null,
       showTags && video,
       showTags && guided,
+      place,
     ],
     queryFn: () =>
       api.browse({
@@ -77,6 +80,7 @@ export default function Explorar() {
         equipment: showTags ? (equipment ?? undefined) : undefined,
         video: showTags && video,
         guided: showTags && guided,
+        place: place ?? undefined,
       }),
     // Typing or changing a filter keeps the results on screen until the new ones are in.
     placeholderData: keepPreviousData,
@@ -107,6 +111,7 @@ export default function Explorar() {
     types.length +
     levels.length +
     (fullBody ? 1 : 0) +
+    (place ? 1 : 0) +
     zoneList.filter((z) => zoneOn(z.zone)).length +
     (showTags ? (video ? 1 : 0) + (guided ? 1 : 0) + (equipment ? 1 : 0) : 0);
   const clearAll = () => {
@@ -118,7 +123,9 @@ export default function Explorar() {
     setGuided(false);
     setTypes([]);
     setLevels([]);
+    setPlace(null);
   };
+  const places = filters.data?.places ?? [];
 
   // Opened from Inicio's magnifier: the search box takes the keyboard at once (a new value each time).
   const { focus } = useLocalSearchParams<{ focus?: string }>();
@@ -159,6 +166,26 @@ export default function Explorar() {
           </Pressable>
         </View>
       </View>
+
+      {/* Where to train: a chip per place, by the search (the filters sheet has it too). */}
+      {places.length > 1 ? (
+        <View className="flex-row gap-2 px-5 pb-3">
+          {[{ place: null as string | null, name: 'Todo' }, ...places.map((p) => ({ place: p.place as string | null, name: p.name }))].map((p) => {
+            const on = place === p.place;
+            return (
+              <Pressable
+                key={p.place ?? 'all'}
+                onPress={() => setPlace(p.place)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                className={`h-9 justify-center rounded-full px-4 ${on ? 'bg-ink' : 'bg-surface-2'}`}
+              >
+                <Text className={`font-semibold text-[13px] ${on ? 'text-bg' : 'text-ink'}`}>{p.name}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerClassName="gap-5 pb-6 pt-1">
         {/* The screen is up at once; the first results come behind the loader. */}

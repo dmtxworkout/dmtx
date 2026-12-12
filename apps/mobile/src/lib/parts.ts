@@ -1,28 +1,27 @@
-import { flattenBlocks } from './blocks';
+import { flattenGroups } from './blocks';
 import { mmss } from './format';
 import { formatLabel } from '../i18n';
-import type { WorkoutDetail } from './types';
+import type { PlayView } from './types';
 
 /**
- * A rutina's section as a list of PARTS, each a workout-shaped slice with its
- * own format: part blocks (AMRAP/EMOM/… holding blocks) become one part each;
- * blocks outside any part are grouped into format-less parts (a plain
- * sequential walk). The players play them one after the other, and «Nueva
- * sesión» and the summaries list their results one section each.
+ * A block as a list of PARTS, each a view with its own format: part groups
+ * (AMRAP/EMOM/… holding groups) become one part each; groups outside any part
+ * are grouped into format-less parts (a plain sequential walk). The players
+ * play them one after the other, and «Nueva sesión» and the summaries list
+ * their results one section each.
  */
-export const sectionParts = (w: WorkoutDetail, section: 'warmup' | 'main' | 'cooldown'): WorkoutDetail[] => {
-  const blocks = w.blocks.filter((b) => (b.section ?? 'main') === section);
-  const parts: WorkoutDetail[] = [];
-  let loose: WorkoutDetail['blocks'] = [];
+export const partsOf = (v: PlayView): PlayView[] => {
+  const parts: PlayView[] = [];
+  let loose: PlayView['blocks'] = [];
   const flushLoose = () => {
-    if (loose.length) parts.push({ ...w, format: 'circuit', formatConfig: null, blocks: loose });
+    if (loose.length) parts.push({ ...v, format: 'circuit', formatConfig: null, blocks: loose });
     loose = [];
   };
-  for (const b of blocks) {
-    if (b.kind === 'part') {
+  for (const g of v.blocks) {
+    if (g.kind === 'part') {
       flushLoose();
-      parts.push({ ...w, format: b.format ?? 'circuit', formatConfig: b.formatConfig, blocks: flattenBlocks(b.blocks) });
-    } else loose.push(...flattenBlocks([b]));
+      parts.push({ ...v, format: g.format ?? 'circuit', formatConfig: g.formatConfig, blocks: flattenGroups(g.groups) });
+    } else loose.push(...flattenGroups([g]));
   }
   flushLoose();
   return parts;
@@ -31,7 +30,7 @@ export const sectionParts = (w: WorkoutDetail, section: 'warmup' | 'main' | 'coo
 const minutes = (seconds: number) => (seconds % 60 === 0 ? `${seconds / 60} min` : mmss(seconds));
 
 /** A part's heading in a list of results: «AMRAP 6 min», «EMOM 10 min», «Fuerza». */
-export function partTitle(part: WorkoutDetail): string {
+export function partTitle(part: PlayView): string {
   const cfg = (part.formatConfig ?? {}) as {
     totalSeconds?: number;
     intervalSeconds?: number;

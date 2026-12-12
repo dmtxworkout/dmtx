@@ -1,11 +1,11 @@
 import type { FormatConfig, Tempo, WorkoutFormat } from '@dmtx/schemas';
-import type { LastResult, PlayerExercise, WorkoutBlock, WorkoutDetail, WorkoutItem } from './types';
+import type { BlockGroup, LastResult, PlayView, PlayerExercise, WorkoutItem } from './types';
 import { loadLabel } from './format';
 import { weightToKg } from './units';
 
 /**
- * The workout "engine": turns a rutina (format + blocks + items) into a flat,
- * playable sequence of steps. Each format decides how the exercises are
+ * The workout "engine": turns a block's view (format + groups + items) into a
+ * flat, playable sequence of steps. Each format decides how the exercises are
  * sequenced; the step screens (reps / time / rest / summary) are the same.
  *
  * Principle (matches packages/schemas/format-config.ts): `formatConfig` holds
@@ -91,7 +91,7 @@ let counter = 0;
 const nextKey = () => `s${counter++}`;
 
 function exerciseStep(
-  block: WorkoutBlock,
+  block: BlockGroup,
   blockIndex: number,
   item: WorkoutItem,
   set: number | null,
@@ -148,20 +148,20 @@ const restStep = (
 });
 
 /** Exercise items across all (group) blocks, in order (one circuit pass). */
-function circuit(workout: WorkoutDetail): WorkoutItem[] {
+function circuit(workout: PlayView): WorkoutItem[] {
   return workout.blocks
     .filter((b) => b.kind !== 'rest')
     .flatMap((b) => b.items)
     .filter((it) => it.kind === 'exercise');
 }
 
-function firstName(workout: WorkoutDetail, fromBlock: number, fromItem: number): string | null {
+function firstName(workout: PlayView, fromBlock: number, fromItem: number): string | null {
   const b = workout.blocks[fromBlock];
   return b?.items[fromItem]?.exercise?.name ?? null;
 }
 
 /** Sequential formats: expand blocks → rounds → items → sets, honouring rests. */
-function buildSequential(workout: WorkoutDetail, defaultRounds: number): Step[] {
+function buildSequential(workout: PlayView, defaultRounds: number): Step[] {
   const steps: Step[] = [];
   workout.blocks.forEach((block, bi) => {
     // A rest block: a single rest between groups.
@@ -204,7 +204,7 @@ function buildSequential(workout: WorkoutDetail, defaultRounds: number): Step[] 
 }
 
 function config<T extends FormatConfig['format']>(
-  workout: WorkoutDetail,
+  workout: PlayView,
   format: T,
 ): Extract<FormatConfig, { format: T }> | null {
   const fc = workout.formatConfig as FormatConfig | null;
@@ -220,7 +220,7 @@ function plainLine(md: string | null | undefined): string | null {
   return line || null;
 }
 
-export function buildSession(workout: WorkoutDetail): Session {
+export function buildSession(workout: PlayView): Session {
   counter = 0;
   const base = {
     workoutId: workout.id,

@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { fetchMe } from '../../lib/me';
-import { useMyProgram } from '../../lib/program';
+import { useMyPrograms } from '../../lib/program';
 import { Loading } from '../../components/ui';
 import { EmailCode } from '../../components/email-code';
 import { Onboarding } from '../../components/onboarding';
@@ -20,7 +20,7 @@ export default function AppLayout() {
   // What Inicio shows, loaded under the opening gorilla: the app opens whole,
   // with one loader, instead of a second one on Inicio.
   const home = useQuery({ queryKey: ['home'], queryFn: api.home, enabled: ready });
-  const myProgram = useMyProgram();
+  const myProgram = useMyPrograms();
   // The opening loader shows until `/me` answers once (or fails: offline, the
   // app still opens for what is on the phone). Never again after that: the
   // screens below also read `/me`, and a failed query fetched again on mount

@@ -29,9 +29,10 @@ export const listOf = (parts: string[]) =>
  * reach. The member's best is not shown here; the level's rutina says the goal
  * next to each exercise's reps («10 reps · objetivo 12 reps»).
  */
-export function LevelGoals({ goals, last, className = '' }: { goals: LevelGoal[]; last: boolean; className?: string }) {
+export function LevelGoals({ goals, last, blocks = [], className = '' }: { goals: LevelGoal[]; last: boolean; blocks?: BlockNames; className?: string }) {
   const { units } = useUnits();
   if (!goals.length) return null;
+  const several = new Set(goals.map((g) => g.workoutBlockId ?? '')).size > 1;
   return (
     <View className={`gap-0.5 ${className}`}>
       <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-ink-3">
@@ -39,7 +40,7 @@ export function LevelGoals({ goals, last, className = '' }: { goals: LevelGoal[]
       </Text>
       {goals.map((g, i) => (
         <Text key={i} numberOfLines={1} className="font-sans text-[14px] leading-6 text-ink">
-          {goalPlace(g) ? <Text className="text-ink-3">{goalPlace(g)} · </Text> : null}
+          {several && goalPlace(g, blocks) ? <Text className="text-ink-3">{goalPlace(g, blocks)} · </Text> : null}
           {g.exerciseName} <Text className="font-semibold">{goalTarget(g, units)}</Text>
         </Text>
       ))}
@@ -47,21 +48,25 @@ export function LevelGoals({ goals, last, className = '' }: { goals: LevelGoal[]
   );
 }
 
-/** Where a goal belongs, as the member reads it: «Fuerza», «Metcon · Escalada» (null on a rutina of one block). */
-export const goalPlace = (g: SkillGoal): string | null => {
-  if (g.segmentIndex == null) return null;
-  const block = g.segmentLabel ?? `Bloque ${g.segmentIndex + 1}`;
-  return g.segmentVariant ? `${block} · ${g.segmentVariant}` : block;
+/** The blocks a goal may belong to, as the screen knows them: their names, in order. */
+export type BlockNames = { id: string; name: string }[];
+
+/** Where a goal belongs, as the member reads it: its block's name («Fuerza»; null with no block, or an unknown one). */
+export const goalPlace = (g: SkillGoal, blocks: BlockNames = []): string | null => {
+  if (!g.workoutBlockId) return null;
+  return blocks.find((b) => b.id === g.workoutBlockId)?.name ?? null;
 };
 
-/** The goals by block and version, in the blocks' order (one group with no name on a rutina of one block). */
-export function goalsByBlock<T extends SkillGoal>(goals: T[]): { label: string | null; goals: T[] }[] {
+/** The goals by block, in the blocks' order (one group with no name on goals of one block, or of unknown blocks). */
+export function goalsByBlock<T extends SkillGoal>(goals: T[], blocks: BlockNames = []): { label: string | null; goals: T[] }[] {
   const out: { key: string; order: number; label: string | null; goals: T[] }[] = [];
+  const several = new Set(goals.map((g) => g.workoutBlockId ?? '')).size > 1;
   for (const g of goals) {
-    const key = `${g.segmentIndex ?? -1}|${g.segmentVariant ?? ''}`;
+    const key = g.workoutBlockId ?? '';
     let grp = out.find((x) => x.key === key);
     if (!grp) {
-      grp = { key, order: (g.segmentIndex ?? -1) * 1000 + (g.segmentVariant ? 1 + out.length : 0), label: goalPlace(g), goals: [] };
+      const at = blocks.findIndex((b) => b.id === key);
+      grp = { key, order: at < 0 ? 1000 + out.length : at, label: several ? goalPlace(g, blocks) : null, goals: [] };
       out.push(grp);
     }
     grp.goals.push(g);
@@ -73,10 +78,10 @@ export function goalsByBlock<T extends SkillGoal>(goals: T[]): { label: string |
  * On a rutina's screen: «Tu objetivo», the marks to work towards, block by block (each block's are reached in
  * a session of it), each with the member's best so far or a check once reached.
  */
-export function GoalsCard({ goals, title = 'Tu objetivo' }: { goals: LevelGoal[]; title?: string }) {
+export function GoalsCard({ goals, blocks = [], title = 'Tu objetivo' }: { goals: LevelGoal[]; blocks?: BlockNames; title?: string }) {
   const { units } = useUnits();
   if (!goals.length) return null;
-  const groups = goalsByBlock(goals);
+  const groups = goalsByBlock(goals, blocks);
   const reached = goals.filter((g) => g.met).length;
   return (
     <View className="gap-2 rounded-2xl bg-surface p-4">

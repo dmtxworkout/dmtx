@@ -11,11 +11,11 @@ import { emomHeading, markText, valuesOf } from './results-editor';
 import { Button } from './ui';
 import { mmss } from '../lib/format';
 import { partTitle } from '../lib/parts';
-import { segmentFields } from '../lib/segments';
+import { blockFields } from '../lib/blocks';
 import { weightToKg } from '../lib/units';
 import { useUnits } from '../lib/units-context';
 import { CircuitView } from './circuit-view';
-import type { WorkoutDetail, WorkoutItem } from '../lib/types';
+import type { PlayView, WorkoutItem } from '../lib/types';
 import type { PartResult } from '../app/(app)/entrenar/[id]';
 import { ChevronRightIcon, CloseIcon } from './icons';
 import { useColors } from '../theme';
@@ -45,7 +45,7 @@ export function EmomPlayer({
   partIndex,
   partCount,
 }: {
-  workout: WorkoutDetail;
+  workout: PlayView;
   /** The program day this is trained from, saved with the session (that day counts as done). */
   programDayId?: string | null;
   onFinish?: () => void;
@@ -67,7 +67,7 @@ export function EmomPlayer({
   // is a group ("min 2:" + its exercises) or a single loose exercise; "min N:"
   // fixes its position, otherwise slots follow the written order.
   const rotation = useMemo(() => {
-    const blocks = workout.blocks.flatMap((b) => (b.kind === 'part' ? b.blocks : [b]));
+    const blocks = workout.blocks.flatMap((b) => (b.kind === 'part' ? b.groups : [b]));
     const slots = blocks
       .map((b, i) => {
         const items = b.items.filter((it) => it.kind === 'exercise' && it.exercise);
@@ -111,6 +111,7 @@ export function EmomPlayer({
         out.push({
           exerciseId: it.exerciseId,
           exerciseName: it.exercise.name,
+          blockItemId: it.id,
           position: out.length,
           round: k,
           measure: spec.measure,
@@ -177,7 +178,7 @@ export function EmomPlayer({
       workoutId: workout.id,
       programDayId: programDayId ?? null,
       workoutName: workout.name,
-      ...segmentFields(workout),
+      ...blockFields(workout),
       mode: 'guided',
       format: 'emom',
       startedAt: startRef.current ? new Date(startRef.current).toISOString() : null,

@@ -2,7 +2,7 @@ import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SkillGoal } from '@dmtx/schemas';
 import { Button, LogoMark } from './ui';
-import { goalPlace, goalTarget } from './level-goal';
+import { goalTarget } from './level-goal';
 import { useUnits } from '../lib/units-context';
 
 /**
@@ -23,9 +23,6 @@ export function GoalsReachedScreen({ goals, onDone }: { goals: SkillGoal[]; onDo
               {g.exerciseName} · {goalTarget(g, units)}
             </Text>
           ))}
-          {goals.some((g) => goalPlace(g)) ? (
-            <Text className="text-center font-sans text-[15px] text-ink-3">{[...new Set(goals.map(goalPlace).filter(Boolean))].join(' · ')}</Text>
-          ) : null}
         </View>
         <Text className="text-center font-sans text-[14px] leading-6 text-ink-2">Lo lograste por primera vez en esta sesión.</Text>
       </View>

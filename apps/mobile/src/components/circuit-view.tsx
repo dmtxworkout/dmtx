@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { flattenBlocks } from '../lib/blocks';
+import { flattenGroups } from '../lib/blocks';
 import { Pressable, Text, View } from 'react-native';
 import { ExerciseSheet } from './exercise-sheet';
 import { ChevronRightIcon } from './icons';
@@ -8,11 +8,11 @@ import { mmss, pluralName } from '../lib/format';
 import { useUnits } from '../lib/units-context';
 import { formatDistance, formatWeight, weightToKg } from '../lib/units';
 import type { DistanceUnit, WeightUnit } from '../lib/units';
-import type { WorkoutBlock, WorkoutDetail, WorkoutItem } from '../lib/types';
+import type { BlockGroup, PlayView, WorkoutItem } from '../lib/types';
 import { formatLabel } from '../i18n';
 
 /** "AMRAP 12 min"-style label for a part block. */
-export function partLabel(b: WorkoutBlock): string {
+export function partLabel(b: BlockGroup): string {
   const cfg = (b.formatConfig ?? {}) as Record<string, number | undefined>;
   const fmt = formatLabel(b.format);
   const dur = (s?: number) => (s ? (s % 60 === 0 ? `${s / 60} min` : `${s}s`) : '');
@@ -47,7 +47,7 @@ function targetText(it: WorkoutItem, du: DistanceUnit): string {
  * exercises/rests inside; tapping an exercise opens its detail. Shared by the
  * section intros and the AMRAP and EMOM players.
  */
-export function CircuitView({ workout }: { workout: WorkoutDetail }) {
+export function CircuitView({ workout }: { workout: PlayView }) {
   const colors = useColors();
   const { units } = useUnits();
   const [open, setOpen] = useState<WorkoutItem | null>(null);
@@ -55,10 +55,10 @@ export function CircuitView({ workout }: { workout: WorkoutDetail }) {
   const wu: WeightUnit = units.weight;
   // Parts (a format holding blocks) flatten to a header plus their blocks.
   const blocksView = useMemo(() => {
-    const flat: { block: WorkoutBlock; partOf: WorkoutBlock | null }[] = [];
+    const flat: { block: BlockGroup; partOf: BlockGroup | null }[] = [];
     for (const b of workout.blocks) {
-      if (b.kind === 'part') flattenBlocks(b.blocks).forEach((c) => flat.push({ block: c, partOf: b }));
-      else flattenBlocks([b]).forEach((c) => flat.push({ block: c, partOf: null }));
+      if (b.kind === 'part') flattenGroups(b.groups).forEach((c) => flat.push({ block: c, partOf: b }));
+      else flattenGroups([b]).forEach((c) => flat.push({ block: c, partOf: null }));
     }
     return flat
       .map(({ block: b, partOf }, i) => ({

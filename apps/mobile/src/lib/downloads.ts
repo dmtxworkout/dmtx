@@ -1,7 +1,7 @@
 // Rutinas saved for offline use. The list and the chosen quality live in a
 // JSON file in the app's documents; the videos themselves are fetched by the
 // hls-downloads module (the OS keeps only the variant that fits the chosen
-// height). A rutina may have up to three videos (warm-up, class, stretch):
+// height). A rutina may have a class video per block (`block:<block id>`):
 // they are its entry's `videos`, fetched one at a time, and the entry is
 // «done» when all of them are. One video downloads at a time across the
 // whole queue, so several rutinas get through on their own. Each entry keeps
@@ -20,7 +20,8 @@ import {
   startDownload,
 } from '../../modules/hls-downloads/src';
 import { api } from './api';
-import type { PlayerExercise, ProgramDetail, SkillDetail, WorkoutBlock, WorkoutDetail } from './types';
+import { blockTitle } from './blocks';
+import type { BlockGroup, PlayerExercise, ProgramDetail, SkillDetail, WorkoutDetail } from './types';
 
 export type DownloadQuality = 480 | 720 | 1080;
 export const QUALITIES: { value: DownloadQuality; label: string; hint: string }[] = [
@@ -30,17 +31,15 @@ export const QUALITIES: { value: DownloadQuality; label: string; hint: string }[
   { value: 1080, label: 'Alta', hint: '1080p · unos 350 MB por cada 30 min' },
 ];
 export type DownloadStatus = 'queued' | 'downloading' | 'done' | 'error';
-/** A section's video, a segment's («bloque») class (of its own text, or of one version: `main:2:Escalada`), or an exercise's demo. */
-export type VideoSection = 'warmup' | 'main' | 'cooldown' | `main:${number}` | `main:${number}:${string}` | `demo:${string}`;
-const SECTION_LABEL: Record<string, string> = { warmup: 'Calentamiento', main: 'Rutina', cooldown: 'Estiramiento' };
-const sectionLabel = (s: VideoSection) => {
-  if (SECTION_LABEL[s]) return SECTION_LABEL[s]!;
-  if (!s.startsWith('main:')) return 'Demostración';
-  const [index, variant] = s.slice(5).split(':');
-  return `Bloque ${Number(index) + 1}${variant ? ` · ${variant}` : ''}`;
+/** A block's class video (`block:<block id>`) or an exercise's demo (`demo:<exercise id>`). */
+export type VideoSection = `block:${string}` | `demo:${string}`;
+const sectionLabel = (w: WorkoutDetail, s: VideoSection) => {
+  if (!s.startsWith('block:')) return 'Demostración';
+  const b = w.blocks.find((x) => x.id === s.slice(6));
+  return b ? blockTitle(b) : 'Clase en video';
 };
-/** The key of a segment's class in a download: the segment's own, or one version's. */
-export const segmentVideoKey = (index: number, variant: string | null = null): VideoSection => (variant ? `main:${index}:${variant}` : `main:${index}`);
+/** The key of a block's class in a download. */
+export const blockVideoKey = (blockId: string): VideoSection => `block:${blockId}`;
 /** Demos are short loops: the lowest quality is plenty. */
 const DEMO_QUALITY: DownloadQuality = 480;
 
@@ -107,36 +106,28 @@ const parseNativeId = (native: string): { id: string; section: VideoSection } | 
   const at = native.lastIndexOf('#');
   if (at < 0) return null;
   const section = native.slice(at + 1);
-  if (section === 'warmup' || section === 'main' || section === 'cooldown') return { id: native.slice(0, at), section };
-  if (/^main:\d+(:.+)?$/.test(section)) return { id: native.slice(0, at), section: section as `main:${number}` };
+  if (section.startsWith('block:')) return { id: native.slice(0, at), section: section as `block:${string}` };
   if (section.startsWith('demo:')) return { id: native.slice(0, at), section: section as `demo:${string}` };
   return null;
 };
 
-/** The videos a rutina has, by section, with their (signed) manifests. */
+/** The class videos a rutina's blocks have, with their (signed) manifests. */
 export function sectionVideos(w: WorkoutDetail): { section: VideoSection; url: string }[] {
   const out: { section: VideoSection; url: string }[] = [];
-  if (w.warmupVideoUrl) out.push({ section: 'warmup', url: w.warmupVideoUrl });
-  if (w.videoUrl) out.push({ section: 'main', url: w.videoUrl });
-  // The classes of the segments («bloques») that have one: of their own text, and of each version.
-  for (const s of w.segments ?? []) {
-    if (s.video?.url) out.push({ section: segmentVideoKey(s.index), url: s.video.url });
-    for (const [variant, v] of Object.entries(s.variantVideos ?? {})) if (v.url) out.push({ section: segmentVideoKey(s.index, variant), url: v.url });
-  }
-  if (w.cooldownVideoUrl) out.push({ section: 'cooldown', url: w.cooldownVideoUrl });
+  for (const b of w.blocks ?? []) if (b.video?.url) out.push({ section: blockVideoKey(b.id), url: b.video.url });
   return out;
 }
 
 /** Every exercise in the rutina's blocks (parts included), each once. */
 function exercisesOf(w: WorkoutDetail): PlayerExercise[] {
   const out = new Map<string, PlayerExercise>();
-  const walk = (blocks: WorkoutBlock[]) => {
-    for (const b of blocks) {
-      for (const it of b.items) if (it.exercise) out.set(it.exercise.id, it.exercise);
-      walk(b.blocks ?? []);
+  const walk = (groups: BlockGroup[]) => {
+    for (const g of groups) {
+      for (const it of g.items) if (it.exercise) out.set(it.exercise.id, it.exercise);
+      walk(g.groups ?? []);
     }
   };
-  walk(w.blocks ?? []);
+  for (const b of w.blocks ?? []) walk(b.groups ?? []);
   return [...out.values()];
 }
 
@@ -148,8 +139,8 @@ function downloadableVideos(w: WorkoutDetail): { section: VideoSection; url: str
   return [...sectionVideos(w), ...demos];
 }
 
-/** A rutina can be saved for offline use: it has a video, or the app guides it. */
-export const canDownload = (w: WorkoutDetail): boolean => !w.locked && (sectionVideos(w).length > 0 || (w.blocks ?? []).length > 0);
+/** A rutina can be saved for offline use: some block has a video, or the app guides it. */
+export const canDownload = (w: WorkoutDetail): boolean => !w.locked && (sectionVideos(w).length > 0 || (w.blocks ?? []).some((b) => b.groups.length > 0));
 
 /**
  * The rutina with its demos pointing at the downloaded copies (the others
@@ -161,9 +152,9 @@ export function withLocalDemos(w: WorkoutDetail, d: Download | undefined): Worko
     const uri = e ? localVideoUri(d, `demo:${e.id}`) : null;
     return e && uri ? { ...e, demoVideoUrl: uri } : e;
   };
-  const walk = (blocks: WorkoutBlock[]): WorkoutBlock[] =>
-    blocks.map((b) => ({ ...b, items: b.items.map((it) => ({ ...it, exercise: local(it.exercise) })), blocks: walk(b.blocks ?? []) }));
-  return { ...w, blocks: walk(w.blocks ?? []) };
+  const walk = (groups: BlockGroup[]): BlockGroup[] =>
+    groups.map((g) => ({ ...g, items: g.items.map((it) => ({ ...it, exercise: local(it.exercise) })), groups: walk(g.groups ?? []) }));
+  return { ...w, blocks: (w.blocks ?? []).map((b) => ({ ...b, groups: walk(b.groups ?? []) })) };
 }
 
 function save() {
@@ -237,7 +228,7 @@ async function pump() {
   }
   try {
     const q = video.section.startsWith('demo:') ? Math.min(next.quality, DEMO_QUALITY) : next.quality;
-    await startDownload(nativeId(next.id, video.section), url, q, `${next.name} · ${sectionLabel(video.section)}`);
+    await startDownload(nativeId(next.id, video.section), url, q, `${next.name} · ${sectionLabel(workout, video.section)}`);
   } catch (e) {
     patchVideo(next.id, video.section, { status: 'error', error: e instanceof Error ? e.message : 'No se pudo empezar la descarga' });
     save();
@@ -316,7 +307,7 @@ export function enqueueDownload(workout: WorkoutDetail, owner: DownloadOwner = S
       id: workout.id,
       name: workout.name,
       thumbnailUrl: workout.thumbnailUrl,
-      durationSeconds: workout.estimatedDurationSeconds ?? workout.videoDurationSeconds,
+      durationSeconds: workout.estimatedDurationSeconds,
       quality,
       owners: [owner],
       status: 'queued',
@@ -479,8 +470,8 @@ export const estimateBytesAt = (downloads: Download[], q: DownloadQuality): numb
     return n + ((d.durationSeconds ?? 0) / 1800) * RATE[q] * 1048576;
   }, 0);
 
-/** The `file://` URI of a section's finished download, for expo-video. */
-export const localVideoUri = (d: Download | undefined, section: VideoSection = 'main'): string | null => {
+/** The `file://` URI of a block's (or demo's) finished download, for expo-video. */
+export const localVideoUri = (d: Download | undefined, section: VideoSection): string | null => {
   const v = d?.videos.find((x) => x.section === section);
   return v && v.status === 'done' && v.location ? localUri(v.location) : null;
 };
@@ -517,6 +508,6 @@ if (typeof __DEV__ !== 'undefined' && __DEV__) {
     retry: retryDownload,
     remove: removeDownloadEntry,
     removeAll: removeAllDownloads,
-    localUri: (id: string, section: VideoSection = 'main') => localVideoUri(items.find((d) => d.id === id), section),
+    localUri: (id: string, section: VideoSection) => localVideoUri(items.find((d) => d.id === id), section),
   };
 }

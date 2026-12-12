@@ -1,8 +1,8 @@
 import type { SetResultInput } from '@dmtx/schemas';
-import { flattenBlocks } from '../lib/blocks';
+import { flattenGroups } from '../lib/blocks';
 import { mmss } from '../lib/format';
 import { formatWeight, weightToKg, type Units } from '../lib/units';
-import type { SessionResult, WorkoutDetail } from '../lib/types';
+import type { PlayView, SessionResult } from '../lib/types';
 
 /**
  * An AMRAP's score is one number: the reps done in all. From it, and the
@@ -28,10 +28,10 @@ export interface AmrapItem {
   loadKg: number | null;
 }
 
-/** The round as written in the main work, in order (a block's rounds multiply its exercises). */
-export function amrapItems(w: WorkoutDetail): AmrapItem[] {
+/** The round as written, in order (a group's rounds multiply its exercises). */
+export function amrapItems(w: PlayView): AmrapItem[] {
   const out: AmrapItem[] = [];
-  for (const b of flattenBlocks(w.blocks).filter((b) => (b.section ?? 'main') === 'main')) {
+  for (const b of flattenGroups(w.blocks)) {
     const br = b.rounds && b.rounds > 0 ? b.rounds : 1;
     for (const it of b.items) {
       if (it.kind !== 'exercise' || !it.exercise || !it.exerciseId) continue;
@@ -54,8 +54,8 @@ export function amrapItems(w: WorkoutDetail): AmrapItem[] {
 
 export const roundReps = (items: AmrapItem[]) => items.reduce((s, it) => s + it.perRound, 0);
 
-/** The AMRAP's time cap, in seconds: the rutina's, or its part's (a rutina with parts keeps it on the block). */
-export function amrapCap(w: WorkoutDetail): number | null {
+/** The AMRAP's time cap, in seconds: the view's, or its part's. */
+export function amrapCap(w: PlayView): number | null {
   const of = (c: unknown) => (c as { totalSeconds?: number } | null)?.totalSeconds ?? null;
   return of(w.formatConfig) ?? w.blocks.map((b) => (b.kind === 'part' && b.format === 'amrap' ? of(b.formatConfig) : null)).find((c) => c != null) ?? null;
 }
@@ -100,6 +100,7 @@ export function amrapResults(items: AmrapItem[], total: number, weights: Record<
   return items.map((it, i) => ({
     exerciseId: it.exerciseId,
     exerciseName: it.name,
+    blockItemId: it.key,
     position: i,
     measure: it.measure,
     reps: it.measure === 'reps' ? counts[i]! : null,

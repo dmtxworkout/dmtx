@@ -1,28 +1,112 @@
-import type { WorkoutBlock } from './types';
+import { blockHeading } from '@dmtx/core';
+import type { BlockGroup, PlayView, WorkoutBlock, WorkoutDetail } from './types';
+
+/*
+ * A rutina is a list of BLOCKS («Bloques»): a warm-up, a strength piece, a
+ * metcon, a stretch. Each one plays and logs on its own. Inside a block, the
+ * structure is GROUPS (parts with a format, groups of items, loose lines).
+ */
 
 /**
- * The players and lists walk one level of blocks with their items. Blocks can
- * nest deeper (a "3 rondas" group holding an AMRAP part, which holds blocks):
+ * The players and lists walk one level of groups with their items. Groups can
+ * nest deeper (a "3 rondas" group holding an AMRAP part, which holds groups):
  * for now the inner structure plays as a plain sequence inside its group — the
  * group's rounds are kept, inner timers are not.
  */
-export function flattenBlocks(blocks: WorkoutBlock[]): WorkoutBlock[] {
-  const out: WorkoutBlock[] = [];
-  for (const b of blocks) {
-    if (!b.blocks.length) {
-      out.push(b);
+export function flattenGroups(groups: BlockGroup[]): BlockGroup[] {
+  const out: BlockGroup[] = [];
+  for (const g of groups) {
+    if (!g.groups.length) {
+      out.push(g);
       continue;
     }
-    if (b.kind === 'part') {
-      out.push(...flattenBlocks(b.blocks));
+    if (g.kind === 'part') {
+      out.push(...flattenGroups(g.groups));
       continue;
     }
-    // A group with nested blocks: one block, every descendant item in order.
-    out.push({ ...b, items: [...b.items, ...descendantItems(b.blocks)], blocks: [] });
+    // A group with nested groups: one group, every descendant item in order.
+    out.push({ ...g, items: [...g.items, ...descendantItems(g.groups)], groups: [] });
   }
   return out;
 }
 
-function descendantItems(blocks: WorkoutBlock[]): WorkoutBlock['items'] {
-  return blocks.flatMap((b) => [...b.items, ...descendantItems(b.blocks)]);
+function descendantItems(groups: BlockGroup[]): BlockGroup['items'] {
+  return groups.flatMap((g) => [...g.items, ...descendantItems(g.groups)]);
 }
+
+const SECTION_LABEL: Record<WorkoutBlock['section'], string> = { warmup: 'Calentamiento', main: 'Rutina', cooldown: 'Estiramiento' };
+
+/** What a block is called: its name, else its first part's header («Circuito · 4 rondas»), «Clase en video», or its section. */
+export function blockTitle(b: WorkoutBlock): string {
+  if (b.name) return b.name;
+  if (b.section !== 'main') return SECTION_LABEL[b.section];
+  return blockHeading(b.groups.map((g) => ({ kind: g.kind, format: g.format, formatConfig: g.formatConfig as Parameters<typeof blockHeading>[0][number]['formatConfig'] })), b.hasVideo) ?? 'Rutina';
+}
+
+export const blockOf = (w: WorkoutDetail, id: string | null | undefined): WorkoutBlock | undefined =>
+  id ? w.blocks.find((b) => b.id === id) : undefined;
+
+export const mainBlocks = (w: WorkoutDetail) => w.blocks.filter((b) => b.section === 'main');
+export const sectionBlocks = (w: WorkoutDetail, section: WorkoutBlock['section']) => w.blocks.filter((b) => b.section === section);
+
+const sameDay = (iso: string | null | undefined, now = new Date()) => {
+  if (!iso) return false;
+  const d = new Date(iso);
+  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+};
+
+/** The member's last session of a block (the API's per-block one, else among the rutina's recent ones). */
+export const lastLogOf = (w: WorkoutDetail, b: WorkoutBlock) => b.lastLog ?? w.lastLogs?.find((l) => l.workoutBlockId === b.id) ?? null;
+
+/** Trained already: from this program day, or today on a rutina of its own. */
+export function blockDone(w: WorkoutDetail, b: WorkoutBlock, programDayId: string | null = null): boolean {
+  const l = lastLogOf(w, b);
+  if (!l) return false;
+  return programDayId ? l.programDayId === programDayId : sameDay(l.completedAt ?? l.startedAt);
+}
+
+/** The first main block not done yet (to start, or to log), else the first main block. */
+export function nextBlock(w: WorkoutDetail, programDayId: string | null = null): WorkoutBlock | null {
+  const main = mainBlocks(w);
+  return main.find((b) => !blockDone(w, b, programDayId)) ?? main[0] ?? w.blocks[0] ?? null;
+}
+
+/** Several main blocks: the rutina screen numbers them, and each one plays and logs on its own. */
+export const hasSeveralBlocks = (w: WorkoutDetail) => mainBlocks(w).length > 1;
+
+/** The block's class video, playable (the member has access and it is ready). */
+export const blockVideoUrl = (b: WorkoutBlock | null | undefined): string | null => b?.video?.url ?? null;
+
+/**
+ * One block as the players see it: a rutina-shaped slice whose `blocks` are
+ * the block's groups, with the block's own format, video and goals.
+ */
+export function playView(w: WorkoutDetail, b: WorkoutBlock): PlayView {
+  return {
+    id: w.id,
+    name: w.name,
+    partOf: w.partOf ?? null,
+    block: b,
+    revisionId: w.revisionId ?? null,
+    format: b.format,
+    formatConfig: null,
+    hasVideo: b.hasVideo,
+    isGuided: b.isGuided,
+    video: b.video,
+    estimatedDurationSeconds: b.durationSeconds,
+    blocks: b.groups,
+    goals: b.goals,
+    lastLog: lastLogOf(w, b),
+  };
+}
+
+/** The block (and revisions) a session of a view saves. */
+export const blockFields = (v: PlayView) => ({
+  workoutBlockId: v.block?.id ?? null,
+  blockName: v.block?.name ?? null,
+  workoutRevisionId: v.revisionId,
+  blockRevisionId: v.block?.revisionId ?? null,
+});
+
+/** Whether a view has exercises the app can guide. */
+export const hasExercises = (v: PlayView) => flattenGroups(v.blocks).some((g) => g.items.some((it) => it.kind === 'exercise' && it.exercise));

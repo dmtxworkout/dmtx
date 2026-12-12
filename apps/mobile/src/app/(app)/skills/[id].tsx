@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Loading, Thumb } from '../../../components/ui';
 import { Trailer } from '../../../components/trailer';
 import { useStickyHeader } from '../../../components/sticky-header';
@@ -33,8 +33,11 @@ export default function SkillDetalle() {
   const router = useRouter();
   const { subscribe, opening, dialog } = useSubscribe();
   const insets = useSafeAreaInsets();
+  const qc = useQueryClient();
   const q = useQuery({ queryKey: ['skill', id], queryFn: () => api.skill(id) });
   useTrackActivity('view_skill', id);
+  // On an older version of the skill: «Cambiarme» moves the member's progress (the levels unlocked are kept).
+  const move = useMutation({ mutationFn: () => api.moveSkill(id), onSuccess: () => qc.invalidateQueries({ queryKey: ['skill', id] }) });
   // Downloaded from here, the skill is kept whole, so the screen opens without network too:
   // then the levels whose rutina is not on the phone are greyed out.
   const key = `skill:${id}`;
@@ -79,7 +82,8 @@ export default function SkillDetalle() {
 
   const s = data;
   // The level being trained: the last one open.
-  const currentIndex = Math.max(0, Math.min(s.unlockedLevels, s.levels.length) - 1);
+  const unlockedCount = s.levels.filter((l) => !l.locked).length;
+  const currentIndex = Math.max(0, Math.min(unlockedCount, s.levels.length) - 1);
   const current = s.levels[currentIndex];
   const passed = s.levels.filter((l) => l.completed).length;
   // Under way once a level is passed or a goal has an attempt: «Continuar» instead of «Comenzar».
@@ -118,6 +122,15 @@ export default function SkillDetalle() {
           </View>
 
           {s.description ? <Markdown text={s.description} /> : null}
+
+          {/* Followed on an older version: the member decides whether to move to the new one */}
+          {s.outdated ? (
+            <View className="gap-2 rounded-2xl border border-line bg-surface px-4 py-4">
+              <Text className="font-bold text-[15px] text-ink">Este skill tiene una versión nueva</Text>
+              <Text className="font-sans text-[13px] leading-5 text-ink-3">Los niveles que ya abriste se mantienen; los objetivos nuevos valen para los que te faltan.</Text>
+              <Button label={move.isPending ? 'Cambiando…' : 'Cambiarme a la versión nueva'} variant="surface" onPress={() => move.mutate()} disabled={move.isPending} />
+            </View>
+          ) : null}
 
           {/* Level by level, like a program's days */}
           <View>

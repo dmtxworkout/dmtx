@@ -14,7 +14,7 @@ import {
   monthLabel,
   relativeDay,
   today,
-  useMyProgram,
+  useMyPrograms,
   useRecentLogs,
   weekStart,
 } from '../../../lib/program';
@@ -25,23 +25,23 @@ import { useColors } from '../../../theme';
  * The member's calendar: what they trained, on the days they trained it — a
  * week at a time (the arrows move between weeks), and under it the sessions of
  * the picked day. A program's days have no dates (they go in order, whenever
- * the member wants), so the program shows as its next day, not on the weeks.
+ * the member wants), so each program followed shows as its next day, not on the weeks.
  */
 export default function CalendarioTab() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const program = useMyProgram();
+  const programs = useMyPrograms();
   const logs = useRecentLogs();
-  const pull = usePullRefresh(() => Promise.all([program.refetch(), logs.refetch()]));
+  const pull = usePullRefresh(() => Promise.all([programs.refetch(), logs.refetch()]));
   const [selected, setSelected] = useState(() => today());
   const start = weekStart(selected);
   const sessions = useMemo(() => logs.data ?? [], [logs.data]);
   const trained = useMemo(() => new Set(sessions.map((l) => isoDay(logDay(l)))), [sessions]);
 
-  if (program.isLoading || logs.isLoading) return <Loading />;
+  if (programs.isLoading || logs.isLoading) return <Loading />;
 
-  if (!program.data && sessions.length === 0) {
+  if (!programs.data?.length && sessions.length === 0) {
     return (
       <View className="flex-1 bg-bg px-6" style={{ paddingTop: insets.top }}>
         <Text className="pt-2 font-extrabold text-[26px] tracking-tight text-ink">Calendario</Text>
@@ -128,9 +128,9 @@ export default function CalendarioTab() {
                       <Text numberOfLines={1} className="font-semibold text-[15px] text-ink">
                         {l.workoutName}
                       </Text>
-                      {l.segmentLabel || l.durationSeconds ? (
+                      {l.blockName || l.durationSeconds ? (
                         <Text className="font-mono text-[11px] text-ink-3">
-                          {[l.segmentLabel, durationLabel(l.durationSeconds)].filter(Boolean).join(' · ')}
+                          {[l.blockName, durationLabel(l.durationSeconds)].filter(Boolean).join(' · ')}
                         </Text>
                       ) : null}
                     </View>
@@ -146,7 +146,9 @@ export default function CalendarioTab() {
               </View>
             )}
           </View>
-          {program.data ? <NextSection program={program.data} /> : null}
+          {(programs.data ?? []).map((p, i) => (
+            <NextSection key={p.id} program={p} title={i === 0 ? 'Te toca' : null} />
+          ))}
         </ScrollView>
         <RefreshSpinner visible={pull.refreshing} />
       </View>

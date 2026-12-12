@@ -6,7 +6,7 @@ import { Button, Center, Loading, LogoMark, Fade, Thumb } from '../../../compone
 import { Row, hrefForCard } from '../../../components/content';
 import { NextSection } from '../../../components/calendar';
 import { RefreshSpinner, usePullRefresh } from '../../../components/pull-refresh';
-import { useMyProgram } from '../../../lib/program';
+import { useMyPrograms } from '../../../lib/program';
 import { ApiError, api } from '../../../lib/api';
 import { fetchMe } from '../../../lib/me';
 import { useDownloads } from '../../../lib/downloads';
@@ -22,14 +22,14 @@ export default function Inicio() {
   const { width } = useWindowDimensions();
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe });
   const home = useQuery({ queryKey: ['home'], queryFn: api.home });
-  const myProgram = useMyProgram();
+  const myPrograms = useMyPrograms();
   const downloads = useDownloads();
   const pull = usePullRefresh(() =>
-    Promise.all([home.refetch(), me.refetch(), myProgram.refetch()]),
+    Promise.all([home.refetch(), me.refetch(), myPrograms.refetch()]),
   );
 
   // The whole screen at once: the rows and the next day of the program together.
-  if (home.isLoading || myProgram.isLoading) return <Loading />;
+  if (home.isLoading || myPrograms.isLoading) return <Loading />;
   if (home.isError || !home.data) {
     // The API did not answer (no network) or answered with an error. Without
     // network, what is on the phone is a tap away.
@@ -177,10 +177,12 @@ export default function Inicio() {
           ) : null}
         </View>
 
-        {/* The next day of the program the member follows */}
-        {myProgram.data ? (
-          <View className="pt-4">
-            <NextSection program={myProgram.data} />
+        {/* The next day of each program the member follows */}
+        {myPrograms.data?.length ? (
+          <View className="gap-6 pt-4">
+            {myPrograms.data.map((p, i) => (
+              <NextSection key={p.id} program={p} title={i === 0 ? 'Te toca' : null} />
+            ))}
           </View>
         ) : null}
 

@@ -12,7 +12,7 @@ import { LikeButton } from '../../../components/like-button';
 import { CollectionDownloadButton } from '../../../components/collection-download-button';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
-import { dayLabel, isoDay, nextDay, today, useMyProgram, weekStartPosition, weeksOf } from '../../../lib/program';
+import { dayLabel, isoDay, nextDay, today, useMyPrograms, weekStartPosition, weeksOf } from '../../../lib/program';
 import { WheelPicker } from '../../../components/wheel-picker';
 import { BottomSheet, type BottomSheetHandle } from '../../../components/bottom-sheet';
 import { es } from '../../../i18n';
@@ -27,7 +27,7 @@ import {
 import { useAccess } from '../../../lib/access';
 import { useSubscribe } from '../../../lib/subscribe';
 import { useColors } from '../../../theme';
-import type { ProgramDetail, Range } from '../../../lib/types';
+import type { MovePreview, ProgramDetail, Range } from '../../../lib/types';
 
 const rangeLabel = (r: Range | null) =>
   r ? (r.min === r.max ? `${r.min}` : `${r.min}–${r.max}`) : '—';
@@ -79,18 +79,21 @@ export default function ProgramaDetalle() {
     onTitleLayout,
   } = useStickyHeader(data?.name ?? '', actions);
   const [starting, setStarting] = useState(false);
-  // Followed: which days are done and which one is next come from «my program».
-  const mine = useMyProgram();
-  const followed = data?.enrollment && mine.data?.id === id ? mine.data : null;
+  // Followed: which days are done and which one is next come from «my programs» (several at once).
+  const mine = useMyPrograms();
+  const followed = data?.enrollment ? (mine.data?.find((p) => p.id === id) ?? null) : null;
   const next = followed ? nextDay(followed) : null;
   const doneIds = new Set(followed?.days.filter((d) => d.done).map((d) => d.id) ?? []);
-  const leave = useMutation({
-    mutationFn: () => api.leaveProgram(id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['my-program'] });
-      qc.invalidateQueries({ queryKey: ['program', id] });
-    },
-  });
+  const progressOfDay = new Map(followed?.days.map((d) => [d.id, d]) ?? []);
+  const refreshMine = () => {
+    qc.invalidateQueries({ queryKey: ['my-programs'] });
+    qc.invalidateQueries({ queryKey: ['program', id] });
+  };
+  const leave = useMutation({ mutationFn: () => api.leaveProgram(id), onSuccess: refreshMine });
+  // A newer version of the program: what moving to it would do, and «Cambiarme».
+  const outdated = !!data?.enrollment?.outdated;
+  const preview = useQuery<MovePreview>({ queryKey: ['program-move', id], queryFn: () => api.programMovePreview(id), enabled: outdated });
+  const move = useMutation({ mutationFn: () => api.moveProgram(id), onSuccess: refreshMine });
 
   if (!data) {
     if (q.isLoading) return <Loading />;
@@ -133,6 +136,18 @@ export default function ProgramaDetalle() {
           </View>
 
           {p.description ? <Markdown text={p.description} /> : null}
+
+          {/* Followed on an older version: the member decides whether to move to the new one */}
+          {outdated ? (
+            <View className="gap-2 rounded-2xl border border-line bg-surface px-4 py-4">
+              <Text className="font-bold text-[15px] text-ink">Este programa tiene una versión nueva</Text>
+              <Text className="font-sans text-[13px] leading-5 text-ink-3">
+                Sigues la versión que empezaste. Si te cambias, lo que ya hiciste se mantiene
+                {preview.data?.next ? ` y sigues en ${preview.data.next.label}` : preview.data && preview.data.finish ? ' y el programa termina' : ''}.
+              </Text>
+              <Button label={move.isPending ? 'Cambiando…' : 'Cambiarme a la versión nueva'} variant="surface" onPress={() => move.mutate()} disabled={move.isPending} />
+            </View>
+          ) : null}
 
           {/* Every week (the program's own, 1–7 days), day by day */}
           <View>
@@ -182,8 +197,15 @@ export default function ProgramaDetalle() {
                             <Text numberOfLines={2} className="font-semibold text-[15px] text-ink">
                               {w.name}
                             </Text>
-                            {w.meta ? (
-                              <Text className="font-mono text-[11px] text-ink-3">{w.meta}</Text>
+                            {w.meta || progressOfDay.get(d.id)?.blocksDone ? (
+                              <Text className="font-mono text-[11px] text-ink-3">
+                                {[
+                                  w.meta,
+                                  !done && progressOfDay.get(d.id)?.blocksDone ? `${progressOfDay.get(d.id)!.blocksDone} de ${progressOfDay.get(d.id)!.blocks} bloques` : '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </Text>
                             ) : null}
                           </View>
                           {done ? <CheckIcon size={16} color={colors.success} /> : null}
@@ -295,7 +317,7 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
       }),
     onSuccess: async () => {
       await Promise.all([
-        qc.invalidateQueries({ queryKey: ['my-program'] }),
+        qc.invalidateQueries({ queryKey: ['my-programs'] }),
         qc.invalidateQueries({ queryKey: ['program', p.id] }),
       ]);
       sheet.current?.close(() => {
@@ -345,12 +367,6 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
                   </View>
                   <Text className="font-semibold text-[13px] text-accent">Cambiar</Text>
                 </Pressable>
-              ) : null}
-              {p.otherProgram ? (
-                <Text className="font-sans text-[13px] leading-5 text-ink-3">
-                  Ahora sigues <Text className="font-bold text-ink">{p.otherProgram}</Text>. Al
-                  empezar este, dejas ese.
-                </Text>
               ) : null}
               {start.isError ? (
                 <Text className="font-sans text-[13px] text-accent">{es.common.error}</Text>
