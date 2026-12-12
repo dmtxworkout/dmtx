@@ -369,63 +369,6 @@ function SceneTab() {
   );
 }
 
-function SceneSections() {
-  const n = 'g-sections';
-  return (
-    <Scene
-      name={n}
-      duration={8}
-      height={150}
-      cursor="0%,20%{left:220px;top:90px} 45%,100%{left:112px;top:16px}"
-      css={`
-        @keyframes ${n}-ring { 0%,50%{transform:scale(.4);opacity:0} 56%{transform:scale(1);opacity:.9} 64%,100%{transform:scale(1.2);opacity:0} }
-        .${n} .g-ring { left:122px; top:22px; animation:${n}-ring 8s ease-out infinite; }
-        @keyframes ${n}-tab-a { 0%,58%{color:var(--color-ink);box-shadow:inset 0 -2px 0 var(--color-accent)} 62%,100%{color:var(--color-muted);box-shadow:none} }
-        @keyframes ${n}-tab-b { 0%,58%{color:var(--color-muted);box-shadow:none} 62%,100%{color:var(--color-ink);box-shadow:inset 0 -2px 0 var(--color-accent)} }
-        .${n} .g-tab-a { animation:${n}-tab-a 8s ease-out infinite; }
-        .${n} .g-tab-b { animation:${n}-tab-b 8s ease-out infinite; }
-        @keyframes ${n}-doc-a { 0%,58%{opacity:1} 62%,100%{opacity:0} }
-        @keyframes ${n}-doc-b { 0%,58%{opacity:0} 62%,100%{opacity:1} }
-        .${n} .g-doc-a { animation:${n}-doc-a 8s ease-out infinite; }
-        .${n} .g-doc-b { position:absolute; left:8px; right:8px; top:44px; animation:${n}-doc-b 8s ease-out infinite; }
-      `}
-      caption="La página de la rutina lista las partes del día como tarjetas: Calentamiento, la rutina (en uno o varios bloques) y Estiramiento. Cada tarjeta se abre con un clic y se escribe igual que la rutina; la miga de pan de arriba («Rutinas / Murph / Calentamiento») vuelve a la lista. El calentamiento y el estiramiento se añaden con «Agregar ▾»; a la derecha del editor, la vista previa muestra la parte tal como la verá el alumno; una parte vacía no se muestra en la app."
-    >
-      <div className="-mx-2 -mt-2 mb-2 flex h-8 items-stretch border-b border-line bg-surface-2 font-mono text-[11px]">
-        <span className="g-tab-a flex items-center border-r border-line px-3">Rutina</span>
-        <span className="g-tab-b flex items-center border-r border-line px-3">Calentamiento</span>
-        <span className="flex items-center border-r border-line px-3 text-muted">Estiramiento</span>
-      </div>
-      <div className="g-doc-a">
-        <Row n={1}>
-          <F>AMRAP 12 min</F>
-        </Row>
-        <Row n={2}>
-          {'  '}
-          <N>10</N> Sentadillas
-        </Row>
-        <Row n={3}>
-          {'  '}
-          <N>8</N> Flexiones
-        </Row>
-      </div>
-      <div className="g-doc-b">
-        <Row n={1}>
-          <G>2 rondas</G>
-        </Row>
-        <Row n={2}>
-          {'  '}
-          <N>10</N> Zancadas
-        </Row>
-        <Row n={3}>
-          {'  '}
-          <N>30s</N> Plancha
-        </Row>
-      </div>
-      <span className="g-ring" aria-hidden />
-    </Scene>
-  );
-}
 
 /** Typing "10 sen" letter by letter: the suggestions appear, Tab completes the name. */
 function SceneTyping() {
@@ -492,119 +435,7 @@ function SceneTyping() {
   );
 }
 
-/** The "Versión" / "Nivel" dropdown: the cursor opens it and the list appears. */
-function SceneVersions({ skillMode }: { skillMode: boolean }) {
-  const n = skillMode ? 'g-levels' : 'g-versions';
-  const rows = skillMode ? ['Nivel 1', 'Nivel 2', 'Nivel 3'] : ['Principal', 'Escalada'];
-  return (
-    <Scene
-      name={n}
-      duration={8}
-      height={210}
-      cursor="0%,20%{left:200px;top:110px} 45%,100%{left:calc(100% - 54px);top:14px}"
-      css={`
-        @keyframes ${n}-ring { 0%,50%{transform:scale(.4);opacity:0} 56%{transform:scale(1);opacity:.9} 64%,100%{transform:scale(1.2);opacity:0} }
-        .${n} .g-ring { right:30px; top:20px; animation:${n}-ring 8s ease-out infinite; }
-        @keyframes ${n}-menu { 0%,58%{opacity:0;transform:translateY(-4px)} 64%,94%{opacity:1;transform:translateY(0)} 100%{opacity:0} }
-        .${n} .g-menu { animation:${n}-menu 8s ease-out infinite; }
-      `}
-      caption={
-        skillMode
-          ? 'El desplegable de la derecha lista los niveles: cada uno es una rutina completa con su objetivo. «Nuevo nivel» copia el nivel activo. Arrastra por el asa ⋮⋮ para reordenar, el lápiz (o doble clic) renombra en la propia fila y la ✕ pide confirmación ahí mismo.'
-          : 'El desplegable «Versión» de la derecha guarda variantes de la rutina entera (RX, Escalada…): la nueva copia la versión activa y en la app el usuario elige cuál hacer. El lápiz renombra en la fila y la ✕ pide confirmación ahí mismo.'
-      }
-    >
-      <div className="-mx-2 -mt-2 mb-2 flex h-8 items-stretch border-b border-line bg-surface-2 font-mono text-[11px]">
-        <span className="flex items-center border-r border-line px-3 text-ink shadow-[inset_0_-2px_0_var(--color-accent)]">Rutina</span>
-        <span className="flex items-center border-r border-line px-3 text-muted">Calentamiento</span>
-        <span className="flex items-center border-r border-line px-3 text-muted">Estiramiento</span>
-        {skillMode && <span className="flex items-center border-r border-line px-3 text-muted">Objetivo</span>}
-        <span className="flex-1" />
-        <span className="mr-2 flex items-center gap-1.5 self-center rounded-md border-l border-line px-2 py-1 text-[11px]">
-          {!skillMode && <span className="text-muted">Versión</span>}
-          <span className="font-semibold text-ink">{rows[0]}</span>
-          <span className="text-ink-3">⌄</span>
-        </span>
-      </div>
-      <Row n={1}>
-        <F>AMRAP 12 min</F>
-      </Row>
-      <Row n={2}>
-        {'  '}
-        <N>10</N> Sentadillas
-      </Row>
-      <span className="g-ring" aria-hidden />
-      <div className="g-show g-menu absolute right-3 top-9 z-[1] w-64 rounded-xl border border-line-2 bg-surface p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]">
-        {rows.map((r, i) => (
-          <div key={r} className={cn('flex items-center gap-1 rounded-lg pl-1.5 pr-1 text-[12px]', i === 0 ? 'bg-accent-tint text-accent-dark' : 'text-ink-2')}>
-            {skillMode && <span className="px-0.5 font-mono text-[11px] text-faint-2">⋮⋮</span>}
-            <span className="flex-1 py-1.5 font-semibold">{r}</span>
-            {!skillMode && i === 0 && <span className="font-mono text-[9px] text-muted">base</span>}
-            <span className="px-1 text-[10px] text-faint-2">✎</span>
-            {(skillMode || i > 0) && <span className="px-1 text-[10px] text-faint-2">✕</span>}
-          </div>
-        ))}
-        <div className="my-1 h-px bg-line-3" />
-        <div className="flex items-center gap-2 px-2.5 py-1.5 text-[12px] font-semibold text-accent-dark">
-          <span className="w-3 text-center">+</span>
-          {skillMode ? 'Nuevo nivel' : 'Nueva variante'}
-        </div>
-      </div>
-    </Scene>
-  );
-}
 
-/** Selecting two lines by dragging: the "Guardar como bloque" action appears and gets clicked. */
-function SceneBlock() {
-  const n = 'g-block';
-  return (
-    <Scene
-      name={n}
-      duration={9}
-      height={190}
-      cursor="0%,12%{left:72px;top:40px} 30%,45%{left:172px;top:72px} 62%,100%{left:262px;top:124px}"
-      css={`
-        @keyframes ${n}-sel1 { 0%,12%{width:0} 21%,100%{width:120px} }
-        @keyframes ${n}-sel2 { 0%,21%{width:0} 30%,100%{width:98px} }
-        .${n} .g-sel { position:absolute; left:72px; height:28px; background:rgba(66,133,244,0.3); }
-        .${n} .g-sel1 { top:36px; animation:${n}-sel1 9s ease-in-out infinite; }
-        .${n} .g-sel2 { top:64px; animation:${n}-sel2 9s ease-in-out infinite; }
-        @keyframes ${n}-chip { 0%,32%{opacity:0;transform:translateY(-4px)} 40%,90%{opacity:1;transform:translateY(0)} 100%{opacity:0} }
-        .${n} .g-chip { animation:${n}-chip 9s ease-out infinite; }
-        @keyframes ${n}-ring { 0%,64%{transform:scale(.4);opacity:0} 70%{transform:scale(1);opacity:.9} 78%,100%{transform:scale(1.2);opacity:0} }
-        .${n} .g-ring { left:272px; top:130px; animation:${n}-ring 9s ease-out infinite; }
-        @keyframes ${n}-dlg { 0%,74%{opacity:0;transform:scale(.97)} 80%,96%{opacity:1;transform:scale(1)} 100%{opacity:0} }
-        .${n} .g-dlg { animation:${n}-dlg 9s ease-out infinite; }
-      `}
-      caption="Selecciona dos líneas o más y aparece «Guardar como bloque»: le pones un nombre y queda guardado. Después lo insertas desde el menú + (Bloques reutilizables), igual que cualquier otra rutina del catálogo: se copia su texto en la línea."
-    >
-      <span className="g-sel g-sel1" aria-hidden />
-      <span className="g-sel g-sel2" aria-hidden />
-      <Row n={1}>
-        <G>3 rondas</G>
-      </Row>
-      <Row n={2}>
-        {'  '}
-        <N>10</N> Sentadillas
-      </Row>
-      <Row n={3}>
-        {'  '}
-        <N>8</N> Flexiones
-      </Row>
-      <div className="g-show g-chip absolute left-[190px] top-[112px] z-[1] flex items-center gap-1.5 rounded-lg border border-line-2 bg-surface px-2.5 py-1.5 text-[12px] font-semibold text-ink shadow-[0_8px_24px_-8px_rgba(0,0,0,0.3)]">
-        <span className="text-accent-dark">🔖</span> Guardar como bloque
-      </div>
-      <span className="g-ring" aria-hidden />
-      <div className="g-show g-dlg absolute inset-x-10 top-4 z-[2] rounded-xl border border-line-2 bg-surface shadow-[0_12px_32px_-10px_rgba(0,0,0,0.35)]">
-        <div className="border-b border-line-3 px-3 py-2 text-[12px] font-bold text-ink">Guardar como bloque</div>
-        <div className="flex flex-col gap-1.5 px-3 py-2.5">
-          <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-muted-2">Nombre</span>
-          <span className="rounded-md border border-accent bg-surface px-2 py-1 text-[12px] font-semibold text-ink">Circuito de pierna</span>
-        </div>
-      </div>
-    </Scene>
-  );
-}
 
 // --- Reference rows ----------------------------------------------------------
 
@@ -808,59 +639,6 @@ For time cap 20 min
       ),
     },
     {
-      id: 'sections',
-      title: 'Calentamiento y estiramiento',
-      keywords: 'calentamiento enfriamiento estiramiento tarjeta parte seccion miga',
-      body: <SceneSections />,
-    },
-    {
-      id: 'segments',
-      title: 'Bloques: un día en varias partes',
-      keywords: 'bloque bloques == separar fuerza metcon accesorio dia partes registrar por separado',
-      body: (
-        <>
-          <p className="text-[13px] leading-relaxed text-ink-2">
-            Un entrenamiento puede tener varios bloques, por ejemplo fuerza, luego un metcon y luego accesorio. El alumno elige
-            cada bloque, lo hace de una vez y queda registrado por separado; puede saltarse uno o hacerlo en otro momento. En
-            la app, la rutina muestra sus bloques con un check cada uno, y el día de un programa se completa cuando todos
-            tienen sesión.
-          </p>
-          <p className="text-[13px] leading-relaxed text-ink-2">
-            En la página de la rutina, los bloques son tarjetas en el orden en que se hacen; el calentamiento y el estiramiento
-            aparecen como tarjetas solo cuando tienen algo («Agregar ▾» los añade, igual que un bloque).
-            Un clic en la tarjeta abre el bloque; arrastrándola se cambia el orden (la lista se reacomoda mientras arrastras).
-            Al pasar por una tarjeta aparecen un lápiz junto al nombre (cambiarlo ahí mismo) y una papelera a la derecha
-            (quitarla; pide confirmación si tiene texto, y el aviso de después permite deshacerlo). Un bloque recién creado pregunta cómo
-            empezar: desde cero, con una plantilla, con un fragmento reutilizable, copiando otra rutina o con una clase en video.
-            Dentro de un bloque, la miga de pan de arriba («Rutinas / Murph / Metcon») lleva su nombre y la rutina vuelve a la lista. En el texto, un bloque empieza con una línea «== Nombre ==»; lo que hay dentro,
-            formatos incluidos, se hace seguido. Cada bloque puede tener su propia clase en video.
-          </p>
-          <p className="text-[13px] leading-relaxed text-ink-2">
-            Un bloque puede tener <strong className="font-semibold text-ink">versiones</strong> (RX, Escalada, Casa…): la última miga
-            de pan («Metcon · Principal ▾») las despliega: cambiar de una a otra, «Nueva versión», cambiar el nombre o eliminar la
-            abierta. Cada versión tiene su propio texto y su propia clase en video; el alumno elige cuál hace y la sesión lo guarda. En el texto, la versión va tras el nombre: «== Metcon · Escalada ==».
-          </p>
-          <Example
-            text={`== Fuerza ==
-Peso muerto 3x5 @60 kg desc 90s
-
-== Metcon ==
-AMRAP 4 min
-  5 Flexiones
-  10 Sentadillas
-EMOM 4 min
-  8 Remo
-
-== Accesorio ==
-Circuito 3 rondas
-  12 Remo
-  15 Flexiones
-`}
-          />
-        </>
-      ),
-    },
-    {
       id: 'plus',
       title: 'El menú +',
       keywords: 'mas menu insertar plantilla bloque reutilizable formato rondas descanso ejercicio enter linea vacia',
@@ -894,22 +672,9 @@ Circuito 3 rondas
       keywords: 'sugerencias autocompletar nombre alias typo tab esc',
       body: <SceneTyping />,
     },
-    {
-      id: 'blocks',
-      title: 'Bloques reutilizables y otras rutinas',
-      keywords: 'bloque reutilizable guardar seleccion rutina insertar',
-      body: <SceneBlock />,
-    },
-    {
-      id: 'versions',
-      title: skillMode ? 'Niveles' : 'Versiones',
-      keywords: 'version nivel variante rx escalada desplegable',
-      body: <SceneVersions skillMode={skillMode} />,
-    },
   ];
   if (programMode) {
-    // A program has no versions: its days are picked from the week strip.
-    out.splice(out.length - 1, 1, {
+    out.push({
       id: 'weeks',
       title: 'Semanas y días',
       keywords: 'programa semana dia descanso video calendario duplicar copiar arrastrar',

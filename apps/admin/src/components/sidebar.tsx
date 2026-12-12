@@ -14,7 +14,7 @@ const groups = [
     label: es.nav.sections.contenido,
     items: [
       { href: '/rutinas', label: es.nav.workouts },
-      { href: '/bloques', label: es.nav.reusableBlocks },
+      { href: '/bloques', label: es.nav.savedBlocks },
       { href: '/ejercicios', label: es.nav.exercises },
       { href: '/programas', label: es.nav.programs },
       { href: '/skills', label: es.nav.skills },

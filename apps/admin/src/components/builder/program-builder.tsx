@@ -1,0 +1,756 @@
+'use client';
+
+// The program builder: a flow on a dotted canvas — the program at the top, each
+// week with its days as branches, each day's blocks chained under it — and a
+// floating card where whatever is clicked is edited. Changes autosave to the
+// program's draft; «Publicar cambios» applies them (and offers to pass the
+// members on older versions to the new one).
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { Catalog } from '@dmtx/core';
+import { PROGRAM_WEEK_MAX_DAYS } from '@dmtx/schemas';
+import type { ContentStatus, Difficulty, MovePreview, Program, SavedBlockListItem, WorkoutListItem } from '@dmtx/schemas';
+import { api } from '@/lib/api';
+import { es } from '@/i18n/es';
+import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { Dropdown } from '@/components/ui/dropdown';
+import { Switch } from '@/components/ui/switch';
+import { MediaField } from '@/components/media-field';
+import { RichTextField } from '@/components/rich-text';
+import { RutinaPicker } from '@/components/rutina-picker';
+import { toast } from '@/components/ui/toast';
+import { confirm } from '@/components/ui/confirm';
+import { useCatalog } from './catalog';
+import { BlockEditor } from './block-editor';
+import {
+  blockFromApi,
+  fmtMinutes,
+  linkedBlockDraft,
+  newBlockDraft,
+  newKey,
+  newWorkoutDraft,
+  programFromApi,
+  programInput,
+  sharedWhere,
+  workoutDuration,
+  workoutFromApi,
+  type BlockDraft,
+  type DayDraft,
+  type ProgramState,
+  type WorkoutDraft,
+} from './model';
+import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill, WeekNode } from './nodes';
+import { RevisionHistory } from './revision-history';
+import { SavedBlockPicker } from './saved-block-picker';
+import { CanvasFrame, FloatingCard, Field, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
+import { PlaceSeg, WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
+
+type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; b: string };
+
+const dayLabel = (w: number, d: number) => `Semana ${w + 1} · Día ${d + 1}`;
+
+/** Blocks in the order the day plays them: warm-up, main blocks, stretch. */
+const orderBlocks = (blocks: BlockDraft[]) => [...blocks.filter((b) => b.section === 'warmup'), ...blocks.filter((b) => b.section === 'main'), ...blocks.filter((b) => b.section === 'cooldown')];
+
+/** Where a new block of a section goes: a warm-up first, a stretch last, a main block before the stretch. */
+function insertBlock(blocks: BlockDraft[], b: BlockDraft): BlockDraft[] {
+  if (b.section === 'warmup') return [b, ...blocks];
+  if (b.section === 'cooldown') return [...blocks, b];
+  const at = blocks.findIndex((x) => x.section === 'cooldown');
+  return at < 0 ? [...blocks, b] : [...blocks.slice(0, at), b, ...blocks.slice(at)];
+}
+
+export function ProgramBuilder({ program }: { program: Program }) {
+  const router = useRouter();
+  const qc = useQueryClient();
+  const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
+  const [state, setState] = useState<ProgramState>(() => programFromApi(program));
+  const [sel, setSel] = useState<Sel | null>({ k: 'program' });
+  const [zoom, setZoom] = useState(0.7);
+  const [picking, setPicking] = useState<null | { w: number; d: number }>(null);
+  const [pickingSaved, setPickingSaved] = useState<null | { w: number; d: number }>(null);
+  const [moveAsk, setMoveAsk] = useState<null | { preview: MovePreview; onlyOnce: boolean }>(null);
+
+  // What is published, to know when there are changes to publish; the draft on the server, to know what is autosaved.
+  const publishedJson = useMemo(() => JSON.stringify(programInput(programFromApi({ ...program, draft: null }), catalog)), [program, catalog]);
+  const payload = useMemo(() => (ready ? programInput(state, catalog) : null), [state, catalog, ready]);
+  const payloadJson = payload ? JSON.stringify(payload) : null;
+  const dirty = !!payloadJson && payloadJson !== publishedJson;
+  const savedJson = useRef<string | null>(program.draft ? JSON.stringify(programInput(programFromApi(program), catalog)) : null);
+  const [draftAt, setDraftAt] = useState<string | null>(program.draftUpdatedAt);
+
+  // --- Autosave: the whole program as the admin leaves it, a moment after each change.
+  const saveDraft = useMutation({
+    mutationFn: (p: NonNullable<typeof payload>) => api.programs.saveDraft(program.id, p),
+    onSuccess: (r) => setDraftAt(r.draftUpdatedAt),
+  });
+  useEffect(() => {
+    if (!payload || !payloadJson || !dirty || payloadJson === savedJson.current) return;
+    const t = window.setTimeout(() => {
+      savedJson.current = payloadJson;
+      saveDraft.mutate(payload);
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [payload, payloadJson, dirty, saveDraft]);
+
+  const reload = useCallback(async () => {
+    const fresh = await api.programs.get(program.id);
+    qc.setQueryData(['program', program.id], fresh);
+    setState(programFromApi(fresh));
+    savedJson.current = null;
+    setDraftAt(fresh.draftUpdatedAt);
+  }, [program.id, qc]);
+
+  // --- Publish: apply everything (the saved-block edits first), then pass members along when asked.
+  const publish = useMutation({
+    mutationFn: async ({ moveMembers }: { moveMembers: boolean }) => {
+      if (!payload) return;
+      await applySavedEdits(state, catalog);
+      await api.programs.update(program.id, { ...payload, moveMembers });
+    },
+    onSuccess: async () => {
+      toast(state.status === 'published' ? 'Programa publicado' : 'Programa guardado');
+      await reload();
+      qc.invalidateQueries({ queryKey: ['programs'] });
+      qc.invalidateQueries({ queryKey: ['revisions'] });
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
+  });
+  const askAndPublish = async () => {
+    if (state.status === 'published' && program.onOlderRevision > 0) {
+      // Everyone on an older version: what moving them would do, summed over the versions.
+      const list = await api.revisions.list('program', program.id);
+      const older = list.revisions.filter((r) => !r.live && !r.deletedAt && r.members > 0);
+      const sum: MovePreview = { total: 0, same: 0, advance: 0, finish: 0 };
+      for (const r of older) {
+        const p = await api.revisions.movePreview('program', program.id, r.id);
+        sum.total += p.total;
+        sum.same += p.same;
+        sum.advance += p.advance;
+        sum.finish += p.finish;
+      }
+      if (sum.total > 0) {
+        setMoveAsk({ preview: sum, onlyOnce: false });
+        return;
+      }
+    }
+    publish.mutate({ moveMembers: false });
+  };
+  const discard = async () => {
+    if (!(await confirm({ title: 'Descartar los cambios', message: 'Se pierde lo que no está publicado y el programa vuelve a su última versión.', confirmLabel: 'Descartar' }))) return;
+    await api.programs.discardDraft(program.id);
+    await reload();
+  };
+
+  // --- State helpers.
+  const patch = (p: Partial<ProgramState>) => setState((s) => ({ ...s, ...p }));
+  const patchWorkout = (key: string, p: Partial<WorkoutDraft>) => setState((s) => ({ ...s, workouts: { ...s.workouts, [key]: { ...s.workouts[key]!, ...p } } }));
+  const patchBlock = (wkey: string, bkey: string, p: Partial<BlockDraft>) =>
+    setState((s) => {
+      const w = s.workouts[wkey]!;
+      const target = w.blocks.find((b) => b.key === bkey);
+      const workouts = { ...s.workouts, [wkey]: { ...w, blocks: w.blocks.map((b) => (b.key === bkey ? { ...b, ...p } : b)) } };
+      // An edit on a saved block («Editar en todas») shows in every block linking it.
+      if (target?.savedBlockId && (p.text !== undefined || p.goals !== undefined || p.videoAssetId !== undefined)) {
+        for (const k of Object.keys(workouts)) {
+          workouts[k] = { ...workouts[k]!, blocks: workouts[k]!.blocks.map((b) => (b.savedBlockId === target.savedBlockId && b.key !== bkey ? { ...b, text: p.text ?? b.text, goals: p.goals ?? b.goals, videoAssetId: p.videoAssetId !== undefined ? p.videoAssetId : b.videoAssetId, editingSaved: true } : b)) };
+        }
+      }
+      return { ...s, workouts };
+    });
+  const patchDay = (w: number, d: number, p: Partial<DayDraft>) => setState((s) => ({ ...s, weeks: s.weeks.map((week, wi) => (wi === w ? week.map((day, di) => (di === d ? { ...day, ...p } : day)) : week)) }));
+  const dayOf = (w: number, d: number) => state.weeks[w]?.[d] ?? null;
+  const workoutOf = (day: DayDraft | null) => (day?.workoutKey ? state.workouts[day.workoutKey] ?? null : null);
+
+  const addWeekAt = (at: number) => {
+    setState((s) => {
+      const weeks = [...s.weeks];
+      weeks.splice(at, 0, [{ key: newKey('day'), isRestDay: false, workoutKey: null }]);
+      return { ...s, weeks };
+    });
+    setSel({ k: 'day', w: at, d: 0 });
+  };
+  const addDay = (w: number) => {
+    const n = state.weeks[w]?.length ?? 0;
+    if (n >= PROGRAM_WEEK_MAX_DAYS) return;
+    setState((s) => ({ ...s, weeks: s.weeks.map((week, wi) => (wi === w ? [...week, { key: newKey('day'), isRestDay: false, workoutKey: null }] : week)) }));
+    setSel({ k: 'day', w, d: n });
+  };
+  const removeDay = async (w: number, d: number) => {
+    const day = dayOf(w, d);
+    if (day?.workoutKey && !(await confirm({ title: 'Eliminar el día', message: 'El día desaparece del programa. Su rutina sigue existiendo en Rutinas si está en el catálogo; si solo era de aquí, se retira al publicar.', confirmLabel: 'Eliminar día' }))) return;
+    setState((s) => {
+      const weeks = s.weeks.map((week, wi) => (wi === w ? week.filter((_, di) => di !== d) : week)).filter((week) => week.length);
+      return { ...s, weeks };
+    });
+    setSel(state.weeks[w]!.length > 1 ? { k: 'week', w } : { k: 'program' });
+  };
+  const removeWeek = async (w: number) => {
+    const week = state.weeks[w]!;
+    if (week.some((d) => d.workoutKey) && !(await confirm({ title: `Eliminar la semana ${w + 1}`, message: 'Sus días desaparecen del programa.', confirmLabel: 'Eliminar semana' }))) return;
+    setState((s) => ({ ...s, weeks: s.weeks.filter((_, wi) => wi !== w) }));
+    setSel({ k: 'program' });
+  };
+  const duplicateWeek = (w: number) => {
+    setState((s) => {
+      const weeks = [...s.weeks];
+      weeks.splice(w + 1, 0, s.weeks[w]!.map((d) => ({ key: newKey('day'), isRestDay: d.isRestDay, workoutKey: d.workoutKey })));
+      return { ...s, weeks };
+    });
+    setSel({ k: 'week', w: w + 1 });
+  };
+  const moveDay = (w: number, from: number, to: number) => {
+    if (from === to) return;
+    setState((s) => ({
+      ...s,
+      weeks: s.weeks.map((week, wi) => {
+        if (wi !== w) return week;
+        const next = [...week];
+        const [moved] = next.splice(from, 1);
+        next.splice(to, 0, moved!);
+        return next;
+      }),
+    }));
+  };
+  const newRutinaForDay = (w: number, d: number) => {
+    const draft = newWorkoutDraft(`${state.name} · ${dayLabel(w, d)}`, state.place, state.difficulty, state.status);
+    setState((s) => ({ ...s, workouts: { ...s.workouts, [draft.key]: draft }, weeks: s.weeks.map((week, wi) => (wi === w ? week.map((day, di) => (di === d ? { ...day, isRestDay: false, workoutKey: draft.key } : day)) : week)) }));
+  };
+  const useExisting = async (w: number, d: number, picked: WorkoutListItem) => {
+    const full = await api.workouts.get(picked.id);
+    const draft = workoutFromApi(full);
+    setState((s) => ({ ...s, workouts: { ...s.workouts, [draft.key]: draft }, weeks: s.weeks.map((week, wi) => (wi === w ? week.map((day, di) => (di === d ? { ...day, isRestDay: false, workoutKey: draft.key } : day)) : week)) }));
+  };
+  /** «Editar solo aquí»: a copy of the day's rutina for this day alone (same saved blocks, copies of its own blocks). */
+  const editOnlyHere = (w: number, d: number, src: WorkoutDraft) => {
+    const copy: WorkoutDraft = {
+      ...src,
+      key: newKey('new'),
+      id: undefined,
+      listed: false,
+      createdHere: true,
+      usedIn: { programs: [], skills: [] },
+      currentRevision: null,
+      blocks: src.blocks.map((b) => ({ ...b, key: newKey('blk'), id: undefined, currentRevision: b.savedBlockId ? b.currentRevision : null })),
+    };
+    setState((s) => ({ ...s, workouts: { ...s.workouts, [copy.key]: copy }, weeks: s.weeks.map((week, wi) => (wi === w ? week.map((day, di) => (di === d ? { ...day, workoutKey: copy.key } : day)) : week)) }));
+  };
+  const addBlock = (wkey: string, section: BlockDraft['section'], w: number, d: number) => {
+    const b = newBlockDraft(section);
+    patchWorkout(wkey, { blocks: insertBlock(state.workouts[wkey]!.blocks, b) });
+    setSel({ k: 'block', w, d, b: b.key });
+  };
+  const addSavedBlock = (wkey: string, s: SavedBlockListItem, w: number, d: number) => {
+    const b = linkedBlockDraft({ ...s, usedIn: s.usedIn.workouts.length + 1 });
+    patchWorkout(wkey, { blocks: insertBlock(state.workouts[wkey]!.blocks, b) });
+    setSel({ k: 'block', w, d, b: b.key });
+  };
+  const removeBlock = async (wkey: string, bkey: string, w: number, d: number) => {
+    const b = state.workouts[wkey]!.blocks.find((x) => x.key === bkey);
+    if (b && (b.text.trim() || b.videoAssetId) && !b.savedBlockId && !(await confirm({ title: 'Quitar este bloque', message: 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Quitar' }))) return;
+    patchWorkout(wkey, { blocks: state.workouts[wkey]!.blocks.filter((x) => x.key !== bkey) });
+    setSel({ k: 'day', w, d });
+  };
+  const unlinkBlock = async (wkey: string, bkey: string) => {
+    const w = state.workouts[wkey]!;
+    const b = w.blocks.find((x) => x.key === bkey)!;
+    if (w.id && b.id) {
+      try {
+        const fresh = await api.workouts.unlinkBlock(w.id, b.id);
+        const fb = fresh.blocks.find((x) => x.id === b.id);
+        if (fb) patchWorkout(wkey, { blocks: w.blocks.map((x) => (x.key === bkey ? { ...blockFromApi(fb), key: bkey } : x)) });
+        return;
+      } catch (e) {
+        toast(e instanceof Error ? e.message : es.app.error, 'error');
+        return;
+      }
+    }
+    // Not saved yet: the copy is made here from what the block shows.
+    patchWorkout(wkey, { blocks: w.blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: null, savedBlock: null, editingSaved: false, currentRevision: null, name: x.name ?? x.savedBlock?.name ?? null } : x)) });
+  };
+  const saveAsBlock = async (wkey: string, bkey: string, name: string) => {
+    const w = state.workouts[wkey]!;
+    const b = w.blocks.find((x) => x.key === bkey)!;
+    try {
+      if (w.id && b.id) {
+        const fresh = await api.workouts.saveBlock(w.id, b.id, name);
+        const fb = fresh.blocks.find((x) => x.id === b.id);
+        if (fb) patchWorkout(wkey, { blocks: w.blocks.map((x) => (x.key === bkey ? { ...blockFromApi(fb), key: bkey } : x)) });
+      } else {
+        const { blockInput } = await import('./model');
+        const input = blockInput(b, catalog);
+        const saved = await api.savedBlocks.create({ name, section: b.section, sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals });
+        patchWorkout(wkey, { blocks: w.blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: saved.id, savedBlock: { id: saved.id, name: saved.name, usedIn: 1 }, currentRevision: saved.currentRevision } : x)) });
+      }
+      qc.invalidateQueries({ queryKey: ['saved-blocks'] });
+      toast(`Bloque guardado «${name}» creado`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : es.app.error, 'error');
+    }
+  };
+  const duplicateAsHome = async () => {
+    const place = state.place === 'home' ? 'gym' : 'home';
+    try {
+      const copy = await api.programs.duplicate(program.id, { place });
+      qc.invalidateQueries({ queryKey: ['programs'] });
+      toast(`Copia creada como ${place === 'home' ? 'Casa' : 'Gym'}`);
+      router.push(`/programas/${copy.id}`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : es.app.error, 'error');
+    }
+  };
+
+  // --- Facts for the nodes.
+  const weekFacts = (w: number) => {
+    const week = state.weeks[w]!;
+    const rut = week.filter((d) => !d.isRestDay && d.workoutKey).length;
+    const rest = week.filter((d) => d.isRestDay).length;
+    const total = week.reduce((s, d) => s + (d.workoutKey && !d.isRestDay ? workoutDuration(state.workouts[d.workoutKey]!, catalog) : 0), 0);
+    return { rut, rest, total };
+  };
+  const dayCount = state.weeks.reduce((s, w) => s + w.length, 0);
+  const programTotal = state.weeks.reduce((s, _, w) => s + weekFacts(w).total, 0);
+
+  if (!ready) return <div className="flex flex-1 items-center justify-center text-[13px] text-muted">Cargando…</div>;
+
+  // --- The card.
+  let card: { icon: string; title: string; help?: string; body: React.ReactNode } | null = null;
+  if (sel?.k === 'program') {
+    card = {
+      icon: ICONS.program,
+      title: state.name || 'Programa',
+      help: 'Ajustes del programa',
+      body: (
+        <>
+          <Panel title="Detalles">
+            <Field label="Nombre" htmlFor="p-name">
+              <input id="p-name" value={state.name} onChange={(e) => patch({ name: e.target.value })} className={inputClass} />
+            </Field>
+            <Field label="Descripción">
+              <RichTextField value={state.description} onChange={(description) => patch({ description })} placeholder="Para quién es y qué consigue…" />
+            </Field>
+          </Panel>
+          <Panel title="Multimedia">
+            <MediaField kind="video" variant="bar" label="Tráiler" value={state.trailerAssetId} onChange={(trailerAssetId) => patch({ trailerAssetId })} help={es.fields.trailerHint} />
+            <MediaField kind="image" variant="bar" label="Horizontal" aspect="16:9" value={state.thumbnailAssetId} onChange={(id) => patch({ thumbnailAssetId: id, thumbnailCrop: id ? state.thumbnailCrop : null })} crop={state.thumbnailCrop} onCropChange={(thumbnailCrop) => patch({ thumbnailCrop })} help={es.fields.thumbnailWide} />
+            <MediaField kind="image" variant="bar" label="Vertical" aspect="9:16" value={state.posterAssetId} onChange={(id) => patch({ posterAssetId: id, posterCrop: id ? state.posterCrop : null })} crop={state.posterCrop} onCropChange={(posterCrop) => patch({ posterCrop })} help={es.fields.thumbnailTallHint} />
+          </Panel>
+          <Panel title="Estado">
+            <Dropdown value={state.status} options={statusOptions} onChange={(status: ContentStatus) => patch({ status })} aria-label="Estado" />
+            <Row label={es.fields.featured} hint={es.fields.featuredHint}>
+              <Switch checked={state.featured} onChange={(featured) => patch({ featured })} label={es.fields.featured} />
+            </Row>
+            <Row label={es.fields.startAnyDay} hint={es.fields.startAnyDayHint}>
+              <Switch checked={state.startAnyDay} onChange={(startAnyDay) => patch({ startAnyDay })} label={es.fields.startAnyDay} />
+            </Row>
+            <Row label="Dificultad">
+              <Dropdown value={state.difficulty} options={difficultyOptions} onChange={(difficulty: Difficulty) => patch({ difficulty })} aria-label="Dificultad" className="w-40" />
+            </Row>
+            <Row label="Lugar">
+              <PlaceSeg value={state.place} onChange={(place) => patch({ place })} />
+            </Row>
+            <Row label="Duración estimada">
+              <span className="font-mono text-[13px] text-ink-2">
+                {state.weeks.length} {state.weeks.length === 1 ? 'semana' : 'semanas'} · {fmtMinutes(programTotal)}
+              </span>
+            </Row>
+            {program.enrolledCount > 0 && (
+              <p className="text-[12px] text-ink-3">
+                {program.enrolledCount} {program.enrolledCount === 1 ? 'persona sigue' : 'personas siguen'} el programa{program.onOlderRevision > 0 ? `, ${program.onOlderRevision} en una versión anterior` : ''}.
+              </p>
+            )}
+          </Panel>
+          <Button variant="outline" className="self-start" onClick={() => void duplicateAsHome()}>
+            {state.place === 'home' ? 'Duplicar como Gym' : 'Duplicar como Casa'}
+          </Button>
+          <RevisionHistory kind="program" ownerId={program.id} catalog={catalog} onRestored={() => void reload()} />
+        </>
+      ),
+    };
+  } else if (sel?.k === 'week' && state.weeks[sel.w]) {
+    const w = sel.w;
+    const week = state.weeks[w]!;
+    const f = weekFacts(w);
+    card = {
+      icon: ICONS.week,
+      title: `Semana ${w + 1}`,
+      help: 'Sus días, en orden',
+      body: (
+        <>
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              ['Días', `${week.length}`, ' / 7'],
+              ['Rutinas', `${f.rut}`, ''],
+              ['Duración', fmtMinutes(f.total), ''],
+            ].map(([k, v, suffix]) => (
+              <div key={k} className="rounded-[14px] border border-line p-3">
+                <div className="text-[12px] text-ink-3">{k}</div>
+                <div className="mt-0.5 text-[20px] font-bold text-ink">
+                  {v}
+                  {suffix && <span className="text-[13px] font-medium text-ink-3">{suffix}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+          <WeekDays week={week} w={w} state={state} catalog={catalog} onPick={(d) => setSel({ k: 'day', w, d })} onMove={(from, to) => moveDay(w, from, to)} />
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => addDay(w)} disabled={week.length >= PROGRAM_WEEK_MAX_DAYS} className="bg-ink hover:bg-ink-2">
+              {week.length < PROGRAM_WEEK_MAX_DAYS ? '+ Agregar día' : 'Semana completa (7 días)'}
+            </Button>
+            <Button variant="outline" onClick={() => duplicateWeek(w)}>
+              Duplicar semana
+            </Button>
+            <Button variant="outline" className="text-accent-dark" onClick={() => void removeWeek(w)}>
+              Eliminar semana
+            </Button>
+          </div>
+          <Panel dashed title={<span className="text-[13px] text-ink-2">Ajustes propios de la semana</span>}>
+            <p className="text-[12px] leading-relaxed text-ink-3">Hoy la semana no tiene campos propios: sus días están arriba.</p>
+          </Panel>
+        </>
+      ),
+    };
+  } else if ((sel?.k === 'day' || sel?.k === 'block') && dayOf(sel.w, sel.d)) {
+    const { w, d } = sel;
+    const day = dayOf(w, d)!;
+    const wk = workoutOf(day);
+    const dl = dayLabel(w, d);
+    if (sel.k === 'block' && wk) {
+      const b = wk.blocks.find((x) => x.key === sel.b);
+      if (b) {
+        const title = b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque');
+        const shared = sharedWhere(wk, state, day.key);
+        card = {
+          icon: ICONS.block,
+          title,
+          help: `${dl} · ${wk.name}`,
+          body: (
+            <>
+              {shared && (
+                <div className="rounded-[14px] border border-[#f0c7b8] bg-[#fdf3ef] px-3.5 py-2.5 text-[13px] leading-snug text-ink-2">
+                  La rutina de este día también está en <strong className="text-ink">{shared}</strong>: lo que escribas cambia en los dos.
+                </div>
+              )}
+              <BlockEditor
+                key={b.key}
+                block={b}
+                onChange={(p) => patchBlock(wk.key, b.key, p)}
+                catalog={catalog}
+                exerciseMedia={exerciseMedia}
+                onRemove={() => void removeBlock(wk.key, b.key, w, d)}
+                onUnlink={b.savedBlockId ? () => void unlinkBlock(wk.key, b.key) : undefined}
+                onSaveAsBlock={!b.savedBlockId ? (name) => void saveAsBlock(wk.key, b.key, name) : undefined}
+                onCatalogChanged={() => void refetch()}
+                historyOwner={b.savedBlockId ? { kind: 'saved_block', id: b.savedBlockId } : b.id ? { kind: 'block', id: b.id } : null}
+                onRestored={() => void reload()}
+              />
+            </>
+          ),
+        };
+      }
+    }
+    if (!card) {
+      if (wk) {
+        const shared = sharedWhere(wk, state, day.key);
+        card = {
+          icon: ICONS.day,
+          title: wk.name || 'Rutina',
+          help: dl,
+          body: (
+            <>
+              {shared && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] border border-[#f0c7b8] bg-[#fdf3ef] px-3.5 py-2.5 text-[13px] leading-snug text-ink-2">
+                  <span className="flex-1 basis-48">
+                    También está en <strong className="text-ink">{shared}</strong>. Lo que edites aquí cambia en los dos.
+                  </span>
+                  <Button size="sm" variant="outline" onClick={() => editOnlyHere(w, d, wk)}>
+                    Editar solo aquí
+                  </Button>
+                </div>
+              )}
+              <WorkoutDetailsPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} idPrefix={`d-${day.key}`} />
+              <WorkoutMediaPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} />
+              <WorkoutAppPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} inProgram />
+              <WorkoutMusclesPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} exerciseMuscles={exerciseMuscles} />
+              {wk.id && <RevisionHistory kind="workout" ownerId={wk.id} catalog={catalog} onRestored={() => void reload()} />}
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => setPicking({ w, d })}>
+                  Usar otra rutina
+                </Button>
+                <Button variant="outline" onClick={() => patchDay(w, d, { isRestDay: true, workoutKey: null })}>
+                  Marcar como descanso
+                </Button>
+                <Button variant="outline" className="text-accent-dark" onClick={() => void removeDay(w, d)}>
+                  Eliminar día
+                </Button>
+              </div>
+            </>
+          ),
+        };
+      } else if (day.isRestDay) {
+        card = {
+          icon: ICONS.rest,
+          title: 'Descanso',
+          help: dl,
+          body: (
+            <>
+              <div className="flex flex-col items-center gap-3.5 rounded-[14px] border border-line px-5 py-7 text-center">
+                <span className="flex h-16 w-16 items-center justify-center rounded-full bg-line-4">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#1a1a17" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                  </svg>
+                </span>
+                <span className="text-[16px] font-bold">Día de descanso</span>
+                <Button className="bg-ink hover:bg-ink-2" onClick={() => patchDay(w, d, { isRestDay: false })}>
+                  Agregar rutina
+                </Button>
+              </div>
+              <Button variant="outline" className="self-start text-accent-dark" onClick={() => void removeDay(w, d)}>
+                Eliminar día
+              </Button>
+            </>
+          ),
+        };
+      } else {
+        const newName = `${state.name} · ${dl}`;
+        const choice = (title: string, hint: string, fn: () => void) => (
+          <button type="button" onClick={fn} className="flex flex-col items-start gap-0.5 rounded-[14px] border border-line bg-surface px-4 py-3.5 text-left hover:border-ink-3">
+            <span className="text-[14px] font-semibold text-ink">{title}</span>
+            <span className="text-[12px] text-ink-3">{hint}</span>
+          </button>
+        );
+        card = {
+          icon: ICONS.day,
+          title: 'Día vacío',
+          help: dl,
+          body: (
+            <>
+              <p className="text-[13px] leading-relaxed text-ink-2">Ponle una rutina o márcalo como descanso: un día vacío no deja publicar el programa.</p>
+              {choice('Usar una rutina existente', 'Cualquier rutina del portal; editarla la cambia en todos lados.', () => setPicking({ w, d }))}
+              {choice('Crear una rutina nueva', `Se llama «${newName}»; la renombras en Detalles.`, () => newRutinaForDay(w, d))}
+              {choice('Día de descanso', 'Cuenta como un día de la semana.', () => patchDay(w, d, { isRestDay: true, workoutKey: null }))}
+              <Button variant="outline" className="self-start text-accent-dark" onClick={() => void removeDay(w, d)}>
+                Eliminar día
+              </Button>
+            </>
+          ),
+        };
+      }
+    }
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <TopBar
+        crumbs={[{ label: 'Programas', href: '/programas' }, { label: state.name || 'Programa' }]}
+        status={<Badge tone={state.status}>{es.status[state.status]}</Badge>}
+        dirty={dirty}
+        saving={publish.isPending}
+        note={dirty ? (saveDraft.isPending ? 'Guardando borrador…' : draftAt ? 'Cambios sin publicar · borrador guardado' : 'Cambios sin publicar') : undefined}
+        onDiscard={() => void discard()}
+        onSave={() => void askAndPublish()}
+        saveLabel={state.status === 'published' ? 'Publicar cambios' : 'Guardar'}
+      />
+      <CanvasFrame
+        zoom={zoom}
+        setZoom={setZoom}
+        cardOpen={!!card}
+        card={card && <FloatingCard icon={card.icon} title={card.title} help={card.help} onClose={() => setSel(null)}>{card.body}</FloatingCard>}
+      >
+        <HeadNode on={sel?.k === 'program'} onClick={() => setSel({ k: 'program' })} kind="Programa" name={state.name} meta={`${es.difficulty[state.difficulty]} · ${state.weeks.length} semanas · ${dayCount} días`} cover={state.thumbnailAssetId} />
+        {state.weeks.map((week, w) => {
+          const f = weekFacts(w);
+          return (
+            <div key={w} className="flex flex-col items-center">
+              <Wire />
+              <PlusDot label="Insertar una semana aquí" onClick={() => addWeekAt(w)} />
+              <Wire />
+              <WeekNode on={sel?.k === 'week' && sel.w === w} onClick={() => setSel({ k: 'week', w })} label={`Semana ${w + 1}`} counts={`${week.length} días · ${f.rut} rutinas · ${f.rest} descansos`} total={fmtMinutes(f.total)} />
+              <Wire h={16} />
+              <div className="flex items-start gap-3 rounded-[26px] border-[1.5px] border-dashed border-[#d6d1c7] px-4 pb-4 pt-3.5">
+                {week.map((day, d) => {
+                  const wk = workoutOf(day);
+                  const daySel = sel?.k === 'day' && sel.w === w && sel.d === d;
+                  const kind = wk ? 'rutina' : day.isRestDay ? 'rest' : 'empty';
+                  return (
+                    <DayBranch key={day.key} pill={<Pill>Día {d + 1}</Pill>}>
+                      <DayNode
+                        on={daySel}
+                        onClick={() => setSel({ k: 'day', w, d })}
+                        kind={kind}
+                        name={wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Vacío'}
+                        meta={wk ? (wk.blocks.length ? fmtMinutes(workoutDuration(wk, catalog)) : 'Sin bloques') : day.isRestDay ? 'Sin rutina' : 'Elige qué va'}
+                        cover={wk?.thumbnailAssetId ?? null}
+                        shared={!!wk && !!sharedWhere(wk, state, day.key)}
+                      />
+                      {wk &&
+                        orderBlocks(wk.blocks).map((b) => (
+                          <div key={b.key} className="flex flex-col items-center">
+                            <Wire h={10} />
+                            <BlockNode block={b} catalog={catalog} on={sel?.k === 'block' && sel.b === b.key && sel.w === w && sel.d === d} onClick={() => setSel({ k: 'block', w, d, b: b.key })} />
+                          </div>
+                        ))}
+                      {wk && (
+                        <>
+                          <Wire h={10} />
+                          <AddBlockMenu onAdd={(section) => addBlock(wk.key, section, w, d)} onPickSaved={() => setPickingSaved({ w, d })} hasWarmup={wk.blocks.some((b) => b.section === 'warmup')} hasCooldown={wk.blocks.some((b) => b.section === 'cooldown')} />
+                        </>
+                      )}
+                    </DayBranch>
+                  );
+                })}
+                {week.length < PROGRAM_WEEK_MAX_DAYS && (
+                  <div style={{ width: DAY_W }} className="flex flex-col items-center">
+                    <Pill dashed>Día {week.length + 1}</Pill>
+                    <Wire h={10} dashed />
+                    <button type="button" onClick={() => addDay(w)} style={{ width: DAY_W, height: 112 }} className="flex flex-col items-center justify-center gap-1 rounded-2xl border-[1.5px] border-dashed border-faint-2 bg-white/55 text-[13px] text-ink-2 hover:border-ink-3">
+                      <span className="text-[18px]" aria-hidden>
+                        +
+                      </span>
+                      Agregar día
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+        <Wire h={20} />
+        <button type="button" onClick={() => addWeekAt(state.weeks.length)} className="h-11 rounded-[14px] border-[1.5px] border-dashed border-faint-2 bg-white/60 px-4.5 text-[14px] text-ink-2 hover:border-ink-3">
+          + Nueva semana
+        </button>
+      </CanvasFrame>
+
+      <RutinaPicker open={!!picking} onClose={() => setPicking(null)} onPick={(wl) => picking && void useExisting(picking.w, picking.d, wl)} current={picking ? (workoutOf(dayOf(picking.w, picking.d))?.id ?? null) : null} programId={program.id} />
+      <SavedBlockPicker
+        open={!!pickingSaved}
+        onClose={() => setPickingSaved(null)}
+        onPick={(s) => {
+          if (!pickingSaved) return;
+          const wk = workoutOf(dayOf(pickingSaved.w, pickingSaved.d));
+          if (wk) addSavedBlock(wk.key, s, pickingSaved.w, pickingSaved.d);
+        }}
+        exclude={pickingSaved ? (workoutOf(dayOf(pickingSaved.w, pickingSaved.d))?.blocks.map((b) => b.savedBlockId).filter((x): x is string => !!x) ?? []) : []}
+      />
+      {moveAsk && (
+        <MoveDialog
+          preview={moveAsk.preview}
+          kind="program"
+          onClose={() => setMoveAsk(null)}
+          onPublish={(moveMembers) => {
+            setMoveAsk(null);
+            publish.mutate({ moveMembers });
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** The week card's day list: drag a row onto another to reorder. */
+function WeekDays({ week, w, state, catalog, onPick, onMove }: { week: DayDraft[]; w: number; state: ProgramState; catalog: Catalog; onPick: (d: number) => void; onMove: (from: number, to: number) => void }) {
+  const [drag, setDrag] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  return (
+    <div className="flex flex-col gap-0.5 rounded-[14px] border border-line p-2">
+      <span className="px-2 pb-1 pt-1.5 text-[14px] font-semibold">Días de la semana</span>
+      {week.map((day, d) => {
+        const wk = day.workoutKey ? state.workouts[day.workoutKey] : null;
+        return (
+          <button
+            key={day.key}
+            type="button"
+            draggable
+            onDragStart={() => setDrag(d)}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setOver(d);
+            }}
+            onDragLeave={() => setOver(null)}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (drag != null) onMove(drag, d);
+              setDrag(null);
+              setOver(null);
+            }}
+            onDragEnd={() => {
+              setDrag(null);
+              setOver(null);
+            }}
+            onClick={() => onPick(d)}
+            className={cn('flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-line-4', over === d && drag !== d && 'bg-accent-tint/50')}
+          >
+            <svg width="10" height="14" viewBox="0 0 10 14" fill="#b8b4aa" aria-hidden="true">
+              <circle cx="3" cy="3" r="1.2" />
+              <circle cx="7" cy="3" r="1.2" />
+              <circle cx="3" cy="7" r="1.2" />
+              <circle cx="7" cy="7" r="1.2" />
+              <circle cx="3" cy="11" r="1.2" />
+              <circle cx="7" cy="11" r="1.2" />
+            </svg>
+            <span className="w-11 text-[13px] text-ink-3">Día {d + 1}</span>
+            <span className={cn('flex-1 truncate text-[13px]', wk ? 'font-semibold text-ink' : day.isRestDay ? 'text-ink-3' : 'font-semibold text-accent-dark')}>{wk ? wk.name : day.isRestDay ? 'Descanso' : 'Vacío'}</span>
+            <span className="font-mono text-[12px] text-ink-3">{wk ? fmtMinutes(workoutDuration(wk, catalog)) : ''}</span>
+          </button>
+        );
+      })}
+      <span className="sr-only">Semana {w + 1}</span>
+    </div>
+  );
+}
+
+/** Publishing with members on older versions: leave them, or pass them to the new one. */
+export function MoveDialog({ preview, kind, onClose, onPublish }: { preview: MovePreview; kind: 'program' | 'skill'; onClose: () => void; onPublish: (moveMembers: boolean) => void }) {
+  const [choice, setChoice] = useState<'leave' | 'move'>('leave');
+  const n = preview.total;
+  return (
+    <Dialog open onClose={onClose} title={`${n} ${n === 1 ? 'persona sigue' : 'personas siguen'} la versión anterior`} className="max-w-lg">
+      <div className="flex flex-col gap-4 px-5 py-4 text-[13.5px] text-ink-2">
+        {(
+          [
+            ['leave', n === 1 ? 'Dejarla en su versión' : 'Dejarlas en su versión', 'Siguen lo que empezaron. Podrán cambiarse desde la app, o tú desde el historial.'],
+            ['move', n === 1 ? 'Pasarla a la nueva' : 'Pasarlas a la nueva', kind === 'program' ? `${preview.same} siguen en el mismo día · ${preview.advance} avanzan · ${preview.finish} terminan` : 'Los niveles que ya tienen abiertos se conservan.'],
+          ] as const
+        ).map(([v, label, hint]) => (
+          <label key={v} className={cn('flex cursor-pointer items-start gap-2.5 rounded-[10px] border px-3 py-2.5', choice === v ? 'border-ink' : 'border-line-2')}>
+            <input type="radio" name="move" className="mt-1" checked={choice === v} onChange={() => setChoice(v)} />
+            <span className="flex flex-col gap-0.5">
+              <span className="font-semibold text-ink">{label}</span>
+              <span className="text-[12px] text-ink-3">{hint}</span>
+            </span>
+          </label>
+        ))}
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button onClick={() => onPublish(choice === 'move')} className="bg-ink hover:bg-ink-2">
+            Publicar
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+/**
+ * «Editar en todas»: the saved blocks edited in this session are saved before
+ * the program (one write each; the rutinas read them through the link).
+ */
+export async function applySavedEdits(state: { workouts: Record<string, WorkoutDraft> } | { levels: { workout: WorkoutDraft }[] }, catalog: Catalog) {
+  const { blockInput } = await import('./model');
+  const drafts = 'workouts' in state ? Object.values(state.workouts) : state.levels.map((l) => l.workout);
+  const done = new Set<string>();
+  for (const w of drafts) {
+    for (const b of w.blocks) {
+      if (!b.savedBlockId || !b.editingSaved || done.has(b.savedBlockId)) continue;
+      done.add(b.savedBlockId);
+      const input = blockInput({ ...b, savedBlockId: null }, catalog);
+      await api.savedBlocks.update(b.savedBlockId, { sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals });
+    }
+  }
+}

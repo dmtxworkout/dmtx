@@ -1,7 +1,7 @@
 'use client';
 
-import { RutinaForm } from '@/components/rutina-form';
+import { NewSkill } from '@/components/builder/skill-builder';
 
 export default function NuevoSkillPage() {
-  return <RutinaForm skill={null} />;
+  return <NewSkill />;
 }

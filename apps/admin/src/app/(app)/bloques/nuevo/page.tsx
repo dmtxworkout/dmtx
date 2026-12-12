@@ -1,5 +1,7 @@
-import { RutinaForm } from '@/components/rutina-form';
+'use client';
+
+import { NewSavedBlock } from '@/components/builder/saved-block-page';
 
 export default function NuevoBloquePage() {
-  return <RutinaForm block={null} />;
+  return <NewSavedBlock />;
 }

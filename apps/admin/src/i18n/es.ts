@@ -29,7 +29,7 @@ export const es = {
     dashboard: 'Panel',
     exercises: 'Ejercicios',
     workouts: 'Rutinas',
-    reusableBlocks: 'Fragmentos reutilizables',
+    savedBlocks: 'Bloques guardados',
     programs: 'Programas',
     skills: 'Skills',
     muscles: 'Músculos',
@@ -161,11 +161,12 @@ export const es = {
     },
     video: 'Video',
   },
-  reusableBlocks: {
-    title: 'Fragmentos reutilizables',
-    subtitle: 'Trozos de rutina para insertar; aparecen como sugerencia al escribir su nombre',
-    empty: 'Aún no hay fragmentos reutilizables. Selecciona líneas en una rutina y pulsa "Guardar fragmento".',
-    count: (n: number) => `${n} fragmento${n === 1 ? '' : 's'}`,
+  savedBlocks: {
+    title: 'Bloques guardados',
+    new: 'Nuevo bloque guardado',
+    subtitle: 'Bloques compartidos por varias rutinas: un cambio llega a todas',
+    empty: 'Aún no hay bloques guardados. En una rutina, abre un bloque y pulsa «Guardar como bloque guardado».',
+    count: (n: number) => `${n} bloque${n === 1 ? '' : 's'}`,
   },
   programs: {
     title: 'Programas',
@@ -176,6 +177,7 @@ export const es = {
     day: 'Día',
     restDay: 'Descanso',
     newWeek: 'Nueva semana',
+    place: 'Lugar',
   },
   skills: {
     title: 'Skills',

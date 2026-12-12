@@ -58,7 +58,7 @@ export default function SkillsPage() {
               return (
                 <div key={sk.id} onClick={() => router.push(`/skills/${sk.id}`)} className={rowClass(COLS)}>
                   <div className="min-w-0 truncate text-sm font-semibold">{sk.name}</div>
-                  <span className="text-[13px] text-ink-2">{sk.levels.length}</span>
+                  <span className="text-[13px] text-ink-2">{sk.levelCount}</span>
                   <span className="text-[13px] text-ink-2">{sk.difficulty ? es.difficulty[sk.difficulty] : '—'}</span>
                   <span>
                     <Badge tone={sk.status}>{es.status[sk.status]}</Badge>

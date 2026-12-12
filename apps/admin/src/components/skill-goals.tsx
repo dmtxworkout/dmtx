@@ -1,13 +1,13 @@
 'use client';
 
-// A rutina's «Objetivo» (a skill level's unlocks the next level): the marks the user works towards, each tied
-// to its block (blocks are done and logged apart, so each block's goals are met in a session of it). Not written by hand: the panel lists the exercises the level's
-// rutina uses (its main section) and each can be ticked with the mark to
-// reach, so a goal can only be about something the level trains. The goals
-// still live in the level's text (its "Objetivo" section, written back with
-// `goalLine`), which is where the API reads them from.
-import { Fragment, useEffect, useState } from 'react';
-import type { ParsedBlock, ParsedItem, ParsedRutina } from '@dmtx/core';
+// A block's «Objetivo» (a skill level's unlocks the next level): the marks the
+// user works towards. Not written by hand: the panel lists the exercises the
+// block uses and each can be ticked with the mark to reach, so a goal can only
+// be about something the block trains. The goals still live in the block's text
+// (its "Objetivo" section, written back with `goalsText`), which is where the
+// API reads them from.
+import { useEffect, useState } from 'react';
+import type { ParsedGroup, ParsedItem, ParsedRutina } from '@dmtx/core';
 import type { SkillGoal, SkillGoalMetric } from '@dmtx/schemas';
 import { cn } from '@/lib/utils';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -26,7 +26,7 @@ const UNIT: Record<SkillGoalMetric, string> = {
   load_kg: 'kg',
 };
 
-/** The marks a rutina line measures: «10 sentadillas» counts reps, «30s plancha» seconds, «400 m» metres, «8 @45 lb» reps and load. */
+/** The marks a line measures: «10 sentadillas» counts reps, «30s plancha» seconds, «400 m» metres, «8 @45 lb» reps and load. */
 function metricsOf(it: ParsedItem): SkillGoalMetric[] {
   const out: SkillGoalMetric[] = [];
   if (it.reps) out.push('reps');
@@ -39,13 +39,13 @@ function metricsOf(it: ParsedItem): SkillGoalMetric[] {
 }
 
 /**
- * What the goal measures: the rutina decides. An exercise with a load is always
+ * What the goal measures: the block decides. An exercise with a load is always
  * reps at a weight (reps alone would be met with any weight); else its reps,
  * time or distance.
  */
 const goalMetric = (metrics: SkillGoalMetric[]): SkillGoalMetric => (metrics.includes('load_kg') ? 'load_kg' : metrics[0]!);
 
-/** A first guess at the goal for an exercise, from how the rutina prescribes it. */
+/** A first guess at the goal for an exercise, from how the block prescribes it. */
 function suggestion(it: ParsedItem): Pick<SkillGoal, 'metric' | 'value' | 'reps'> {
   const metric = goalMetric(metricsOf(it));
   if (metric === 'time_seconds') return { metric, value: it.workSeconds ?? 30, reps: null };
@@ -62,59 +62,40 @@ function loadGoal(it: ParsedItem): { value: number; reps: number } {
   return { value: kg || 1, reps: it.reps ?? 1 };
 }
 
-/** An exercise of the level's rutina: its suggested goal and the marks the rutina measures it by. */
+/** An exercise of the block: its suggested goal and the marks the block measures it by. */
 export type RutinaExercise = SkillGoal & { metrics: SkillGoalMetric[]; item: ParsedItem };
 
-/** The rutina's blocks by index: their names (null for an unnamed one); empty for a rutina of one block. */
-export function blockNames(parsed: ParsedRutina): (string | null)[] {
-  const out: (string | null)[] = [];
-  for (const sg of parsed.segments) if (out[sg.index] === undefined) out[sg.index] = sg.label;
-  return Array.from({ length: out.length }, (_, i) => out[i] ?? null);
-}
-
-/** Where a goal belongs: its block (or -1 on a rutina of one block), the version of it, and its exercise. */
-export const goalKey = (g: { segmentIndex?: number | null; segmentVariant?: string | null; exerciseId: string }) => `${g.segmentIndex ?? -1}:${g.segmentVariant ?? ''}:${g.exerciseId}`;
-
-/**
- * The exercises of the main section, block by block (and version by version: each version of a block has its
- * own goals), once each, with a suggested goal.
- */
+/** The exercises of the block, once each, with a suggested goal. */
 export function rutinaExercises(parsed: ParsedRutina): RutinaExercise[] {
-  const many = parsed.segments.length > 0;
   const out = new Map<string, RutinaExercise>();
-  const walk = (blocks: ParsedBlock[], seg: ParsedBlock['segment']) => {
-    for (const b of blocks) {
-      if (b.section !== 'main') continue;
-      const at = b.segment ?? seg;
+  const walk = (groups: ParsedGroup[]) => {
+    for (const b of groups) {
       for (const it of b.items) {
         if (it.kind !== 'exercise' || !it.match) continue;
-        const block = many && at ? { segmentIndex: at.index, segmentLabel: at.label, ...(at.variant ? { segmentVariant: at.variant } : {}) } : {};
-        const k = goalKey({ ...block, exerciseId: it.match.id });
-        const seen = out.get(k);
-        if (!seen) {
-          out.set(k, { exerciseId: it.match.id, exerciseName: it.match.name, ...block, ...suggestion(it), metrics: metricsOf(it), item: it });
-        } else {
+        const seen = out.get(it.match.id);
+        if (!seen) out.set(it.match.id, { exerciseId: it.match.id, exerciseName: it.match.name, ...suggestion(it), metrics: metricsOf(it), item: it });
+        else {
           // The same exercise written twice (different sets): any mark either line measures.
           for (const m of metricsOf(it)) if (!seen.metrics.includes(m)) seen.metrics.push(m);
           if (!seen.item.loadPrescription && it.loadPrescription) seen.item = it;
         }
       }
-      if (b.children) walk(b.children, at);
+      if (b.children) walk(b.children);
     }
   };
-  walk(parsed.blocks, null);
+  walk(parsed.groups);
   return [...out.values()];
 }
 
-/** Why a goal no longer fits the level's rutina, or null when it does. */
+/** Why a goal no longer fits the block, or null when it does. */
 export function goalProblem(g: SkillGoal, exercises: RutinaExercise[]): string | null {
-  const e = exercises.find((x) => goalKey(x) === goalKey(g));
-  if (!e) return g.segmentLabel ? `ya no está en el bloque ${g.segmentLabel}` : 'ya no está en su rutina';
-  if (!e.metrics.includes(g.metric)) return `su rutina ya no lo mide en ${METRIC_LABEL[g.metric]}`;
+  const e = exercises.find((x) => x.exerciseId === g.exerciseId);
+  if (!e) return 'ya no está en el bloque';
+  if (!e.metrics.includes(g.metric)) return `el bloque ya no lo mide en ${METRIC_LABEL[g.metric]}`;
   return null;
 }
 
-/** The goal brought back to what the rutina measures now (after the line changed): the rutina's own numbers. */
+/** The goal brought back to what the block measures now (after the line changed): the block's own numbers. */
 function refit(e: RutinaExercise): Pick<SkillGoal, 'metric' | 'value' | 'reps'> {
   const it = e.item;
   const metric = goalMetric(e.metrics);
@@ -160,154 +141,94 @@ export function SkillGoals({
   parsed,
   goals,
   onChange,
-  isLast,
-  inline = false,
-  segment,
-  variant = null,
-  kind = 'level',
+  isLast = false,
+  kind = 'rutina',
 }: {
-  /** The whole level (all its sections), parsed. */
+  /** The block's text, parsed. */
   parsed: ParsedRutina;
   goals: SkillGoal[];
   onChange: (goals: SkillGoal[]) => void;
   /** The last level unlocks nothing: its goal is optional, the skill's final mark. */
-  isLast: boolean;
-  /** On the level's page: just the list (the page draws the heading above it), no panel padding. */
-  inline?: boolean;
-  /** One block's goals only (the block's editor, «Objetivo»): its exercises; the other blocks' goals are kept as they are. */
-  segment?: number | null;
-  /** With `segment`: the version of the block open (null for the block itself); each version has its own goals. */
-  variant?: string | null;
+  isLast?: boolean;
   /** A skill level's goals unlock the next level; a rutina's are the user's to work towards. */
   kind?: 'level' | 'rutina';
 }) {
-  const names = blockNames(parsed);
-  // One block (or version) of several: its exercises and its goals; the rest go back untouched with every change.
-  const oneBlock = segment != null && parsed.segments.length > 0;
-  const mine = (g: { segmentIndex?: number | null; segmentVariant?: string | null }) => !oneBlock || (g.segmentIndex === segment && (g.segmentVariant ?? null) === (variant ?? null));
-  const exercises = rutinaExercises(parsed).filter(mine);
-  const others = goals.filter((g) => !mine(g));
-  const shownGoals = goals.filter(mine);
-  const inRutina = new Set(exercises.map(goalKey));
-  const goalOf = new Map(shownGoals.map((g) => [goalKey(g), g]));
-  // Goals about an exercise the rutina (or its block) no longer has: shown so they can be removed (saving refuses them).
-  const orphans = shownGoals.filter((g) => !inRutina.has(goalKey(g)));
-  const emit = (next: SkillGoal[]) => onChange([...others, ...next]);
+  const exercises = rutinaExercises(parsed);
+  const inBlock = new Set(exercises.map((e) => e.exerciseId));
+  const goalOf = new Map(goals.map((g) => [g.exerciseId, g]));
+  // Goals about an exercise the block no longer has: shown so they can be removed (saving refuses them).
+  const orphans = goals.filter((g) => !inBlock.has(g.exerciseId));
 
   const toggle = (e: RutinaExercise, on: boolean) =>
-    emit(
-      on
-        ? [
-            ...shownGoals,
-            {
-              exerciseId: e.exerciseId,
-              exerciseName: e.exerciseName,
-              metric: e.metric,
-              value: e.value,
-              reps: e.reps,
-              ...(e.segmentIndex != null ? { segmentIndex: e.segmentIndex, segmentLabel: e.segmentLabel ?? null } : {}),
-              ...(e.segmentVariant ? { segmentVariant: e.segmentVariant } : {}),
-            },
-          ]
-        : shownGoals.filter((g) => goalKey(g) !== goalKey(e)),
-    );
-  const update = (key: string, patch: Partial<SkillGoal>) => emit(shownGoals.map((g) => (goalKey(g) === key ? { ...g, ...patch } : g)));
-  /** A block's name as the admin sees it: its own, or «Bloque N». */
-  const blockTitle = (i: number) => names[i] || `Bloque ${i + 1}`;
+    onChange(on ? [...goals, { exerciseId: e.exerciseId, exerciseName: e.exerciseName, metric: e.metric, value: e.value, reps: e.reps }] : goals.filter((g) => g.exerciseId !== e.exerciseId));
+  const update = (exerciseId: string, patch: Partial<SkillGoal>) => onChange(goals.map((g) => (g.exerciseId === exerciseId ? { ...g, ...patch } : g)));
 
   return (
-    <div className={inline ? undefined : 'h-full overflow-y-auto px-6 py-5'}>
-      <div className={inline ? undefined : 'max-w-2xl'}>
-        {!inline && (
-          <>
-            <h2 className="text-[15px] font-bold text-ink">{kind === 'rutina' ? 'Objetivo' : isLast ? 'Meta final del skill' : 'Para pasar al siguiente nivel'}</h2>
-            <p className="mt-1 text-[13px] leading-relaxed text-ink-3">
-              {kind === 'rutina'
-                ? `Marca los ejercicios ${oneBlock ? 'de este bloque' : 'de la rutina'} que el usuario tiene como meta, y la marca a alcanzar. La app se los muestra como su objetivo.`
-                : isLast
-                  ? 'Es el último nivel: no desbloquea otro. Si quieres, marca la meta que corona el skill; es opcional.'
-                  : `Marca los ejercicios ${oneBlock ? 'de este bloque' : 'de este nivel'} que el usuario tiene que lograr, y la marca a alcanzar. Tiene que cumplirlos todos en una misma sesión ${oneBlock ? 'de este bloque' : 'del nivel'}.`}
-            </p>
-          </>
-        )}
-
-        {exercises.length === 0 && orphans.length === 0 ? (
-          <div className={cn('rounded-xl border border-dashed border-line-2 px-5 py-8 text-center text-[13px] text-muted', inline ? 'bg-surface' : 'mt-4 bg-surface-2/40')}>
-            {oneBlock ? 'Este bloque' : 'La rutina'} todavía no tiene ejercicios. Escríbelos en <strong className="font-semibold text-ink-2">Texto</strong> y aquí podrás elegir el objetivo.
-          </div>
-        ) : (
-          <ul className={cn('divide-y divide-line-3 overflow-hidden rounded-xl border border-line-2 bg-surface shadow-card', !inline && 'mt-4')}>
-            {exercises.map((e, n) => {
-              const g = goalOf.get(goalKey(e));
-              // On a rutina of several blocks, each block's exercises under its name: its goals are met in a session of it.
-              const prev = exercises[n - 1];
-              const head =
-                !oneBlock &&
-                e.segmentIndex != null &&
-                (names.length > 1 || !!e.segmentVariant) &&
-                (prev?.segmentIndex !== e.segmentIndex || (prev?.segmentVariant ?? null) !== (e.segmentVariant ?? null));
-              return (
-                <Fragment key={goalKey(e)}>
-                  {head && (
-                    <li className="bg-surface-2 px-4 py-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.1em] text-ink-3">
-                      {blockTitle(e.segmentIndex!)}
-                      {e.segmentVariant ? ` · ${e.segmentVariant}` : ''}
-                    </li>
-                  )}
-                  <li className={cn('flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2', g && 'bg-accent-tint/30')}>
-                    <Checkbox checked={!!g} onChange={(on) => toggle(e, on)} label={`Objetivo: ${e.exerciseName}`} />
-                    <button type="button" onClick={() => toggle(e, !g)} className={cn('min-w-0 flex-1 truncate text-left text-[13.5px]', g ? 'font-semibold text-ink' : 'text-ink-2')}>
-                      {e.exerciseName}
-                    </button>
-                    {g && (
-                      <div className="flex items-center gap-2 text-[12.5px] text-ink-3">
-                        {/* The mark, as the athlete reads it: «5 reps @ 80 kg», «12 reps», «45 seg», «800 m». */}
-                        {g.metric === 'load_kg' ? (
-                          <>
-                            <NumberField label={`Repeticiones con esa carga en ${e.exerciseName}`} value={g.reps ?? 1} integer onChange={(reps) => update(goalKey(e), { reps })} />
-                            reps @
-                            <NumberField label={`Carga de ${e.exerciseName}`} value={g.value} onChange={(value) => update(goalKey(e), { value })} />
-                            kg
-                          </>
-                        ) : (
-                          <>
-                            <NumberField label={`Marca de ${e.exerciseName}`} value={g.value} integer onChange={(value) => update(goalKey(e), { value })} />
-                            {UNIT[g.metric]}
-                          </>
-                        )}
-                      </div>
-                    )}
-                    {/* The rutina's line changed since (it no longer measures what the goal says): one click brings the goal along. */}
-                    {g && g.metric !== goalMetric(e.metrics) && (
-                      <p className="flex w-full items-center gap-2 pl-8 text-[12px] font-medium text-accent-dark">
-                        La rutina ya no lo mide en {METRIC_LABEL[g.metric]}, sino en {METRIC_LABEL[goalMetric(e.metrics)]}.
-                        <button type="button" onClick={() => update(goalKey(e), refit(e))} className="rounded-md border border-accent/40 px-2 py-0.5 font-semibold hover:bg-accent-tint">
-                          Ajustar
-                        </button>
-                      </p>
-                    )}
-                  </li>
-                </Fragment>
-              );
-            })}
-            {orphans.map((g) => (
-              <li key={goalKey(g)} className="flex min-h-12 items-center gap-3 bg-accent-tint/30 px-4 py-2">
-                <span className="min-w-0 flex-1 text-[13.5px]">
-                  <span className="text-ink-3 line-through">{g.exerciseName}</span>
-                  <span className="ml-2 text-[12px] font-medium text-accent-dark">{g.segmentLabel ? `Ya no está en el bloque ${g.segmentLabel}` : 'Ya no está en la rutina'}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => emit(shownGoals.filter((x) => goalKey(x) !== goalKey(g)))}
-                  className="rounded-md px-2 py-1 text-[12.5px] font-semibold text-accent-dark hover:bg-accent-tint"
-                >
-                  Quitar
+    <div className="flex flex-col gap-3">
+      <p className="text-[12.5px] leading-relaxed text-ink-3">
+        {kind === 'rutina'
+          ? 'Marca los ejercicios de este bloque que el usuario tiene como meta, y la marca a alcanzar. La app se los muestra como su objetivo.'
+          : isLast
+            ? 'Es el último nivel: no desbloquea otro. Si quieres, marca la meta que corona el skill; es opcional.'
+            : 'Marca los ejercicios que el usuario tiene que lograr para pasar al siguiente nivel, y la marca a alcanzar. Tiene que cumplirlos todos en una misma sesión de este bloque.'}
+      </p>
+      {exercises.length === 0 && orphans.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-line-2 bg-surface px-5 py-8 text-center text-[13px] text-muted">
+          Este bloque todavía no tiene ejercicios. Escríbelos en <strong className="font-semibold text-ink-2">Texto</strong> y aquí podrás elegir el objetivo.
+        </div>
+      ) : (
+        <ul className="divide-y divide-line-3 overflow-hidden rounded-xl border border-line-2 bg-surface">
+          {exercises.map((e) => {
+            const g = goalOf.get(e.exerciseId);
+            return (
+              <li key={e.exerciseId} className={cn('flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2', g && 'bg-accent-tint/30')}>
+                <Checkbox checked={!!g} onChange={(on) => toggle(e, on)} label={`Objetivo: ${e.exerciseName}`} />
+                <button type="button" onClick={() => toggle(e, !g)} className={cn('min-w-0 flex-1 truncate text-left text-[13.5px]', g ? 'font-semibold text-ink' : 'text-ink-2')}>
+                  {e.exerciseName}
                 </button>
+                {g && (
+                  <div className="flex items-center gap-2 text-[12.5px] text-ink-3">
+                    {/* The mark, as the athlete reads it: «5 reps @ 80 kg», «12 reps», «45 seg», «800 m». */}
+                    {g.metric === 'load_kg' ? (
+                      <>
+                        <NumberField label={`Repeticiones con esa carga en ${e.exerciseName}`} value={g.reps ?? 1} integer onChange={(reps) => update(e.exerciseId, { reps })} />
+                        reps @
+                        <NumberField label={`Carga de ${e.exerciseName}`} value={g.value} onChange={(value) => update(e.exerciseId, { value })} />
+                        kg
+                      </>
+                    ) : (
+                      <>
+                        <NumberField label={`Marca de ${e.exerciseName}`} value={g.value} integer onChange={(value) => update(e.exerciseId, { value })} />
+                        {UNIT[g.metric]}
+                      </>
+                    )}
+                  </div>
+                )}
+                {/* The line changed since (it no longer measures what the goal says): one click brings the goal along. */}
+                {g && g.metric !== goalMetric(e.metrics) && (
+                  <p className="flex w-full items-center gap-2 pl-8 text-[12px] font-medium text-accent-dark">
+                    El bloque ya no lo mide en {METRIC_LABEL[g.metric]}, sino en {METRIC_LABEL[goalMetric(e.metrics)]}.
+                    <button type="button" onClick={() => update(e.exerciseId, refit(e))} className="rounded-md border border-accent/40 px-2 py-0.5 font-semibold hover:bg-accent-tint">
+                      Ajustar
+                    </button>
+                  </p>
+                )}
               </li>
-            ))}
-          </ul>
-        )}
-      </div>
+            );
+          })}
+          {orphans.map((g) => (
+            <li key={g.exerciseId} className="flex min-h-12 items-center gap-3 bg-accent-tint/30 px-4 py-2">
+              <span className="min-w-0 flex-1 text-[13.5px]">
+                <span className="text-ink-3 line-through">{g.exerciseName}</span>
+                <span className="ml-2 text-[12px] font-medium text-accent-dark">Ya no está en el bloque</span>
+              </span>
+              <button type="button" onClick={() => onChange(goals.filter((x) => x.exerciseId !== g.exerciseId))} className="rounded-md px-2 py-1 text-[12.5px] font-semibold text-accent-dark hover:bg-accent-tint">
+                Quitar
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
-import { EditReusableBlock } from './edit-client';
+import { EditBloque } from './edit-client';
 
-export default async function EditReusableBlockPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function BloquePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return <EditReusableBlock id={id} />;
+  return <EditBloque id={id} />;
 }

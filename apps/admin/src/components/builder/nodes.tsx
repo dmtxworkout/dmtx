@@ -1,0 +1,189 @@
+'use client';
+
+// The nodes on the canvas: the program (or rutina, or skill) at the top, the
+// weeks, the days (one branch each) and the blocks hanging under a day.
+import { useRef, useState, type ReactNode } from 'react';
+import type { Catalog } from '@dmtx/core';
+import { formatDuration } from '@dmtx/core';
+import type { BlockSection } from '@dmtx/schemas';
+import { cn } from '@/lib/utils';
+import { MediaThumb } from '@/components/media-thumb';
+import { Popover } from '@/components/ui/popover';
+import { VideoPoster, previewLines } from '@/components/rutina-preview';
+import { PlusDot, Wire, ring } from './ui';
+import { fmtMinutes, viewOfBlock, type BlockDraft } from './model';
+
+export const DAY_W = 240;
+export const WIDE_W = 360;
+
+/** The top node: a cover, a kind label, the name and a line of facts. */
+export function HeadNode({ on, onClick, kind, name, meta, cover }: { on: boolean; onClick: () => void; kind: string; name: string; meta: string; cover: string | null }) {
+  return (
+    <button type="button" onClick={onClick} style={{ width: WIDE_W }} className={cn('flex items-center gap-3.5 rounded-[18px] bg-surface p-3 text-left text-ink', ring(on))}>
+      {cover ? (
+        <MediaThumb assetId={cover} className="h-[54px] w-24 flex-none rounded-[10px]" />
+      ) : (
+        <span className="flex h-[54px] w-24 flex-none items-center justify-center rounded-[10px] bg-[#2b2a26]">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="#ffffff" aria-hidden="true">
+            <path d="M6 4l8 5-8 5z" />
+          </svg>
+        </span>
+      )}
+      <span className="flex min-w-0 flex-col items-start gap-0.5">
+        <span className="text-[12px] font-semibold text-ink-3">{kind}</span>
+        <span className="truncate text-[17px] font-bold">{name || 'Sin nombre'}</span>
+        <span className="text-[12px] text-ink-3">{meta}</span>
+      </span>
+    </button>
+  );
+}
+
+export function WeekNode({ on, onClick, label, counts, total }: { on: boolean; onClick: () => void; label: string; counts: string; total: string }) {
+  return (
+    <button type="button" onClick={onClick} style={{ width: WIDE_W }} className={cn('flex items-center gap-3 rounded-[18px] bg-surface px-3.5 py-3 text-left text-ink', ring(on))}>
+      <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-line-3">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1a1a17" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 6h16M4 12h16M4 18h16M8 3v18" />
+        </svg>
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+        <span className="text-[15px] font-bold">{label}</span>
+        <span className="text-[12px] text-ink-3">{counts}</span>
+      </span>
+      <span className="rounded-md bg-line-4 px-2 py-0.5 font-mono text-[12px] text-ink-2">{total}</span>
+    </button>
+  );
+}
+
+export type DayKind = 'rutina' | 'rest' | 'empty';
+
+/** A day's node (240 px): cover, «Día N», the rutina's name and length; a moon for a rest day; dashed orange when empty. */
+export function DayNode({ on, onClick, kind, name, meta, cover, shared, label }: { on: boolean; onClick: () => void; kind: DayKind; name: string; meta: string; cover: string | null; shared?: boolean; label?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{ width: DAY_W }}
+      className={cn(
+        'flex flex-col items-start gap-1 rounded-2xl p-2.5 text-left text-ink',
+        kind === 'rest' ? 'bg-surface-2' : 'bg-surface',
+        kind === 'empty' && !on ? 'border-[1.5px] border-dashed border-[#e3a58f]' : ring(on),
+      )}
+    >
+      {kind === 'rutina' && (
+        <span className="relative block h-14 w-full overflow-hidden rounded-lg bg-[#6b655a]">
+          {cover && <MediaThumb assetId={cover} className="h-full w-full" />}
+          {shared && (
+            <span title="Esta rutina está en más días o programas" className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-surface">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9c3618" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+                <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" />
+              </svg>
+            </span>
+          )}
+        </span>
+      )}
+      {kind === 'rest' && (
+        <span className="flex h-10 w-full items-center justify-center rounded-lg bg-line-3">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#77746c" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+        </span>
+      )}
+      {label && <span className="font-mono text-[10px] uppercase tracking-wider text-muted">{label}</span>}
+      <span className={cn('truncate text-[13px] leading-tight', kind === 'rutina' ? 'w-full font-bold text-ink' : kind === 'rest' ? 'font-medium text-ink-3' : 'font-bold text-accent-dark')}>{name}</span>
+      <span className="text-[11px] text-ink-3">{meta}</span>
+    </button>
+  );
+}
+
+/** A block's node: its heading, then a preview of what the member sees (exercises with reps, the note, or the class video). */
+export function BlockNode({ block, catalog, on, onClick }: { block: BlockDraft; catalog: Catalog; on: boolean; onClick: () => void }) {
+  const view = viewOfBlock(block, catalog);
+  const lines = previewLines(view.parsed);
+  const isVideo = !!block.videoAssetId && !view.isGuided;
+  return (
+    <div style={{ width: DAY_W }} className={cn('flex flex-col gap-1.5 rounded-xl bg-surface p-2.5 text-ink', ring(on))}>
+      <button type="button" onClick={onClick} className="flex w-full items-start justify-between gap-2 text-left">
+        <span className="min-w-0 text-[12px] font-bold leading-tight">{view.title}</span>
+        {view.hasErrors && <span className="shrink-0 rounded bg-accent-tint px-1 font-mono text-[9px] font-semibold text-accent-dark">errores</span>}
+      </button>
+      {block.savedBlock && (
+        <span className="flex items-center gap-1.5 text-[11px] text-[#1f3d66]">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#1f3d66" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+            <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" />
+          </svg>
+          Guardado · en {block.savedBlock.usedIn} {block.savedBlock.usedIn === 1 ? 'rutina' : 'rutinas'}
+        </span>
+      )}
+      <button type="button" onClick={onClick} aria-label={`Vista previa de ${view.title}`} className="flex w-full flex-col gap-[3px] border-t border-line-3 pt-1.5 text-left">
+        {view.head && <span className="pb-0.5 font-mono text-[11px] font-medium text-ink">{view.head}</span>}
+        {block.videoAssetId && (
+          <span className="relative w-full">
+            <VideoPoster assetId={block.videoAssetId} seconds={block.videoSeconds} className="rounded-md" />
+          </span>
+        )}
+        {lines.lines.map((l, i) => (
+          <span key={i} className="flex items-baseline gap-1.5">
+            <span className="w-7 flex-none text-right font-mono text-[11px] text-ink-2">{l.reps}</span>
+            <span className="min-w-0 truncate text-[12px] leading-[1.35] text-ink">{l.name}</span>
+          </span>
+        ))}
+        {lines.more > 0 && <span className="pl-[34px] text-[11px] text-muted">y {lines.more} más</span>}
+        {lines.note && <span className="text-[10px] italic leading-[1.35] text-ink-3">{lines.note}</span>}
+        {!lines.lines.length && !block.videoAssetId && <span className="text-[11px] text-muted">{isVideo ? '' : 'Vacío: escribe el bloque'}</span>}
+        {view.durationSeconds ? <span className="pt-0.5 font-mono text-[10px] text-muted">{view.durationSeconds % 60 === 0 ? fmtMinutes(view.durationSeconds) : formatDuration(view.durationSeconds)}</span> : null}
+      </button>
+    </div>
+  );
+}
+
+/** The «+» under a day's blocks: Calentamiento / Bloque / Estiramiento / Bloque guardado…. */
+export function AddBlockMenu({ onAdd, onPickSaved, hasWarmup, hasCooldown, size = 26 }: { onAdd: (section: BlockSection) => void; onPickSaved: () => void; hasWarmup: boolean; hasCooldown: boolean; size?: number }) {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLDivElement>(null);
+  const item = (label: string, hint: string, fn: () => void, disabled = false) => (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => {
+        setOpen(false);
+        fn();
+      }}
+      className="flex w-full flex-col items-start rounded-lg px-2.5 py-1.5 text-left hover:bg-line-4 disabled:opacity-40"
+    >
+      <span className="text-[13px] font-semibold text-ink">{label}</span>
+      <span className="text-[11px] text-ink-3">{hint}</span>
+    </button>
+  );
+  return (
+    <div ref={anchor} className="flex flex-col items-center">
+      <PlusDot size={size} label="Agregar un bloque" onClick={() => setOpen(true)} />
+      {open && (
+        <Popover anchor={anchor} onClose={() => setOpen(false)} width={260}>
+          <div className="flex flex-col p-1">
+            {item('Calentamiento', 'Al principio del día', () => onAdd('warmup'), hasWarmup)}
+            {item('Bloque', 'Fuerza, Metcon… se hace y registra aparte', () => onAdd('main'))}
+            {item('Estiramiento', 'Al final del día', () => onAdd('cooldown'), hasCooldown)}
+            <div className="my-1 h-px bg-line-3" />
+            {item('Bloque guardado…', 'Uno compartido con otras rutinas', onPickSaved)}
+          </div>
+        </Popover>
+      )}
+    </div>
+  );
+}
+
+/** A day's branch: its pill, the day node, its blocks chained under it and the «+». */
+export function DayBranch({ pill, children }: { pill: ReactNode; children: ReactNode }) {
+  return (
+    <div style={{ minWidth: DAY_W }} className="flex flex-col items-center">
+      {pill}
+      <Wire h={10} />
+      {children}
+    </div>
+  );
+}
+
+export const Pill = ({ children, dashed = false }: { children: ReactNode; dashed?: boolean }) => (
+  <span className={cn('rounded-full px-2.5 py-0.5 text-[11px] font-semibold', dashed ? 'border border-dashed border-faint-2 text-ink-3' : 'border border-line bg-surface text-ink-2')}>{children}</span>
+);

@@ -14,10 +14,10 @@ import { MusclePicker, useTaxonomy } from '@/components/tag-pickers';
 import { BodyFigure } from '@/components/body-figure';
 
 /** How the list is made, behind the heading's info icon. */
-const HOW = `Se calculan solos de los ejercicios de la sección Rutina: en negrita los principales (los trabaja al menos 1 de cada 4 ejercicios). Agrega a mano los que no salen de los ejercicios, como los de un video. Con ${FULL_BODY_ZONES} zonas o más es de cuerpo completo.`;
+const HOW = `Se calculan solos de los ejercicios de los bloques principales: en negrita los principales (los trabaja al menos 1 de cada 4 ejercicios). Agrega a mano los que no salen de los ejercicios, como los de un video. Con ${FULL_BODY_ZONES} zonas o más es de cuerpo completo.`;
 
 type Props = {
-  /** The Rutina section's text (the warm-up and the stretch don't count). */
+  /** The main blocks' texts, joined (the warm-up and the stretch don't count). */
   mainText: string;
   catalog: Catalog;
   exerciseMuscles: Map<string, string[]>;
@@ -31,13 +31,13 @@ function useWorkoutMuscles({ mainText, catalog, exerciseMuscles, extra }: Props)
   const derived = useMemo(() => {
     const parsed = parseRutina(mainText, { catalog });
     const ids: string[] = [];
-    const walk = (blocks: typeof parsed.blocks) => {
-      for (const b of blocks) {
+    const walk = (groups: typeof parsed.groups) => {
+      for (const b of groups) {
         for (const it of b.items) if (it.kind === 'exercise' && it.match) ids.push(it.match.id);
         if (b.children) walk(b.children);
       }
     };
-    walk(parsed.blocks);
+    walk(parsed.groups);
     return deriveMuscles(ids, (id) => exerciseMuscles.get(id) ?? []);
   }, [mainText, catalog, exerciseMuscles]);
   const byHand = deriveMuscles([], () => [], extra);

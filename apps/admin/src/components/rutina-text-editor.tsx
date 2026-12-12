@@ -65,7 +65,7 @@ import {
   type ParsedRutina,
 } from '@dmtx/core';
 
-export type InsertKind = 'template' | 'block' | 'rutina';
+export type InsertKind = 'template' | 'rutina';
 export interface InsertItem {
   id: string;
   title: string;
@@ -100,11 +100,11 @@ export interface RutinaTextEditorProps {
   parsed: ParsedRutina;
   /** Offered on "ejercicio no encontrado" diagnostics. */
   onCreateExercise?: (name: string) => void;
-  /** Templates / saved blocks / other rutinas offered as whole-line suggestions. */
+  /** Templates / other rutinas' blocks offered as whole-line suggestions. */
   extras?: CompletionExtra[];
   /** The same things, grouped, for the "+" menu in the gutter. */
   inserts?: InsertGroup[];
-  /** Resolves the text to insert for a template / block / rutina. */
+  /** Resolves the text to insert for a template / rutina. */
   onInsertBlock?: (kind: InsertKind, id: string) => Promise<string | null>;
   /** Shown as a floating action when two or more lines are selected. */
   onSaveBlock?: (text: string) => void;
@@ -150,9 +150,9 @@ const exerciseRefsField = StateField.define<ExerciseRef[]>({
     return v;
   },
 });
-function collectExerciseRefs(blocks: ParsedRutina['blocks']): ExerciseRef[] {
+function collectExerciseRefs(blocks: ParsedRutina['groups']): ExerciseRef[] {
   const out: ExerciseRef[] = [];
-  const walk = (list: ParsedRutina['blocks']) => {
+  const walk = (list: ParsedRutina['groups']) => {
     for (const b of list) {
       for (const it of b.items) {
         if (it.match && it.nameRange) out.push({ line: it.line, from: it.nameRange[0], to: it.nameRange[1], id: it.match.id, name: it.match.name });
@@ -239,7 +239,6 @@ const diagLineField = StateField.define<DecorationSet>({
 const lineDeco: Record<string, Decoration> = {
   format: Decoration.line({ class: 'rt-format' }),
   section: Decoration.line({ class: 'rt-section' }),
-  segment: Decoration.line({ class: 'rt-section' }),
   group: Decoration.line({ class: 'rt-group' }),
   rest: Decoration.line({ class: 'rt-rest' }),
   comment: Decoration.line({ class: 'rt-comment' }),
@@ -553,7 +552,7 @@ class AddMarker extends GutterMarker {
     const el = document.createElement('div');
     el.className = `rt-add${this.hot ? ' hot' : ''}`;
     el.innerHTML = ADD_ICON;
-    el.title = 'Insertar plantilla, fragmento reutilizable o rutina';
+    el.title = 'Insertar plantilla o rutina';
     return el;
   }
 }
@@ -723,7 +722,7 @@ function buildInsertMenu(
 ): { dom: HTMLElement; destroy: () => void } {
   // Categories in the order the admin reaches for them: whole things first
   // (plantillas, bloques, rutinas), then structure, then exercises and rests.
-  const ORDER: InsertGroup['kind'][] = ['template', 'block', 'rutina', 'formato', 'rondas', 'ejercicio', 'descanso'];
+  const ORDER: InsertGroup['kind'][] = ['template', 'rutina', 'formato', 'rondas', 'ejercicio', 'descanso'];
   const groups = [...builtInGroups(view.state.field(catalogField)), ...view.state.field(insertsField)].sort(
     (a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind),
   );
@@ -1479,7 +1478,6 @@ export function RutinaTextEditor({
       format: { name: 'Formatos', rank: 2 },
       exercise: { name: 'Ejercicios', rank: 3 },
       template: { name: 'Plantillas', rank: 4 },
-      block: { name: 'Fragmentos reutilizables', rank: 5 },
       rutina: { name: 'Rutinas', rank: 6 },
       create: { name: 'Nuevo', rank: 7 },
     };
@@ -1491,9 +1489,7 @@ export function RutinaTextEditor({
       const r = completionsAt(ctx.state.doc.toString(), ctx.pos, catalogRef.current, {
         explicit: ctx.explicit,
         extras: extrasRef.current,
-        // Sections are edited in their own tabs; no header suggestions.
-        sections: false,
-        // Formats, rondas, descansos, plantillas, bloques y rutinas live in the
+        // Formats, rondas, descansos, plantillas y rutinas live in the
         // "+" menu; the popup is for exercises and what follows them.
         structure: false,
       });
@@ -1512,7 +1508,7 @@ export function RutinaTextEditor({
           apply:
             o.type === 'create'
               ? () => onCreateRef.current?.(o.apply)
-              : o.type === 'block' || o.type === 'rutina' || o.type === 'template'
+              : o.type === 'rutina' || o.type === 'template'
                 ? (view: EditorView, _c: unknown, from: number, to: number) =>
                     insertBlock(view, o.type as InsertKind, o.apply, from, to)
                 : o.apply,
@@ -1624,7 +1620,7 @@ export function RutinaTextEditor({
     };
     // The word at the cursor is already an exercise of the catalog («sentadillas»): Enter must not swap it for a suggestion.
     const exactAtCursor = (view: EditorView) =>
-      !!completionsAt(view.state.doc.toString(), view.state.selection.main.head, catalogRef.current, { explicit: false, extras: extrasRef.current, sections: false, structure: false })?.exact;
+      !!completionsAt(view.state.doc.toString(), view.state.selection.main.head, catalogRef.current, { explicit: false, extras: extrasRef.current, structure: false })?.exact;
     const enterKey = (view: EditorView) => {
       if (completionStatus(view.state) === 'active' && typedOnLine(view) && !exactAtCursor(view)) return acceptCompletion(view);
       if (completionStatus(view.state) === 'active') closeCompletion(view);
@@ -1804,7 +1800,7 @@ export function RutinaTextEditor({
       });
     }
     view.dispatch(setDiagnostics(view.state, diags), {
-      effects: [setParsedDiags.of(parsed.diagnostics), setParsedLines.of(parsed.lines), setExerciseRefs.of(collectExerciseRefs(parsed.blocks))],
+      effects: [setParsedDiags.of(parsed.diagnostics), setParsedLines.of(parsed.lines), setExerciseRefs.of(collectExerciseRefs(parsed.groups))],
     });
   }, [parsed]);
 

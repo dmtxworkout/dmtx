@@ -1,0 +1,264 @@
+'use client';
+
+// The rutina page: the same block nodes and floating card as the program
+// builder, for one rutina (no weeks). Saved with «Guardar» (no autosave).
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { SavedBlockListItem, Workout } from '@dmtx/schemas';
+import { api } from '@/lib/api';
+import { es } from '@/i18n/es';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { toast } from '@/components/ui/toast';
+import { confirm } from '@/components/ui/confirm';
+import { useUnsavedChanges } from '@/components/unsaved-changes';
+import { useCatalog } from './catalog';
+import { BlockEditor } from './block-editor';
+import { blockFromApi, blockInput, fmtMinutes, linkedBlockDraft, newBlockDraft, workoutDuration, workoutFromApi, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
+import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, Pill } from './nodes';
+import { applySavedEdits } from './program-builder';
+import { RevisionHistory } from './revision-history';
+import { SavedBlockPicker } from './saved-block-picker';
+import { CanvasFrame, FloatingCard, ICONS, TopBar, Wire } from './ui';
+import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel } from './workout-panels';
+
+type Sel = { k: 'rutina' } | { k: 'block'; b: string };
+
+const orderBlocks = (blocks: BlockDraft[]) => [...blocks.filter((b) => b.section === 'warmup'), ...blocks.filter((b) => b.section === 'main'), ...blocks.filter((b) => b.section === 'cooldown')];
+function insertBlock(blocks: BlockDraft[], b: BlockDraft): BlockDraft[] {
+  if (b.section === 'warmup') return [b, ...blocks];
+  if (b.section === 'cooldown') return [...blocks, b];
+  const at = blocks.findIndex((x) => x.section === 'cooldown');
+  return at < 0 ? [...blocks, b] : [...blocks.slice(0, at), b, ...blocks.slice(at)];
+}
+
+export function RutinaBuilder({ workout }: { workout: Workout }) {
+  const router = useRouter();
+  const qc = useQueryClient();
+  const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
+  const [w, setW] = useState<WorkoutDraft>(() => workoutFromApi(workout));
+  const [sel, setSel] = useState<Sel | null>({ k: 'rutina' });
+  const [zoom, setZoom] = useState(0.85);
+  const [pickingSaved, setPickingSaved] = useState(false);
+
+  const baseline = useMemo(() => JSON.stringify(workoutInput(workoutFromApi(workout), catalog)), [workout, catalog]);
+  const payload = useMemo(() => (ready ? workoutInput(w, catalog) : null), [w, catalog, ready]);
+  const dirty = !!payload && JSON.stringify(payload) !== baseline;
+
+  const reload = useCallback(async () => {
+    const fresh = await api.workouts.get(workout.id);
+    qc.setQueryData(['workout', workout.id], fresh);
+    setW(workoutFromApi(fresh));
+  }, [workout.id, qc]);
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!payload) return;
+      await applySavedEdits({ workouts: { [w.key]: w } }, catalog);
+      await api.workouts.update(workout.id, payload);
+    },
+    onSuccess: async () => {
+      toast('Rutina guardada');
+      await reload();
+      qc.invalidateQueries({ queryKey: ['workouts'] });
+      qc.invalidateQueries({ queryKey: ['revisions'] });
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
+  });
+  const { bar, guardNav } = useUnsavedChanges({ dirty, saving: save.isPending, onSave: () => save.mutate(), onDiscard: () => setW(workoutFromApi(workout)) });
+
+  const patch = (p: Partial<WorkoutDraft>) => setW((s) => ({ ...s, ...p }));
+  const patchBlock = (bkey: string, p: Partial<BlockDraft>) =>
+    setW((s) => {
+      const target = s.blocks.find((b) => b.key === bkey);
+      return { ...s, blocks: s.blocks.map((b) => (b.key === bkey ? { ...b, ...p } : target?.savedBlockId && b.savedBlockId === target.savedBlockId && (p.text !== undefined || p.goals !== undefined) ? { ...b, text: p.text ?? b.text, goals: p.goals ?? b.goals, editingSaved: true } : b)) };
+    });
+  const addBlock = (section: BlockDraft['section']) => {
+    const b = newBlockDraft(section);
+    patch({ blocks: insertBlock(w.blocks, b) });
+    setSel({ k: 'block', b: b.key });
+  };
+  const addSaved = (s: SavedBlockListItem) => {
+    const b = linkedBlockDraft({ ...s, usedIn: s.usedIn.workouts.length + 1 });
+    patch({ blocks: insertBlock(w.blocks, b) });
+    setSel({ k: 'block', b: b.key });
+  };
+  const removeBlock = async (bkey: string) => {
+    const b = w.blocks.find((x) => x.key === bkey);
+    if (b && (b.text.trim() || b.videoAssetId) && !b.savedBlockId && !(await confirm({ title: 'Quitar este bloque', message: 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Quitar' }))) return;
+    patch({ blocks: w.blocks.filter((x) => x.key !== bkey) });
+    setSel({ k: 'rutina' });
+  };
+  const unlink = async (bkey: string) => {
+    const b = w.blocks.find((x) => x.key === bkey)!;
+    if (b.id) {
+      try {
+        const fresh = await api.workouts.unlinkBlock(workout.id, b.id);
+        const fb = fresh.blocks.find((x) => x.id === b.id);
+        if (fb) patch({ blocks: w.blocks.map((x) => (x.key === bkey ? { ...blockFromApi(fb), key: bkey } : x)) });
+      } catch (e) {
+        toast(e instanceof Error ? e.message : es.app.error, 'error');
+      }
+      return;
+    }
+    patch({ blocks: w.blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: null, savedBlock: null, editingSaved: false, currentRevision: null, name: x.name ?? x.savedBlock?.name ?? null } : x)) });
+  };
+  const saveAs = async (bkey: string, name: string) => {
+    const b = w.blocks.find((x) => x.key === bkey)!;
+    try {
+      if (b.id) {
+        const fresh = await api.workouts.saveBlock(workout.id, b.id, name);
+        const fb = fresh.blocks.find((x) => x.id === b.id);
+        if (fb) patch({ blocks: w.blocks.map((x) => (x.key === bkey ? { ...blockFromApi(fb), key: bkey } : x)) });
+      } else {
+        const input = blockInput(b, catalog);
+        const saved = await api.savedBlocks.create({ name, section: b.section, sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals });
+        patch({ blocks: w.blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: saved.id, savedBlock: { id: saved.id, name: saved.name, usedIn: 1 }, currentRevision: saved.currentRevision } : x)) });
+      }
+      qc.invalidateQueries({ queryKey: ['saved-blocks'] });
+      toast(`Bloque guardado «${name}» creado`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : es.app.error, 'error');
+    }
+  };
+  const duplicate = async () => {
+    const place = w.place === 'home' ? 'gym' : 'home';
+    try {
+      const copy = await api.workouts.duplicate(workout.id, { place });
+      qc.invalidateQueries({ queryKey: ['workouts'] });
+      toast(`Copia creada como ${place === 'home' ? 'Casa' : 'Gym'}`);
+      router.push(`/rutinas/${copy.id}`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : es.app.error, 'error');
+    }
+  };
+  const remove = async () => {
+    if (!(await confirm({ title: 'Eliminar la rutina', message: 'Desaparece del portal y de la app. Se rechaza si un programa o un skill la usa.', confirmLabel: 'Eliminar' }))) return;
+    try {
+      await api.workouts.remove(workout.id);
+      qc.invalidateQueries({ queryKey: ['workouts'] });
+      router.push('/rutinas');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : es.app.error, 'error');
+    }
+  };
+
+  if (!ready) return <div className="flex flex-1 items-center justify-center text-[13px] text-muted">Cargando…</div>;
+
+  let card: { icon: string; title: string; help?: string; body: React.ReactNode } | null = null;
+  if (sel?.k === 'block') {
+    const b = w.blocks.find((x) => x.key === sel.b);
+    if (b) {
+      card = {
+        icon: ICONS.block,
+        title: b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque'),
+        help: w.name,
+        body: (
+          <BlockEditor
+            key={b.key}
+            block={b}
+            onChange={(p) => patchBlock(b.key, p)}
+            catalog={catalog}
+            exerciseMedia={exerciseMedia}
+            onRemove={() => void removeBlock(b.key)}
+            onUnlink={b.savedBlockId ? () => void unlink(b.key) : undefined}
+            onSaveAsBlock={!b.savedBlockId ? (name) => void saveAs(b.key, name) : undefined}
+            onCatalogChanged={() => void refetch()}
+            historyOwner={b.savedBlockId ? { kind: 'saved_block', id: b.savedBlockId } : b.id ? { kind: 'block', id: b.id } : null}
+            onRestored={() => void reload()}
+          />
+        ),
+      };
+    }
+  }
+  if (!card && sel) {
+    const used = [...w.usedIn.programs.map((p) => `el programa «${p.name}» (${p.days.map((d) => `día ${d}`).join(', ')})`), ...w.usedIn.skills.map((s) => `el skill «${s.name}»`)];
+    card = {
+      icon: ICONS.day,
+      title: w.name || 'Rutina',
+      help: 'Ajustes de la rutina',
+      body: (
+        <>
+          {used.length > 0 && (
+            <div className="rounded-[14px] border border-[#f0c7b8] bg-[#fdf3ef] px-3.5 py-2.5 text-[13px] leading-snug text-ink-2">
+              Usada en {used.join(' y ')}. Lo que edites aquí cambia ahí también.
+            </div>
+          )}
+          <WorkoutDetailsPanel w={w} onChange={patch} idPrefix="r" />
+          <WorkoutMediaPanel w={w} onChange={patch} />
+          <WorkoutAppPanel w={w} onChange={patch} catalog={catalog} inProgram={false} />
+          <WorkoutMusclesPanel w={w} onChange={patch} catalog={catalog} exerciseMuscles={exerciseMuscles} />
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => void duplicate()}>
+              {w.place === 'home' ? 'Duplicar como Gym' : 'Duplicar como Casa'}
+            </Button>
+            <Button variant="outline" className="text-accent-dark" onClick={() => void remove()}>
+              Eliminar rutina
+            </Button>
+          </div>
+          <RevisionHistory kind="workout" ownerId={workout.id} catalog={catalog} onRestored={() => void reload()} />
+        </>
+      ),
+    };
+  }
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <TopBar
+        crumbs={[{ label: 'Rutinas', href: '/rutinas' }, { label: w.name || 'Rutina' }]}
+        status={<Badge tone={w.status}>{es.status[w.status]}</Badge>}
+        dirty={false}
+        saving={save.isPending}
+        onDiscard={() => undefined}
+        onSave={() => undefined}
+        saveLabel=""
+        right={
+          workout.createdInProgram ? (
+            <button type="button" onClick={() => guardNav(() => router.push(`/programas/${workout.createdInProgram!.id}`))} className="text-[13px] text-ink-3 hover:text-ink">
+              Escrita en el programa «{workout.createdInProgram.name}»
+            </button>
+          ) : undefined
+        }
+      />
+      {bar}
+      <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!card} card={card && <FloatingCard icon={card.icon} title={card.title} help={card.help} onClose={() => setSel(null)}>{card.body}</FloatingCard>}>
+        <DayBranch pill={<Pill>Rutina</Pill>}>
+          <DayNode on={sel?.k === 'rutina'} onClick={() => setSel({ k: 'rutina' })} kind="rutina" name={w.name || 'Sin nombre'} meta={w.blocks.length ? fmtMinutes(workoutDuration(w, catalog)) : 'Sin bloques'} cover={w.thumbnailAssetId} />
+          {orderBlocks(w.blocks).map((b) => (
+            <div key={b.key} className="flex flex-col items-center">
+              <Wire h={10} />
+              <BlockNode block={b} catalog={catalog} on={sel?.k === 'block' && sel.b === b.key} onClick={() => setSel({ k: 'block', b: b.key })} />
+            </div>
+          ))}
+          <Wire h={10} />
+          <AddBlockMenu onAdd={addBlock} onPickSaved={() => setPickingSaved(true)} hasWarmup={w.blocks.some((b) => b.section === 'warmup')} hasCooldown={w.blocks.some((b) => b.section === 'cooldown')} size={32} />
+          {!w.blocks.length && (
+            <p style={{ width: DAY_W }} className="mt-3 text-center text-[12px] leading-snug text-ink-3">
+              Agrega un bloque: cada uno se hace y se registra aparte.
+            </p>
+          )}
+        </DayBranch>
+      </CanvasFrame>
+      <SavedBlockPicker open={pickingSaved} onClose={() => setPickingSaved(false)} onPick={addSaved} exclude={w.blocks.map((b) => b.savedBlockId).filter((x): x is string => !!x)} />
+    </div>
+  );
+}
+
+/** «Nueva rutina»: a draft is created on the server and the builder opens on it. */
+export function NewRutina() {
+  const router = useRouter();
+  const [failed, setFailed] = useState(false);
+  const create = useMutation({
+    mutationFn: () => api.workouts.create({ name: 'Nueva rutina', difficulty: 'intermediate', status: 'draft', place: 'gym', listed: true, blocks: [] }),
+    onSuccess: (w) => router.replace(`/rutinas/${w.id}`),
+    onError: () => setFailed(true),
+  });
+  const once = useRef(false);
+  useEffect(() => {
+    if (once.current) return;
+    once.current = true;
+    create.mutate();
+  }, [create]);
+  return <div className="flex flex-1 items-center justify-center text-[13px] text-muted">{failed ? es.app.error : 'Creando la rutina…'}</div>;
+}

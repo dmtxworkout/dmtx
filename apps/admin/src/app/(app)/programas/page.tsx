@@ -7,6 +7,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { formatDateEs } from '@/lib/utils';
+import { PLACE_LABEL } from '@dmtx/schemas';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/page-header';
@@ -14,7 +15,7 @@ import { Loader } from '@/components/ui/gorilla-loader';
 import { SearchField } from '@/components/ui/search-field';
 import { ListBody, TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
 
-const COLS = 'grid-cols-[minmax(0,1fr)_260px_150px] items-center gap-3.5 px-4';
+const COLS = 'grid-cols-[minmax(0,1fr)_80px_260px_150px] items-center gap-3.5 px-4';
 
 export default function ProgramasPage() {
   const [search, setSearch] = useState('');
@@ -46,7 +47,7 @@ export default function ProgramasPage() {
       <ListBody>
         <div>
           <TableHead cols={COLS}>
-            <TableLabels labels={['Nombre', 'Estado', 'Actualizado']} right={[2]} />
+            <TableLabels labels={['Nombre', 'Lugar', 'Estado', 'Actualizado']} right={[3]} />
           </TableHead>
 
           {isError ? (
@@ -62,6 +63,7 @@ export default function ProgramasPage() {
                   className={rowClass(COLS)}
                 >
                   <div className="min-w-0 truncate text-sm font-semibold">{p.name}</div>
+                  <span className="text-[13px] text-ink-2">{PLACE_LABEL[p.place]}</span>
                   {/* Work autosaved in the editor and not yet published shows beside the published state. */}
                   <span className="flex flex-wrap items-center gap-1.5">
                     <Badge tone={p.status}>{es.status[p.status]}</Badge>
