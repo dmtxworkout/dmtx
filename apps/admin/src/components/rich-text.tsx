@@ -1,7 +1,7 @@
 'use client';
 
 // The rich text field for descriptions (Tiptap): headings, bold, italic,
-// strikethrough, lists, quotes, links and a divider, with undo / redo. It
+// strikethrough, lists, quotes, links and a divider (undo / redo on the keys). It
 // reads and writes Markdown, so the value stays plain text in the database (an
 // old description is already valid) and the app draws it with its own
 // Markdown component. Only what Markdown can hold is offered (no underline,
@@ -19,8 +19,6 @@ const icon = (d: ReactNode) => (
   </svg>
 );
 const ICONS = {
-  undo: icon(<path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />),
-  redo: icon(<path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />),
   bold: icon(<path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z" />),
   italic: icon(<path d="M14 5h-4M14 19h-4M14.5 5l-5 14" />),
   strike: icon(<path d="M5 12h14M16 7.5C15.4 6 13.9 5 12 5c-2.5 0-4 1.3-4 3 0 3 8 2.5 8 6.5 0 1.9-1.8 3.5-4.5 3.5-2.2 0-3.9-1-4.5-2.7" />),
@@ -43,6 +41,11 @@ export function RichTextField({
   placeholder?: string;
   className?: string;
 }) {
+  // What this editor last emitted: a value equal to it came from here, not
+  // from outside, so the content is left alone (a Markdown round trip is not
+  // always byte-identical, and resetting the document on every keystroke
+  // dropped the selection and the marks just applied).
+  const emitted = useRef(value);
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -59,14 +62,18 @@ export function RichTextField({
     contentType: 'markdown',
     immediatelyRender: false,
     editorProps: { attributes: { class: 'min-h-40 px-4 py-3 text-sm leading-6 text-ink outline-none' } },
-    onUpdate: ({ editor: e }) => onChange(e.isEmpty ? '' : e.getMarkdown()),
+    onUpdate: ({ editor: e }) => {
+      const md = e.isEmpty ? '' : e.getMarkdown();
+      emitted.current = md;
+      onChange(md);
+    },
   });
 
   // The value changed from outside (Descartar, a reload): the editor follows.
   useEffect(() => {
-    if (!editor) return;
-    const current = editor.isEmpty ? '' : editor.getMarkdown();
-    if (current !== value) editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false });
+    if (!editor || value === emitted.current) return;
+    emitted.current = value;
+    editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false });
   }, [editor, value]);
 
   const s = useEditorState({
@@ -83,8 +90,6 @@ export function RichTextField({
             quote: e.isActive('blockquote'),
             link: e.isActive('link'),
             href: (e.getAttributes('link').href as string | undefined) ?? '',
-            canUndo: e.can().undo(),
-            canRedo: e.can().redo(),
           }
         : null,
   });
@@ -113,22 +118,20 @@ export function RichTextField({
       onMouseDown={(e) => e.preventDefault()}
       onClick={run}
       className={cn(
-        'flex h-8 min-w-8 items-center justify-center rounded-md px-1.5 text-ink-2 hover:bg-surface-3 hover:text-ink disabled:pointer-events-none disabled:opacity-35',
+        'flex h-7 w-7 flex-none items-center justify-center rounded-md text-ink-2 hover:bg-surface-3 hover:text-ink disabled:pointer-events-none disabled:opacity-35',
         active && 'bg-surface-3 text-ink',
       )}
     >
       {content}
     </button>
   );
-  const sep = <span className="mx-1 h-5 w-px bg-line-2" />;
+  const sep = <span className="mx-0.5 h-4 w-px flex-none bg-line-2" />;
   const chain = () => editor!.chain().focus();
 
   return (
     <div className={cn('overflow-hidden rounded-lg border border-line-2 bg-surface focus-within:border-accent', className)}>
-      <div className="flex flex-wrap items-center gap-0.5 border-b border-line-3 bg-surface-2/60 px-1.5 py-1">
-        {btn('Deshacer (⌘Z)', ICONS.undo, false, () => chain().undo().run(), !s?.canUndo)}
-        {btn('Rehacer (⇧⌘Z)', ICONS.redo, false, () => chain().redo().run(), !s?.canRedo)}
-        {sep}
+      {/* One line: undo / redo stay on ⌘Z and ⇧⌘Z. */}
+      <div className="flex items-center gap-px overflow-x-auto border-b border-line-3 bg-surface-2/60 px-1 py-1 [scrollbar-width:none]">
         <select
           aria-label="Estilo del texto"
           value={s?.block ?? 'p'}
@@ -137,7 +140,7 @@ export function RichTextField({
             if (v === 'p') chain().setParagraph().run();
             else chain().setHeading({ level: v === 'h2' ? 2 : 3 }).run();
           }}
-          className="h-8 rounded-md border-0 bg-transparent px-2 text-[13px] font-medium text-ink-2 hover:bg-surface-3 focus:outline-none"
+          className="h-7 flex-none rounded-md border-0 bg-transparent px-1.5 text-[13px] font-medium text-ink-2 hover:bg-surface-3 focus:outline-none"
         >
           <option value="p">Texto</option>
           <option value="h2">Título</option>

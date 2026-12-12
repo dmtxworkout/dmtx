@@ -91,7 +91,7 @@ export function DayNode({ on, onClick, kind, name, meta, cover, shared, label }:
         </span>
       )}
       {kind === 'rest' && (
-        <span className="flex h-10 w-full items-center justify-center rounded-lg bg-line-3">
+        <span className="flex h-14 w-full items-center justify-center rounded-lg bg-line-3">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#77746c" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
           </svg>
