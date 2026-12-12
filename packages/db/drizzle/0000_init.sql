@@ -257,6 +257,7 @@ CREATE TABLE "workout_blocks" (
 	"current_revision_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"deleted_at" timestamp with time zone,
 	CONSTRAINT "workout_blocks_content_xor_link" CHECK ("workout_blocks"."saved_block_id" is null or ("workout_blocks"."source_text" is null and "workout_blocks"."video_asset_id" is null))
 );
 --> statement-breakpoint

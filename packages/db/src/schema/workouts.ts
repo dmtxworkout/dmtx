@@ -144,6 +144,8 @@ export const workoutBlocks = pgTable(
     /** The live revision of its own content (a linked block's is the saved block's). */
     currentRevisionId: uuid().references((): AnyPgColumn => blockRevisions.id, { onDelete: 'set null' }),
     ...timestamps,
+    // A block taken off its rutina is kept (soft-deleted) so the sessions done on it keep their revision.
+    ...softDelete,
   },
   (t) => [
     index('workout_blocks_workout_idx').on(t.workoutId, t.position),

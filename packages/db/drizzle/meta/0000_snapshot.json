@@ -1,5 +1,5 @@
 {
-  "id": "414f987a-9f03-4557-8b3e-fe660a748cdd",
+  "id": "72fc8caa-bb5d-4fb1-96c9-caf3c10e9c6d",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -1881,6 +1881,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
