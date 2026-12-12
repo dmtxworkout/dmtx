@@ -45,8 +45,9 @@ import {
 } from './model';
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill, WeekNode } from './nodes';
 import { RevisionHistory } from './revision-history';
+import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, FloatingCard, Field, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
+import { CanvasFrame, FloatingCard, Field, ICONS, IconButton, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
 import { PlaceSeg, WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
 
 type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; b: string };
@@ -68,7 +69,8 @@ export function ProgramBuilder({ program }: { program: Program }) {
   const router = useRouter();
   const qc = useQueryClient();
   const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
-  const [state, setState] = useState<ProgramState>(() => programFromApi(program));
+  const { state, setState, reset, undo, redo, canUndo, canRedo } = useUndoable<ProgramState>(() => programFromApi(program));
+  const [versionsOpen, setVersionsOpen] = useState(false);
   // Nothing selected on open: the flow shows whole; the card opens on a click.
   const [sel, setSel] = useState<Sel | null>(null);
   const [zoom, setZoom] = useState(0.7);
@@ -101,10 +103,10 @@ export function ProgramBuilder({ program }: { program: Program }) {
   const reload = useCallback(async () => {
     const fresh = await api.programs.get(program.id);
     qc.setQueryData(['program', program.id], fresh);
-    setState(programFromApi(fresh));
+    reset(programFromApi(fresh));
     savedJson.current = null;
     setDraftAt(fresh.draftUpdatedAt);
-  }, [program.id, qc]);
+  }, [program.id, qc, reset]);
 
   // --- Publish: apply everything (the saved-block edits first), then pass members along when asked.
   const publish = useMutation({
@@ -368,7 +370,6 @@ export function ProgramBuilder({ program }: { program: Program }) {
           <Button variant="outline" className="self-start" onClick={() => void duplicateAsHome()}>
             {state.place === 'home' ? 'Duplicar como Gym' : 'Duplicar como Casa'}
           </Button>
-          <RevisionHistory kind="program" ownerId={program.id} catalog={catalog} onRestored={() => void reload()} />
         </>
       ),
     };
@@ -409,9 +410,6 @@ export function ProgramBuilder({ program }: { program: Program }) {
               Eliminar semana
             </Button>
           </div>
-          <Panel dashed title={<span className="text-[13px] text-ink-2">Ajustes propios de la semana</span>}>
-            <p className="text-[12px] leading-relaxed text-ink-3">Hoy la semana no tiene campos propios: sus días están arriba.</p>
-          </Panel>
         </>
       ),
     };
@@ -551,11 +549,26 @@ export function ProgramBuilder({ program }: { program: Program }) {
         status={<Badge tone={state.status}>{es.status[state.status]}</Badge>}
         dirty={dirty}
         saving={publish.isPending}
-        note={dirty ? (saveDraft.isPending ? 'Guardando borrador…' : draftAt ? 'Cambios sin publicar · borrador guardado' : 'Cambios sin publicar') : undefined}
+        note={dirty ? 'Cambios sin publicar' : undefined}
+        autosave={!dirty ? null : saveDraft.isPending || payloadJson !== savedJson.current ? 'saving' : draftAt ? 'saved' : null}
         onDiscard={() => void discard()}
         onSave={() => void askAndPublish()}
         saveLabel={state.status === 'published' ? 'Publicar cambios' : 'Guardar'}
+        right={
+          <span className="mr-1 flex items-center gap-0.5">
+            <IconButton label="Deshacer (⌘Z)" onClick={undo} disabled={!canUndo} path="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+            <IconButton label="Rehacer (⇧⌘Z)" onClick={redo} disabled={!canRedo} path="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+            <IconButton label="Versiones" onClick={() => setVersionsOpen(true)} path="M12 8v4l2.5 2.5M3.5 12a8.5 8.5 0 1 0 2.5-6M3 3v4h4" />
+          </span>
+        }
       />
+      {versionsOpen && (
+        <Dialog open onClose={() => setVersionsOpen(false)} title="Versiones del programa" className="max-w-2xl">
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            <RevisionHistory kind="program" ownerId={program.id} catalog={catalog} onRestored={() => void reload()} />
+          </div>
+        </Dialog>
+      )}
       <CanvasFrame
         zoom={zoom}
         setZoom={setZoom}

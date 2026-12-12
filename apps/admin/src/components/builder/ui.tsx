@@ -144,6 +144,17 @@ export function FloatingCard({ icon, title, help, onClose, children }: { icon: s
   );
 }
 
+/** A round icon button for the top bar (undo, redo, versions). */
+export function IconButton({ label, path, onClick, disabled = false }: { label: string; path: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" title={label} aria-label={label} onClick={onClick} disabled={disabled} className="flex h-9 w-9 items-center justify-center rounded-full text-ink-2 hover:bg-line-4 hover:text-ink disabled:pointer-events-none disabled:opacity-30">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d={path} />
+      </svg>
+    </button>
+  );
+}
+
 /** The bar at the top: breadcrumb left, «Cambios sin publicar · Descartar · Publicar cambios» right. */
 export function TopBar({
   crumbs,
@@ -156,9 +167,12 @@ export function TopBar({
   saveLabel,
   canSave = true,
   right,
+  autosave,
 }: {
   crumbs: { label: string; href?: string }[];
   status?: ReactNode;
+  /** Shown next to the name: a spinner while the draft is being saved, a check once it is. */
+  autosave?: 'saving' | 'saved' | null;
   dirty: boolean;
   saving: boolean;
   note?: ReactNode;
@@ -183,6 +197,20 @@ export function TopBar({
             )}
           </span>
         ))}
+        {autosave === 'saving' && (
+          <span role="status" aria-label="Guardando borrador" title="Guardando borrador…" className="flex h-5 w-5 items-center justify-center">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" className="animate-spin text-ink-3">
+              <path d="M8 1.5A6.5 6.5 0 1 1 1.5 8" />
+            </svg>
+          </span>
+        )}
+        {autosave === 'saved' && (
+          <span role="status" aria-label="Borrador guardado" title="Borrador guardado" className="flex h-5 w-5 items-center justify-center">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-[#2e7d4f]">
+              <path d="M3 8.5l3 3 7-7" />
+            </svg>
+          </span>
+        )}
         {status}
       </div>
       <div className="flex items-center gap-2.5">
