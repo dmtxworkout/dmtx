@@ -2,7 +2,7 @@
 
 // The builder's small pieces: the floating card, its sections, the segmented
 // control, the connectors between nodes and the publish bar.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 
@@ -248,6 +248,22 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
   zoomRef.current = zoom;
   const setZoomRef = useRef(setZoom);
   setZoomRef.current = setZoom;
+  const leftRef = useRef(cardOpen ? CARD_ROOM : 24);
+  leftRef.current = cardOpen ? CARD_ROOM : 24;
+
+  /** Zoom keeping the flow point under (cx, cy) — frame coordinates, the card's room taken out — where it is. */
+  const zoomAt = useCallback((next: number, cx: number, cy: number) => {
+    const z = zoomRef.current;
+    if (next === z) return;
+    setPan((p) => (p ? { x: cx - ((cx - p.x) * next) / z, y: cy - ((cy - p.y) * next) / z } : p));
+    setZoomRef.current(next);
+  }, []);
+  /** The buttons zoom around the middle of what is visible. */
+  const zoomCentred = (next: number) => {
+    const el = frame.current;
+    if (!el) return;
+    zoomAt(next, (el.clientWidth - leftRef.current) / 2, el.clientHeight / 2);
+  };
 
   // Start centred horizontally (the card's room taken out), a little under the top.
   const centred = useRef(false);
@@ -269,14 +285,15 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
         const next = Math.min(1.2, Math.max(0.4, Math.round((zoomRef.current - e.deltaY * 0.01) * 100) / 100));
-        setZoomRef.current(next);
+        const r = el.getBoundingClientRect();
+        zoomAt(next, e.clientX - r.left - leftRef.current, e.clientY - r.top);
         return;
       }
       setPan((p) => (p ? { x: p.x - e.deltaX, y: p.y - e.deltaY } : p));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [zoomAt]);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     // Only the background drags: a node or button keeps its click.
@@ -305,13 +322,13 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
       onPointerCancel={onPointerUp}
     >
       <div role="toolbar" aria-label="Zoom" data-no-pan className="absolute right-5 top-5 z-20 flex items-center gap-0.5 rounded-full border border-line bg-surface p-1 shadow-sm">
-        <button type="button" aria-label="Alejar" onClick={() => setZoom(Math.max(0.4, Math.round((zoom - 0.1) * 10) / 10))} className="flex h-9 w-9 items-center justify-center rounded-full text-ink-2 hover:bg-line-4">
+        <button type="button" aria-label="Alejar" onClick={() => zoomCentred(Math.max(0.4, Math.round((zoom - 0.1) * 10) / 10))} className="flex h-9 w-9 items-center justify-center rounded-full text-ink-2 hover:bg-line-4">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
             <path d="M3 8h10" />
           </svg>
         </button>
         <span className="w-11 text-center font-mono text-[12px] text-ink-2">{Math.round(zoom * 100)}%</span>
-        <button type="button" aria-label="Acercar" onClick={() => setZoom(Math.min(1.2, Math.round((zoom + 0.1) * 10) / 10))} className="flex h-9 w-9 items-center justify-center rounded-full text-ink-2 hover:bg-line-4">
+        <button type="button" aria-label="Acercar" onClick={() => zoomCentred(Math.min(1.2, Math.round((zoom + 0.1) * 10) / 10))} className="flex h-9 w-9 items-center justify-center rounded-full text-ink-2 hover:bg-line-4">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
             <path d="M8 3v10M3 8h10" />
           </svg>
