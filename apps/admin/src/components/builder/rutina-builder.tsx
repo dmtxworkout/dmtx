@@ -38,7 +38,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
   const qc = useQueryClient();
   const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
   const [w, setW] = useState<WorkoutDraft>(() => workoutFromApi(workout));
-  const [sel, setSel] = useState<Sel | null>({ k: 'rutina' });
+  const [sel, setSel] = useState<Sel | null>(null);
   const [zoom, setZoom] = useState(0.85);
   const [pickingSaved, setPickingSaved] = useState(false);
 

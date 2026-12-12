@@ -71,8 +71,16 @@ export function DayNode({ on, onClick, kind, name, meta, cover, shared, label }:
       )}
     >
       {kind === 'rutina' && (
-        <span className="relative block h-14 w-full overflow-hidden rounded-lg bg-[#6b655a]">
-          {cover && <MediaThumb assetId={cover} className="h-full w-full" />}
+        <span className={cn('relative block h-14 w-full overflow-hidden rounded-lg', cover ? 'bg-[#6b655a]' : 'bg-surface-2')}>
+          {cover ? (
+            <MediaThumb assetId={cover} className="h-full w-full" />
+          ) : (
+            <span title="Sin portada: agrégala en «Multimedia»" className="flex h-full w-full items-center justify-center">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#b5b0a6" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 6h16v12H4zM4 15l5-5 4 4 3-3 4 4M15 9h.01" />
+              </svg>
+            </span>
+          )}
           {shared && (
             <span title="Esta rutina está en más días o programas" className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-surface">
               <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9c3618" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">

@@ -236,6 +236,8 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
     const el = frame.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      // Inside the card (or the zoom control) the wheel scrolls that, not the flow.
+      if ((e.target as HTMLElement).closest('[data-no-pan]')) return;
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
         const next = Math.min(1.2, Math.max(0.4, Math.round((zoomRef.current - e.deltaY * 0.01) * 100) / 100));

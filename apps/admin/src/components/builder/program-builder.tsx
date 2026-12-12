@@ -69,7 +69,8 @@ export function ProgramBuilder({ program }: { program: Program }) {
   const qc = useQueryClient();
   const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
   const [state, setState] = useState<ProgramState>(() => programFromApi(program));
-  const [sel, setSel] = useState<Sel | null>({ k: 'program' });
+  // Nothing selected on open: the flow shows whole; the card opens on a click.
+  const [sel, setSel] = useState<Sel | null>(null);
   const [zoom, setZoom] = useState(0.7);
   const [picking, setPicking] = useState<null | { w: number; d: number }>(null);
   const [pickingSaved, setPickingSaved] = useState<null | { w: number; d: number }>(null);
@@ -465,7 +466,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
               {shared && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] border border-[#f0c7b8] bg-[#fdf3ef] px-3.5 py-2.5 text-[13px] leading-snug text-ink-2">
                   <span className="flex-1 basis-48">
-                    También está en <strong className="text-ink">{shared}</strong>. Lo que edites aquí cambia en los dos.
+                    Es la misma rutina que en <strong className="text-ink">{shared}</strong>: lo que edites aquí cambia en todos esos días.
                   </span>
                   <Button size="sm" variant="outline" onClick={() => editOnlyHere(w, d, wk)}>
                     Editar solo aquí

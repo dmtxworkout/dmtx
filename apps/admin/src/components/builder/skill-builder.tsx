@@ -57,7 +57,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
   const qc = useQueryClient();
   const { catalog, exerciseMedia, ready, refetch } = useCatalog();
   const [s, setS] = useState<SkillState>(() => skillFromApi(skill));
-  const [sel, setSel] = useState<Sel | null>({ k: 'skill' });
+  const [sel, setSel] = useState<Sel | null>(null);
   const [zoom, setZoom] = useState(0.7);
   const [pickingSaved, setPickingSaved] = useState<number | null>(null);
   const [moveAsk, setMoveAsk] = useState<MovePreview | null>(null);
