@@ -1,5 +1,4 @@
 import type {
-  BlockSection,
   BlockType,
   FormatConfig,
   LoadPrescription,
@@ -30,32 +29,21 @@ export interface SerializableItem {
   intervalIndex?: number | null;
   notes?: string | null;
 }
-export interface SerializableBlock {
+export interface SerializableGroup {
   kind: 'group' | 'rest' | 'part';
-  section: BlockSection;
   type: BlockType;
   rounds?: number | null;
   label?: string | null;
   notes?: string | null;
   items: SerializableItem[];
-  /** Parts: their format and the blocks they contain. */
+  /** Parts: their format and the groups they contain. */
   format?: WorkoutFormat | null;
   formatConfig?: FormatConfig | null;
-  blocks?: SerializableBlock[];
-  /** The segment of the main section a top-level block sits in («== Fuerza ==»). */
-  segmentIndex?: number | null;
-  segmentLabel?: string | null;
-  segmentVariant?: string | null;
+  groups?: SerializableGroup[];
 }
-
-/** A segment header as written: «== Fuerza ==», «== Fuerza · Escalada ==» for a version, «==» alone for one without a name. */
-export const segmentHeader = (label: string | null | undefined, variant?: string | null) => {
-  const inner = [label, variant].filter(Boolean).join(' · ');
-  if (variant && !label) return `== · ${variant} ==`;
-  return inner ? `== ${inner} ==` : '==';
-};
-export interface SerializableWorkout {
-  blocks: SerializableBlock[];
+/** One block's structure: its groups. */
+export interface SerializableBlock {
+  groups: SerializableGroup[];
 }
 
 const dur = formatDuration;
@@ -151,46 +139,32 @@ export function itemLine(it: SerializableItem, name: string, format: WorkoutForm
   return parts.join(' ');
 }
 
-const SECTION_TITLE: Record<BlockSection, string> = {
-  warmup: 'Calentamiento',
-  main: 'Rutina',
-  cooldown: 'Estiramiento',
-  goal: 'Objetivo',
-};
-
-/** Rutina → text. The inverse of `parseRutina` for every supported field. */
-export function serializeRutina(
-  w: SerializableWorkout,
-  catalog: CatalogExercise[] | Catalog,
-): string {
+/** Block → text. The inverse of `parseRutina` for every supported field. */
+export function serializeRutina(w: SerializableBlock, catalog: CatalogExercise[] | Catalog): string {
   const cat = catalog instanceof Catalog ? catalog : new Catalog(catalog);
-  const nameOf = (id: string | null | undefined) =>
-    (id && cat.byId(id)?.name) || 'ejercicio desconocido';
+  const nameOf = (id: string | null | undefined) => (id && cat.byId(id)?.name) || 'ejercicio desconocido';
 
   const out: string[] = [];
-  const bySection = (s: BlockSection) => w.blocks.filter((b) => (b.section ?? 'main') === s);
   // Set right after a format header so the first group under it has no blank line above.
   let afterHeader = false;
 
-  // One block at indentation `pad`: a part (format header + its blocks), a
-  // group (header + its exercises or its blocks), or a loose line.
-  const writeBlock = (b: SerializableBlock, pad: string, fmt: WorkoutFormat | null) => {
-    const children = b.blocks ?? [];
+  // One group at indentation `pad`: a part (format header + its groups), a
+  // group (header + its exercises or its groups), or a loose line.
+  const writeGroup = (b: SerializableGroup, pad: string, fmt: WorkoutFormat | null) => {
+    const children = b.groups ?? [];
     if (b.kind === 'part') {
       if (out.length && out[out.length - 1] !== '' && !afterHeader) out.push('');
       const f = b.format ?? 'for_time';
       out.push(pad + formatHeader(f, b.formatConfig));
       if (b.notes) out.push(`${pad}  // ${b.notes}`);
       afterHeader = true;
-      children.forEach((c) => writeBlock(c, pad + '  ', f));
+      children.forEach((c) => writeGroup(c, pad + '  ', f));
       b.items.forEach((it) => out.push(`${pad}  ${itemLine(it, nameOf(it.exerciseId), f)}`));
       out.push('');
       afterHeader = false;
       return;
     }
-    const loose =
-      b.kind === 'rest' ||
-      (!children.length && b.items.length === 1 && !b.rounds && !b.label && b.type !== 'superset');
+    const loose = b.kind === 'rest' || (!children.length && b.items.length === 1 && !b.rounds && !b.label && b.type !== 'superset');
     if (loose) {
       const it = b.items[0];
       if (it) out.push(pad + itemLine(it, nameOf(it.exerciseId), fmt));
@@ -215,43 +189,17 @@ export function serializeRutina(
     }
     if (b.notes) out.push(`${pad}  // ${b.notes}`);
     afterHeader = true;
-    children.forEach((c) => writeBlock(c, pad + '  ', fmt));
+    children.forEach((c) => writeGroup(c, pad + '  ', fmt));
     b.items.forEach((it) => out.push(`${pad}  ${itemLine(it, nameOf(it.exerciseId), b.type === 'emom' ? null : fmt)}`));
     out.push('');
     afterHeader = false;
   };
 
-  // Warmup/cooldown are written Python-style: a title line, then everything
-  // indented under it. Main sits at column 0 and needs no title. Inside a
-  // section, each PART is its format header with its blocks indented under
-  // it; blocks outside any part sit at the section's own column.
-  const writeSection = (section: BlockSection) => {
-    const blocks = bySection(section);
-    if (section !== 'main' && blocks.length === 0) return;
-    const pad = section === 'main' ? '' : '  ';
-    if (out.length) out.push('');
-    if (section !== 'main') out.push(SECTION_TITLE[section]);
-    afterHeader = section !== 'main';
-    // Main: a «== … ==» header where a new segment starts (written for every segment when there are several).
-    const segmented = section === 'main' && blocks.some((b) => (b.segmentIndex ?? 0) > 0 || b.segmentLabel || b.segmentVariant);
-    let segment: string | null = null;
-    blocks.forEach((b) => {
-      const id = `${b.segmentIndex ?? 0}:${b.segmentVariant ?? ''}`;
-      if (segmented && id !== segment) {
-        segment = id;
-        while (out[out.length - 1] === '') out.pop();
-        if (out.length) out.push('');
-        out.push(segmentHeader(b.segmentLabel, b.segmentVariant));
-        afterHeader = false;
-      }
-      writeBlock(b, pad, null);
-    });
-    while (out[out.length - 1] === '') out.pop();
-  };
-
-  writeSection('warmup');
-  writeSection('main');
-  writeSection('cooldown');
+  // Each PART is its format header with its groups indented under it; groups
+  // outside any part sit at column 0.
+  w.groups.forEach((b) => writeGroup(b, '', null));
+  while (out[out.length - 1] === '') out.pop();
+  if (!out.length) return '';
   // Nested closings can stack blank lines; one is enough.
   return (out.join('\n') + '\n').replace(/\n{3,}/g, '\n\n');
 }

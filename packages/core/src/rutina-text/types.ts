@@ -1,10 +1,10 @@
 import type {
-  BlockSection,
   BlockType,
   FormatConfig,
   LoadPrescription,
   MeasurementType,
   Tempo,
+  TextSection,
   WorkoutFormat,
 } from '@dmtx/schemas';
 
@@ -35,9 +35,7 @@ export type DiagnosticCode =
   | 'two_items'
   | 'archived_exercise'
   | 'goal_structure'
-  | 'goal_needs_amount'
-  | 'goal_unknown_block'
-  | 'goal_needs_block';
+  | 'goal_needs_amount';
 
 /** A problem on one line. `from`/`to` are column offsets within that line. */
 export interface Diagnostic {
@@ -80,10 +78,13 @@ export interface ParsedItem {
   notes: string | null;
 }
 
-export interface ParsedBlock {
+/**
+ * A GROUP of a block's text: a part (a format header and the groups indented
+ * under it), a group of items («3 rondas»), a loose exercise line, or a rest.
+ */
+export interface ParsedGroup {
   line: number;
-  section: BlockSection;
-  /** `part`: a format header and the blocks indented under it (`children`). */
+  /** `part`: a format header and the groups indented under it (`children`). */
   kind: 'group' | 'rest' | 'part';
   type: BlockType;
   rounds: number | null;
@@ -95,24 +96,8 @@ export interface ParsedBlock {
   loose: boolean;
   /** For a part: its format + timing. */
   format?: FormatConfig | null;
-  /** Blocks nested under this one (a part's content, or a group holding parts/blocks). A container holds either `items` or `children`, not both. */
-  children?: ParsedBlock[];
-  /** The segment («== Fuerza ==», or a version of it «== Fuerza · Escalada ==») a top-level main block belongs to; the app plays and logs each block on its own. */
-  segment?: { index: number; label: string | null; variant: string | null } | null;
-}
-
-/**
- * A segment of the main section: a «== Nombre ==» header, or the unnamed
- * content before the first one. `index` is the BLOCK it is: headers with the
- * same name and a version («== Metcon · Escalada ==») share it.
- */
-export interface ParsedSegment {
-  index: number;
-  label: string | null;
-  /** The version of the block this text is; null for the block itself. */
-  variant: string | null;
-  /** The header's line; -1 for the unnamed content before the first header. */
-  line: number;
+  /** Groups nested under this one (a part's content, or a group holding parts/groups). A container holds either `items` or `children`, not both. */
+  children?: ParsedGroup[];
 }
 
 export interface SectionFormat {
@@ -121,21 +106,20 @@ export interface SectionFormat {
   line: number;
 }
 
-export type LineKind = 'blank' | 'comment' | 'note' | 'section' | 'segment' | 'format' | 'group' | 'rest' | 'item';
+export type LineKind = 'blank' | 'comment' | 'note' | 'section' | 'format' | 'group' | 'rest' | 'item';
 
 export interface LineInfo {
   kind: LineKind;
-  section: BlockSection;
+  section: TextSection;
 }
 
+/** One block's text, parsed: its format, its groups, and the goals of its «Objetivo». */
 export interface ParsedRutina {
-  /** Main section format; null → caller defaults to `for_time`. */
+  /** The first part's format; null → a plain sequence (the caller defaults to `for_time`). */
   main: SectionFormat | null;
-  warmup: SectionFormat | null;
-  cooldown: SectionFormat | null;
-  blocks: ParsedBlock[];
-  /** The main section's segments, in order; empty when it has no «== … ==» header (one implicit segment). */
-  segments: ParsedSegment[];
+  groups: ParsedGroup[];
+  /** The «Objetivo» lines: one exercise with its mark each (see `goalsFrom`). */
+  goals: ParsedItem[];
   diagnostics: Diagnostic[];
   lines: LineInfo[];
 }

@@ -1,7 +1,8 @@
 /**
- * Estimated duration of a structured rutina, computed from its blocks when it
- * is saved (the admin never types it). Timed formats are exact; everything
- * else is a rough pace heuristic, rounded up to whole minutes.
+ * Estimated duration of a block, computed from its groups when it is saved
+ * (the admin never types it). Timed formats are exact; everything else is a
+ * rough pace heuristic, rounded up to whole minutes. A rutina's estimate is the
+ * sum of its blocks'.
  */
 
 export type DurationItem = {
@@ -15,13 +16,13 @@ export type DurationItem = {
   perSide?: boolean | null;
 };
 
-export type DurationBlock = {
+export type DurationGroup = {
   kind: 'group' | 'rest' | 'part';
   rounds?: number | null;
   format?: string | null;
   formatConfig?: unknown;
   items: DurationItem[];
-  blocks: DurationBlock[];
+  groups: DurationGroup[];
 };
 
 /** Heuristic paces. */
@@ -47,18 +48,18 @@ function itemSeconds(it: DurationItem): number {
   return work * sets + rest + TRANSITION_SECONDS;
 }
 
-function blockSeconds(b: DurationBlock): number {
+function blockSeconds(b: DurationGroup): number {
   return b.kind === 'part' ? partSeconds(b) : groupSeconds(b);
 }
 
-function groupSeconds(b: DurationBlock): number {
+function groupSeconds(b: DurationGroup): number {
   if (b.kind === 'rest') return b.items.reduce((s, it) => s + (it.workSeconds ?? 0), 0);
-  const once = b.items.reduce((s, it) => s + itemSeconds(it), 0) + b.blocks.reduce((s, c) => s + blockSeconds(c), 0);
+  const once = b.items.reduce((s, it) => s + itemSeconds(it), 0) + b.groups.reduce((s, c) => s + blockSeconds(c), 0);
   return once * Math.max(1, b.rounds ?? 1);
 }
 
 /** Seconds a part takes: its timer when it has one, else its content. */
-function partSeconds(b: DurationBlock): number {
+function partSeconds(b: DurationGroup): number {
   const content = groupSeconds({ ...b, rounds: null });
   const cfg = b.formatConfig;
   switch (b.format) {
@@ -85,9 +86,9 @@ function partSeconds(b: DurationBlock): number {
   }
 }
 
-/** Whole seconds, rounded up to the minute; null for an empty rutina. */
-export function estimateDurationSeconds(blocks: DurationBlock[]): number | null {
-  const total = blocks.reduce((s, b) => s + blockSeconds(b), 0);
+/** Whole seconds, rounded up to the minute; null for an empty block. */
+export function estimateDurationSeconds(groups: DurationGroup[]): number | null {
+  const total = groups.reduce((s, b) => s + blockSeconds(b), 0);
   if (total <= 0) return null;
   return Math.ceil(total / 60) * 60;
 }

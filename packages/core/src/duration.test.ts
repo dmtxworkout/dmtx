@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { estimateDurationSeconds, type DurationBlock } from './duration';
+import { estimateDurationSeconds, type DurationGroup } from './duration';
 
-const ex = (o: Partial<DurationBlock['items'][number]>): DurationBlock['items'][number] => ({ kind: 'exercise', ...o });
-const group = (items: DurationBlock['items'], rounds: number | null = null): DurationBlock => ({ kind: 'group', rounds, items, blocks: [] });
-const part = (format: string, formatConfig: unknown, blocks: DurationBlock[]): DurationBlock => ({
-  kind: 'part', format, formatConfig, items: [], blocks,
+const ex = (o: Partial<DurationGroup['items'][number]>): DurationGroup['items'][number] => ({ kind: 'exercise', ...o });
+const group = (items: DurationGroup['items'], rounds: number | null = null): DurationGroup => ({ kind: 'group', rounds, items, groups: [] });
+const part = (format: string, formatConfig: unknown, groups: DurationGroup[]): DurationGroup => ({
+  kind: 'part', format, formatConfig, items: [], groups,
 });
 
 describe('estimateDurationSeconds', () => {

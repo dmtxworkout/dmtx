@@ -2,29 +2,17 @@ import { Catalog } from './catalog';
 import { fold } from './normalize';
 import type { CatalogExercise } from './types';
 
-export type CompletionType =
-  | 'format'
-  | 'exercise'
-  | 'keyword'
-  | 'section'
-  | 'group'
-  | 'create'
-  | 'block'
-  | 'rutina'
-  | 'template'
-  | 'unit';
+export type CompletionType = 'format' | 'exercise' | 'keyword' | 'group' | 'create' | 'rutina' | 'template' | 'unit';
 
-/** Named things (templates, saved blocks, other rutinas) the editor can insert whole. */
+/** Named things (templates, other rutinas' blocks) the editor can insert whole as text. */
 export interface CompletionExtra {
-  kind: 'template' | 'block' | 'rutina';
+  kind: 'template' | 'rutina';
   items: { id: string; name: string }[];
 }
 
 export interface CompletionOptions {
   explicit?: boolean;
   extras?: CompletionExtra[];
-  /** Offer "Calentamiento" / "Estiramiento" headers (off when sections are edited in tabs). */
-  sections?: boolean;
   /**
    * Offer structure while typing: formats, rondas, descanso, templates, blocks,
    * rutinas (default). Off when the editor has a separate insert menu for those,
@@ -138,13 +126,6 @@ const FORMAT_UNITS: Record<FormatKey, Unit[]> = {
   circuit: [{ u: 'rondas', detail: 'rondas' }, { u: 'min', detail: 'minutos' }],
 };
 
-const SECTIONS: Completion[] = [
-  { label: 'Calentamiento', detail: 'lo indentado debajo es el calentamiento', type: 'section', apply: 'Calentamiento' },
-  { label: 'Estiramiento', detail: 'lo indentado debajo es el estiramiento', type: 'section', apply: 'Estiramiento' },
-  { label: 'Rutina', detail: 'vuelve a la parte principal (o quita la sangría)', type: 'section', apply: 'Rutina' },
-  { label: '== Bloque ==', detail: 'empieza un bloque: se hace y se registra por separado', type: 'section', apply: '== ' },
-];
-
 const LOADS: Completion[] = [
   { label: '@60 kg', detail: 'carga absoluta', type: 'keyword', apply: '@60 kg' },
   { label: '@135/95 lb', detail: 'carga hombres / mujeres', type: 'keyword', apply: '@135/95 lb' },
@@ -251,7 +232,6 @@ export function completionsAt(
   const before = text.slice(lineStart, offset);
   const indent = before.length - before.trimStart().length;
   const typed = fold(before);
-  const sectionOpts = opts.sections === false ? [] : SECTIONS;
   const structure = opts.structure !== false;
   const atSectionStart = isSectionStart(text, lineStart);
   const wordStart = lineStart + before.lastIndexOf(' ') + 1;
@@ -265,17 +245,10 @@ export function completionsAt(
       GROUP_LINE,
       REST_LINE,
       ...FORMATS,
-      ...sectionOpts,
       ...exerciseOptions(cat, ''),
       ...extraOptions(opts, ''),
     ];
     return { from: offset, to: offset, options };
-  }
-
-  // B. Section headers are whole-line things.
-  const sections = sectionOpts.filter(prefixOf(typed));
-  if (sections.length && !atSectionStart) {
-    return { from: lineStart + indent, to: lineEnd, options: sections };
   }
 
   // C. Format line: a format can start a PART on any line. With the keyword
@@ -296,9 +269,7 @@ export function completionsAt(
   }
   if (atSectionStart && structure) {
     const formats = FORMATS.filter(prefixOf(typed));
-    if (formats.length || sections.length) {
-      return { from: lineStart + indent, to: lineEnd, options: [...formats, ...sections] };
-    }
+    if (formats.length) return { from: lineStart + indent, to: lineEnd, options: formats };
   }
 
   // C2. "descanso " → how long.
@@ -366,7 +337,7 @@ export function completionsAt(
   // E3. Exercise zone.
   const query = afterName.trim();
   if (!query) {
-    // "41 " → exercises (and saved blocks never: a count precedes).
+    // "41 " → exercises (never a whole rutina: a count precedes).
     return { from: offset, to: offset, options: exerciseOptions(cat, '') };
   }
   const endsWithSpace = /\s$/.test(afterName);
@@ -392,7 +363,7 @@ export function completionsAt(
   // A format can start a part anywhere, nested included: when the word being
   // typed is the start of one ("am" → AMRAP), it goes first.
   if (atLineStart && structure && !query.includes(' ')) options.unshift(...FORMATS.filter(prefixOf(fold(query))));
-  // Whole blocks / rutinas only make sense at the start of a line (no count before).
+  // Whole rutinas only make sense at the start of a line (no count before).
   if (atLineStart && structure) options.push(...extraOptions(opts, query));
   // No exact match → always offer to create the exercise as written.
   if (!exact) {
@@ -409,7 +380,6 @@ export function completionsAt(
 
 const EXTRA_DETAIL: Record<CompletionExtra['kind'], string> = {
   template: 'plantilla',
-  block: 'bloque reutilizable',
   rutina: 'rutina',
 };
 
@@ -433,13 +403,11 @@ function exerciseOptions(cat: Catalog, query: string): Completion[] {
   }));
 }
 
-const SECTION_LINE =
-  /^\s*(calentamiento|warm ?-?up|enfriamiento|cool ?-?down|vuelta a la calma|principal|main|rutina|wod)\s*:?\s*$/;
+const SECTION_LINE = /^\s*(principal|main|rutina|wod)\s*:?\s*$/;
 
 /**
- * True when the line at `lineStart` is the first content line of its section:
- * right after a section header, or back at the header's column after an
- * indented section (that is where the main section resumes).
+ * True when the line at `lineStart` is the first content line of the block:
+ * nothing but comments above it, or a «Rutina» header.
  */
 export function isSectionStart(text: string, lineStart: number): boolean {
   const curEnd = text.indexOf('\n', lineStart);

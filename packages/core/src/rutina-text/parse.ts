@@ -1,13 +1,13 @@
 import type {
-  BlockSection,
-  SkillGoal,
+  BlockGroupInput,
   BlockType,
-  CreateWorkoutInput,
   FormatConfig,
   LoadPrescription,
   MeasurementType,
+  SkillGoal,
   Tempo,
   TempoPhase,
+  TextSection,
   WorkoutFormat,
 } from '@dmtx/schemas';
 import { Catalog, damerauLevenshtein } from './catalog';
@@ -16,23 +16,24 @@ import type {
   CatalogExercise,
   Diagnostic,
   LineInfo,
-  ParsedBlock,
+  ParsedGroup,
   ParsedItem,
   ParsedRutina,
-  ParsedSegment,
   SectionFormat,
 } from './types';
 
 /*
- * Rutina text grammar (line based, Spanish/English keywords, case- and
- * accent-insensitive). See docs/rutina-text.md for the human version.
+ * Block text grammar (line based, Spanish/English keywords, case- and
+ * accent-insensitive). One text is ONE BLOCK of a rutina («Bloque»: a warm-up,
+ * a strength piece, a metcon…); its section and name are columns of the block,
+ * never written here. See docs/rutina-text.md for the human version.
  *
- *   Calentamiento               section header (also Estiramiento, Rutina; Enfriamiento is still read)
- *   AMRAP 12 min                a PART: a format + the blocks indented under it
- *   3 rondas, descanso 1 min    group header; items follow until a blank line
+ *   AMRAP 12 min                a PART: a format + the groups indented under it
+ *   3 rondas, descanso 1 min    group header; items follow, indented
  *   41 burpees                  item: count + exercise + modifiers
  *   descanso 90s                rest line
  *   // nota                     comment (whole line) or trailing note
+ *   Objetivo                    the marks to reach, one exercise line each, indented under it
  */
 
 // Like `fold` but keeps every character position (no trim/collapse) so column
@@ -53,40 +54,13 @@ function mask(s: string, re: RegExp): { m: RegExpMatchArray | null; s: string } 
   return { m, s: s.slice(0, m.index) + WS(m[0].length) + s.slice(m.index + m[0].length) };
 }
 
-const SECTION_RE =
-  /^\s*(calentamiento|warm ?-?up|estiramientos?|stretch(?:ing)?|enfriamiento|cool ?-?down|vuelta a la calma|principal|main|rutina|wod|objetivo|objetivos|goal|goals)\s*:?\s*$/;
-// "== Fuerza ==" (or "== Fuerza", "==" alone): a SEGMENT of the main section. Segments are the
-// pieces of a training the member does and logs one at a time (strength, then a metcon, then
-// accessory work); what is written under one, formats included, plays in one go.
-export const SEGMENT_RE = /^\s*={2,}\s*([^=]*?)\s*=*\s*$/;
-/**
- * What a segment header says: the block's name and, after « · » (or «@»), the
- * VERSION of it this text is («== Metcon · Escalada ==»). Headers with the same
- * name are versions of one block; one without a version is the block itself.
- */
-export function parseSegmentHeader(inner: string): { label: string | null; variant: string | null } {
-  const m = inner.trim().match(/^(.*?)\s*[·@]\s*(.+)$/);
-  if (m) return { label: m[1]!.trim() || null, variant: m[2]!.trim() || null };
-  return { label: inner.trim() || null, variant: null };
-}
-const SECTION_OF: Record<string, BlockSection> = {
+// «Objetivo» opens the goals; «Rutina» (or a dedent) returns to the block's content.
+const SECTION_RE = /^\s*(principal|main|rutina|wod|objetivo|objetivos|goal|goals)\s*:?\s*$/;
+const SECTION_OF: Record<string, TextSection> = {
   objetivo: 'goal',
   objetivos: 'goal',
   goal: 'goal',
   goals: 'goal',
-  calentamiento: 'warmup',
-  warmup: 'warmup',
-  'warm-up': 'warmup',
-  'warm up': 'warmup',
-  estiramiento: 'cooldown',
-  estiramientos: 'cooldown',
-  stretch: 'cooldown',
-  stretching: 'cooldown',
-  enfriamiento: 'cooldown',
-  cooldown: 'cooldown',
-  'cool-down': 'cooldown',
-  'cool down': 'cooldown',
-  'vuelta a la calma': 'cooldown',
   principal: 'main',
   main: 'main',
   rutina: 'main',
@@ -111,9 +85,7 @@ const KEYWORDS = [
   'descanso',
   'rondas',
   'superserie',
-  'calentamiento',
-  'estiramiento',
-  'enfriamiento',
+  'objetivo',
   'rutina',
   'amrap',
   'emom',
@@ -589,33 +561,21 @@ export function parseRutina(text: string, opts: ParseOptions): ParsedRutina {
   const ctx: Ctx = { catalog, diagnostics: [] };
   const rawLines = text.split(/\r?\n/);
   const lines: LineInfo[] = [];
-  const blocks: ParsedBlock[] = [];
-  // The «== … ==» headers, in order (their segments are stamped on the main blocks at the end).
-  const headers: { label: string | null; variant: string | null; line: number }[] = [];
-  // A loose run never crosses a segment header: the line of the last one.
-  let segmentLine = -1;
-  const formats: Record<BlockSection, SectionFormat | null> = {
-    main: null,
-    warmup: null,
-    cooldown: null,
-    goal: null,
-  };
-  const seen: Record<BlockSection, boolean> = { main: false, warmup: false, cooldown: false, goal: false };
+  const groups: ParsedGroup[] = [];
+  const goals: ParsedItem[] = [];
+  let mainFormat: SectionFormat | null = null;
+  let seen = false;
 
-  let section: BlockSection = 'main';
-  // In «Objetivo», a «Fuerza:» line opens the goals of that block (its marks indented under it); resolved to the
-  // block's index once every segment is known.
-  let goalHeader: { label: string; variant: string | null; indent: number; line: number } | null = null;
-  const goalHeaders: { label: string; variant: string | null; line: number; from: number; to: number }[] = [];
-  // Python-style scoping: content indented under a section header belongs to
-  // it; dedenting back to the header's column returns to the main section.
+  let section: TextSection = 'main';
+  // Python-style scoping: content indented under «Objetivo» belongs to it;
+  // dedenting back to the header's column returns to the block's content.
   let sectionHeaderIndent = -1;
 
   // Open containers, innermost last. A container is a part (format header) or
   // a group (rounds / "intervalo N:" header); anything indented past its header
   // belongs to it, so parts and groups nest freely.
   type Frame = {
-    block: ParsedBlock;
+    block: ParsedGroup;
     indent: number;
     /** "intervalo N:" group: the 0-based slot stamped on its exercises. */
     slot: number | null;
@@ -639,15 +599,14 @@ export function parseRutina(text: string, opts: ParseOptions): ParsedRutina {
     }
     return null;
   };
-  /** The list the next block lands in: the innermost container's children, or the section. */
-  const siblings = (): ParsedBlock[] => {
+  /** The list the next group lands in: the innermost container's children, or the block itself. */
+  const siblings = (): ParsedGroup[] => {
     const t = top();
-    if (!t) return blocks;
+    if (!t) return groups;
     return (t.block.children ??= []);
   };
-  const looseRun = (line: number): ParsedBlock => ({
+  const looseRun = (line: number): ParsedGroup => ({
     line,
-    section,
     kind: 'group',
     type: 'single',
     rounds: null,
@@ -670,12 +629,10 @@ export function parseRutina(text: string, opts: ParseOptions): ParsedRutina {
     }
     const list = siblings();
     const last = list[list.length - 1];
-    // A run never crosses into another section: unindented main lines stay apart from a
-    // cooldown written after them.
-    if (last?.loose && last.kind !== 'rest' && last.section === section && last.line > segmentLine) last.items.push(item);
+    if (last?.loose && last.kind !== 'rest') last.items.push(item);
     else list.push({ ...looseRun(line), items: [item] });
   };
-  const openContainer = (block: ParsedBlock, indent: number, slot: number | null, pendingRest: number | null) => {
+  const openContainer = (block: ParsedGroup, indent: number, slot: number | null, pendingRest: number | null) => {
     const t = top();
     // Items already in the container move into a loose run so the new block follows them.
     if (t && t.block.items.length) {
@@ -724,9 +681,8 @@ export function parseRutina(text: string, opts: ParseOptions): ParsedRutina {
     return rounds ? 'circuit' : 'single';
   };
   const openGroup = (line: number, indent: number, kw: string | undefined, rounds: number | null, tail: string) => {
-    const b: ParsedBlock = {
+    const b: ParsedGroup = {
       line,
-      section,
       kind: 'group',
       type: kindOf(kw, rounds),
       rounds,
@@ -766,21 +722,9 @@ export function parseRutina(text: string, opts: ParseOptions): ParsedRutina {
     const sec = trimmed.match(SECTION_RE);
     if (sec) {
       closeAll();
-      goalHeader = null;
-      section = SECTION_OF[sec[1]!.replace(/\s+/g, ' ')] ?? 'main';
+      section = SECTION_OF[sec[1]!] ?? 'main';
       sectionHeaderIndent = indent;
       return info('section');
-    }
-    // A segment header opens the next segment of the main section (and leaves any other section).
-    const seg = bare.replace(/\/\/.*$/, '').match(SEGMENT_RE);
-    if (seg) {
-      closeAll();
-      goalHeader = null;
-      section = 'main';
-      sectionHeaderIndent = -1;
-      headers.push({ ...parseSegmentHeader(seg[1]!), line: i });
-      segmentLine = i;
-      return info('segment');
     }
 
     // Content line: dedenting to the section header's column returns to main.
@@ -792,23 +736,9 @@ export function parseRutina(text: string, opts: ParseOptions): ParsedRutina {
     // Dedenting to a container's header column leaves it (and anything inside).
     dedentTo(indent);
 
-    // The "Objetivo" section (skills) holds marks to reach: one exercise per
-    // line with its amount. Structure (formats, rondas, descansos) has no
-    // meaning there.
+    // The «Objetivo» section holds marks to reach: one exercise per line with
+    // its amount. Structure (formats, rondas, descansos) has no meaning there.
     if (section === 'goal') {
-      if (goalHeader && indent <= goalHeader.indent) goalHeader = null;
-      // «Fuerza:» (a block's name and a colon, nothing else): the goals of that block follow, indented; «Metcon ·
-      // Escalada:» those of a version of it (each version has its own goals).
-      const named = bare.replace(/\/\/.*$/, '').trim().match(/^([^:\d][^:]*?)\s*:$/);
-      const head = named ? parseSegmentHeader(named[1]!) : null;
-      const headLabel = (head?.label ?? '').trim();
-      // A block's name wins over a format word («Fuerza:» is the block, not the strength format).
-      const isBlock = !!head && (headers.some((h) => (h.label ?? '').trim().toLowerCase() === headLabel.toLowerCase()) || /^bloque\s+\d+$/i.test(headLabel));
-      if (named && headLabel && (isBlock || (!GROUP_KW_RE.test(f) && !SLOT_RE.test(trimmed) && !FORMAT_RE.test(f)))) {
-        goalHeader = { label: headLabel, variant: head?.variant ?? null, indent, line: i };
-        goalHeaders.push({ label: goalHeader.label, variant: goalHeader.variant, line: i, from: indent, to: indent + trimmed.length });
-        return info('group');
-      }
       const structural =
         FORMAT_RE.test(f) || REST_START_RE.test(trimmed) || GROUP_RE.test(f) || GROUP_KW_RE.test(f) || SLOT_RE.test(trimmed);
       if (structural) {
@@ -834,14 +764,7 @@ export function parseRutina(text: string, opts: ParseOptions): ParsedRutina {
           message: `¿Cuánto? Pon la marca a alcanzar: "10 ${it.match.name}", "${it.match.name} 60s" o "${it.match.name} 5x5 @100 kg".`,
         });
       }
-      // Its block (and version) by name until every segment is known: resolved after the loop.
-      siblings().push({
-        ...looseRun(i),
-        items: [it],
-        label: goalHeader?.label ?? null,
-        segment: goalHeader ? { index: -1, label: goalHeader.label, variant: goalHeader.variant } : null,
-      });
-      seen.goal = true;
+      goals.push(it);
       return info('item');
     }
 
@@ -878,14 +801,13 @@ export function parseRutina(text: string, opts: ParseOptions): ParsedRutina {
     if (fm) {
       const kw = fm[1]!.replace(/\s+/g, ' ');
       // "Circuito 3 rondas" inside existing content is a group, not a new part.
-      const isCircuitGroup = /^circuit/.test(kw) && seen[section] && /\d/.test(fm[3] ?? '');
+      const isCircuitGroup = /^circuit/.test(kw) && seen && /\d/.test(fm[3] ?? '');
       if (!isCircuitGroup) {
         const parsed = parseFormat(ctx, i, kw, fm[2], fm[3] ?? '');
         if (parsed) {
-          if (!formats[section] && stack.length === 0) formats[section] = parsed;
-          const b: ParsedBlock = {
+          if (!mainFormat && stack.length === 0) mainFormat = parsed;
+          const b: ParsedGroup = {
             line: i,
-            section,
             kind: 'part',
             type: 'single',
             rounds: null,
@@ -899,7 +821,7 @@ export function parseRutina(text: string, opts: ParseOptions): ParsedRutina {
           b.notes = headerNote;
           openContainer(b, indent, null, null);
         }
-        seen[section] = true;
+        seen = true;
         return info('format');
       }
     }
@@ -916,7 +838,7 @@ export function parseRutina(text: string, opts: ParseOptions): ParsedRutina {
         code: 'rest_with_more',
         message: 'Un descanso va solo en su línea. Pon lo demás en la línea siguiente.',
       });
-      seen[section] = true;
+      seen = true;
       return info('item');
     }
     const rest = trimmed.match(REST_LINE_RE);
@@ -925,7 +847,7 @@ export function parseRutina(text: string, opts: ParseOptions): ParsedRutina {
       const item: ParsedItem = { ...emptyItem(i), kind: 'rest', measure: 'time', workSeconds: seconds, notes: headerNote };
       if (holdsItems(top())) top()!.block.items.push(item);
       else siblings().push({ ...looseRun(i), kind: 'rest', items: [item] });
-      seen[section] = true;
+      seen = true;
       return info('rest');
     }
 
@@ -938,7 +860,7 @@ export function parseRutina(text: string, opts: ParseOptions): ParsedRutina {
       b.type = 'emom';
       b.notes = headerNote;
       top()!.slot = Math.max(0, n - 1);
-      seen[section] = true;
+      seen = true;
       return info('group');
     }
 
@@ -949,7 +871,7 @@ export function parseRutina(text: string, opts: ParseOptions): ParsedRutina {
       const rounds = g ? Number(g[2]) : gk![2] ? Number(gk![2]) : null;
       const tail = g ? (g[4] ?? '') : (gk![3] ?? '');
       openGroup(i, indent, kw, rounds, tail).notes = headerNote;
-      seen[section] = true;
+      seen = true;
       return info('group');
     }
 
@@ -983,97 +905,15 @@ export function parseRutina(text: string, opts: ParseOptions): ParsedRutina {
 
     // Exercise line.
     addItem(parseItemLine(raw, i, ctx, { format: innerFormat() }), i);
-    seen[section] = true;
+    seen = true;
     return info('item');
   });
   closeAll();
 
-  // The segments: each header starts one; main content written before the first header is an
-  // unnamed one of its own. A header without a version opens a new BLOCK; one with a version
-  // («== Metcon · Escalada ==») belongs to the block of that name, or to the block before it when
-  // it has no name. Every top-level main block gets its segment (block index, name, version).
-  const mainBlocks = blocks.filter((b) => b.section === 'main');
-  const lead = headers.length > 0 && mainBlocks.some((b) => b.line < headers[0]!.line);
-  const named: (string | null)[] = lead ? [null] : [];
-  const key = (s: string | null) => (s ?? '').trim().toLowerCase();
-  const segments: ParsedSegment[] = lead ? [{ index: 0, label: null, variant: null, line: -1 }] : [];
-  for (const h of headers) {
-    let index = -1;
-    if (h.variant) {
-      if (h.label) index = named.map((n, i) => (key(n) === key(h.label) ? i : -1)).filter((i) => i >= 0).pop() ?? -1;
-      else if (named.length) index = named.length - 1;
-    }
-    if (index < 0) {
-      named.push(h.label);
-      index = named.length - 1;
-    }
-    segments.push({ index, label: named[index] ?? null, variant: h.variant, line: h.line });
-  }
-  for (const b of mainBlocks) {
-    const under = segments.filter((s) => s.line < b.line).pop();
-    b.segment = under ? { index: under.index, label: under.label, variant: under.variant } : { index: 0, label: null, variant: null };
-  }
-  // The goals' blocks: «Fuerza:» names a block (an unnamed one is «Bloque 2:»). With one block a goal needs no
-  // header; with several, each goal belongs to the block it is written under.
-  const blockCount = Math.max(1, named.length);
-  const blockOf = (label: string): number => {
-    const byName = named.findIndex((n) => key(n) === key(label));
-    if (byName >= 0) return byName;
-    const nth = label.match(/^bloque\s+(\d+)$/i);
-    const n = nth ? Number(nth[1]) - 1 : -1;
-    return n >= 0 && n < blockCount && !named[n] ? n : -1;
-  };
-  /** The version of block `index` named `variant`, as written in its header (null when the block has none by that name). */
-  const versionOf = (index: number, variant: string): string | null => segments.find((sg) => sg.index === index && key(sg.variant) === key(variant))?.variant ?? null;
-  for (const h of goalHeaders) {
-    const index = blockOf(h.label);
-    if (index < 0)
-      diag(ctx, {
-        line: h.line,
-        from: h.from,
-        to: h.to,
-        severity: 'error',
-        code: 'goal_unknown_block',
-        message: `No hay un bloque «${h.label}» en la rutina. Escribe el nombre de uno de sus bloques.`,
-      });
-    else if (h.variant && !versionOf(index, h.variant))
-      diag(ctx, {
-        line: h.line,
-        from: h.from,
-        to: h.to,
-        severity: 'error',
-        code: 'goal_unknown_block',
-        message: `El bloque «${h.label}» no tiene una versión «${h.variant}».`,
-      });
-  }
-  for (const b of blocks) {
-    if (b.section !== 'goal') continue;
-    if (b.label) {
-      const index = blockOf(b.label);
-      const wanted = b.segment?.variant ?? null;
-      const variant = index >= 0 && wanted ? versionOf(index, wanted) : null;
-      b.segment = index >= 0 && (!wanted || variant) ? { index, label: named[index] ?? null, variant } : null;
-    } else if (blockCount > 1) {
-      b.segment = null;
-      const it = b.items[0];
-      if (it?.kind === 'exercise' && it.match)
-        diag(ctx, {
-          line: b.line,
-          from: 0,
-          to: (rawLines[b.line] ?? '').length,
-          severity: 'error',
-          code: 'goal_needs_block',
-          message: 'La rutina tiene varios bloques: escribe la meta debajo del nombre de su bloque, p. ej. «Fuerza:».',
-        });
-    } else b.segment = { index: 0, label: named[0] ?? null, variant: null };
-  }
-
   return {
-    main: formats.main,
-    warmup: formats.warmup,
-    cooldown: formats.cooldown,
-    blocks,
-    segments,
+    main: mainFormat,
+    groups,
+    goals,
     diagnostics: ctx.diagnostics.sort((a, b) => a.line - b.line || a.from - b.from),
     lines,
   };
@@ -1081,30 +921,28 @@ export function parseRutina(text: string, opts: ParseOptions): ParsedRutina {
 
 export const hasErrors = (p: ParsedRutina) => p.diagnostics.some((d) => d.severity === 'error');
 
-export type RutinaStructureInput = Pick<CreateWorkoutInput, 'format' | 'blocks'>;
-
-type BlockInput = CreateWorkoutInput['blocks'][number];
-
-/** A parsed block as API blocks: a loose run becomes one single-item block per line. Nested blocks carry their top block's segment. */
-function blockInputs(b: ParsedBlock, segment: ParsedBlock['segment'] = b.segment): BlockInput[] {
-  if (b.loose && b.items.length > 1) return b.items.map((it) => blockInput({ ...b, items: [it] }, segment));
-  return [blockInput(b, segment)];
+/** The structure a block's text yields: the first part's format and the groups to play. */
+export interface RutinaStructureInput {
+  format: WorkoutFormat | null;
+  groups: BlockGroupInput[];
 }
 
-function blockInput(b: ParsedBlock, segment: ParsedBlock['segment']): BlockInput {
+/** A parsed group as API groups: a loose run becomes one single-item group per line. */
+function groupInputs(b: ParsedGroup): BlockGroupInput[] {
+  if (b.loose && b.items.length > 1) return b.items.map((it) => groupInput({ ...b, items: [it] }));
+  return [groupInput(b)];
+}
+
+function groupInput(b: ParsedGroup): BlockGroupInput {
   return {
     kind: b.kind,
-    section: b.section,
     type: b.type,
     rounds: b.rounds,
     label: b.label,
     notes: b.notes,
-    segmentIndex: segment?.index ?? 0,
-    segmentLabel: segment?.label ?? null,
-    segmentVariant: segment?.variant ?? null,
     format: b.kind === 'part' ? (b.format?.format ?? null) : null,
     formatConfig: b.kind === 'part' ? (b.format ?? null) : null,
-    blocks: (b.children ?? []).flatMap((c) => blockInputs(c, segment)),
+    groups: (b.children ?? []).flatMap(groupInputs),
     items: b.items.map((it) => {
       const rest = it.kind === 'rest';
       return {
@@ -1127,16 +965,15 @@ function blockInput(b: ParsedBlock, segment: ParsedBlock['segment']): BlockInput
 }
 
 /**
- * The API payload fields for the parsed structure. Unresolved exercises get
- * `exerciseId: null`. Each part carries its own format; the workout-level
- * `format` is the main section's first part (for lists and filters), or null
- * when the main section has no part (a plain sequential rutina).
+ * The API payload fields for the parsed structure of one block. Unresolved
+ * exercises get `exerciseId: null`. Each part carries its own format; the
+ * block-level `format` is the first part's (for lists and the node's heading),
+ * or null when the block has no part (a plain sequence).
  */
-export function toWorkoutInput(p: ParsedRutina): RutinaStructureInput {
+export function toBlockInput(p: ParsedRutina): RutinaStructureInput {
   return {
     format: p.main?.format ?? null,
-    // The "Objetivo" section is not training: it becomes the level's goals (see `goalsFrom`).
-    blocks: p.blocks.filter((b) => b.section !== 'goal').flatMap((b) => blockInputs(b)),
+    groups: p.groups.flatMap(groupInputs),
   };
 }
 
@@ -1153,58 +990,29 @@ export function goalLine(g: SkillGoal): string {
   return `${n(g.value)} ${g.exerciseName}`;
 }
 
-/**
- * The "Objetivo" section's text for these goals: one line each. On a rutina of several blocks they are grouped
- * under each block's name («Fuerza:», or «Bloque 2:» for an unnamed one), and a version's under the block's name
- * and the version's («Metcon · Escalada:»), in the blocks' order. `blocks` is the rutina's block names in order
- * (empty or one for a rutina of one block, whose own goals need no header).
- */
-export function goalsText(goals: SkillGoal[], blocks: (string | null)[]): string {
-  const hasVersions = goals.some((g) => g.segmentVariant);
-  if (blocks.length <= 1 && !hasVersions) return goals.map(goalLine).join('\n');
-  const out: string[] = [];
-  const names = blocks.length ? blocks : [null];
-  names.forEach((name, i) => {
-    const title = name || `Bloque ${i + 1}`;
-    const own = goals.filter((g) => (g.segmentIndex ?? 0) === i && !g.segmentVariant);
-    if (own.length) {
-      if (names.length > 1) out.push(`${title}:`, ...own.map((g) => `  ${goalLine(g)}`));
-      else out.unshift(...own.map(goalLine));
-    }
-    const versions = [...new Set(goals.filter((g) => (g.segmentIndex ?? 0) === i && g.segmentVariant).map((g) => g.segmentVariant!))];
-    for (const v of versions) {
-      out.push(`${title} · ${v}:`, ...goals.filter((g) => (g.segmentIndex ?? 0) === i && g.segmentVariant === v).map((g) => `  ${goalLine(g)}`));
-    }
-  });
-  return out.join('\n');
+/** The «Objetivo» section's text for these goals: one line each. */
+export function goalsText(goals: SkillGoal[]): string {
+  return goals.map(goalLine).join('\n');
 }
 
 /**
- * The goals written in the "Objetivo" section, one per resolved exercise line:
+ * The goals written in the «Objetivo» section, one per resolved exercise line:
  * the metric follows what was written (reps, time, distance, or a load for N
  * reps). Lines that did not resolve or carry no amount are left out (they are
- * errors already).
+ * errors already). The block is implied (`workoutBlockId` null).
  */
 export function goalsFrom(p: ParsedRutina): SkillGoal[] {
   const out: SkillGoal[] = [];
-  for (const b of p.blocks) {
-    if (b.section !== 'goal') continue;
-    for (const it of b.items) {
-      if (it.kind !== 'exercise' || !it.match) continue;
-      // The block the goal belongs to (null on a rutina of one block).
-      const seg =
-        b.segment && p.segments.length > 0
-          ? { segmentIndex: b.segment.index, segmentLabel: b.segment.label, ...(b.segment.variant ? { segmentVariant: b.segment.variant } : {}) }
-          : {};
-      const base = { exerciseId: it.match.id, exerciseName: it.match.name, ...seg };
-      const load = it.loadPrescription;
-      if (load && load.type === 'absolute' && load.value > 0) {
-        const kg = load.unit === 'lb' ? Math.round(load.value * 0.45359237 * 10) / 10 : load.value;
-        out.push({ ...base, metric: 'load_kg', value: kg, reps: it.reps ?? null });
-      } else if (it.workSeconds != null && it.workSeconds > 0) out.push({ ...base, metric: 'time_seconds', value: it.workSeconds, reps: null });
-      else if (it.distanceMeters != null && it.distanceMeters > 0) out.push({ ...base, metric: 'distance_meters', value: it.distanceMeters, reps: null });
-      else if (it.reps != null && it.reps > 0) out.push({ ...base, metric: 'reps', value: it.reps, reps: null });
-    }
+  for (const it of p.goals) {
+    if (it.kind !== 'exercise' || !it.match) continue;
+    const base = { exerciseId: it.match.id, exerciseName: it.match.name };
+    const load = it.loadPrescription;
+    if (load && load.type === 'absolute' && load.value > 0) {
+      const kg = load.unit === 'lb' ? Math.round(load.value * 0.45359237 * 10) / 10 : load.value;
+      out.push({ ...base, metric: 'load_kg', value: kg, reps: it.reps ?? null });
+    } else if (it.workSeconds != null && it.workSeconds > 0) out.push({ ...base, metric: 'time_seconds', value: it.workSeconds, reps: null });
+    else if (it.distanceMeters != null && it.distanceMeters > 0) out.push({ ...base, metric: 'distance_meters', value: it.distanceMeters, reps: null });
+    else if (it.reps != null && it.reps > 0) out.push({ ...base, metric: 'reps', value: it.reps, reps: null });
   }
   return out;
 }
