@@ -2,7 +2,8 @@ import { createHttp, type HttpClientOptions } from './http';
 import { exercisesApi } from './exercises';
 import { mediaApi } from './media';
 import { workoutsApi } from './workouts';
-import { reusableBlocksApi } from './reusable-blocks';
+import { savedBlocksApi } from './saved-blocks';
+import { revisionsApi } from './revisions';
 import { programsApi } from './programs';
 import { skillsApi } from './skills';
 import { subscriptionsApi } from './subscriptions';
@@ -20,7 +21,8 @@ export function createApiClient(options: HttpClientOptions) {
     exercises: exercisesApi(http),
     media: mediaApi(http),
     workouts: workoutsApi(http),
-    reusableBlocks: reusableBlocksApi(http),
+    savedBlocks: savedBlocksApi(http),
+    revisions: revisionsApi(http),
     programs: programsApi(http),
     skills: skillsApi(http),
     subscriptions: subscriptionsApi(http),

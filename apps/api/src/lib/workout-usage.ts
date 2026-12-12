@@ -42,14 +42,14 @@ export async function workoutUsage(db: Database, workoutIds: string[], exceptPro
 /**
  * Retire the rutinas written in a program that no day links any more — of
  * this program or any other live program — unless they are listed in the
- * app's catalog (then they stand on their own). Their other versions go with
- * them.  Deleting a program retires what only it linked; its days stay with it.
+ * app's catalog (then they stand on their own). Deleting a program retires
+ * what only it linked; its days stay with it.
  */
 export async function retireOrphanedProgramWorkouts(db: Database, programId: string) {
   const written = await db
     .select({ id: workouts.id })
     .from(workouts)
-    .where(and(eq(workouts.ownerProgramId, programId), eq(workouts.listed, false), isNull(workouts.deletedAt), isNull(workouts.variantOfId)));
+    .where(and(eq(workouts.ownerProgramId, programId), eq(workouts.listed, false), isNull(workouts.deletedAt)));
   if (!written.length) return;
   const ids = written.map((w) => w.id);
   const linked = await db
@@ -61,7 +61,5 @@ export async function retireOrphanedProgramWorkouts(db: Database, programId: str
   const keep = new Set([...linked.map((l) => l.id), ...inSkills.map((l) => l.id)]);
   const gone = ids.filter((id) => !keep.has(id));
   if (!gone.length) return;
-  const now = new Date();
-  await db.update(workouts).set({ deletedAt: now }).where(inArray(workouts.id, gone));
-  await db.update(workouts).set({ deletedAt: now }).where(and(inArray(workouts.variantOfId, gone), isNull(workouts.deletedAt)));
+  await db.update(workouts).set({ deletedAt: new Date() }).where(inArray(workouts.id, gone));
 }

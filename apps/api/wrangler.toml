@@ -23,5 +23,6 @@ EMAIL_FROM = "DMTX <no-reply@dmtxworkout.com>"
 # Daily, at 00:10 in Ecuador (UTC-5): the reports' summary (scheduled() in src/index.ts).
 # The billing run will need its own entry here.
 [triggers]
-# 05:10 the reports' rollup; 14:00 the subscription charges (CHARGE_CRON in src/index.ts).
-crons = ["10 5 * * *", "0 14 * * *"]
+# 05:10 the reports' rollup; 14:00 the subscription charges (CHARGE_CRON in src/index.ts);
+# 05:30 the purge of revisions in the trash for 30 days (PURGE_CRON).
+crons = ["10 5 * * *", "0 14 * * *", "30 5 * * *"]

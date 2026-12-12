@@ -1,0 +1,689 @@
+import { and, desc, eq, inArray, isNotNull, isNull, lt, sql, type SQL } from 'drizzle-orm';
+import {
+  blockRevisions,
+  programDays,
+  programEnrollments,
+  programRevisions,
+  programs,
+  savedBlocks,
+  skillLevels,
+  skillProgress,
+  skillRevisions,
+  skills,
+  user,
+  workoutBlocks,
+  workoutLogs,
+  workoutRevisions,
+  workouts,
+} from '@dmtx/db';
+import type { Database } from '@dmtx/db';
+import { PLACE_LABEL } from '@dmtx/schemas';
+import type {
+  MovePreview,
+  ProgramRevisionSnapshot,
+  RevisionDetail,
+  RevisionKind,
+  RevisionList,
+  RevisionListItem,
+  SkillGoal,
+  SkillRevisionSnapshot,
+  WorkoutRevisionSnapshot,
+} from '@dmtx/schemas';
+
+/*
+ * Revisions: immutable snapshots created on publish. Sessions, enrollments and
+ * skill progress point to the revision they were done on; members on an older
+ * one stay there until moved; old revisions go to a 30-day trash.
+ */
+
+const DIFFICULTY_LABEL: Record<string, string> = { beginner: 'Principiante', intermediate: 'Intermedio', advanced: 'Avanzado' };
+
+// --- Publishing ------------------------------------------------------------------
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+async function nextNumber(db: Database, table: typeof blockRevisions | typeof workoutRevisions | typeof programRevisions | typeof skillRevisions, where: SQL): Promise<number> {
+  const [row] = await db.select({ n: sql<number>`coalesce(max(${table.number}), 0)` }).from(table).where(where);
+  return Number(row?.n ?? 0) + 1;
+}
+
+/**
+ * Publish a rutina: a block revision for each own block whose content changed
+ * (or has none yet) and a rutina revision only when its details or block list
+ * changed. Never a revision of a linked saved block (publishing the saved block
+ * does that). Returns whether anything new was published.
+ */
+export async function publishWorkout(db: Database, workoutId: string, by: string | null): Promise<{ created: boolean }> {
+  const [w] = await db.select().from(workouts).where(eq(workouts.id, workoutId)).limit(1);
+  if (!w) return { created: false };
+  const blocks = await db
+    .select()
+    .from(workoutBlocks)
+    .where(and(eq(workoutBlocks.workoutId, workoutId), isNull(workoutBlocks.deletedAt)))
+    .orderBy(workoutBlocks.position);
+  let created = false;
+  const now = new Date();
+  for (const b of blocks) {
+    if (b.savedBlockId) continue;
+    const [cur] = b.currentRevisionId ? await db.select().from(blockRevisions).where(eq(blockRevisions.id, b.currentRevisionId)).limit(1) : [];
+    if (cur && cur.sourceText === b.sourceText && cur.videoAssetId === b.videoAssetId && same(cur.goals, b.goals) && cur.name === b.name) continue;
+    const [rev] = await db
+      .insert(blockRevisions)
+      .values({
+        workoutBlockId: b.id,
+        number: await nextNumber(db, blockRevisions, eq(blockRevisions.workoutBlockId, b.id)),
+        name: b.name,
+        sourceText: b.sourceText,
+        videoAssetId: b.videoAssetId,
+        goals: b.goals ?? [],
+        publishedAt: now,
+        publishedBy: by,
+      })
+      .returning({ id: blockRevisions.id });
+    await db.update(workoutBlocks).set({ currentRevisionId: rev!.id }).where(eq(workoutBlocks.id, b.id));
+    created = true;
+  }
+  const snapshot: WorkoutRevisionSnapshot = {
+    name: w.name,
+    description: w.description,
+    difficulty: w.difficulty,
+    place: w.place,
+    thumbnailAssetId: w.thumbnailAssetId,
+    posterAssetId: w.posterAssetId,
+    thumbnailCrop: w.thumbnailCrop ?? null,
+    posterCrop: w.posterCrop ?? null,
+    blocks: blocks.map((b) => ({ workoutBlockId: b.id, savedBlockId: b.savedBlockId, position: b.position, section: b.section, name: b.name })),
+  };
+  const [cur] = w.currentRevisionId ? await db.select().from(workoutRevisions).where(eq(workoutRevisions.id, w.currentRevisionId)).limit(1) : [];
+  if (!cur || !same(cur.snapshot, snapshot)) {
+    const [rev] = await db
+      .insert(workoutRevisions)
+      .values({ workoutId, number: await nextNumber(db, workoutRevisions, eq(workoutRevisions.workoutId, workoutId)), snapshot, publishedAt: now, publishedBy: by })
+      .returning({ id: workoutRevisions.id });
+    await db.update(workouts).set({ currentRevisionId: rev!.id, publishedAt: w.publishedAt ?? now }).where(eq(workouts.id, workoutId));
+    created = true;
+  }
+  return { created };
+}
+
+/** Publish a saved block: a revision of the saved block only, when its content changed. */
+export async function publishSavedBlock(db: Database, savedBlockId: string, by: string | null): Promise<{ created: boolean }> {
+  const [s] = await db.select().from(savedBlocks).where(eq(savedBlocks.id, savedBlockId)).limit(1);
+  if (!s) return { created: false };
+  const [cur] = s.currentRevisionId ? await db.select().from(blockRevisions).where(eq(blockRevisions.id, s.currentRevisionId)).limit(1) : [];
+  if (cur && cur.sourceText === s.sourceText && cur.videoAssetId === s.videoAssetId && same(cur.goals, s.goals) && cur.name === s.name) return { created: false };
+  const [rev] = await db
+    .insert(blockRevisions)
+    .values({
+      savedBlockId: s.id,
+      number: await nextNumber(db, blockRevisions, eq(blockRevisions.savedBlockId, s.id)),
+      name: s.name,
+      sourceText: s.sourceText,
+      videoAssetId: s.videoAssetId,
+      goals: s.goals ?? [],
+      publishedBy: by,
+    })
+    .returning({ id: blockRevisions.id });
+  await db.update(savedBlocks).set({ currentRevisionId: rev!.id }).where(eq(savedBlocks.id, s.id));
+  return { created: true };
+}
+
+export async function programSnapshot(db: Database, programId: string): Promise<ProgramRevisionSnapshot | null> {
+  const [p] = await db.select().from(programs).where(eq(programs.id, programId)).limit(1);
+  if (!p) return null;
+  const days = await db.select().from(programDays).where(eq(programDays.programId, programId)).orderBy(programDays.position);
+  return {
+    name: p.name,
+    description: p.description,
+    difficulty: p.difficulty,
+    place: p.place,
+    startAnyDay: p.startAnyDay,
+    thumbnailAssetId: p.thumbnailAssetId,
+    posterAssetId: p.posterAssetId,
+    trailerAssetId: p.trailerAssetId,
+    thumbnailCrop: p.thumbnailCrop ?? null,
+    posterCrop: p.posterCrop ?? null,
+    days: days.map((d) => ({ dayId: d.id, week: d.week, position: d.position, isRestDay: d.isRestDay, workoutId: d.workoutId })),
+  };
+}
+
+/** Publish a program: a revision when its details or days changed. Returns the live revision id. */
+export async function publishProgram(db: Database, programId: string, by: string | null): Promise<{ revisionId: string; created: boolean } | null> {
+  const [p] = await db.select().from(programs).where(eq(programs.id, programId)).limit(1);
+  const snapshot = await programSnapshot(db, programId);
+  if (!p || !snapshot) return null;
+  const [cur] = p.currentRevisionId ? await db.select().from(programRevisions).where(eq(programRevisions.id, p.currentRevisionId)).limit(1) : [];
+  if (cur && same(cur.snapshot, snapshot)) return { revisionId: cur.id, created: false };
+  const now = new Date();
+  const [rev] = await db
+    .insert(programRevisions)
+    .values({ programId, number: await nextNumber(db, programRevisions, eq(programRevisions.programId, programId)), snapshot, publishedAt: now, publishedBy: by })
+    .returning({ id: programRevisions.id });
+  await db.update(programs).set({ currentRevisionId: rev!.id, publishedAt: p.publishedAt ?? now }).where(eq(programs.id, programId));
+  return { revisionId: rev!.id, created: true };
+}
+
+export async function skillSnapshot(db: Database, skillId: string): Promise<SkillRevisionSnapshot | null> {
+  const [s] = await db.select().from(skills).where(eq(skills.id, skillId)).limit(1);
+  if (!s) return null;
+  const levels = await db.select().from(skillLevels).where(eq(skillLevels.skillId, skillId)).orderBy(skillLevels.position);
+  return {
+    name: s.name,
+    description: s.description,
+    difficulty: s.difficulty,
+    thumbnailAssetId: s.thumbnailAssetId,
+    posterAssetId: s.posterAssetId,
+    trailerAssetId: s.trailerAssetId,
+    thumbnailCrop: s.thumbnailCrop ?? null,
+    posterCrop: s.posterCrop ?? null,
+    levels: levels.map((l) => ({ levelId: l.id, position: l.position, name: l.name, workoutId: l.workoutId, unlockGoals: l.unlockGoals ?? [] })),
+  };
+}
+
+/** Publish a skill: a revision when its details, levels or goals changed. */
+export async function publishSkill(db: Database, skillId: string, by: string | null): Promise<{ revisionId: string; created: boolean } | null> {
+  const [s] = await db.select().from(skills).where(eq(skills.id, skillId)).limit(1);
+  const snapshot = await skillSnapshot(db, skillId);
+  if (!s || !snapshot) return null;
+  const [cur] = s.currentRevisionId ? await db.select().from(skillRevisions).where(eq(skillRevisions.id, s.currentRevisionId)).limit(1) : [];
+  if (cur && same(cur.snapshot, snapshot)) return { revisionId: cur.id, created: false };
+  const now = new Date();
+  const [rev] = await db
+    .insert(skillRevisions)
+    .values({ skillId, number: await nextNumber(db, skillRevisions, eq(skillRevisions.skillId, skillId)), snapshot, publishedAt: now, publishedBy: by })
+    .returning({ id: skillRevisions.id });
+  await db.update(skills).set({ currentRevisionId: rev!.id, publishedAt: s.publishedAt ?? now }).where(eq(skills.id, skillId));
+  return { revisionId: rev!.id, created: true };
+}
+
+// --- Visibility: what the trash hides ----------------------------------------------
+
+/**
+ * A session shows unless it was done on a revision in the trash: its block's or
+ * rutina's revision, or a program revision through the enrollment of its user
+ * on that revision (the session's day belongs to it).
+ */
+export const visibleLog: SQL = sql`
+  not exists (select 1 from ${blockRevisions} br where br.id = ${workoutLogs.blockRevisionId} and br.deleted_at is not null)
+  and not exists (select 1 from ${workoutRevisions} wr where wr.id = ${workoutLogs.workoutRevisionId} and wr.deleted_at is not null)
+  and not exists (
+    select 1 from ${programEnrollments} e join ${programRevisions} pr on pr.id = e.program_revision_id
+    where pr.deleted_at is not null and e.user_id = ${workoutLogs.userId} and ${workoutLogs.programDayId} is not null
+      and pr.snapshot->'days' @> jsonb_build_array(jsonb_build_object('dayId', ${workoutLogs.programDayId}::text))
+  )`;
+
+/** An enrollment shows unless its revision is in the trash. */
+export const visibleEnrollment: SQL = sql`not exists (select 1 from ${programRevisions} pr where pr.id = ${programEnrollments.programRevisionId} and pr.deleted_at is not null)`;
+
+/** A skill's progress shows unless its revision is in the trash. */
+export const visibleProgress: SQL = sql`not exists (select 1 from ${skillRevisions} sr where sr.id = ${skillProgress.skillRevisionId} and sr.deleted_at is not null)`;
+
+// --- The version history ---------------------------------------------------------
+
+type AnyRevision = {
+  id: string;
+  number: number;
+  publishedAt: Date;
+  publishedBy: string | null;
+  deletedAt: Date | null;
+};
+
+const dayLabel = (days: ProgramRevisionSnapshot['days'], d: ProgramRevisionSnapshot['days'][number]) =>
+  `Semana ${d.week + 1} · Día ${days.filter((x) => x.week === d.week && x.position <= d.position).length}`;
+
+/** A short list of what changed between two block texts: lines added, removed or changed. */
+function textDiff(before: string | null, after: string | null): string[] {
+  const lines = (t: string | null) => (t ?? '').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  const a = lines(before);
+  const b = lines(after);
+  const removed = a.filter((l) => !b.includes(l));
+  const added = b.filter((l) => !a.includes(l));
+  const out: string[] = [];
+  const n = Math.min(removed.length, added.length);
+  for (let i = 0; i < n; i += 1) out.push(`${removed[i]} → ${added[i]}`);
+  for (const l of removed.slice(n)) out.push(`se quitó «${l}»`);
+  for (const l of added.slice(n)) out.push(`se agregó «${l}»`);
+  return out.slice(0, 4);
+}
+
+function blockSummary(prev: typeof blockRevisions.$inferSelect | undefined, cur: typeof blockRevisions.$inferSelect): string[] {
+  if (!prev) return ['Primera versión'];
+  const out: string[] = [];
+  if (prev.name !== cur.name) out.push(`nombre: «${prev.name ?? '—'}» → «${cur.name ?? '—'}»`);
+  out.push(...textDiff(prev.sourceText, cur.sourceText));
+  if ((prev.videoAssetId ?? null) !== (cur.videoAssetId ?? null)) out.push(cur.videoAssetId ? (prev.videoAssetId ? 'otro video' : 'se agregó el video') : 'se quitó el video');
+  if (!same(prev.goals, cur.goals)) out.push('objetivo cambiado');
+  return out.length ? out : ['Sin cambios visibles'];
+}
+
+function workoutSummary(prev: WorkoutRevisionSnapshot | undefined, cur: WorkoutRevisionSnapshot): string[] {
+  if (!prev) return ['Primera versión'];
+  const out: string[] = [];
+  if (prev.name !== cur.name) out.push(`nombre: «${prev.name}» → «${cur.name}»`);
+  if (prev.difficulty !== cur.difficulty) out.push(`dificultad: ${DIFFICULTY_LABEL[prev.difficulty]} → ${DIFFICULTY_LABEL[cur.difficulty]}`);
+  if (prev.place !== cur.place) out.push(`lugar: ${PLACE_LABEL[prev.place]} → ${PLACE_LABEL[cur.place]}`);
+  if (prev.description !== cur.description) out.push('descripción cambiada');
+  if (prev.thumbnailAssetId !== cur.thumbnailAssetId || prev.posterAssetId !== cur.posterAssetId) out.push('portadas cambiadas');
+  const name = (b: WorkoutRevisionSnapshot['blocks'][number]) => b.name ?? (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'bloque sin nombre');
+  const prevIds = new Set(prev.blocks.map((b) => b.workoutBlockId));
+  const curIds = new Set(cur.blocks.map((b) => b.workoutBlockId));
+  for (const b of cur.blocks) if (!prevIds.has(b.workoutBlockId)) out.push(`se agregó el bloque ${name(b)}`);
+  for (const b of prev.blocks) if (!curIds.has(b.workoutBlockId)) out.push(`se quitó el bloque ${name(b)}`);
+  for (const b of cur.blocks) {
+    const p = prev.blocks.find((x) => x.workoutBlockId === b.workoutBlockId);
+    if (!p) continue;
+    if (p.name !== b.name) out.push(`bloque «${name(p)}» → «${name(b)}»`);
+    if ((p.savedBlockId ?? null) !== (b.savedBlockId ?? null)) out.push(b.savedBlockId ? `${name(b)} ahora es un bloque guardado` : `${name(b)} se desvinculó`);
+  }
+  const kept = cur.blocks.filter((b) => prevIds.has(b.workoutBlockId)).map((b) => b.workoutBlockId);
+  const before = prev.blocks.filter((b) => curIds.has(b.workoutBlockId)).map((b) => b.workoutBlockId);
+  if (!same(kept, before)) out.push('bloques reordenados');
+  return out.length ? out : ['Sin cambios visibles'];
+}
+
+async function programSummary(db: Database, prev: ProgramRevisionSnapshot | undefined, cur: ProgramRevisionSnapshot): Promise<string[]> {
+  if (!prev) return ['Primera versión'];
+  const out: string[] = [];
+  if (prev.name !== cur.name) out.push(`nombre: «${prev.name}» → «${cur.name}»`);
+  if (prev.difficulty !== cur.difficulty) out.push(`dificultad: ${DIFFICULTY_LABEL[prev.difficulty]} → ${DIFFICULTY_LABEL[cur.difficulty]}`);
+  if (prev.place !== cur.place) out.push(`lugar: ${PLACE_LABEL[prev.place]} → ${PLACE_LABEL[cur.place]}`);
+  if (prev.startAnyDay !== cur.startAnyDay) out.push(cur.startAnyDay ? 'se puede empezar cualquier día' : 'se empieza por el día 1');
+  if (prev.description !== cur.description) out.push('descripción cambiada');
+  const workoutIds = [...new Set([...prev.days, ...cur.days].map((d) => d.workoutId).filter((x): x is string => !!x))];
+  const names = new Map(workoutIds.length ? (await db.select({ id: workouts.id, name: workouts.name }).from(workouts).where(inArray(workouts.id, workoutIds))).map((w) => [w.id, w.name]) : []);
+  const what = (d: ProgramRevisionSnapshot['days'][number]) => (d.isRestDay ? 'Descanso' : d.workoutId ? (names.get(d.workoutId) ?? 'rutina') : 'vacío');
+  const prevIds = new Set(prev.days.map((d) => d.dayId));
+  const curIds = new Set(cur.days.map((d) => d.dayId));
+  for (const d of cur.days) if (!prevIds.has(d.dayId)) out.push(`se agregó ${dayLabel(cur.days, d)} (${what(d)})`);
+  for (const d of prev.days) if (!curIds.has(d.dayId)) out.push(`se quitó ${dayLabel(prev.days, d)} (${what(d)})`);
+  for (const d of cur.days) {
+    const p = prev.days.find((x) => x.dayId === d.dayId);
+    if (!p) continue;
+    if (p.workoutId !== d.workoutId || p.isRestDay !== d.isRestDay) out.push(`${dayLabel(cur.days, d)}: ${what(p)} → ${what(d)}`);
+    else if (dayLabel(prev.days, p) !== dayLabel(cur.days, d)) out.push(`${dayLabel(prev.days, p)} → ${dayLabel(cur.days, d)}`);
+  }
+  const prevWeeks = Math.max(0, ...prev.days.map((d) => d.week + 1));
+  const curWeeks = Math.max(0, ...cur.days.map((d) => d.week + 1));
+  if (prevWeeks !== curWeeks) out.push(`${prevWeeks} → ${curWeeks} semanas`);
+  return out.length ? out.slice(0, 6) : ['Sin cambios visibles'];
+}
+
+function skillSummary(prev: SkillRevisionSnapshot | undefined, cur: SkillRevisionSnapshot): string[] {
+  if (!prev) return ['Primera versión'];
+  const out: string[] = [];
+  if (prev.name !== cur.name) out.push(`nombre: «${prev.name}» → «${cur.name}»`);
+  if ((prev.difficulty ?? null) !== (cur.difficulty ?? null)) out.push('dificultad cambiada');
+  if (prev.description !== cur.description) out.push('descripción cambiada');
+  const prevIds = new Set(prev.levels.map((l) => l.levelId));
+  const curIds = new Set(cur.levels.map((l) => l.levelId));
+  for (const l of cur.levels) if (!prevIds.has(l.levelId)) out.push(`se agregó el nivel «${l.name}»`);
+  for (const l of prev.levels) if (!curIds.has(l.levelId)) out.push(`se quitó el nivel «${l.name}»`);
+  for (const l of cur.levels) {
+    const p = prev.levels.find((x) => x.levelId === l.levelId);
+    if (!p) continue;
+    if (p.name !== l.name) out.push(`nivel «${p.name}» → «${l.name}»`);
+    const strip = (gs: SkillGoal[]) => gs.map((g) => `${g.exerciseId}|${g.metric}|${g.value}|${g.reps ?? ''}`).sort();
+    if (!same(strip(p.unlockGoals), strip(l.unlockGoals))) out.push(`nivel «${l.name}»: objetivo cambiado`);
+    if (p.workoutId !== l.workoutId) out.push(`nivel «${l.name}»: otra rutina`);
+  }
+  const kept = cur.levels.filter((l) => prevIds.has(l.levelId)).map((l) => l.levelId);
+  const before = prev.levels.filter((l) => curIds.has(l.levelId)).map((l) => l.levelId);
+  if (!same(kept, before)) out.push('niveles reordenados');
+  return out.length ? out : ['Sin cambios visibles'];
+}
+
+/** The owner's name and live revision for a kind. */
+async function ownerOf(db: Database, kind: RevisionKind, ownerId: string): Promise<{ name: string; liveId: string | null } | null> {
+  switch (kind) {
+    case 'block': {
+      const [b] = await db.select({ name: workoutBlocks.name, section: workoutBlocks.section, live: workoutBlocks.currentRevisionId, workoutId: workoutBlocks.workoutId }).from(workoutBlocks).where(eq(workoutBlocks.id, ownerId)).limit(1);
+      if (!b) return null;
+      const [w] = await db.select({ name: workouts.name }).from(workouts).where(eq(workouts.id, b.workoutId)).limit(1);
+      const blockName = b.name ?? (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque');
+      return { name: `${w?.name ?? 'Rutina'} · ${blockName}`, liveId: b.live };
+    }
+    case 'saved_block': {
+      const [s] = await db.select({ name: savedBlocks.name, live: savedBlocks.currentRevisionId }).from(savedBlocks).where(eq(savedBlocks.id, ownerId)).limit(1);
+      return s ? { name: s.name, liveId: s.live } : null;
+    }
+    case 'workout': {
+      const [w] = await db.select({ name: workouts.name, live: workouts.currentRevisionId }).from(workouts).where(eq(workouts.id, ownerId)).limit(1);
+      return w ? { name: w.name, liveId: w.live } : null;
+    }
+    case 'program': {
+      const [p] = await db.select({ name: programs.name, live: programs.currentRevisionId }).from(programs).where(eq(programs.id, ownerId)).limit(1);
+      return p ? { name: p.name, liveId: p.live } : null;
+    }
+    case 'skill': {
+      const [s] = await db.select({ name: skills.name, live: skills.currentRevisionId }).from(skills).where(eq(skills.id, ownerId)).limit(1);
+      return s ? { name: s.name, liveId: s.live } : null;
+    }
+  }
+}
+
+async function revisionRows(db: Database, kind: RevisionKind, ownerId: string) {
+  switch (kind) {
+    case 'block':
+      return db.select().from(blockRevisions).where(eq(blockRevisions.workoutBlockId, ownerId)).orderBy(desc(blockRevisions.number));
+    case 'saved_block':
+      return db.select().from(blockRevisions).where(eq(blockRevisions.savedBlockId, ownerId)).orderBy(desc(blockRevisions.number));
+    case 'workout':
+      return db.select().from(workoutRevisions).where(eq(workoutRevisions.workoutId, ownerId)).orderBy(desc(workoutRevisions.number));
+    case 'program':
+      return db.select().from(programRevisions).where(eq(programRevisions.programId, ownerId)).orderBy(desc(programRevisions.number));
+    case 'skill':
+      return db.select().from(skillRevisions).where(eq(skillRevisions.skillId, ownerId)).orderBy(desc(skillRevisions.number));
+  }
+}
+
+/** Sessions done on each revision, and the members following it (programs and skills). */
+async function revisionStats(db: Database, kind: RevisionKind, revs: AnyRevision[]): Promise<Map<string, { sessions: number; members: number }>> {
+  const out = new Map<string, { sessions: number; members: number }>(revs.map((r) => [r.id, { sessions: 0, members: 0 }]));
+  const ids = revs.map((r) => r.id);
+  if (!ids.length) return out;
+  if (kind === 'block' || kind === 'saved_block') {
+    const rows = await db.select({ id: workoutLogs.blockRevisionId, n: sql<number>`count(*)` }).from(workoutLogs).where(inArray(workoutLogs.blockRevisionId, ids)).groupBy(workoutLogs.blockRevisionId);
+    for (const r of rows) if (r.id) out.get(r.id)!.sessions = Number(r.n);
+  } else if (kind === 'workout') {
+    const rows = await db.select({ id: workoutLogs.workoutRevisionId, n: sql<number>`count(*)` }).from(workoutLogs).where(inArray(workoutLogs.workoutRevisionId, ids)).groupBy(workoutLogs.workoutRevisionId);
+    for (const r of rows) if (r.id) out.get(r.id)!.sessions = Number(r.n);
+  } else if (kind === 'program') {
+    const members = await db
+      .select({ id: programEnrollments.programRevisionId, n: sql<number>`count(*)` })
+      .from(programEnrollments)
+      .where(and(inArray(programEnrollments.programRevisionId, ids), isNull(programEnrollments.endedAt)))
+      .groupBy(programEnrollments.programRevisionId);
+    for (const r of members) out.get(r.id)!.members = Number(r.n);
+    // Sessions logged from the days of the revision by the members enrolled on it.
+    const sessions = await db.execute<{ id: string; n: number }>(sql`
+      select e.program_revision_id as id, count(l.id)::int as n
+      from ${programEnrollments} e
+      join ${programRevisions} pr on pr.id = e.program_revision_id
+      join ${workoutLogs} l on l.user_id = e.user_id and l.program_day_id is not null
+        and pr.snapshot->'days' @> jsonb_build_array(jsonb_build_object('dayId', l.program_day_id::text))
+      where e.program_revision_id in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})
+      group by e.program_revision_id`);
+    for (const r of sessions.rows) out.get(r.id)!.sessions = Number(r.n);
+  } else {
+    const members = await db
+      .select({ id: skillProgress.skillRevisionId, n: sql<number>`count(*)` })
+      .from(skillProgress)
+      .where(inArray(skillProgress.skillRevisionId, ids))
+      .groupBy(skillProgress.skillRevisionId);
+    for (const r of members) out.get(r.id)!.members = Number(r.n);
+    const sessions = await db.execute<{ id: string; n: number }>(sql`
+      select p.skill_revision_id as id, count(l.id)::int as n
+      from ${skillProgress} p
+      join ${skillRevisions} sr on sr.id = p.skill_revision_id
+      join ${workoutLogs} l on l.user_id = p.user_id
+        and sr.snapshot->'levels' @> jsonb_build_array(jsonb_build_object('workoutId', l.workout_id::text))
+      where p.skill_revision_id in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})
+      group by p.skill_revision_id`);
+    for (const r of sessions.rows) out.get(r.id)!.sessions = Number(r.n);
+  }
+  return out;
+}
+
+async function publishers(db: Database, ids: (string | null)[]): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids.filter((x): x is string => !!x))];
+  if (!wanted.length) return new Map();
+  const rows = await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, wanted));
+  return new Map(rows.map((r) => [r.id, r.name]));
+}
+
+/** The version history of a block, saved block, rutina, program or skill. */
+export async function listRevisions(db: Database, kind: RevisionKind, ownerId: string): Promise<RevisionList | null> {
+  const owner = await ownerOf(db, kind, ownerId);
+  if (!owner) return null;
+  const rows = await revisionRows(db, kind, ownerId);
+  const [stats, names] = await Promise.all([revisionStats(db, kind, rows), publishers(db, rows.map((r) => r.publishedBy))]);
+  const items: RevisionListItem[] = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    const r = rows[i]!;
+    const prev = rows[i + 1];
+    let summary: string[];
+    if (kind === 'block' || kind === 'saved_block') summary = blockSummary(prev as typeof blockRevisions.$inferSelect | undefined, r as typeof blockRevisions.$inferSelect);
+    else if (kind === 'workout') summary = workoutSummary((prev as typeof workoutRevisions.$inferSelect | undefined)?.snapshot, (r as typeof workoutRevisions.$inferSelect).snapshot);
+    else if (kind === 'program') summary = await programSummary(db, (prev as typeof programRevisions.$inferSelect | undefined)?.snapshot, (r as typeof programRevisions.$inferSelect).snapshot);
+    else summary = skillSummary((prev as typeof skillRevisions.$inferSelect | undefined)?.snapshot, (r as typeof skillRevisions.$inferSelect).snapshot);
+    const s = stats.get(r.id)!;
+    items.push({
+      id: r.id,
+      number: r.number,
+      publishedAt: r.publishedAt.toISOString(),
+      publishedBy: r.publishedBy ? { id: r.publishedBy, name: names.get(r.publishedBy) ?? 'Admin' } : null,
+      deletedAt: r.deletedAt?.toISOString() ?? null,
+      live: r.id === owner.liveId,
+      summary,
+      sessions: s.sessions,
+      members: s.members,
+    });
+  }
+  return { kind, name: owner.name, revisions: items };
+}
+
+/** One revision with its snapshot («Ver»). */
+export async function revisionDetail(db: Database, kind: RevisionKind, ownerId: string, revisionId: string): Promise<RevisionDetail | null> {
+  const list = await listRevisions(db, kind, ownerId);
+  const item = list?.revisions.find((r) => r.id === revisionId);
+  if (!list || !item) return null;
+  const rows = await revisionRows(db, kind, ownerId);
+  const row = rows.find((r) => r.id === revisionId)!;
+  const snapshot =
+    kind === 'block' || kind === 'saved_block'
+      ? (({ name, sourceText, videoAssetId, goals }: typeof blockRevisions.$inferSelect) => ({ name, sourceText, videoAssetId, goals }))(row as typeof blockRevisions.$inferSelect)
+      : (row as typeof workoutRevisions.$inferSelect | typeof programRevisions.$inferSelect | typeof skillRevisions.$inferSelect).snapshot;
+  return { ...item, kind, snapshot };
+}
+
+// --- Moving members ------------------------------------------------------------------
+
+type DayRef = ProgramRevisionSnapshot['days'][number];
+
+/** The program days the member has done since they started (a session from the day counts). */
+async function doneDays(db: Database, userId: string, startDate: string, dayIds: string[]): Promise<Set<string>> {
+  if (!dayIds.length) return new Set();
+  const rows = await db
+    .selectDistinct({ id: workoutLogs.programDayId })
+    .from(workoutLogs)
+    .where(
+      and(
+        eq(workoutLogs.userId, userId),
+        inArray(workoutLogs.programDayId, dayIds),
+        sql`coalesce(${workoutLogs.completedAt}, ${workoutLogs.createdAt})::date >= ${startDate}::date`,
+      ),
+    );
+  return new Set(rows.map((r) => r.id!));
+}
+
+type EnrollmentRow = typeof programEnrollments.$inferSelect;
+
+/**
+ * Where a member on `from` would land on `to`: `same` when their next day still
+ * exists, `advance` when it was removed but a later day exists, `finish` when
+ * nothing is left. Returns the new start position too (the start day's place in
+ * the new revision, or 0).
+ */
+async function placeOnRevision(db: Database, e: EnrollmentRow, from: ProgramRevisionSnapshot, to: ProgramRevisionSnapshot): Promise<{ outcome: 'same' | 'advance' | 'finish'; startPosition: number }> {
+  const trains = (d: DayRef) => !d.isRestDay && !!d.workoutId;
+  const done = await doneDays(db, e.userId, e.startDate, from.days.map((d) => d.dayId));
+  const remaining = from.days.filter((d) => d.position >= e.startPosition && trains(d) && !done.has(d.dayId));
+  const toIds = new Set(to.days.map((d) => d.dayId));
+  const startDay = from.days.find((d) => d.position === e.startPosition);
+  const startPosition = startDay && toIds.has(startDay.dayId) ? to.days.find((d) => d.dayId === startDay.dayId)!.position : 0;
+  if (!remaining.length) return { outcome: to.days.some((d) => trains(d) && !done.has(d.dayId) && d.position >= startPosition) ? 'same' : 'finish', startPosition };
+  const next = remaining[0]!;
+  if (toIds.has(next.dayId)) return { outcome: 'same', startPosition };
+  const later = remaining.slice(1).find((d) => toIds.has(d.dayId));
+  if (later) return { outcome: 'advance', startPosition };
+  // Nothing of theirs is left; days new to this revision after their start still count as something to do.
+  const fresh = to.days.some((d) => trains(d) && !done.has(d.dayId) && !from.days.some((x) => x.dayId === d.dayId) && d.position >= startPosition);
+  return { outcome: fresh ? 'advance' : 'finish', startPosition };
+}
+
+/** Running enrollments on a program revision (one member's, or everyone's). */
+const enrollmentsOn = (db: Database, revisionId: string, userId?: string) =>
+  db
+    .select()
+    .from(programEnrollments)
+    .where(and(eq(programEnrollments.programRevisionId, revisionId), isNull(programEnrollments.endedAt), userId ? eq(programEnrollments.userId, userId) : undefined));
+
+/** What moving the members of a revision to the live one would do. */
+export async function movePreview(db: Database, kind: 'program' | 'skill', ownerId: string, fromRevisionId: string, userId?: string): Promise<MovePreview | null> {
+  const owner = await ownerOf(db, kind, ownerId);
+  if (!owner?.liveId) return null;
+  if (kind === 'skill') {
+    const rows = await db
+      .select({ n: sql<number>`count(*)` })
+      .from(skillProgress)
+      .where(and(eq(skillProgress.skillRevisionId, fromRevisionId), userId ? eq(skillProgress.userId, userId) : undefined));
+    const total = fromRevisionId === owner.liveId ? 0 : Number(rows[0]?.n ?? 0);
+    return { total, same: total, advance: 0, finish: 0 };
+  }
+  if (fromRevisionId === owner.liveId) return { total: 0, same: 0, advance: 0, finish: 0 };
+  const [[from], [to]] = await Promise.all([
+    db.select().from(programRevisions).where(eq(programRevisions.id, fromRevisionId)).limit(1),
+    db.select().from(programRevisions).where(eq(programRevisions.id, owner.liveId)).limit(1),
+  ]);
+  if (!from || !to) return null;
+  const rows = await enrollmentsOn(db, fromRevisionId, userId);
+  const out: MovePreview = { total: rows.length, same: 0, advance: 0, finish: 0 };
+  for (const e of rows) out[(await placeOnRevision(db, e, from.snapshot, to.snapshot)).outcome] += 1;
+  return out;
+}
+
+/** Move the members of a revision to the live one (all of them, or one member). Idempotent. */
+export async function moveMembers(db: Database, kind: 'program' | 'skill', ownerId: string, fromRevisionId: string, userId?: string): Promise<{ moved: number } | null> {
+  const owner = await ownerOf(db, kind, ownerId);
+  if (!owner?.liveId) return null;
+  if (fromRevisionId === owner.liveId) return { moved: 0 };
+  if (kind === 'skill') {
+    // Levels unlocked are kept by id; one that no longer exists counts as passed.
+    const rows = await db
+      .update(skillProgress)
+      .set({ skillRevisionId: owner.liveId, updatedAt: new Date() })
+      .where(and(eq(skillProgress.skillRevisionId, fromRevisionId), userId ? eq(skillProgress.userId, userId) : undefined))
+      .returning({ id: skillProgress.id });
+    return { moved: rows.length };
+  }
+  const [[from], [to]] = await Promise.all([
+    db.select().from(programRevisions).where(eq(programRevisions.id, fromRevisionId)).limit(1),
+    db.select().from(programRevisions).where(eq(programRevisions.id, owner.liveId)).limit(1),
+  ]);
+  if (!from || !to) return null;
+  const rows = await enrollmentsOn(db, fromRevisionId, userId);
+  let moved = 0;
+  for (const e of rows) {
+    const place = await placeOnRevision(db, e, from.snapshot, to.snapshot);
+    await db
+      .update(programEnrollments)
+      .set({
+        programRevisionId: owner.liveId,
+        startPosition: place.startPosition,
+        ...(place.outcome === 'finish' ? { endedAt: new Date() } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(programEnrollments.id, e.id));
+    moved += 1;
+  }
+  return { moved };
+}
+
+/** Move everyone on any older revision of a program or skill to the live one (the «Pasarlas a la nueva» option when publishing). */
+export async function moveAllToLive(db: Database, kind: 'program' | 'skill', ownerId: string): Promise<number> {
+  const owner = await ownerOf(db, kind, ownerId);
+  if (!owner?.liveId) return 0;
+  const older =
+    kind === 'program'
+      ? (await db.selectDistinct({ id: programEnrollments.programRevisionId }).from(programEnrollments).where(and(isNull(programEnrollments.endedAt), sql`${programEnrollments.programRevisionId} <> ${owner.liveId}`))).map((r) => r.id)
+      : (await db.selectDistinct({ id: skillProgress.skillRevisionId }).from(skillProgress).where(sql`${skillProgress.skillRevisionId} <> ${owner.liveId}`)).map((r) => r.id);
+  const mine = new Set((await revisionRows(db, kind, ownerId)).map((r) => r.id));
+  let moved = 0;
+  for (const id of older) if (mine.has(id)) moved += (await moveMembers(db, kind, ownerId, id))?.moved ?? 0;
+  return moved;
+}
+
+// --- The trash ----------------------------------------------------------------------
+
+export const TRASH_DAYS = 30;
+
+const tableOf = (kind: RevisionKind) => (kind === 'block' || kind === 'saved_block' ? blockRevisions : kind === 'workout' ? workoutRevisions : kind === 'program' ? programRevisions : skillRevisions);
+
+/**
+ * Put a revision in the trash (never the live one). `confirm` must be the
+ * revision's name («Fuerza base v3»). Members on it are moved to the live
+ * revision first, or their program ended (`members`).
+ */
+export async function deleteRevision(
+  db: Database,
+  kind: RevisionKind,
+  ownerId: string,
+  revisionId: string,
+  input: { confirm: string; members: 'move' | 'end' },
+): Promise<{ ok: true } | { error: string; status: 400 | 404 | 409 }> {
+  const owner = await ownerOf(db, kind, ownerId);
+  const rows = await revisionRows(db, kind, ownerId);
+  const rev = rows.find((r) => r.id === revisionId);
+  if (!owner || !rev) return { error: 'No encontrado', status: 404 };
+  if (rev.id === owner.liveId) return { error: 'La versión en vivo no se puede eliminar: publica otra primero.', status: 409 };
+  const expected = `${owner.name} v${rev.number}`;
+  if (input.confirm.trim().toLowerCase() !== expected.toLowerCase()) return { error: `Escribe «${expected}» para confirmar.`, status: 400 };
+  if (kind === 'program') {
+    if (input.members === 'move') await moveMembers(db, 'program', ownerId, revisionId);
+    else await db.update(programEnrollments).set({ endedAt: new Date(), updatedAt: new Date() }).where(and(eq(programEnrollments.programRevisionId, revisionId), isNull(programEnrollments.endedAt)));
+  } else if (kind === 'skill' && input.members === 'move') await moveMembers(db, 'skill', ownerId, revisionId);
+  const table = tableOf(kind);
+  await db.update(table).set({ deletedAt: new Date() }).where(eq(table.id, revisionId));
+  return { ok: true };
+}
+
+/** Take a revision out of the trash (members moved away on delete are not moved back). */
+export async function restoreRevision(db: Database, kind: RevisionKind, ownerId: string, revisionId: string): Promise<boolean> {
+  const rows = await revisionRows(db, kind, ownerId);
+  if (!rows.some((r) => r.id === revisionId)) return false;
+  const table = tableOf(kind);
+  await db.update(table).set({ deletedAt: null }).where(eq(table.id, revisionId));
+  return true;
+}
+
+/**
+ * Purge what has been in the trash for more than 30 days: the revision and
+ * everything that belongs only to it — sessions done on a block or rutina
+ * revision; the enrollments on a program revision with the sessions their
+ * members logged from its days; the progress rows on a skill revision.
+ */
+export async function purgeRevisions(db: Database): Promise<{ blocks: number; workouts: number; programs: number; skills: number }> {
+  const cutoff = new Date(Date.now() - TRASH_DAYS * 86_400_000);
+  const old = (table: typeof blockRevisions | typeof workoutRevisions | typeof programRevisions | typeof skillRevisions) => and(isNotNull(table.deletedAt), lt(table.deletedAt, cutoff));
+  const blocks = await db.select({ id: blockRevisions.id }).from(blockRevisions).where(old(blockRevisions));
+  if (blocks.length) {
+    const ids = blocks.map((r) => r.id);
+    await db.delete(workoutLogs).where(inArray(workoutLogs.blockRevisionId, ids));
+    await db.delete(blockRevisions).where(inArray(blockRevisions.id, ids));
+  }
+  const ws = await db.select({ id: workoutRevisions.id }).from(workoutRevisions).where(old(workoutRevisions));
+  if (ws.length) {
+    const ids = ws.map((r) => r.id);
+    await db.delete(workoutLogs).where(inArray(workoutLogs.workoutRevisionId, ids));
+    await db.delete(workoutRevisions).where(inArray(workoutRevisions.id, ids));
+  }
+  const ps = await db.select().from(programRevisions).where(old(programRevisions));
+  for (const r of ps) {
+    const dayIds = r.snapshot.days.map((d) => d.dayId);
+    const members = await db.select({ userId: programEnrollments.userId }).from(programEnrollments).where(eq(programEnrollments.programRevisionId, r.id));
+    if (members.length && dayIds.length) {
+      await db
+        .delete(workoutLogs)
+        .where(and(inArray(workoutLogs.userId, [...new Set(members.map((m) => m.userId))]), inArray(workoutLogs.programDayId, dayIds)));
+    }
+    await db.delete(programEnrollments).where(eq(programEnrollments.programRevisionId, r.id));
+    await db.delete(programRevisions).where(eq(programRevisions.id, r.id));
+  }
+  const ss = await db.select({ id: skillRevisions.id }).from(skillRevisions).where(old(skillRevisions));
+  if (ss.length) {
+    const ids = ss.map((r) => r.id);
+    await db.delete(skillProgress).where(inArray(skillProgress.skillRevisionId, ids));
+    await db.delete(skillRevisions).where(inArray(skillRevisions.id, ids));
+  }
+  return { blocks: blocks.length, workouts: ws.length, programs: ps.length, skills: ss.length };
+}

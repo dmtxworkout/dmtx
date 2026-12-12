@@ -1,7 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, count, desc, eq, ilike, inArray, isNull, or, sql, isNotNull } from 'drizzle-orm';
-import { exerciseAlternatives, exerciseEquipment, exerciseMuscles, exercises, reusableBlocks, setResults, workoutItems } from '@dmtx/db';
-import { Catalog, parseRutina } from '@dmtx/core';
+import { blockItems, exerciseAlternatives, exerciseEquipment, exerciseMuscles, exercises, setResults } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import {
   bulkExerciseResultSchema,
@@ -77,27 +76,13 @@ async function setAlternatives(db: Database, id: string, alternativeIds: string[
  * it instead, so nothing breaks or loses its history.
  */
 async function deleteBlocker(db: Database, id: string): Promise<string | null> {
-  const [[inRutinas], [inResults], blocks, catalogRows] = await Promise.all([
-    db.select({ value: count() }).from(workoutItems).where(eq(workoutItems.exerciseId, id)),
+  const [[inRutinas], [inResults]] = await Promise.all([
+    db.select({ value: count() }).from(blockItems).where(eq(blockItems.exerciseId, id)),
     db.select({ value: count() }).from(setResults).where(eq(setResults.exerciseId, id)),
-    db.select({ text: reusableBlocks.text }).from(reusableBlocks),
-    db
-      .select({ id: exercises.id, name: exercises.name, aliases: exercises.aliases })
-      .from(exercises)
-      .where(isNull(exercises.deletedAt)),
   ]);
-  // Reusable blocks keep text, not ids: parse them to see which resolve to this exercise.
-  const catalog = new Catalog(catalogRows);
-  const inBlocks = blocks.filter((b) => {
-    const parsed = parseRutina(b.text, { catalog });
-    const uses = (list: typeof parsed.blocks): boolean =>
-      list.some((blk) => blk.items.some((it) => it.match?.id === id) || uses(blk.children ?? []));
-    return uses(parsed.blocks);
-  }).length;
-  if ((inRutinas?.value ?? 0) === 0 && (inResults?.value ?? 0) === 0 && inBlocks === 0) return null;
+  if ((inRutinas?.value ?? 0) === 0 && (inResults?.value ?? 0) === 0) return null;
   const parts = [
-    inRutinas?.value ? `${inRutinas.value} línea${inRutinas.value === 1 ? '' : 's'} de rutina` : null,
-    inBlocks ? `${inBlocks} bloque${inBlocks === 1 ? '' : 's'} reutilizable${inBlocks === 1 ? '' : 's'}` : null,
+    inRutinas?.value ? `${inRutinas.value} línea${inRutinas.value === 1 ? '' : 's'} de bloque` : null,
     inResults?.value ? `${inResults.value} resultado${inResults.value === 1 ? '' : 's'} de usuarios` : null,
   ].filter(Boolean);
   return `lo usan ${parts.join(', ')}`;

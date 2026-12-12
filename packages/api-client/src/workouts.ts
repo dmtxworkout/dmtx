@@ -1,6 +1,8 @@
 import type {
   CreateWorkoutInput,
+  DuplicateWorkoutInput,
   PaginationQuery,
+  Place,
   UpdateWorkoutInput,
   Workout,
   WorkoutListItem,
@@ -10,10 +12,12 @@ import type { Paginated } from './exercises';
 
 export function workoutsApi(http: Http) {
   return {
-    list(
-      query?: Partial<PaginationQuery> & { },
-    ): Promise<Paginated<WorkoutListItem>> {
-      return http.request(`/api/workouts${listQuery(query)}`);
+    list(query?: Partial<PaginationQuery> & { place?: Place; listed?: boolean }): Promise<Paginated<WorkoutListItem>> {
+      const extra: string[] = [];
+      if (query?.place) extra.push(`place=${query.place}`);
+      if (query?.listed !== undefined) extra.push(`listed=${query.listed}`);
+      const base = listQuery(query);
+      return http.request(`/api/workouts${base}${extra.length ? `${base ? '&' : '?'}${extra.join('&')}` : ''}`);
     },
     get(id: string): Promise<Workout> {
       return http.request(`/api/workouts/${id}`);
@@ -26,6 +30,18 @@ export function workoutsApi(http: Http) {
     },
     remove(id: string): Promise<void> {
       return http.request(`/api/workouts/${id}`, { method: 'DELETE' });
+    },
+    /** «Duplicar como Casa»: a copy with the other place, the same saved blocks, copies of its own blocks. */
+    duplicate(id: string, input: DuplicateWorkoutInput): Promise<Workout> {
+      return http.request(`/api/workouts/${id}/duplicate`, { method: 'POST', body: JSON.stringify(input) });
+    },
+    /** «Desvincular»: the block takes a copy of the saved block's content and lets go of the link. */
+    unlinkBlock(id: string, blockId: string): Promise<Workout> {
+      return http.request(`/api/workouts/${id}/blocks/${blockId}/unlink`, { method: 'POST' });
+    },
+    /** «Guardar como bloque guardado»: the block's content becomes a saved block, and the block links it. */
+    saveBlock(id: string, blockId: string, name: string): Promise<Workout> {
+      return http.request(`/api/workouts/${id}/blocks/${blockId}/save`, { method: 'POST', body: JSON.stringify({ name }) });
     },
   };
 }

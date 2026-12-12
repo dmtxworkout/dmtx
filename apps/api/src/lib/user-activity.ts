@@ -1,5 +1,5 @@
 import { and, count, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
-import { activityEvents, profiles, programDays, programs, skillLevels, skillProgress, skills, workoutLogs, workouts } from '@dmtx/db';
+import { activityEvents, profiles, programDays, programs, skillLevels, skillProgress, skills, workoutLogs } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 
 const unique = <T,>(xs: (T | null | undefined)[]) => [...new Set(xs.filter((x): x is T => x != null))];
@@ -13,8 +13,8 @@ const MINUTES = sql<number>`coalesce(round(sum(${workoutLogs.durationSeconds}) /
  * What the admin's user page sums up about a member. The database does the adding
  * up, so it's exact however long their history is: sessions come from workout_logs,
  * skill levels from skill_progress, what they looked at from activity_events. A
- * program or skill counts as done through the sessions of its rutinas, a variant's
- * counting for its base rutina too. The history itself is paged: loadUserHistory.
+ * program or skill counts as done through the sessions of its rutinas. The history
+ * itself is paged: loadUserHistory.
  */
 export async function loadUserActivity(db: Database, userId: string) {
   const [[summary], [lastEvent], [profile], progress, byRutina, looked] = await Promise.all([
@@ -55,14 +55,10 @@ export async function loadUserActivity(db: Database, userId: string) {
       .groupBy(activityEvents.kind, activityEvents.contentId),
   ]);
 
-  // Each rutina done, with the base rutina of its variants.
+  // Each rutina done.
   const logged = byRutina.filter((r): r is typeof r & { id: string } => r.id != null);
   const loggedIds = logged.map((r) => r.id);
-  const variants = loggedIds.length
-    ? await db.select({ id: workouts.id, base: workouts.variantOfId }).from(workouts).where(inArray(workouts.id, loggedIds))
-    : [];
   const membersOf = new Map<string, string[]>(loggedIds.map((id) => [id, [id]]));
-  for (const v of variants) if (v.base) membersOf.set(v.base, [...(membersOf.get(v.base) ?? []), v.id]);
   const doneIds = [...membersOf.keys()];
   const sessionsOf = (workoutIds: string[]) => {
     const ids = new Set(workoutIds.flatMap((id) => membersOf.get(id) ?? []));
@@ -119,7 +115,7 @@ export async function loadUserActivity(db: Database, userId: string) {
         id: s.id,
         name: s.name,
         sessions,
-        level: progress.find((p) => p.skillId === s.id)?.unlockedLevels ?? 1,
+        level: Math.max(1, (progress.find((p) => p.skillId === s.id)?.unlockedLevelIds ?? []).length),
         levels: levels.length,
         lastAt: lastAt ? iso(lastAt) : null,
       };

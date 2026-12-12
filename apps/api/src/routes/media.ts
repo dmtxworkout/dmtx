@@ -1,6 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or } from 'drizzle-orm';
-import { exercises, mediaAssets, mediaFolders, programs, skillLevels, skills, workouts } from '@dmtx/db';
+import { exercises, mediaAssets, mediaFolders, programs, savedBlocks, skillLevels, skills, workoutBlocks, workouts } from '@dmtx/db';
 import { MEDIA_PROCESSING_STATUS, paginated, paginationQuerySchema } from '@dmtx/schemas';
 import type { Database } from '@dmtx/db';
 import type { Env } from '../env';
@@ -26,7 +26,7 @@ import { requireAdmin } from '../middleware/auth';
 const kindEnum = z.enum(['video', 'image']);
 const usageItem = z.object({
   /** What references the asset, and the field it is used as. */
-  type: z.enum(['exercise', 'workout', 'program', 'skill', 'skillLevel']),
+  type: z.enum(['exercise', 'workout', 'program', 'skill', 'skillLevel', 'savedBlock']),
   id: z.uuid(),
   name: z.string(),
   field: z.enum(['video', 'thumbnail']),
@@ -131,7 +131,7 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
     if (!list.some((x) => x.type === item.type && x.id === item.id && x.field === item.field)) list.push(item);
     map.set(assetId, list);
   };
-  const [ex, wo, pr, sk, lv] = await Promise.all([
+  const [ex, wo, bl, sb, pr, sk, lv] = await Promise.all([
     db
       .select({ id: exercises.id, name: exercises.name, video: exercises.demoVideoAssetId, thumb: exercises.thumbnailAssetId })
       .from(exercises)
@@ -140,30 +140,31 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
       .select({
         id: workouts.id,
         name: workouts.name,
-        video: workouts.videoAssetId,
-        warmupVideo: workouts.warmupVideoAssetId,
-        cooldownVideo: workouts.cooldownVideoAssetId,
         thumb: workouts.thumbnailAssetId,
         poster: workouts.posterAssetId,
         ownerProgramId: workouts.ownerProgramId,
         ownerSkillId: workouts.ownerSkillId,
         listed: workouts.listed,
-        variantLabel: workouts.variantLabel,
-        variantOfId: workouts.variantOfId,
       })
       .from(workouts)
-      .where(
-        and(
-          isNull(workouts.deletedAt),
-          or(
-            inArray(workouts.videoAssetId, ids),
-            inArray(workouts.warmupVideoAssetId, ids),
-            inArray(workouts.cooldownVideoAssetId, ids),
-            inArray(workouts.thumbnailAssetId, ids),
-            inArray(workouts.posterAssetId, ids),
-          ),
-        ),
-      ),
+      .where(and(isNull(workouts.deletedAt), or(inArray(workouts.thumbnailAssetId, ids), inArray(workouts.posterAssetId, ids)))),
+    // A block's class video counts for its rutina.
+    db
+      .select({
+        video: workoutBlocks.videoAssetId,
+        id: workouts.id,
+        name: workouts.name,
+        ownerProgramId: workouts.ownerProgramId,
+        ownerSkillId: workouts.ownerSkillId,
+        listed: workouts.listed,
+      })
+      .from(workoutBlocks)
+      .innerJoin(workouts, eq(workouts.id, workoutBlocks.workoutId))
+      .where(and(isNull(workouts.deletedAt), isNull(workoutBlocks.deletedAt), inArray(workoutBlocks.videoAssetId, ids))),
+    db
+      .select({ id: savedBlocks.id, name: savedBlocks.name, video: savedBlocks.videoAssetId })
+      .from(savedBlocks)
+      .where(and(isNull(savedBlocks.deletedAt), inArray(savedBlocks.videoAssetId, ids))),
     db
       .select({ id: programs.id, name: programs.name, thumb: programs.thumbnailAssetId, poster: programs.posterAssetId, trailer: programs.trailerAssetId })
       .from(programs)
@@ -184,21 +185,22 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
       ),
     db.select({ id: skillLevels.skillId, name: skillLevels.name, thumb: skillLevels.thumbnailAssetId }).from(skillLevels).where(inArray(skillLevels.thumbnailAssetId, ids)),
   ]);
+  // A skill level's rutina, or one written in a program and kept out of the catalog, is edited from its owner's page.
+  const whose = (r: { id: string; name: string; ownerProgramId: string | null; ownerSkillId: string | null; listed: boolean }) => {
+    const inProgram = !!r.ownerProgramId && !r.listed;
+    const type = inProgram ? ('program' as const) : r.ownerSkillId ? ('skill' as const) : ('workout' as const);
+    return { type, id: (inProgram ? r.ownerProgramId : null) ?? r.ownerSkillId ?? r.id, name: r.name };
+  };
   for (const r of ex) {
     add(r.video, { type: 'exercise', id: r.id, name: r.name, field: 'video' });
     add(r.thumb, { type: 'exercise', id: r.id, name: r.name, field: 'thumbnail' });
   }
   for (const r of wo) {
-    // A skill level's rutina, or one written in a program and kept out of the catalog, is edited from its owner's page.
-    const inProgram = !!r.ownerProgramId && !r.listed;
-    const type = inProgram ? ('program' as const) : r.ownerSkillId ? ('skill' as const) : ('workout' as const);
-    // A variant is edited from its base rutina's page, under its label.
-    const id = (inProgram ? r.ownerProgramId : null) ?? r.ownerSkillId ?? r.variantOfId ?? r.id;
-    const name = r.variantOfId && r.variantLabel ? `${r.name} · ${r.variantLabel}` : r.name;
-    for (const v of [r.video, r.warmupVideo, r.cooldownVideo]) add(v, { type, id, name, field: 'video' });
     // Both covers (horizontal and vertical) count as the cover.
-    for (const t of [r.thumb, r.poster]) add(t, { type, id, name, field: 'thumbnail' });
+    for (const t of [r.thumb, r.poster]) add(t, { ...whose(r), field: 'thumbnail' });
   }
+  for (const r of bl) add(r.video, { ...whose(r), field: 'video' });
+  for (const r of sb) add(r.video, { type: 'savedBlock', id: r.id, name: r.name, field: 'video' });
   for (const r of pr) {
     for (const t of [r.thumb, r.poster]) add(t, { type: 'program', id: r.id, name: r.name, field: 'thumbnail' });
     add(r.trailer, { type: 'program', id: r.id, name: r.name, field: 'video' });

@@ -6,7 +6,8 @@ import { withSession } from './middleware/auth';
 import { exercisesRoute } from './routes/exercises';
 import { mediaRoute } from './routes/media';
 import { workoutsRoute } from './routes/workouts';
-import { reusableBlocksRoute } from './routes/reusable-blocks';
+import { savedBlocksRoute } from './routes/saved-blocks';
+import { revisionsRoute } from './routes/revisions';
 import { taxonomyRoute } from './routes/taxonomy';
 import { programsRoute } from './routes/programs';
 import { skillsRoute } from './routes/skills';
@@ -18,6 +19,7 @@ import { filesRoute } from './routes/files';
 import { reportsRoute } from './routes/reports';
 import { rollupActivity } from './lib/activity-rollup';
 import { chargeDue } from './lib/charges';
+import { purgeRevisions } from './lib/revisions';
 import type { Env } from './env';
 
 const app = createApp();
@@ -61,7 +63,8 @@ app.get('/health', (c) => c.json({ ok: true, service: 'dmtx-api' }));
 app.route('/api/exercises', exercisesRoute);
 app.route('/api/media', mediaRoute);
 app.route('/api/workouts', workoutsRoute);
-app.route('/api/reusable-blocks', reusableBlocksRoute);
+app.route('/api/saved-blocks', savedBlocksRoute);
+app.route('/api/revisions', revisionsRoute);
 app.route('/api/taxonomy', taxonomyRoute);
 app.route('/api/programs', programsRoute);
 app.route('/api/skills', skillsRoute);
@@ -80,14 +83,18 @@ app.doc('/doc', {
 
 /** Must match the second cron in wrangler.toml: 14:00 UTC, morning in the Americas. */
 const CHARGE_CRON = '0 14 * * *';
+/** The third cron: purge the revisions that have been in the trash for 30 days, with what belongs only to them. */
+const PURGE_CRON = '30 5 * * *';
 
 export default {
   fetch: app.fetch,
-  // Daily (wrangler.toml [triggers]): the reports' rollup, and the subscription charges.
+  // Daily (wrangler.toml [triggers]): the reports' rollup, the subscription charges, and the revisions' trash.
   scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     const db = createDb(env.DATABASE_URL);
     if (event.cron === CHARGE_CRON) {
       ctx.waitUntil(chargeDue(db, env).then((r) => console.log('charges', r)));
+    } else if (event.cron === PURGE_CRON) {
+      ctx.waitUntil(purgeRevisions(db).then((r) => console.log('purged revisions', r)));
     } else {
       ctx.waitUntil(rollupActivity(db));
     }
