@@ -30,7 +30,7 @@ if (!DATABASE_URL || !BETTER_AUTH_SECRET) {
 }
 
 const email = process.env.ADMIN_EMAIL ?? 'admin@dmtx.local';
-const password = process.env.ADMIN_PASSWORD ?? 'dmtxadmin';
+const password = process.env.ADMIN_PASSWORD ?? 'Admin-1234!';
 const name = process.env.ADMIN_NAME ?? 'Admin';
 
 const auth = createAuth({

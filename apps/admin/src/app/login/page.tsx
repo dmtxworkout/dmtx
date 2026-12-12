@@ -16,7 +16,7 @@ const DEV = process.env.NODE_ENV !== 'production';
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState(DEV ? 'admin@dmtx.local' : '');
-  const [password, setPassword] = useState(DEV ? 'dmtxadmin' : '');
+  const [password, setPassword] = useState(DEV ? 'Admin-1234!' : '');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
