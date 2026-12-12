@@ -2,7 +2,7 @@
 
 // The builder's small pieces: the floating card, its sections, the segmented
 // control, the connectors between nodes and the publish bar.
-import { type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 
@@ -125,7 +125,7 @@ export function FloatingCard({ icon, title, help, onClose, children }: { icon: s
   return (
     <section
       aria-label="Editar lo seleccionado"
-      className="absolute left-4 top-4 z-10 flex max-h-[calc(100%-32px)] w-[560px] max-w-[calc(100%-32px)] flex-col overflow-hidden rounded-[22px] border border-line bg-surface shadow-[0_24px_48px_-28px_rgba(26,26,23,0.35),0_2px_6px_rgba(26,26,23,0.06)]"
+      className="builder-card absolute left-4 top-4 z-10 flex max-h-[calc(100%-32px)] w-[560px] max-w-[calc(100%-32px)] cursor-auto select-text flex-col overflow-hidden rounded-[22px] border border-line bg-surface shadow-[0_24px_48px_-28px_rgba(26,26,23,0.35),0_2px_6px_rgba(26,26,23,0.06)]"
     >
       <div className="flex items-start gap-3 border-b border-line-3 px-5 pb-3.5 pt-[18px]">
         <CardIcon path={icon} />
@@ -205,11 +205,76 @@ export function TopBar({
   );
 }
 
-/** The dotted canvas with its zoom control. */
+/**
+ * The dotted canvas with its zoom control. The flow pans with the trackpad or
+ * mouse wheel (both axes), by dragging the background, and zooms with a pinch
+ * (ctrl + wheel) or the control; it slides right with an animation while the
+ * card is open, so nothing hides under it.
+ */
 export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom: number; setZoom: (z: number) => void; cardOpen: boolean; children: ReactNode; card: ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const flow = useRef<HTMLDivElement>(null);
+  const [pan, setPan] = useState<{ x: number; y: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const setZoomRef = useRef(setZoom);
+  setZoomRef.current = setZoom;
+
+  // Start centred horizontally (the card's room taken out), a little under the top.
+  const centred = useRef(false);
+  useLayoutEffect(() => {
+    if (centred.current || !frame.current || !flow.current) return;
+    centred.current = true;
+    const room = frame.current.clientWidth - (cardOpen ? CARD_ROOM : 24) - 24;
+    const w = flow.current.scrollWidth * zoomRef.current;
+    setPan({ x: Math.max(0, (room - w) / 2), y: 36 });
+  }, [cardOpen]);
+
+  // The wheel pans (a pinch zooms): a non-passive listener, so the page never scrolls instead.
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) {
+        const next = Math.min(1.2, Math.max(0.4, Math.round((zoomRef.current - e.deltaY * 0.01) * 100) / 100));
+        setZoomRef.current(next);
+        return;
+      }
+      setPan((p) => (p ? { x: p.x - e.deltaX, y: p.y - e.deltaY } : p));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Only the background drags: a node or button keeps its click.
+    if ((e.target as HTMLElement).closest('button, a, input, textarea, [role="dialog"], [data-no-pan]')) return;
+    if (!pan) return;
+    drag.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    setPan({ x: d.px + (e.clientX - d.x), y: d.py + (e.clientY - d.y) });
+  };
+  const onPointerUp = () => {
+    drag.current = null;
+  };
+
   return (
-    <div className="relative min-h-0 flex-1 overflow-hidden" style={{ backgroundColor: '#f3f1ed', backgroundImage: 'radial-gradient(#d9d4ca 1px, transparent 1px)', backgroundSize: '18px 18px' }}>
-      <div role="toolbar" aria-label="Zoom" className="absolute right-5 top-5 z-20 flex items-center gap-0.5 rounded-full border border-line bg-surface p-1 shadow-sm">
+    <div
+      ref={frame}
+      className={cn('relative min-h-0 flex-1 overflow-hidden select-none', drag.current ? 'cursor-grabbing' : 'cursor-grab')}
+      style={{ backgroundColor: '#f3f1ed', backgroundImage: 'radial-gradient(#d9d4ca 1px, transparent 1px)', backgroundSize: '18px 18px', touchAction: 'none' }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+    >
+      <div role="toolbar" aria-label="Zoom" data-no-pan className="absolute right-5 top-5 z-20 flex items-center gap-0.5 rounded-full border border-line bg-surface p-1 shadow-sm">
         <button type="button" aria-label="Alejar" onClick={() => setZoom(Math.max(0.4, Math.round((zoom - 0.1) * 10) / 10))} className="flex h-9 w-9 items-center justify-center rounded-full text-ink-2 hover:bg-line-4">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
             <path d="M3 8h10" />
@@ -222,13 +287,25 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
           </svg>
         </button>
       </div>
-      {card}
-      {/* The canvas pans by scrolling; it shifts right while the card is open so nothing hides under it. */}
-      <div className="h-full overflow-auto" style={{ paddingLeft: cardOpen ? 600 : 24, paddingRight: 24, paddingTop: 36, paddingBottom: 80 }}>
-        <div style={{ zoom }} className="flex min-w-max flex-col items-center">
+      <div data-no-pan className="contents">
+        {card}
+      </div>
+      {/* The flow: its left edge slides with the card (animated); the pan and the zoom are a transform. */}
+      <div
+        className="absolute top-0 transition-[left] duration-300 ease-out"
+        style={{ left: cardOpen ? CARD_ROOM : 24, visibility: pan ? 'visible' : 'hidden' }}
+      >
+        <div
+          ref={flow}
+          className="flex w-max flex-col items-center select-text"
+          style={{ transform: `translate(${pan?.x ?? 0}px, ${pan?.y ?? 0}px) scale(${zoom})`, transformOrigin: '0 0', transition: drag.current ? 'none' : 'transform 120ms ease-out' }}
+        >
           {children}
         </div>
       </div>
     </div>
   );
 }
+
+/** How far the flow moves right while the card is open: its width plus a margin. */
+const CARD_ROOM = 600;
