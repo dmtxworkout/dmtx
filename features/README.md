@@ -12,7 +12,7 @@ this folder is the longer-horizon reference.
 - [coach-marketplace.md](coach-marketplace.md) — coaches publish their own programs and earn commissions
 - [billing-followups.md](billing-followups.md) — charges through a Cloudflare Queue, per-member price in the admin, refunds from the admin
 - [program-reminders.md](program-reminders.md) — push notifications that nudge a member back into a program they stopped
-- [program-builder.md](program-builder.md) — flow builder for programs, saved blocks linked across rutinas, Gym/Casa as separate content, and revisions (history, moving members, 30-day trash)
+- [program-builder.md](program-builder.md) — **built 2026-12-12**: flow builder for programs, saved blocks linked across rutinas, Gym/Casa as separate content, and revisions (history, moving members, 30-day trash)
 
 ## Adding a feature
 

@@ -1,6 +1,6 @@
 # Program builder, saved blocks and revisions
 
-**Status:** designed — ready to build (phases below)
+**Status:** built (2026-12-12) — see docs/data-model.md, docs/rutina-text.md, docs/admin-screens.md, docs/mobile-downloads.md
 **Added:** 2026-12-12
 
 ## Summary
