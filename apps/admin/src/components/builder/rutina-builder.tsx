@@ -268,7 +268,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
           </>
         }
       />
-      {versionsOpen && <VersionsDialog kind="workout" ownerId={workout.id} catalog={catalog} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
+      {versionsOpen && <VersionsDialog kind="workout" ownerId={workout.id} catalog={catalog} draft={versioning.mode === 'draft' ? { number: versioning.nextNumber, savedAt: workout.draftUpdatedAt, unsaved: versioning.unsaved } : null} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
       <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <FloatingCard icon={shown.icon} title={shown.title} help={shown.help} onClose={() => select(null)}>{shown.body}</FloatingCard>}>
         <DayBranch pill={<Pill>Rutina</Pill>}>
           <DayNode

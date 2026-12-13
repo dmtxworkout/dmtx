@@ -572,7 +572,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
         actions={bar.actions}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
       />
-      {versionsOpen && <VersionsDialog kind="program" ownerId={program.id} catalog={catalog} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
+      {versionsOpen && <VersionsDialog kind="program" ownerId={program.id} catalog={catalog} draft={versioning.mode === 'draft' ? { number: versioning.nextNumber, savedAt: program.draftUpdatedAt, unsaved: versioning.unsaved } : null} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
       <CanvasFrame
         zoom={zoom}
         setZoom={setZoom}

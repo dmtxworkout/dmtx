@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog } from '@/components/ui/dialog';
 import { es } from '@/i18n/es';
 import type { VersionMode } from './use-versioning';
-import { RevisionHistory } from './revision-history';
+import { RevisionHistory, type DraftRow } from './revision-history';
 import { IconButton } from './ui';
 
 export function BuilderTools({ undo, redo, canUndo, canRedo, onVersions }: { undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean; onVersions: () => void }) {
@@ -36,11 +36,11 @@ export function VersionBadge({ status, number, mode, nextNumber }: { status: Con
 
 const TITLE: Record<RevisionKind, string> = { program: 'Versiones del programa', workout: 'Versiones de la rutina', skill: 'Versiones del skill', block: 'Versiones del bloque', saved_block: 'Versiones del bloque guardado' };
 
-export function VersionsDialog({ kind, ownerId, catalog, onRestored, onClose }: { kind: RevisionKind; ownerId: string; catalog: Catalog | null; onRestored: () => void; onClose: () => void }) {
+export function VersionsDialog({ kind, ownerId, catalog, draft, onRestored, onClose }: { kind: RevisionKind; ownerId: string; catalog: Catalog | null; draft?: DraftRow | null; onRestored: () => void; onClose: () => void }) {
   return (
     <Dialog open onClose={onClose} title={TITLE[kind]} className="max-w-2xl">
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        <RevisionHistory kind={kind} ownerId={ownerId} catalog={catalog} onRestored={onRestored} />
+        <RevisionHistory kind={kind} ownerId={ownerId} catalog={catalog} draft={draft} onRestored={onRestored} />
       </div>
     </Dialog>
   );

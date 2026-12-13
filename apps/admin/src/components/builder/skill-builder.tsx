@@ -372,7 +372,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
         actions={bar.actions}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
       />
-      {versionsOpen && <VersionsDialog kind="skill" ownerId={skill.id} catalog={catalog} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
+      {versionsOpen && <VersionsDialog kind="skill" ownerId={skill.id} catalog={catalog} draft={versioning.mode === 'draft' ? { number: versioning.nextNumber, savedAt: skill.draftUpdatedAt, unsaved: versioning.unsaved } : null} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
       <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <FloatingCard icon={shown.icon} title={shown.title} help={shown.help} onClose={() => select(null)}>{shown.body}</FloatingCard>}>
         <HeadNode on={sel?.k === 'skill'} onClick={() => select({ k: 'skill' })} kind="Skill" name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} />
         <Wire h={16} />

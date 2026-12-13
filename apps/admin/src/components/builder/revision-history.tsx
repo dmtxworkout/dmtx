@@ -27,6 +27,15 @@ const shortDate = (iso: string) => {
   return `${d.getDate()} ${months[d.getMonth()]}`;
 };
 
+/** The version in progress, as the builder knows it. */
+export interface DraftRow {
+  number: number;
+  /** When it was last saved, or null before the first save. */
+  savedAt: string | null;
+  /** Edits on screen that the draft does not hold yet. */
+  unsaved: boolean;
+}
+
 const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 /** What a revision looked like, for «Ver». */
@@ -93,6 +102,7 @@ export function RevisionHistory({
   catalog = null,
   onRestored,
   className,
+  draft = null,
 }: {
   kind: RevisionKind;
   ownerId: string;
@@ -100,6 +110,8 @@ export function RevisionHistory({
   /** After «Restaurar»: the entity changed on the server; the page reloads it. */
   onRestored?: () => void;
   className?: string;
+  /** The version in progress (the builder's draft), shown above the published ones. */
+  draft?: DraftRow | null;
 }) {
   const qc = useQueryClient();
   const key = ['revisions', kind, ownerId];
@@ -154,12 +166,23 @@ export function RevisionHistory({
     <Panel title="Historial de versiones" className={className}>
       {isLoading ? (
         <div className="text-[13px] text-muted">Cargando…</div>
-      ) : !live.length && !trash.length ? (
+      ) : !live.length && !trash.length && !draft ? (
         <div className="text-[13px] text-muted">Aún no se ha publicado ninguna versión. Al publicar se guarda la primera.</div>
       ) : (
         <div className="flex flex-col">
+          {draft && (
+            <div className="flex flex-col gap-1 py-2.5">
+              <div className="flex items-center gap-2">
+                <span className="rounded-md bg-line-3 px-1.5 py-0.5 font-mono text-[12px] font-medium text-ink">v{draft.number}</span>
+                <span className="rounded-full bg-[#fdf1e4] px-2 py-0.5 text-[11px] font-semibold text-[#8a4b12]">Borrador</span>
+                <span className="min-w-0 flex-1 truncate text-[12px] text-ink-3">{draft.savedAt ? `guardado ${shortDate(draft.savedAt)}` : 'sin guardar aún'}</span>
+              </div>
+              <div className="text-[13px] text-ink">La versión que estás editando: es lo que ves en el lienzo.</div>
+              <div className="text-[12px] text-ink-3">{draft.unsaved ? 'Hay cambios en la página que el borrador no tiene todavía: «Guardar» los escribe.' : 'Nadie la ve hasta «Publicar».'}</div>
+            </div>
+          )}
           {live.map((r) => (
-            <div key={r.id} className="flex flex-col gap-1 border-t border-line-3 py-2.5 first:border-t-0">
+            <div key={r.id} className={cn('flex flex-col gap-1 border-t border-line-3 py-2.5', !draft && 'first:border-t-0')}>
               <div className="flex items-center gap-2">
                 <span className="rounded-md bg-line-3 px-1.5 py-0.5 font-mono text-[12px] font-medium text-ink">v{r.number}</span>
                 {r.live && <span className="rounded-full bg-[#e3f1e8] px-2 py-0.5 text-[11px] font-semibold text-[#1a5c36]">En vivo</span>}
