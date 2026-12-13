@@ -175,12 +175,12 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
           {view.hasErrors && <span className="shrink-0 rounded bg-accent-tint px-1 font-mono text-[9px] font-semibold text-accent-dark">errores</span>}
         </button>
         <button type="button" onClick={onClick} aria-label={`Vista previa de ${view.title}`} className="flex w-full flex-col gap-[3px] border-t border-line-3 pt-1.5 text-left">
-          {view.head && <span className="pb-0.5 font-mono text-[11px] font-medium text-ink">{view.head}</span>}
           {block.videoAssetId && (
             <span className="relative w-full">
               <VideoPoster assetId={block.videoAssetId} seconds={block.videoSeconds} className="rounded-md" />
             </span>
           )}
+          {view.head && <span className={cn('pb-0.5 font-mono text-[11px] font-medium text-ink', block.videoAssetId && 'pt-1')}>{view.head}</span>}
           {lines.lines.map((l, i) => (
             <span key={i} className="flex items-baseline gap-1.5">
               <span className="w-7 flex-none text-right font-mono text-[11px] text-ink-2">{l.reps}</span>
