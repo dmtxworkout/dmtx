@@ -22,7 +22,7 @@ import { STATS_ICON, StatsBody } from './stats-dialog';
 import { useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, ICONS, TopBar, Wire } from './ui';
+import { CanvasFrame, GateLink, ICONS, Notice, SharedGate, TopBar, Wire } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel } from './workout-panels';
 
 type Sel = { k: 'rutina' } | { k: 'block'; b: string };
@@ -46,7 +46,10 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
   const [versionsOpen, setVersionsOpen] = useState(false);
   // «Estadísticas»: shown in the card in the editor's place until a node is clicked.
   const [statsOpen, setStatsOpen] = useState(false);
+  // A rutina used elsewhere opens on a gate; «Editar en todos» lets the editor through until another node is clicked.
+  const [editAll, setEditAll] = useState(false);
   const select = (s: Sel | null) => {
+    setEditAll(false);
     setVersionsOpen(false);
     setStatsOpen(false);
     setSel(s);
@@ -199,7 +202,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
     if (b) {
       card = {
         icon: ICONS.block,
-        title: b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque'),
+        title: b.savedBlock?.name || b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque'),
         help: w.name,
         body: (
           <BlockEditor
@@ -224,13 +227,18 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
       icon: ICONS.day,
       title: w.name || 'Rutina',
       help: 'Ajustes de la rutina',
-      body: (
+      body:
+        used.length > 0 && !editAll ? (
+          <SharedGate
+            where={<>Usada en {used.join(' y ')}.</>}
+            primary={{ label: 'Editar en todos', onClick: () => setEditAll(true) }}
+            explain="Lo que edites cambia en cada programa y skill que la usa, al publicar. Para una variante, duplícala. Las sesiones ya hechas no cambian."
+          >
+            <GateLink onClick={() => void duplicate()}>{w.place === 'home' ? 'Duplicar como Gym' : 'Duplicar como Casa'}</GateLink>
+          </SharedGate>
+        ) : (
         <>
-          {used.length > 0 && (
-            <div className="rounded-[14px] border border-[#f0c7b8] bg-[#fdf3ef] px-3.5 py-2.5 text-[13px] leading-snug text-ink-2">
-              Usada en {used.join(' y ')}. Lo que edites aquí cambia ahí también.
-            </div>
-          )}
+          {used.length > 0 && <Notice>Editando en todos: usada en {used.join(' y ')}.</Notice>}
           <WorkoutDetailsPanel w={w} onChange={patch} idPrefix="r" />
           <WorkoutMediaPanel w={w} onChange={patch} />
           <WorkoutAppPanel w={w} onChange={patch} catalog={catalog} inProgram={false} />
@@ -244,7 +252,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
             </Button>
           </div>
         </>
-      ),
+        ),
     };
   }
 

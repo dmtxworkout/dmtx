@@ -291,7 +291,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
       if (b) {
         card = {
           icon: ICONS.block,
-          title: b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque'),
+          title: b.savedBlock?.name || b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque'),
           help: `Nivel ${l + 1} · ${lv.name}`,
           body: (
             <BlockEditor

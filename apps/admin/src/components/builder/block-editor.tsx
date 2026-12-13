@@ -14,7 +14,7 @@ import { RutinaTextEditor } from '@/components/rutina-text-editor';
 import type { ExerciseMedia } from '@/components/rutina-preview';
 import { SkillGoals } from '@/components/skill-goals';
 import { ExerciseForm } from '@/components/exercise-form';
-import { Notice, NoticeAction, Seg, inputClass } from './ui';
+import { GateLink, Notice, NoticeAction, Seg, SharedGate, inputClass } from './ui';
 import { parseBlock, type BlockDraft } from './model';
 
 export interface BlockEditorProps {
@@ -49,36 +49,22 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
   if (readOnly && block.savedBlock) {
     const others = Math.max(0, block.savedBlock.usedIn - 1);
     return (
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <span className="text-[15px] font-bold text-ink">{block.savedBlock.name}</span>
-          <p className="text-[13.5px] leading-snug text-ink-2">
+      <SharedGate
+        where={
+          <>
             <strong className="font-semibold text-ink">{others === 0 ? 'Ninguna otra rutina' : others === 1 ? '1 rutina más' : `${others} rutinas más`}</strong> {others === 1 ? 'usa' : 'usan'} este bloque guardado.
-          </p>
-        </div>
-        <div className="flex flex-col gap-2">
-          <Button className="h-11 justify-center bg-ink text-[14px] hover:bg-ink-2" onClick={() => onChange({ editingSaved: true })}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mr-2">
-              <path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" />
-            </svg>
-            Editar en todas las rutinas
-          </Button>
-          {onUnlink && (
-            <Button variant="outline" className="h-11 justify-center text-[14px]" onClick={onUnlink}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mr-2">
-                <path d="M9 17H7A5 5 0 0 1 7 7h2M15 7h2a5 5 0 1 1 0 10h-2M8 12h8" />
-              </svg>
-              Desvincular y editar solo aquí
-            </Button>
-          )}
-        </div>
-        <p className="text-[12.5px] leading-relaxed text-ink-3">Editar el bloque guardado cambia todas las rutinas, programas y skills que lo usan, al guardar. Desvincular hace una copia propia de esta rutina. Las sesiones ya hechas no cambian.</p>
+          </>
+        }
+        primary={{ label: 'Editar en todas las rutinas', onClick: () => onChange({ editingSaved: true }) }}
+        secondary={onUnlink ? { label: 'Desvincular y editar solo aquí', onClick: onUnlink } : undefined}
+        explain="Editar el bloque guardado cambia todas las rutinas, programas y skills que lo usan, al guardar. Desvincular hace una copia propia de esta rutina. Las sesiones ya hechas no cambian."
+      >
         {onRemove && (
-          <button type="button" onClick={onRemove} className="self-start text-[13px] font-medium text-accent-dark underline-offset-2 hover:underline">
+          <GateLink danger onClick={onRemove}>
             Quitar este bloque de la rutina
-          </button>
+          </GateLink>
         )}
-      </div>
+      </SharedGate>
     );
   }
 

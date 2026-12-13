@@ -75,6 +75,48 @@ export const Wire = ({ h = GAP, dashed = false }: { h?: number; dashed?: boolean
   <div aria-hidden style={{ height: h }} className={cn('w-0.5 shrink-0', dashed ? 'w-0 border-l-2 border-dashed border-faint-2' : 'bg-faint-2')} />
 );
 
+/**
+ * The gate a shared thing opens on (like YouSendIt's universal content): what
+ * else uses it, a primary «Editar en todos», an optional way to edit only here,
+ * a line that explains both, and quiet links under it.
+ */
+export function SharedGate({ name, where, primary, secondary, explain, children }: { /** Only when it differs from the card's title (a saved block's own name). */ name?: string; where: ReactNode; primary: { label: string; onClick: () => void }; secondary?: { label: string; onClick: () => void }; explain: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        {name && <span className="text-[15px] font-bold text-ink">{name}</span>}
+        <p className="text-[13.5px] leading-snug text-ink-2">{where}</p>
+      </div>
+      <div className="flex flex-col gap-2">
+        <Button className="h-11 justify-center bg-ink text-[14px] hover:bg-ink-2" onClick={primary.onClick}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mr-2">
+            <path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" />
+          </svg>
+          {primary.label}
+        </Button>
+        {secondary && (
+          <Button variant="outline" className="h-11 justify-center text-[14px]" onClick={secondary.onClick}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mr-2">
+              <path d="M9 17H7A5 5 0 0 1 7 7h2M15 7h2a5 5 0 1 1 0 10h-2M8 12h8" />
+            </svg>
+            {secondary.label}
+          </Button>
+        )}
+      </div>
+      <p className="text-[12.5px] leading-relaxed text-ink-3">{explain}</p>
+      {children && <div className="flex flex-wrap gap-x-4 gap-y-1">{children}</div>}
+    </div>
+  );
+}
+/** A quiet link under a gate («Quitar este bloque de la rutina»). */
+export function GateLink({ onClick, danger = false, children }: { onClick: () => void; danger?: boolean; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className={cn('text-[13px] font-medium underline-offset-2 hover:underline', danger ? 'text-accent-dark' : 'text-ink-2')}>
+      {children}
+    </button>
+  );
+}
+
 /** A quiet one-line notice at the top of a card («También en Semana 2 · Día 5»), with inline actions. */
 export function Notice({ children }: { children: ReactNode }) {
   return <p className="-mb-1 text-[12.5px] leading-relaxed text-ink-3">{children}</p>;

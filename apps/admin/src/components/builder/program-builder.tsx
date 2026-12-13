@@ -33,7 +33,7 @@ import { useVersioning, versionActions } from './use-versioning';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, DashedButton, Field, ICONS, Notice, NoticeAction, Panel, Row, TopBar, Wire, inputClass } from './ui';
+import { CanvasFrame, DashedButton, Field, GateLink, ICONS, Notice, NoticeAction, Panel, Row, SharedGate, TopBar, Wire, inputClass } from './ui';
 import { PlaceSeg, WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
 
 type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; b: string };
@@ -59,7 +59,10 @@ export function ProgramBuilder({ program }: { program: Program }) {
   const [versionsOpen, setVersionsOpen] = useState(false);
   // «Estadísticas» of a day's rutina: shown in the card in the editor's place until a node is clicked.
   const [stats, setStats] = useState<StatsTarget | null>(null);
+  // A shared rutina's day opens on a gate; «Editar en todos los días» lets the editor through until another node is clicked.
+  const [editAll, setEditAll] = useState(false);
   const select = (s: Sel | null) => {
+    setEditAll(false);
     setVersionsOpen(false);
     setStats(null);
     setSel(s);
@@ -441,19 +444,13 @@ export function ProgramBuilder({ program }: { program: Program }) {
     if (sel.k === 'block' && wk) {
       const b = wk.blocks.find((x) => x.key === sel.b);
       if (b) {
-        const title = b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque');
-        const shared = sharedWhere(wk, state, day.key);
+        const title = b.savedBlock?.name || b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque');
         card = {
           icon: ICONS.block,
           title,
           help: `${dl} · ${wk.name}`,
           body: (
             <>
-              {shared && (
-                <Notice>
-                  La rutina también está en <strong className="font-semibold text-ink">{shared}</strong>: lo que escribas cambia allí también.
-                </Notice>
-              )}
               <BlockEditor
                 key={b.key}
                 block={b}
@@ -478,11 +475,29 @@ export function ProgramBuilder({ program }: { program: Program }) {
           icon: ICONS.day,
           title: wk.name || 'Rutina',
           help: dl,
-          body: (
+          body:
+            shared && !editAll ? (
+              <SharedGate
+                where={
+                  <>
+                    Es la misma rutina que en <strong className="font-semibold text-ink">{shared}</strong>.
+                  </>
+                }
+                primary={{ label: 'Editar en todos los días', onClick: () => setEditAll(true) }}
+                secondary={{ label: 'Editar solo aquí', onClick: () => editOnlyHere(w, d, wk) }}
+                explain="Editarla cambia todos los días y programas que la usan, al publicar. «Editar solo aquí» hace una copia propia de este día, con los mismos bloques guardados. Las sesiones ya hechas no cambian."
+              >
+                <GateLink onClick={() => setPicking({ w, d })}>Usar otra rutina</GateLink>
+                <GateLink onClick={() => patchDay(w, d, { isRestDay: true, workoutKey: null })}>Marcar como descanso</GateLink>
+                <GateLink danger onClick={() => void removeDay(w, d)}>
+                  Eliminar día
+                </GateLink>
+              </SharedGate>
+            ) : (
             <>
               {shared && (
                 <Notice>
-                  Es la misma rutina que en <strong className="font-semibold text-ink">{shared}</strong>: lo que edites cambia allí también.
+                  Editando en todos los días: también en <strong className="font-semibold text-ink">{shared}</strong>.
                   <NoticeAction onClick={() => editOnlyHere(w, d, wk)}>Editar solo aquí</NoticeAction>
                 </Notice>
               )}
@@ -502,7 +517,8 @@ export function ProgramBuilder({ program }: { program: Program }) {
                 </Button>
               </div>
             </>
-          ),
+            ),
+          history: wk.id ? { kind: 'workout', ownerId: wk.id } : null,
         };
       } else if (day.isRestDay) {
         card = {
