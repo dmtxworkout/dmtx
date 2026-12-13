@@ -27,7 +27,7 @@ import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, Field, FloatingCard, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
+import { CanvasFrame, DashedButton, Field, FloatingCard, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
 import { difficultyOptions, statusOptions } from './workout-panels';
 
 type Sel = { k: 'skill' } | { k: 'level'; l: number } | { k: 'block'; l: number; b: string };
@@ -412,14 +412,12 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
             </DayBranch>
           ))}
           <div style={{ width: DAY_W }} className="flex flex-col items-center">
-            <Pill dashed>Nivel {s.levels.length + 1}</Pill>
+            {/* An unseen pill keeps the button level with the levels' nodes. */}
+            <span className="invisible" aria-hidden>
+              <Pill>Nivel</Pill>
+            </span>
             <Wire dashed />
-            <button type="button" onClick={() => addLevel(s.levels.length)} style={{ width: DAY_W, height: 112 }} className="flex flex-col items-center justify-center gap-1 rounded-2xl border-[1.5px] border-dashed border-faint-2 bg-white/55 text-[13px] text-ink-2 hover:border-ink-3">
-              <span className="text-[18px]" aria-hidden>
-                +
-              </span>
-              Nuevo nivel
-            </button>
+            <DashedButton label="+ Nuevo nivel" onClick={() => addLevel(s.levels.length)} />
           </div>
         </div>
       </CanvasFrame>

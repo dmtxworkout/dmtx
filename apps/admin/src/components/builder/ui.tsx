@@ -75,6 +75,15 @@ export const Wire = ({ h = GAP, dashed = false }: { h?: number; dashed?: boolean
   <div aria-hidden style={{ height: h }} className={cn('w-0.5 shrink-0', dashed ? 'w-0 border-l-2 border-dashed border-faint-2' : 'bg-faint-2')} />
 );
 
+/** The dashed «+ Nueva semana» / «+ Nuevo nivel» button on the canvas. */
+export function DashedButton({ label, title, onClick, className }: { label: string; title?: string; onClick: () => void; className?: string }) {
+  return (
+    <button type="button" title={title} onClick={onClick} className={cn('h-11 rounded-[14px] border-[1.5px] border-dashed border-faint-2 bg-white/60 px-4.5 text-[14px] text-ink-2 hover:border-ink-3', className)}>
+      {label}
+    </button>
+  );
+}
+
 /** The round «+» on a wire. */
 export function PlusDot({ onClick, label, size = 28 }: { onClick: () => void; label: string; size?: number }) {
   return (
