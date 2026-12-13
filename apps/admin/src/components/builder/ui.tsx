@@ -75,6 +75,21 @@ export const Wire = ({ h = GAP, dashed = false }: { h?: number; dashed?: boolean
   <div aria-hidden style={{ height: h }} className={cn('w-0.5 shrink-0', dashed ? 'w-0 border-l-2 border-dashed border-faint-2' : 'bg-faint-2')} />
 );
 
+/** A quiet one-line notice at the top of a card («También en Semana 2 · Día 5»), with inline actions. */
+export function Notice({ children }: { children: ReactNode }) {
+  return <p className="-mb-1 text-[12.5px] leading-relaxed text-ink-3">{children}</p>;
+}
+export function NoticeAction({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <>
+      {' · '}
+      <button type="button" onClick={onClick} className="font-semibold text-ink underline-offset-2 hover:underline">
+        {children}
+      </button>
+    </>
+  );
+}
+
 /** The dashed «+ Nueva semana» / «+ Nuevo nivel» button on the canvas. */
 export function DashedButton({ label, title, onClick, className }: { label: string; title?: string; onClick: () => void; className?: string }) {
   return (
@@ -133,25 +148,34 @@ export const ICONS = {
  * The floating card over the canvas: a header with the round icon, title, help
  * line and ×, then the scrolling body. One width for all (560 px).
  */
-export function FloatingCard({ icon, title, help, onClose, children }: { icon: string; title: ReactNode; help?: ReactNode; onClose: () => void; children: ReactNode }) {
+export function FloatingCard({ icon, title, help, onClose, actions, screen, children }: { icon: string; title: ReactNode; help?: ReactNode; onClose: () => void; /** Icon buttons in the header, before ×. */ actions?: ReactNode; /** A second screen over the body (the history): its title and a way back. */ screen?: { title: ReactNode; body: ReactNode; onBack: () => void } | null; children: ReactNode }) {
   return (
     <section
       aria-label="Editar lo seleccionado"
       className="builder-card absolute left-4 top-4 z-10 flex h-[calc(100%-32px)] w-[560px] max-w-[calc(100%-32px)] cursor-auto select-text flex-col overflow-hidden rounded-[22px] border border-line bg-surface shadow-[0_24px_48px_-28px_rgba(26,26,23,0.35),0_2px_6px_rgba(26,26,23,0.06)]"
     >
       <div className="flex items-start gap-3 border-b border-line-3 px-5 pb-3.5 pt-[18px]">
-        <CardIcon path={icon} />
+        {screen ? (
+          <button type="button" aria-label="Volver" onClick={screen.onBack} className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-line-3 text-ink hover:bg-line-2">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+          </button>
+        ) : (
+          <CardIcon path={icon} />
+        )}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-[16px] font-bold text-ink">{title}</span>
-          {help && <span className="truncate text-[13px] text-ink-3">{help}</span>}
+          <span className="truncate text-[16px] font-bold text-ink">{screen ? screen.title : title}</span>
+          <span className="truncate text-[13px] text-ink-3">{screen ? title : help}</span>
         </span>
+        {!screen && actions}
         <button type="button" aria-label="Cerrar" onClick={onClose} className="flex h-8 w-8 flex-none items-center justify-center rounded-lg text-ink-3 hover:bg-line-4 hover:text-ink">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
             <path d="M4 4l8 8M12 4l-8 8" />
           </svg>
         </button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-6 pt-4">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-6 pt-4">{screen ? screen.body : children}</div>
     </section>
   );
 }

@@ -5,7 +5,7 @@
 // change summary, the sessions done on it), with «Ver», «Restaurar», «Pasar a
 // esta versión a quienes siguen en…» and «Eliminar» (a typed-name confirmation,
 // a 30-day trash with «Recuperar»).
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Catalog } from '@dmtx/core';
 import { parseRutina } from '@dmtx/core';
@@ -103,6 +103,7 @@ export function RevisionHistory({
   onRestored,
   className,
   draft = null,
+  bare = false,
 }: {
   kind: RevisionKind;
   ownerId: string;
@@ -112,6 +113,8 @@ export function RevisionHistory({
   className?: string;
   /** The version in progress (the builder's draft), shown above the published ones. */
   draft?: DraftRow | null;
+  /** Without the panel frame and title (inside a card screen that already has them). */
+  bare?: boolean;
 }) {
   const qc = useQueryClient();
   const key = ['revisions', kind, ownerId];
@@ -162,8 +165,9 @@ export function RevisionHistory({
   const trash = list.filter((r) => r.deletedAt);
   const canMove = kind === 'program' || kind === 'skill';
 
+  const Frame = bare ? ({ children }: { children: ReactNode }) => <div className={cn('flex flex-col', className)}>{children}</div> : ({ children }: { children: ReactNode }) => <Panel title="Historial de versiones" className={className}>{children}</Panel>;
   return (
-    <Panel title="Historial de versiones" className={className}>
+    <Frame>
       {viewing ? (
         <RevisionView kind={kind} ownerId={ownerId} revisionId={viewing} catalog={catalog} onBack={() => setViewing(null)} />
       ) : isLoading ? (
@@ -280,7 +284,7 @@ export function RevisionHistory({
           </div>
         </Dialog>
       )}
-    </Panel>
+    </Frame>
   );
 }
 

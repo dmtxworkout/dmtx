@@ -22,12 +22,12 @@ import { BlockEditor } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, workoutDuration, type BlockDraft, type LevelDraft, type SkillState } from './model';
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
-import { BuilderTools, versionsCard } from './builder-tools';
+import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, DashedButton, Field, FloatingCard, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
+import { CanvasFrame, DashedButton, Field, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
 import { difficultyOptions, statusOptions } from './workout-panels';
 
 type Sel = { k: 'skill' } | { k: 'level'; l: number } | { k: 'block'; l: number; b: string };
@@ -241,7 +241,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
 
   if (!ready) return <div className="flex flex-1 items-center justify-center text-[13px] text-muted">Cargando…</div>;
 
-  let card: { icon: string; title: string; help?: string; body: React.ReactNode } | null = null;
+  let card: CardSpec | null = null;
   if (sel?.k === 'skill') {
     card = {
       icon: ICONS.skill,
@@ -306,10 +306,9 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
               onUnlink={b.savedBlockId ? () => void unlink(l, b.key) : undefined}
               onSaveAsBlock={!b.savedBlockId ? (name) => void saveAs(l, b.key, name) : undefined}
               onCatalogChanged={() => void refetch()}
-              historyOwner={b.savedBlockId ? { kind: 'saved_block', id: b.savedBlockId } : b.id ? { kind: 'block', id: b.id } : null}
-              onRestored={() => void reload()}
             />
           ),
+          history: b.savedBlockId ? { kind: 'saved_block', ownerId: b.savedBlockId } : b.id ? { kind: 'block', ownerId: b.id } : null,
         };
       }
     }
@@ -374,7 +373,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
         actions={bar.actions}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
       />
-      <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <FloatingCard icon={shown.icon} title={shown.title} help={shown.help} onClose={() => select(null)}>{shown.body}</FloatingCard>}>
+      <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}>
         <HeadNode on={sel?.k === 'skill'} onClick={() => select({ k: 'skill' })} kind="Skill" name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} />
         <Wire />
         <div className="flex items-start gap-3 rounded-[26px] border-[1.5px] border-dashed border-[#d6d1c7] px-4 pb-4 pt-3.5">

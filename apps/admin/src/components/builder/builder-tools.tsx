@@ -5,7 +5,8 @@
 import type { Catalog } from '@dmtx/core';
 import type { RevisionKind } from '@dmtx/schemas';
 import { RevisionHistory, type DraftRow } from './revision-history';
-import { IconButton } from './ui';
+import { FloatingCard, IconButton } from './ui';
+import { useEffect, useState, type ReactNode } from 'react';
 
 export function BuilderTools({ undo, redo, canUndo, canRedo, onVersions }: { undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean; onVersions: () => void }) {
   return (
@@ -24,4 +25,34 @@ const TITLE: Record<RevisionKind, string> = { program: 'Versiones del programa',
 /** What the builders' card shows for «Versiones»: the history, the draft in progress on top. */
 export function versionsCard({ kind, ownerId, catalog, draft, onRestored }: { kind: RevisionKind; ownerId: string; catalog: Catalog | null; draft: DraftRow | null; onRestored: () => void }) {
   return { icon: VERSIONS_ICON, title: TITLE[kind], help: draft ? `Editando la v${draft.number}, un borrador` : undefined, body: <RevisionHistory kind={kind} ownerId={ownerId} catalog={catalog} draft={draft} onRestored={onRestored} /> };
+}
+
+/** What a builder shows in its floating card. */
+export interface CardSpec {
+  icon: string;
+  title: string;
+  help?: string;
+  body: ReactNode;
+  /** The history of what the card edits, opened from a clock in the header on a second screen. */
+  history?: { kind: RevisionKind; ownerId: string } | null;
+}
+
+/** The floating card of the three builders: the editor, and its history on a second screen with a way back. */
+export function EditorCard({ card, catalog, onClose, onRestored }: { card: CardSpec; catalog: Catalog | null; onClose: () => void; onRestored: () => void }) {
+  const [history, setHistory] = useState(false);
+  const owner = card.history?.ownerId ?? null;
+  // Another thing selected: back to its editor.
+  useEffect(() => setHistory(false), [owner, card.title]);
+  return (
+    <FloatingCard
+      icon={card.icon}
+      title={card.title}
+      help={card.help}
+      onClose={onClose}
+      actions={card.history ? <IconButton label="Historial de versiones" path={VERSIONS_ICON} onClick={() => setHistory(true)} /> : undefined}
+      screen={history && card.history ? { title: 'Historial de versiones', onBack: () => setHistory(false), body: <RevisionHistory kind={card.history.kind} ownerId={card.history.ownerId} catalog={catalog} onRestored={onRestored} bare /> } : null}
+    >
+      {card.body}
+    </FloatingCard>
+  );
 }

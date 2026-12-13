@@ -17,12 +17,12 @@ import { BlockEditor } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, workoutDuration, workoutFromApi, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, Pill, TOOL_PATHS } from './nodes';
 import { applySavedEdits } from './program-builder';
-import { BuilderTools, versionsCard } from './builder-tools';
+import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
 import { STATS_ICON, StatsBody } from './stats-dialog';
 import { useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, FloatingCard, ICONS, TopBar, Wire } from './ui';
+import { CanvasFrame, ICONS, TopBar, Wire } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel } from './workout-panels';
 
 type Sel = { k: 'rutina' } | { k: 'block'; b: string };
@@ -193,7 +193,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
 
   if (!ready) return <div className="flex flex-1 items-center justify-center text-[13px] text-muted">Cargando…</div>;
 
-  let card: { icon: string; title: string; help?: string; body: React.ReactNode } | null = null;
+  let card: CardSpec | null = null;
   if (sel?.k === 'block') {
     const b = w.blocks.find((x) => x.key === sel.b);
     if (b) {
@@ -212,10 +212,9 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
             onUnlink={b.savedBlockId ? () => void unlink(b.key) : undefined}
             onSaveAsBlock={!b.savedBlockId ? (name) => void saveAs(b.key, name) : undefined}
             onCatalogChanged={() => void refetch()}
-            historyOwner={b.savedBlockId ? { kind: 'saved_block', id: b.savedBlockId } : b.id ? { kind: 'block', id: b.id } : null}
-            onRestored={() => void reload()}
           />
         ),
+        history: b.savedBlockId ? { kind: 'saved_block', ownerId: b.savedBlockId } : b.id ? { kind: 'block', ownerId: b.id } : null,
       };
     }
   }
@@ -270,7 +269,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
           </>
         }
       />
-      <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <FloatingCard icon={shown.icon} title={shown.title} help={shown.help} onClose={() => select(null)}>{shown.body}</FloatingCard>}>
+      <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}>
         <DayBranch pill={<Pill>Rutina</Pill>}>
           <DayNode
             on={sel?.k === 'rutina'}

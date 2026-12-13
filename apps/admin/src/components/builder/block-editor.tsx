@@ -6,17 +6,15 @@
 // como bloque guardado», «Quitar este bloque» and its version history.
 import { useMemo, useState } from 'react';
 import type { Catalog } from '@dmtx/core';
-import { formatDuration } from '@dmtx/core';
 import type { SkillGoal } from '@dmtx/schemas';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { MediaField } from '@/components/media-field';
 import { RutinaTextEditor } from '@/components/rutina-text-editor';
-import { ExerciseMediaContext, RutinaPreview, previewFrom, type ExerciseMedia } from '@/components/rutina-preview';
+import type { ExerciseMedia } from '@/components/rutina-preview';
 import { SkillGoals } from '@/components/skill-goals';
 import { ExerciseForm } from '@/components/exercise-form';
-import { RevisionHistory } from './revision-history';
-import { Panel, Seg, inputClass } from './ui';
+import { Notice, NoticeAction, Seg, inputClass } from './ui';
 import { parseBlock, type BlockDraft } from './model';
 
 export interface BlockEditorProps {
@@ -35,45 +33,62 @@ export interface BlockEditorProps {
   onSaveAsBlock?: (name: string) => void;
   /** The exercise catalog changed (one was created from the editor). */
   onCatalogChanged?: () => void;
-  /** Hide the version history (a block not saved yet has none). */
-  hideHistory?: boolean;
-  /** What the history is of: the block's own revisions, or the saved block's. */
-  historyOwner?: { kind: 'block' | 'saved_block'; id: string } | null;
-  onRestored?: () => void;
   /** The name is edited elsewhere (a saved block's page). */
   hideName?: boolean;
 }
 
-export function BlockEditor({ block, onChange, catalog, exerciseMedia, goalsKind = 'rutina', isLastLevel = false, onRemove, onUnlink, onSaveAsBlock, onCatalogChanged, hideHistory = false, historyOwner = null, onRestored, hideName = false }: BlockEditorProps) {
+export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exerciseMedia, goalsKind = 'rutina', isLastLevel = false, onRemove, onUnlink, onSaveAsBlock, onCatalogChanged, hideName = false }: BlockEditorProps) {
   const [tab, setTab] = useState<'text' | 'video' | 'goal'>(block.mode === 'video' && !block.text.trim() ? 'video' : 'text');
   const [creating, setCreating] = useState<string | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
   const parsed = useMemo(() => parseBlock(block, catalog), [block, catalog]);
   const linked = !!block.savedBlockId;
   const readOnly = linked && !block.editingSaved;
-  const video = block.videoAssetId ? { assetId: block.videoAssetId, seconds: block.videoSeconds } : null;
+
+  // A linked block opens on a gate (like YouSendIt's universal content): edit it everywhere, or unlink this copy.
+  if (readOnly && block.savedBlock) {
+    const others = Math.max(0, block.savedBlock.usedIn - 1);
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <span className="text-[15px] font-bold text-ink">{block.savedBlock.name}</span>
+          <p className="text-[13.5px] leading-snug text-ink-2">
+            <strong className="font-semibold text-ink">{others === 0 ? 'Ninguna otra rutina' : others === 1 ? '1 rutina más' : `${others} rutinas más`}</strong> {others === 1 ? 'usa' : 'usan'} este bloque guardado.
+          </p>
+        </div>
+        <div className="flex flex-col gap-2">
+          <Button className="h-11 justify-center bg-ink text-[14px] hover:bg-ink-2" onClick={() => onChange({ editingSaved: true })}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mr-2">
+              <path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" />
+            </svg>
+            Editar en todas las rutinas
+          </Button>
+          {onUnlink && (
+            <Button variant="outline" className="h-11 justify-center text-[14px]" onClick={onUnlink}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mr-2">
+                <path d="M9 17H7A5 5 0 0 1 7 7h2M15 7h2a5 5 0 1 1 0 10h-2M8 12h8" />
+              </svg>
+              Desvincular y editar solo aquí
+            </Button>
+          )}
+        </div>
+        <p className="text-[12.5px] leading-relaxed text-ink-3">Editar el bloque guardado cambia todas las rutinas, programas y skills que lo usan, al guardar. Desvincular hace una copia propia de esta rutina. Las sesiones ya hechas no cambian.</p>
+        {onRemove && (
+          <button type="button" onClick={onRemove} className="self-start text-[13px] font-medium text-accent-dark underline-offset-2 hover:underline">
+            Quitar este bloque de la rutina
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <>
       {linked && block.savedBlock && (
-        <div className="flex flex-col gap-2.5 rounded-[14px] border border-[#c9d8ef] bg-[#f1f6fd] px-3.5 py-3 text-[13px] leading-snug text-[#1f3d66]">
-          <span>
-            Bloque guardado <strong>«{block.savedBlock.name}»</strong> · en {block.savedBlock.usedIn} {block.savedBlock.usedIn === 1 ? 'rutina' : 'rutinas'}.{' '}
-            {block.editingSaved ? 'Lo que edites aquí cambia en todas al guardar.' : 'Lo que edites cambia en todas.'}
-          </span>
-          <span className="flex gap-2">
-            {!block.editingSaved && (
-              <Button size="sm" className="bg-ink hover:bg-ink-2" onClick={() => onChange({ editingSaved: true })}>
-                Editar en todas
-              </Button>
-            )}
-            {onUnlink && (
-              <Button size="sm" variant="outline" onClick={onUnlink}>
-                Desvincular
-              </Button>
-            )}
-          </span>
-        </div>
+        <Notice>
+          Editando el bloque guardado <strong className="font-semibold text-ink">«{block.savedBlock.name}»</strong>: cambia en {block.savedBlock.usedIn === 1 ? 'su única rutina' : `las ${block.savedBlock.usedIn} rutinas`} al guardar
+          {onUnlink && <NoticeAction onClick={onUnlink}>Desvincular</NoticeAction>}
+        </Notice>
       )}
 
       {block.section === 'main' && !linked && !hideName && (
@@ -124,15 +139,6 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia, goalsKind
           <SkillGoals parsed={parsed} goals={block.goals} onChange={(goals: SkillGoal[]) => onChange({ goals })} kind={goalsKind} isLast={isLastLevel} />
         </div>
       )}
-
-      <Panel title="Lo que ve el alumno">
-        <ExerciseMediaContext.Provider value={exerciseMedia}>
-          <RutinaPreview model={previewFrom(parsed, video)} hideHeader />
-        </ExerciseMediaContext.Provider>
-        {video?.seconds ? <div className="font-mono text-[11px] text-muted">Clase · {formatDuration(video.seconds)}</div> : null}
-      </Panel>
-
-      {!hideHistory && historyOwner && <RevisionHistory kind={historyOwner.kind} ownerId={historyOwner.id} catalog={catalog} onRestored={onRestored} />}
 
       <div className="flex flex-wrap gap-2">
         {!linked && onSaveAsBlock && (

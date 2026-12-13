@@ -28,13 +28,12 @@ import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
 import { blockFromApi, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, programFromApi, programInput, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
 import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, WeekNode } from './nodes';
-import { RevisionHistory } from './revision-history';
 import { useUndoable } from './use-undoable';
 import { useVersioning, versionActions } from './use-versioning';
-import { BuilderTools, versionsCard } from './builder-tools';
+import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, DashedButton, FloatingCard, Field, ICONS, Panel, Row, TopBar, Wire, inputClass } from './ui';
+import { CanvasFrame, DashedButton, Field, ICONS, Notice, NoticeAction, Panel, Row, TopBar, Wire, inputClass } from './ui';
 import { PlaceSeg, WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
 
 type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; b: string };
@@ -342,7 +341,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
   if (!ready) return <div className="flex flex-1 items-center justify-center text-[13px] text-muted">Cargando…</div>;
 
   // --- The card.
-  let card: { icon: string; title: string; help?: string; body: React.ReactNode } | null = null;
+  let card: CardSpec | null = null;
   if (sel?.k === 'program') {
     card = {
       icon: ICONS.program,
@@ -451,9 +450,9 @@ export function ProgramBuilder({ program }: { program: Program }) {
           body: (
             <>
               {shared && (
-                <div className="rounded-[14px] border border-[#f0c7b8] bg-[#fdf3ef] px-3.5 py-2.5 text-[13px] leading-snug text-ink-2">
-                  La rutina de este día también está en <strong className="text-ink">{shared}</strong>: lo que escribas cambia en los dos.
-                </div>
+                <Notice>
+                  La rutina también está en <strong className="font-semibold text-ink">{shared}</strong>: lo que escribas cambia allí también.
+                </Notice>
               )}
               <BlockEditor
                 key={b.key}
@@ -465,11 +464,10 @@ export function ProgramBuilder({ program }: { program: Program }) {
                 onUnlink={b.savedBlockId ? () => void unlinkBlock(wk.key, b.key) : undefined}
                 onSaveAsBlock={!b.savedBlockId ? (name) => void saveAsBlock(wk.key, b.key, name) : undefined}
                 onCatalogChanged={() => void refetch()}
-                historyOwner={b.savedBlockId ? { kind: 'saved_block', id: b.savedBlockId } : b.id ? { kind: 'block', id: b.id } : null}
-                onRestored={() => void reload()}
               />
             </>
           ),
+          history: b.savedBlockId ? { kind: 'saved_block', ownerId: b.savedBlockId } : b.id ? { kind: 'block', ownerId: b.id } : null,
         };
       }
     }
@@ -483,20 +481,15 @@ export function ProgramBuilder({ program }: { program: Program }) {
           body: (
             <>
               {shared && (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] border border-[#f0c7b8] bg-[#fdf3ef] px-3.5 py-2.5 text-[13px] leading-snug text-ink-2">
-                  <span className="flex-1 basis-48">
-                    Es la misma rutina que en <strong className="text-ink">{shared}</strong>: lo que edites aquí cambia en todos esos días.
-                  </span>
-                  <Button size="sm" variant="outline" onClick={() => editOnlyHere(w, d, wk)}>
-                    Editar solo aquí
-                  </Button>
-                </div>
+                <Notice>
+                  Es la misma rutina que en <strong className="font-semibold text-ink">{shared}</strong>: lo que edites cambia allí también.
+                  <NoticeAction onClick={() => editOnlyHere(w, d, wk)}>Editar solo aquí</NoticeAction>
+                </Notice>
               )}
               <WorkoutDetailsPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} idPrefix={`d-${day.key}`} />
               <WorkoutMediaPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} />
               <WorkoutAppPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} inProgram />
               <WorkoutMusclesPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} exerciseMuscles={exerciseMuscles} />
-              {wk.id && <RevisionHistory kind="workout" ownerId={wk.id} catalog={catalog} onRestored={() => void reload()} />}
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" onClick={() => setPicking({ w, d })}>
                   Usar otra rutina
@@ -579,7 +572,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
         zoom={zoom}
         setZoom={setZoom}
         cardOpen={!!shown}
-        card={shown && <FloatingCard icon={shown.icon} title={shown.title} help={shown.help} onClose={() => select(null)}>{shown.body}</FloatingCard>}
+        card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}
       >
         <HeadNode on={sel?.k === 'program'} onClick={() => select({ k: 'program' })} kind="Programa" name={state.name} meta={`${es.difficulty[state.difficulty]} · ${state.weeks.length} semanas · ${dayCount} días`} cover={state.thumbnailAssetId} />
         {state.weeks.map((week, w) => {

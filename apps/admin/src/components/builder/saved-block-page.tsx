@@ -24,6 +24,7 @@ import { confirm } from '@/components/ui/confirm';
 import { useUnsavedChanges } from '@/components/unsaved-changes';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
+import { RevisionHistory } from './revision-history';
 import { SECTION_LABEL, blockInput, fmtMinutes, type BlockDraft } from './model';
 import { Panel, Seg, TopBar, inputClass } from './ui';
 
@@ -162,7 +163,8 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
               />
             </div>
           </Panel>
-          <BlockEditor block={{ ...b, name: null, section: 'main' }} onChange={(p) => setB((x) => ({ ...x, ...p, name: x.name, section: x.section }))} catalog={catalog} exerciseMedia={exerciseMedia} onCatalogChanged={() => void refetch()} hideName historyOwner={{ kind: 'saved_block', id: saved.id }} onRestored={() => qc.invalidateQueries({ queryKey: ['saved-block', saved.id] })} />
+          <BlockEditor block={{ ...b, name: null, section: 'main' }} onChange={(p) => setB((x) => ({ ...x, ...p, name: x.name, section: x.section }))} catalog={catalog} exerciseMedia={exerciseMedia} onCatalogChanged={() => void refetch()} hideName />
+          <RevisionHistory kind="saved_block" ownerId={saved.id} catalog={catalog} onRestored={() => qc.invalidateQueries({ queryKey: ['saved-block', saved.id] })} />
           <Button variant="outline" className="self-start text-accent-dark" onClick={() => void remove()}>
             Eliminar bloque guardado
           </Button>
