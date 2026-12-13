@@ -159,7 +159,7 @@ export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, t
 /** A block's node: its heading, then a preview of what the member sees (exercises with reps, the note, or the class video). */
 export function BlockNode({ block, catalog, on, onClick, tools }: { block: BlockDraft; catalog: Catalog; on: boolean; onClick: () => void; tools?: NodeTool[] }) {
   const view = viewOfBlock(block, catalog);
-  const lines = previewLines(view.parsed);
+  const lines = previewLines(view.parsed, 8);
   const isVideo = !!block.videoAssetId && !view.isGuided;
   return (
     <NodeShell on={on} width={DAY_W} tools={tools}>
