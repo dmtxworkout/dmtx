@@ -221,10 +221,10 @@ export function AddBlockMenu({ onAdd, onPickSaved, hasWarmup, hasCooldown, size 
         <Popover anchor={anchor} onClose={() => setOpen(false)} width={260}>
           <div className="flex flex-col p-1">
             {item('Calentamiento', 'Al principio del día', () => onAdd('warmup'), hasWarmup)}
-            {item('Bloque', 'Fuerza, Metcon… se hace y registra aparte', () => onAdd('main'))}
+            {item('Bloque', 'Fuerza, Metcon…', () => onAdd('main'))}
             {item('Estiramiento', 'Al final del día', () => onAdd('cooldown'), hasCooldown)}
             <div className="my-1 h-px bg-line-3" />
-            {item('Bloque guardado…', 'Uno compartido con otras rutinas', onPickSaved)}
+            {item('Bloque guardado…', 'Compartido con otras rutinas', onPickSaved)}
           </div>
         </Popover>
       )}
