@@ -125,6 +125,7 @@ export function RevisionHistory({
   const key = ['revisions', kind, ownerId];
   const { data, isLoading } = useQuery({ queryKey: key, queryFn: () => api.revisions.list(kind, ownerId) });
   const [viewing, setViewing] = useState<string | null>(null);
+  const [showTrash, setShowTrash] = useState(false);
   const [deleting, setDeleting] = useState<RevisionListItem | null>(null);
   const [moving, setMoving] = useState<{ rev: RevisionListItem; preview: MovePreview } | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: key });
@@ -202,6 +203,35 @@ export function RevisionHistory({
     <Frame>
       {viewing ? (
         <RevisionView kind={kind} ownerId={ownerId} revisionId={viewing} catalog={catalog} onBack={() => setViewing(null)} />
+      ) : showTrash ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setShowTrash(false)} className="flex h-7 items-center gap-1 rounded-md pr-2 text-[13px] font-medium text-ink-3 hover:bg-surface-2 hover:text-ink">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m15 18-6-6 6-6" />
+              </svg>
+              Todas las versiones
+            </button>
+          </div>
+          <p className="text-[12.5px] text-ink-3">Una versión eliminada queda 30 días en la papelera y después se borra del todo, con sus sesiones y progreso.</p>
+          <div className="-mx-1 flex flex-col gap-1">
+            {trash.length === 0 && <p className="px-3.5 py-2 text-[13px] text-muted">No queda ninguna.</p>}
+            {trash.map((r) => {
+              const days = Math.max(0, 30 - Math.floor((Date.now() - new Date(r.deletedAt!).getTime()) / 86_400_000));
+              return (
+                <div key={r.id} className="flex items-center gap-3 rounded-[12px] px-3.5 py-2.5 hover:bg-surface-2">
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="text-[14px] font-semibold text-ink">Versión {r.number}</span>
+                    <span className="text-[12px] text-ink-3">Se borra en {n(days, 'día', 'días')}</span>
+                  </span>
+                  <Button variant="outline" size="sm" disabled={recover.isPending} onClick={() => recover.mutate(r.id)}>
+                    Recuperar
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       ) : isLoading ? (
         <div className="text-[13px] text-muted">Cargando…</div>
       ) : !live.length && !trash.length && !draft ? (
@@ -244,21 +274,9 @@ export function RevisionHistory({
             }),
           )}
           {trash.length > 0 && (
-            <div className="mt-2 flex flex-col gap-1.5 rounded-[10px] bg-line-4 px-3 py-2.5">
-              <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-muted">Eliminadas</div>
-              {trash.map((r) => {
-                const days = Math.max(0, 30 - Math.floor((Date.now() - new Date(r.deletedAt!).getTime()) / 86_400_000));
-                return (
-                  <div key={r.id} className="flex items-center gap-2 text-[12px] text-ink-2">
-                    <span className="font-medium">Versión {r.number}</span>
-                    <span className="min-w-0 flex-1 truncate text-ink-3">se borra en {n(days, 'día', 'días')}</span>
-                    <Button variant="outline" size="sm" disabled={recover.isPending} onClick={() => recover.mutate(r.id)}>
-                      Recuperar
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
+            <button type="button" onClick={() => setShowTrash(true)} className="mt-2 self-start px-3.5 text-[12.5px] font-medium text-ink-3 underline-offset-2 hover:text-ink hover:underline">
+              {n(trash.length, 'versión eliminada', 'versiones eliminadas')}
+            </button>
           )}
         </div>
       )}
