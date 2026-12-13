@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { MediaThumb } from '@/components/media-thumb';
 import { Popover } from '@/components/ui/popover';
 import { VideoPoster, previewLines } from '@/components/rutina-preview';
-import { PlusDot, Wire, ring } from './ui';
+import { GAP, PlusDot, Wire, ring } from './ui';
 import { viewOfBlock, type BlockDraft } from './model';
 
 export const DAY_W = 280;
@@ -253,18 +253,29 @@ export type FanPos = 'only' | 'first' | 'mid' | 'last';
 /** The gap between branch columns (Tailwind gap-6); the bus reaches halfway into it from each side. */
 export const BRANCH_GAP = 24;
 
-export function DayBranch({ pill, fan, dashed = false, children }: { pill: ReactNode; fan?: FanPos; dashed?: boolean; children: ReactNode }) {
+export function DayBranch({ pill, fan, join = false, dashed = false, children }: { pill: ReactNode; fan?: FanPos; /** The branches meet again under the row (the wire goes on to the next week). */ join?: boolean; dashed?: boolean; children: ReactNode }) {
+  const bus = (edge: 'top' | 'bottom') => fan && fan !== 'only' && <span className={cn('absolute h-0.5 bg-faint-2', edge === 'top' ? 'top-0' : 'bottom-0')} style={{ left: fan === 'first' ? '50%' : -BRANCH_GAP / 2, right: fan === 'last' ? '50%' : -BRANCH_GAP / 2 }} />;
   return (
-    <div style={{ minWidth: DAY_W }} className="flex flex-col items-center">
+    <div style={{ minWidth: DAY_W }} className={cn('flex flex-col items-center', join && 'self-stretch')}>
       {fan && (
         <div aria-hidden className="relative h-6 w-full">
-          {fan !== 'only' && <span className="absolute top-0 h-0.5 bg-faint-2" style={{ left: fan === 'first' ? '50%' : -BRANCH_GAP / 2, right: fan === 'last' ? '50%' : -BRANCH_GAP / 2 }} />}
+          {bus('top')}
           <span className={cn('absolute left-1/2 top-0 h-full -translate-x-1/2', dashed ? 'w-0 border-l-2 border-dashed border-faint-2' : 'w-0.5 bg-faint-2')} />
         </div>
       )}
       {pill}
       <Wire />
       {children}
+      {join && fan && (
+        <>
+          {/* The wire runs on past the last node, however tall the other columns are, down to the bus. */}
+          <span aria-hidden className="w-0.5 flex-1 bg-faint-2" style={{ minHeight: GAP }} />
+          <div aria-hidden className="relative h-6 w-full">
+            <span className="absolute left-1/2 top-0 h-full w-0.5 -translate-x-1/2 bg-faint-2" />
+            {bus('bottom')}
+          </div>
+        </>
+      )}
     </div>
   );
 }

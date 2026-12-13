@@ -634,7 +634,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
                   const daySel = sel?.k === 'day' && sel.w === w && sel.d === d;
                   const kind = wk ? 'rutina' : day.isRestDay ? 'rest' : 'empty';
                   return (
-                    <DayBranch key={day.key} fan={fanPos(d, week.length)} pill={<Pill>Día {d + 1}</Pill>}>
+                    <DayBranch key={day.key} fan={fanPos(d, week.length)} join pill={<Pill>Día {d + 1}</Pill>}>
                       <DayNode
                         on={daySel}
                         onClick={() => select({ k: 'day', w, d })}
