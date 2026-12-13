@@ -208,7 +208,7 @@ export function AddBlockMenu({ onAdd, onPickSaved, hasWarmup, hasCooldown, size 
         setOpen(false);
         fn();
       }}
-      className="flex w-full flex-col items-start rounded-lg px-2.5 py-1.5 text-left hover:bg-line-4 disabled:opacity-40"
+      className="flex w-full flex-col items-start whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left hover:bg-line-4 disabled:opacity-40"
     >
       <span className="text-[13px] font-semibold text-ink">{label}</span>
       <span className="text-[11px] text-ink-3">{hint}</span>
@@ -218,7 +218,7 @@ export function AddBlockMenu({ onAdd, onPickSaved, hasWarmup, hasCooldown, size 
     <div ref={anchor} className="flex flex-col items-center">
       <PlusDot size={size} label="Agregar un bloque" onClick={() => setOpen(true)} />
       {open && (
-        <Popover anchor={anchor} onClose={() => setOpen(false)} width={260}>
+        <Popover anchor={anchor} onClose={() => setOpen(false)} width="auto">
           <div className="flex flex-col p-1">
             {item('Calentamiento', 'Al principio del día', () => onAdd('warmup'), hasWarmup)}
             {item('Bloque', 'Fuerza, Metcon…', () => onAdd('main'))}
