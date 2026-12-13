@@ -497,7 +497,7 @@ export function programInput(s: ProgramState, catalog: Catalog): ProgramDraft {
 // --- What the nodes show -----------------------------------------------------------
 
 export interface BlockView {
-  /** The node's heading: the block's name, or its format («Circuito · 4 rondas»), or «Clase en video». */
+  /** The node's heading: the block's name, or its format («Circuito 4 rondas»), or «Clase en video». */
   title: string;
   /** The format line under a named block's heading («AMRAP 12 min»), when it has one. */
   head: string | null;

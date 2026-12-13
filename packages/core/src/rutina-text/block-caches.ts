@@ -41,7 +41,7 @@ export function blockCaches(input: {
  */
 export function blockHeading(groups: { kind: string; format?: WorkoutFormat | null; formatConfig?: FormatConfig | null }[], hasVideo: boolean): string | null {
   const part = groups.find((g) => g.kind === 'part' && g.format);
-  if (part?.format) return formatHeader(part.format, part.formatConfig ?? null).replace(/^(\S+(?: time)?)\s+(.+)$/i, '$1 · $2');
+  if (part?.format) return formatHeader(part.format, part.formatConfig ?? null);
   return hasVideo && !groups.length ? 'Clase en video' : null;
 }
 
