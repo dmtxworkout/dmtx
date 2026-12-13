@@ -20,7 +20,7 @@ import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, workoutDuration, type BlockDraft, type LevelDraft, type SkillState } from './model';
-import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS } from './nodes';
+import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, fanPos } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
@@ -396,9 +396,10 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
       <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}>
         <HeadNode on={sel?.k === 'skill'} onClick={() => select({ k: 'skill' })} name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} />
         <Wire />
-        <div className="flex items-start gap-6 rounded-[26px] border-[1.5px] border-dashed border-[#d6d1c7] px-4 pb-4 pt-3.5">
+        {/* The skill's wire splits into one branch per level, plus a dashed one to «+ Nuevo nivel». */}
+        <div className="flex items-start gap-6">
           {s.levels.map((lv, l) => (
-            <DayBranch key={lv.key} pill={<Pill>Nivel {l + 1}</Pill>}>
+            <DayBranch key={lv.key} fan={fanPos(l, s.levels.length + 1)} pill={<Pill>Nivel {l + 1}</Pill>}>
               <DayNode
                 on={sel?.k === 'level' && sel.l === l}
                 onClick={() => select({ k: 'level', l })}
@@ -430,14 +431,18 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
               <AddBlockMenu onAdd={(section) => addBlock(l, section)} onPickSaved={() => setPickingSaved(l)} hasWarmup={lv.workout.blocks.some((b) => b.section === 'warmup')} hasCooldown={lv.workout.blocks.some((b) => b.section === 'cooldown')} />
             </DayBranch>
           ))}
-          <div style={{ width: DAY_W }} className="flex flex-col items-center">
-            {/* An unseen pill keeps the button level with the levels' nodes. */}
-            <span className="invisible" aria-hidden>
-              <Pill>Nivel</Pill>
-            </span>
-            <Wire dashed />
+          <DayBranch
+            fan={fanPos(s.levels.length, s.levels.length + 1)}
+            dashed
+            pill={
+              // An unseen pill keeps the button level with the levels' nodes.
+              <span className="invisible" aria-hidden>
+                <Pill>Nivel</Pill>
+              </span>
+            }
+          >
             <DashedButton label="+ Nuevo nivel" onClick={() => addLevel(s.levels.length)} />
-          </div>
+          </DayBranch>
         </div>
       </CanvasFrame>
       <SavedBlockPicker open={pickingSaved !== null} onClose={() => setPickingSaved(null)} onPick={(sb) => pickingSaved !== null && addSaved(pickingSaved, sb)} />

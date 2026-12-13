@@ -247,15 +247,30 @@ export function AddBlockMenu({ onAdd, onPickSaved, hasWarmup, hasCooldown, size 
 }
 
 /** A day's branch: its pill, the day node, its blocks chained under it and the «+». */
-export function DayBranch({ pill, children }: { pill: ReactNode; children: ReactNode }) {
+/** Where a column sits on the fan that splits one wire into the branches: it draws its stretch of the bus and the drop to its pill. */
+export type FanPos = 'only' | 'first' | 'mid' | 'last';
+
+/** The gap between branch columns (Tailwind gap-6); the bus reaches halfway into it from each side. */
+export const BRANCH_GAP = 24;
+
+export function DayBranch({ pill, fan, dashed = false, children }: { pill: ReactNode; fan?: FanPos; dashed?: boolean; children: ReactNode }) {
   return (
     <div style={{ minWidth: DAY_W }} className="flex flex-col items-center">
+      {fan && (
+        <div aria-hidden className="relative h-6 w-full">
+          {fan !== 'only' && <span className="absolute top-0 h-0.5 bg-faint-2" style={{ left: fan === 'first' ? '50%' : -BRANCH_GAP / 2, right: fan === 'last' ? '50%' : -BRANCH_GAP / 2 }} />}
+          <span className={cn('absolute left-1/2 top-0 h-full -translate-x-1/2', dashed ? 'w-0 border-l-2 border-dashed border-faint-2' : 'w-0.5 bg-faint-2')} />
+        </div>
+      )}
       {pill}
       <Wire />
       {children}
     </div>
   );
 }
+
+/** The fan position of column `i` of `n`. */
+export const fanPos = (i: number, n: number): FanPos => (n === 1 ? 'only' : i === 0 ? 'first' : i === n - 1 ? 'last' : 'mid');
 
 export const Pill = ({ children, dashed = false }: { children: ReactNode; dashed?: boolean }) => (
   <span className={cn('rounded-full px-2.5 py-0.5 text-[11px] font-semibold', dashed ? 'border border-dashed border-faint-2 text-ink-3' : 'border border-line bg-surface text-ink-2')}>{children}</span>

@@ -27,7 +27,7 @@ import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
 import { blockFromApi, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programInput, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
-import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, WeekNode } from './nodes';
+import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, WeekNode, fanPos } from './nodes';
 import { useUndoable } from './use-undoable';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
@@ -627,13 +627,14 @@ export function ProgramBuilder({ program }: { program: Program }) {
                 ]}
               />
               <Wire />
-              <div className="flex items-start gap-6 rounded-[26px] border-[1.5px] border-dashed border-[#d6d1c7] px-4 pb-4 pt-3.5">
+              {/* The week's wire splits into one branch per day (the fan is drawn by each column). */}
+              <div className="flex items-start gap-6">
                 {week.map((day, d) => {
                   const wk = workoutOf(day);
                   const daySel = sel?.k === 'day' && sel.w === w && sel.d === d;
                   const kind = wk ? 'rutina' : day.isRestDay ? 'rest' : 'empty';
                   return (
-                    <DayBranch key={day.key} pill={<Pill>Día {d + 1}</Pill>}>
+                    <DayBranch key={day.key} fan={fanPos(d, week.length)} pill={<Pill>Día {d + 1}</Pill>}>
                       <DayNode
                         on={daySel}
                         onClick={() => select({ k: 'day', w, d })}
