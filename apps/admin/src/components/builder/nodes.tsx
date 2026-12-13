@@ -60,6 +60,9 @@ export function WeekNode({ on, onClick, label, counts, total, tools }: { on: boo
 
 export type DayKind = 'rutina' | 'rest' | 'empty';
 
+/** One colour per section, on the block nodes and the «+» menu: warm-up amber, main the brand accent, stretch teal. */
+export const SECTION_TONE: Record<BlockSection, string> = { warmup: '#d9962b', main: '#d1502a', cooldown: '#2e8f7a' };
+
 
 /** An action shown beside a node on hover (or while it is selected): copy, delete, stats… */
 export interface NodeTool {
@@ -160,11 +163,14 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
   const view = viewOfBlock(block, catalog);
   const lines = previewLines(view.parsed, 8);
   const isVideo = !!block.videoAssetId && !view.isGuided;
+  const tone = SECTION_TONE[block.section];
   return (
     <NodeShell on={on} width={DAY_W} tools={tools}>
       <div className={cn('flex flex-col gap-1.5 rounded-xl bg-surface p-2.5 text-ink', ring(on))}>
         <button type="button" onClick={onClick} className="flex w-full items-start justify-between gap-2 text-left outline-none">
           <span className="flex min-w-0 items-center gap-1.5 text-[12px] font-bold leading-tight">
+            {/* The section's colour: a dot before the title (warm-up, main, stretch). */}
+            <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: tone }} />
             <span className="min-w-0">{view.title}</span>
             {block.savedBlock && (
               // A chain: a saved block, shared with other rutinas (the card says with how many).
@@ -203,7 +209,7 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
 export function AddBlockMenu({ onAdd, onPickSaved, hasWarmup, hasCooldown, size = 26 }: { onAdd: (section: BlockSection) => void; onPickSaved: () => void; hasWarmup: boolean; hasCooldown: boolean; size?: number }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
-  const item = (label: string, hint: string, fn: () => void, disabled = false) => (
+  const item = (label: string, hint: string, fn: () => void, disabled = false, tone?: string) => (
     <button
       type="button"
       disabled={disabled}
@@ -213,7 +219,10 @@ export function AddBlockMenu({ onAdd, onPickSaved, hasWarmup, hasCooldown, size 
       }}
       className="flex w-full flex-col items-start whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left hover:bg-line-4 disabled:opacity-40"
     >
-      <span className="text-[13px] font-semibold text-ink">{label}</span>
+      <span className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+        {tone && <span aria-hidden className="h-2 w-2 rounded-full" style={{ backgroundColor: tone }} />}
+        {label}
+      </span>
       <span className="text-[11px] text-ink-3">{hint}</span>
     </button>
   );
@@ -223,9 +232,9 @@ export function AddBlockMenu({ onAdd, onPickSaved, hasWarmup, hasCooldown, size 
       {open && (
         <Popover anchor={anchor} onClose={() => setOpen(false)} width="auto">
           <div className="flex flex-col p-1">
-            {item('Calentamiento', 'Al principio del día', () => onAdd('warmup'), hasWarmup)}
-            {item('Bloque', 'Fuerza, Metcon…', () => onAdd('main'))}
-            {item('Estiramiento', 'Al final del día', () => onAdd('cooldown'), hasCooldown)}
+            {item('Calentamiento', 'Al principio del día', () => onAdd('warmup'), hasWarmup, SECTION_TONE.warmup)}
+            {item('Bloque', 'Fuerza, Metcon…', () => onAdd('main'), false, SECTION_TONE.main)}
+            {item('Estiramiento', 'Al final del día', () => onAdd('cooldown'), hasCooldown, SECTION_TONE.cooldown)}
             <div className="my-1 h-px bg-line-3" />
             {item('Bloque guardado…', 'Compartido con otras rutinas', onPickSaved)}
           </div>
