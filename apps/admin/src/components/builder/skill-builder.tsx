@@ -19,10 +19,11 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
-import { blockFromApi, blockInput, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, workoutDuration, type BlockDraft, type LevelDraft, type SkillState } from './model';
-import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill } from './nodes';
+import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, workoutDuration, type BlockDraft, type LevelDraft, type SkillState } from './model';
+import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
 import { BuilderTools, VersionsDialog } from './builder-tools';
+import { StatsDialog } from './stats-dialog';
 import { useAutosave } from './use-autosave';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
@@ -63,6 +64,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
   const [pickingSaved, setPickingSaved] = useState<number | null>(null);
   const [moveAsk, setMoveAsk] = useState<MovePreview | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [stats, setStats] = useState<null | { workoutId: string; title: string }>(null);
 
   // What is saved, to know when there are changes; the draft on the server, to know what is autosaved.
   const baseline = useMemo(() => JSON.stringify(skillInput(skillFromApi({ ...skill, draft: null }), catalog)), [skill, catalog]);
@@ -156,6 +158,14 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
     const b = linkedBlockDraft({ ...sb, usedIn: sb.usedIn.workouts.length + 1 });
     patchBlocks(l, (blocks) => insertBlock(blocks, b));
     setSel({ k: 'block', l, b: b.key });
+  };
+  const duplicateBlock = (l: number, bkey: string) => {
+    const blocks = s.levels[l]!.workout.blocks;
+    const at = blocks.findIndex((b) => b.key === bkey);
+    if (at < 0) return;
+    const copy = copyBlockDraft(blocks[at]!);
+    patchBlocks(l, (bs) => [...bs.slice(0, at + 1), copy, ...bs.slice(at + 1)]);
+    setSel({ k: 'block', l, b: copy.key });
   };
   const removeBlock = async (l: number, bkey: string) => {
     const b = s.levels[l]!.workout.blocks.find((x) => x.key === bkey);
@@ -345,6 +355,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
         saveLabel={s.status === 'published' ? 'Publicar cambios' : 'Guardar'}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
       />
+      {stats && <StatsDialog workoutId={stats.workoutId} title={stats.title} onClose={() => setStats(null)} />}
       {versionsOpen && <VersionsDialog kind="skill" ownerId={skill.id} catalog={catalog} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
       <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!card} card={card && <FloatingCard icon={card.icon} title={card.title} help={card.help} onClose={() => setSel(null)}>{card.body}</FloatingCard>}>
         <HeadNode on={sel?.k === 'skill'} onClick={() => setSel({ k: 'skill' })} kind="Skill" name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} />
@@ -352,14 +363,34 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
         <div className="flex items-start gap-3 rounded-[26px] border-[1.5px] border-dashed border-[#d6d1c7] px-4 pb-4 pt-3.5">
           {s.levels.map((lv, l) => (
             <DayBranch key={lv.key} pill={<Pill>Nivel {l + 1}</Pill>}>
-              <DayNode on={sel?.k === 'level' && sel.l === l} onClick={() => setSel({ k: 'level', l })} kind="rutina" name={lv.name} meta={lv.workout.blocks.length ? fmtMinutes(workoutDuration(lv.workout, catalog)) : 'Sin bloques'} cover={null} />
+              <DayNode
+                on={sel?.k === 'level' && sel.l === l}
+                onClick={() => setSel({ k: 'level', l })}
+                kind="rutina"
+                name={lv.name}
+                meta={lv.workout.blocks.length ? fmtMinutes(workoutDuration(lv.workout, catalog)) : 'Sin bloques'}
+                cover={null}
+                tools={[
+                  ...(lv.workout.id ? [{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStats({ workoutId: lv.workout.id!, title: lv.name }) }] : []),
+                  { label: 'Eliminar nivel', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeLevel(l) },
+                ]}
+              />
               {orderBlocks(lv.workout.blocks).map((b) => (
                 <div key={b.key} className="flex flex-col items-center">
-                  <Wire h={10} />
-                  <BlockNode block={b} catalog={catalog} on={sel?.k === 'block' && sel.l === l && sel.b === b.key} onClick={() => setSel({ k: 'block', l, b: b.key })} />
+                  <Wire h={18} />
+                  <BlockNode
+                    block={b}
+                    catalog={catalog}
+                    on={sel?.k === 'block' && sel.l === l && sel.b === b.key}
+                    onClick={() => setSel({ k: 'block', l, b: b.key })}
+                    tools={[
+                      { label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(l, b.key) },
+                      { label: 'Quitar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(l, b.key) },
+                    ]}
+                  />
                 </div>
               ))}
-              <Wire h={10} />
+              <Wire h={18} />
               <AddBlockMenu onAdd={(section) => addBlock(l, section)} onPickSaved={() => setPickingSaved(l)} hasWarmup={lv.workout.blocks.some((b) => b.section === 'warmup')} hasCooldown={lv.workout.blocks.some((b) => b.section === 'cooldown')} />
             </DayBranch>
           ))}

@@ -236,6 +236,20 @@ export const workoutSchema = z.object({
 });
 export type Workout = z.infer<typeof workoutSchema>;
 
+/** How a rutina has been trained: by everyone, or from one program day. */
+export const workoutStatsSchema = z.object({
+  /** Members who did at least one block of it. */
+  people: z.number().int(),
+  /** Block sessions (one per block done). */
+  sessions: z.number().int(),
+  completed: z.number().int(),
+  avgDurationSeconds: z.number().int().nullable(),
+  last30Days: z.number().int(),
+  lastAt: z.iso.datetime().nullable(),
+  byBlock: z.array(z.object({ blockName: z.string().nullable(), sessions: z.number().int(), people: z.number().int() })),
+});
+export type WorkoutStats = z.infer<typeof workoutStatsSchema>;
+
 export const workoutListItemSchema = workoutSchema.omit({
   blocks: true,
   muscles: true,

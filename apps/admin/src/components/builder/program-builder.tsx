@@ -26,28 +26,13 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
-import {
-  blockFromApi,
-  fmtMinutes,
-  linkedBlockDraft,
-  newBlockDraft,
-  newKey,
-  newWorkoutDraft,
-  programFromApi,
-  programInput,
-  sharedWhere,
-  workoutDuration,
-  workoutFromApi,
-  type BlockDraft,
-  type DayDraft,
-  type ProgramState,
-  type WorkoutDraft,
-} from './model';
-import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill, WeekNode } from './nodes';
+import { blockFromApi, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, programFromApi, programInput, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
+import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, WeekNode } from './nodes';
 import { RevisionHistory } from './revision-history';
 import { useUndoable } from './use-undoable';
 import { useAutosave } from './use-autosave';
 import { BuilderTools, VersionsDialog } from './builder-tools';
+import { StatsDialog } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, FloatingCard, Field, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
 import { PlaceSeg, WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
@@ -73,6 +58,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
   const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
   const { state, setState, reset, undo, redo, canUndo, canRedo } = useUndoable<ProgramState>(() => programFromApi(program));
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [stats, setStats] = useState<null | { workoutId: string; programDayId?: string; title: string; help?: string }>(null);
   // Nothing selected on open: the flow shows whole; the card opens on a click.
   const [sel, setSel] = useState<Sel | null>(null);
   const [zoom, setZoom] = useState(0.7);
@@ -185,6 +171,24 @@ export function ProgramBuilder({ program }: { program: Program }) {
       return { ...s, weeks };
     });
     setSel(state.weeks[w]!.length > 1 ? { k: 'week', w } : { k: 'program' });
+  };
+  /** A copy of the day right after it, linking the same rutina (shared, like a repeated day). */
+  const duplicateDay = (w: number, d: number) => {
+    setState((s) => {
+      const day = s.weeks[w]![d]!;
+      const week = [...s.weeks[w]!];
+      week.splice(d + 1, 0, { key: newKey('day'), isRestDay: day.isRestDay, workoutKey: day.workoutKey });
+      return { ...s, weeks: s.weeks.map((wk, wi) => (wi === w ? week : wk)) };
+    });
+    setSel({ k: 'day', w, d: d + 1 });
+  };
+  const duplicateBlock = (wkey: string, bkey: string, w: number, d: number) => {
+    const blocks = state.workouts[wkey]!.blocks;
+    const at = blocks.findIndex((b) => b.key === bkey);
+    if (at < 0) return;
+    const copy = copyBlockDraft(blocks[at]!);
+    patchWorkout(wkey, { blocks: [...blocks.slice(0, at + 1), copy, ...blocks.slice(at + 1)] });
+    setSel({ k: 'block', w, d, b: copy.key });
   };
   const removeWeek = async (w: number) => {
     const week = state.weeks[w]!;
@@ -550,6 +554,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
         saveLabel={state.status === 'published' ? 'Publicar cambios' : 'Guardar'}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
       />
+      {stats && <StatsDialog workoutId={stats.workoutId} programDayId={stats.programDayId} title={stats.title} help={stats.help} onClose={() => setStats(null)} />}
       {versionsOpen && <VersionsDialog kind="program" ownerId={program.id} catalog={catalog} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
       <CanvasFrame
         zoom={zoom}
@@ -582,17 +587,31 @@ export function ProgramBuilder({ program }: { program: Program }) {
                         meta={wk ? (wk.blocks.length ? fmtMinutes(workoutDuration(wk, catalog)) : 'Sin bloques') : day.isRestDay ? 'Sin rutina' : 'Elige qué va'}
                         cover={wk?.thumbnailAssetId ?? null}
                         shared={!!wk && !!sharedWhere(wk, state, day.key)}
+                        tools={[
+                          ...(wk?.id ? [{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStats({ workoutId: wk.id!, programDayId: day.id, title: wk.name || 'Rutina', help: `Semana ${w + 1} · Día ${d + 1}${day.id ? '' : ' (día sin publicar: se cuenta la rutina entera)'}` }) }] : []),
+                          { label: 'Duplicar día', path: TOOL_PATHS.copy, onClick: () => duplicateDay(w, d) },
+                          { label: 'Eliminar día', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeDay(w, d) },
+                        ]}
                       />
                       {wk &&
                         orderBlocks(wk.blocks).map((b) => (
                           <div key={b.key} className="flex flex-col items-center">
-                            <Wire h={10} />
-                            <BlockNode block={b} catalog={catalog} on={sel?.k === 'block' && sel.b === b.key && sel.w === w && sel.d === d} onClick={() => setSel({ k: 'block', w, d, b: b.key })} />
+                            <Wire h={18} />
+                            <BlockNode
+                              block={b}
+                              catalog={catalog}
+                              on={sel?.k === 'block' && sel.b === b.key && sel.w === w && sel.d === d}
+                              onClick={() => setSel({ k: 'block', w, d, b: b.key })}
+                              tools={[
+                                { label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(wk.key, b.key, w, d) },
+                                { label: 'Quitar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(wk.key, b.key, w, d) },
+                              ]}
+                            />
                           </div>
                         ))}
                       {wk && (
                         <>
-                          <Wire h={10} />
+                          <Wire h={18} />
                           <AddBlockMenu onAdd={(section) => addBlock(wk.key, section, w, d)} onPickSaved={() => setPickingSaved({ w, d })} hasWarmup={wk.blocks.some((b) => b.section === 'warmup')} hasCooldown={wk.blocks.some((b) => b.section === 'cooldown')} />
                         </>
                       )}

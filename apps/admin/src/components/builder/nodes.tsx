@@ -57,92 +57,140 @@ export function WeekNode({ on, onClick, label, counts, total }: { on: boolean; o
 
 export type DayKind = 'rutina' | 'rest' | 'empty';
 
-/** A day's node (240 px): cover, «Día N», the rutina's name and length; a moon for a rest day; dashed orange when empty. */
-export function DayNode({ on, onClick, kind, name, meta, cover, shared, label }: { on: boolean; onClick: () => void; kind: DayKind; name: string; meta: string; cover: string | null; shared?: boolean; label?: string }) {
+
+/** An action shown beside a node on hover (or while it is selected): copy, delete, stats… */
+export interface NodeTool {
+  label: string;
+  /** A 24 × 24 stroke path. */
+  path: string;
+  onClick: () => void;
+  danger?: boolean;
+}
+
+export const TOOL_PATHS = {
+  copy: 'M8 8h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1zM16 8V5a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h4',
+  trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
+  stats: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+};
+
+/** The node with its toolbar: the tools float above its right edge while the pointer is on it or it is selected. */
+function NodeShell({ on, width, tools, children }: { on: boolean; width: number; tools?: NodeTool[]; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      data-node
-      onClick={onClick}
-      style={{ width: DAY_W }}
-      className={cn(
-        'flex flex-col items-start gap-1 rounded-2xl p-2.5 text-left text-ink',
-        kind === 'rest' ? 'bg-surface-2' : 'bg-surface',
-        kind === 'empty' && !on ? 'border-[1.5px] border-dashed border-[#e3a58f]' : ring(on),
-      )}
-    >
-      {kind === 'rutina' && (
-        <span className={cn('relative block h-14 w-full overflow-hidden rounded-lg', cover ? 'bg-[#6b655a]' : 'bg-surface-2')}>
-          {cover ? (
-            <MediaThumb assetId={cover} className="h-full w-full" />
-          ) : (
-            <span title="Sin portada: agrégala en «Multimedia»" className="flex h-full w-full items-center justify-center">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#b5b0a6" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M4 6h16v12H4zM4 15l5-5 4 4 3-3 4 4M15 9h.01" />
+    <div data-node style={{ width }} className="group relative">
+      {children}
+      {tools && tools.length > 0 && (
+        <div role="toolbar" aria-label="Acciones" className={cn('absolute bottom-full right-0 z-10 flex gap-1 pb-1.5 transition-opacity', on ? 'opacity-100' : 'opacity-0 focus-within:opacity-100 group-hover:opacity-100')}>
+          {tools.map((t) => (
+            <button
+              key={t.label}
+              type="button"
+              title={t.label}
+              aria-label={t.label}
+              onClick={(e) => {
+                e.stopPropagation();
+                t.onClick();
+              }}
+              className={cn('flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink-3 shadow-sm ring-1 ring-line hover:text-ink hover:ring-ink-3', t.danger && 'hover:text-accent-dark hover:ring-accent')}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d={t.path} />
               </svg>
-            </span>
-          )}
-          {shared && (
-            <span title="Esta rutina está en más días o programas" className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-surface">
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9c3618" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
-                <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" />
-              </svg>
-            </span>
-          )}
-        </span>
+            </button>
+          ))}
+        </div>
       )}
-      {kind === 'rest' && (
-        <span className="flex h-14 w-full items-center justify-center rounded-lg bg-line-3">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#77746c" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-          </svg>
-        </span>
-      )}
-      {label && <span className="font-mono text-[10px] uppercase tracking-wider text-muted">{label}</span>}
-      <span className={cn('truncate text-[13px] leading-tight', kind === 'rutina' ? 'w-full font-bold text-ink' : kind === 'rest' ? 'font-medium text-ink-3' : 'font-bold text-accent-dark')}>{name}</span>
-      <span className="text-[11px] text-ink-3">{meta}</span>
-    </button>
+    </div>
+  );
+}
+
+/** A day's node (240 px): cover, «Día N», the rutina's name and length; a moon for a rest day; dashed orange when empty. */
+export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, tools }: { on: boolean; onClick: () => void; kind: DayKind; name: string; meta: string; cover: string | null; shared?: boolean; label?: string; tools?: NodeTool[] }) {
+  return (
+    <NodeShell on={on} width={DAY_W} tools={tools}>
+      <button
+        type="button"
+        onClick={onClick}
+        className={cn(
+          'flex w-full flex-col items-start gap-1 rounded-2xl p-2.5 text-left text-ink',
+          kind === 'rest' ? 'bg-surface-2' : 'bg-surface',
+          kind === 'empty' && !on ? 'border-[1.5px] border-dashed border-[#e3a58f]' : ring(on),
+        )}
+      >
+        {kind === 'rutina' && (
+          <span className={cn('relative block h-14 w-full overflow-hidden rounded-lg', cover ? 'bg-[#6b655a]' : 'bg-surface-2')}>
+            {cover ? (
+              <MediaThumb assetId={cover} className="h-full w-full" />
+            ) : (
+              <span title="Sin portada: agrégala en «Multimedia»" className="flex h-full w-full items-center justify-center">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#b5b0a6" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 6h16v12H4zM4 15l5-5 4 4 3-3 4 4M15 9h.01" />
+                </svg>
+              </span>
+            )}
+            {shared && (
+              <span title="Esta rutina está en más días o programas" className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-surface">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9c3618" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+                  <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" />
+                </svg>
+              </span>
+            )}
+          </span>
+        )}
+        {kind === 'rest' && (
+          <span className="flex h-14 w-full items-center justify-center rounded-lg bg-line-3">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#77746c" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </span>
+        )}
+        {label && <span className="font-mono text-[10px] uppercase tracking-wider text-muted">{label}</span>}
+        <span className={cn('truncate text-[13px] leading-tight', kind === 'rutina' ? 'w-full font-bold text-ink' : kind === 'rest' ? 'font-medium text-ink-3' : 'font-bold text-accent-dark')}>{name}</span>
+        <span className="text-[11px] text-ink-3">{meta}</span>
+      </button>
+    </NodeShell>
   );
 }
 
 /** A block's node: its heading, then a preview of what the member sees (exercises with reps, the note, or the class video). */
-export function BlockNode({ block, catalog, on, onClick }: { block: BlockDraft; catalog: Catalog; on: boolean; onClick: () => void }) {
+export function BlockNode({ block, catalog, on, onClick, tools }: { block: BlockDraft; catalog: Catalog; on: boolean; onClick: () => void; tools?: NodeTool[] }) {
   const view = viewOfBlock(block, catalog);
   const lines = previewLines(view.parsed);
   const isVideo = !!block.videoAssetId && !view.isGuided;
   return (
-    <div data-node style={{ width: DAY_W }} className={cn('flex flex-col gap-1.5 rounded-xl bg-surface p-2.5 text-ink', ring(on))}>
-      <button type="button" onClick={onClick} className="flex w-full items-start justify-between gap-2 text-left">
-        <span className="min-w-0 text-[12px] font-bold leading-tight">{view.title}</span>
-        {view.hasErrors && <span className="shrink-0 rounded bg-accent-tint px-1 font-mono text-[9px] font-semibold text-accent-dark">errores</span>}
-      </button>
-      {block.savedBlock && (
-        <span className="flex items-center gap-1.5 text-[11px] text-[#1f3d66]">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#1f3d66" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
-            <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" />
-          </svg>
-          Guardado · en {block.savedBlock.usedIn} {block.savedBlock.usedIn === 1 ? 'rutina' : 'rutinas'}
-        </span>
-      )}
-      <button type="button" onClick={onClick} aria-label={`Vista previa de ${view.title}`} className="flex w-full flex-col gap-[3px] border-t border-line-3 pt-1.5 text-left">
-        {view.head && <span className="pb-0.5 font-mono text-[11px] font-medium text-ink">{view.head}</span>}
-        {block.videoAssetId && (
-          <span className="relative w-full">
-            <VideoPoster assetId={block.videoAssetId} seconds={block.videoSeconds} className="rounded-md" />
+    <NodeShell on={on} width={DAY_W} tools={tools}>
+      <div className={cn('flex flex-col gap-1.5 rounded-xl bg-surface p-2.5 text-ink', ring(on))}>
+        <button type="button" onClick={onClick} className="flex w-full items-start justify-between gap-2 text-left">
+          <span className="min-w-0 text-[12px] font-bold leading-tight">{view.title}</span>
+          {view.hasErrors && <span className="shrink-0 rounded bg-accent-tint px-1 font-mono text-[9px] font-semibold text-accent-dark">errores</span>}
+        </button>
+        {block.savedBlock && (
+          <span className="flex items-center gap-1.5 text-[11px] text-[#1f3d66]">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#1f3d66" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+              <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" />
+            </svg>
+            Guardado · en {block.savedBlock.usedIn} {block.savedBlock.usedIn === 1 ? 'rutina' : 'rutinas'}
           </span>
         )}
-        {lines.lines.map((l, i) => (
-          <span key={i} className="flex items-baseline gap-1.5">
-            <span className="w-7 flex-none text-right font-mono text-[11px] text-ink-2">{l.reps}</span>
-            <span className="min-w-0 truncate text-[12px] leading-[1.35] text-ink">{l.name}</span>
-          </span>
-        ))}
-        {lines.more > 0 && <span className="pl-[34px] text-[11px] text-muted">y {lines.more} más</span>}
-        {lines.note && <span className="text-[10px] italic leading-[1.35] text-ink-3">{lines.note}</span>}
-        {!lines.lines.length && !block.videoAssetId && <span className="text-[11px] text-muted">{isVideo ? '' : 'Vacío: escribe el bloque'}</span>}
-        {view.durationSeconds ? <span className="pt-0.5 font-mono text-[10px] text-muted">{view.durationSeconds % 60 === 0 ? fmtMinutes(view.durationSeconds) : formatDuration(view.durationSeconds)}</span> : null}
-      </button>
-    </div>
+        <button type="button" onClick={onClick} aria-label={`Vista previa de ${view.title}`} className="flex w-full flex-col gap-[3px] border-t border-line-3 pt-1.5 text-left">
+          {view.head && <span className="pb-0.5 font-mono text-[11px] font-medium text-ink">{view.head}</span>}
+          {block.videoAssetId && (
+            <span className="relative w-full">
+              <VideoPoster assetId={block.videoAssetId} seconds={block.videoSeconds} className="rounded-md" />
+            </span>
+          )}
+          {lines.lines.map((l, i) => (
+            <span key={i} className="flex items-baseline gap-1.5">
+              <span className="w-7 flex-none text-right font-mono text-[11px] text-ink-2">{l.reps}</span>
+              <span className="min-w-0 truncate text-[12px] leading-[1.35] text-ink">{l.name}</span>
+            </span>
+          ))}
+          {lines.more > 0 && <span className="pl-[34px] text-[11px] text-muted">y {lines.more} más</span>}
+          {lines.note && <span className="text-[10px] italic leading-[1.35] text-ink-3">{lines.note}</span>}
+          {!lines.lines.length && !block.videoAssetId && <span className="text-[11px] text-muted">{isVideo ? '' : 'Vacío: escribe el bloque'}</span>}
+          {view.durationSeconds ? <span className="pt-0.5 font-mono text-[10px] text-muted">{view.durationSeconds % 60 === 0 ? fmtMinutes(view.durationSeconds) : formatDuration(view.durationSeconds)}</span> : null}
+        </button>
+      </div>
+    </NodeShell>
   );
 }
 

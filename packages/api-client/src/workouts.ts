@@ -7,6 +7,7 @@ import type {
   Workout,
   WorkoutDraftInput,
   WorkoutListItem,
+  WorkoutStats,
 } from '@dmtx/schemas';
 import { type Http, listQuery } from './http';
 import type { Paginated } from './exercises';
@@ -31,6 +32,10 @@ export function workoutsApi(http: Http) {
     },
     remove(id: string): Promise<void> {
       return http.request(`/api/workouts/${id}`, { method: 'DELETE' });
+    },
+    /** How it has been trained: by everyone, or from one program day. */
+    stats(id: string, query?: { programDayId?: string }): Promise<WorkoutStats> {
+      return http.request(`/api/workouts/${id}/stats${query?.programDayId ? `?programDayId=${query.programDayId}` : ''}`);
     },
     /** The builder's autosave: kept aside until «Guardar». */
     saveDraft(id: string, draft: WorkoutDraftInput): Promise<{ draftUpdatedAt: string }> {

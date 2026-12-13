@@ -15,10 +15,11 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
-import { blockFromApi, blockInput, fmtMinutes, linkedBlockDraft, newBlockDraft, workoutDuration, workoutFromApi, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
-import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, Pill } from './nodes';
+import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, workoutDuration, workoutFromApi, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
+import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, Pill, TOOL_PATHS } from './nodes';
 import { applySavedEdits } from './program-builder';
 import { BuilderTools, VersionsDialog } from './builder-tools';
+import { StatsDialog } from './stats-dialog';
 import { useAutosave } from './use-autosave';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
@@ -44,6 +45,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
   const [zoom, setZoom] = useState(0.85);
   const [pickingSaved, setPickingSaved] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
 
   // What is saved, to know when there are changes; the draft on the server, to know what is autosaved.
   const baseline = useMemo(() => JSON.stringify(workoutInput(workoutFromApi({ ...workout, draft: null }), catalog)), [workout, catalog]);
@@ -101,6 +103,13 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
     const b = linkedBlockDraft({ ...s, usedIn: s.usedIn.workouts.length + 1 });
     patch({ blocks: insertBlock(w.blocks, b) });
     setSel({ k: 'block', b: b.key });
+  };
+  const duplicateBlock = (bkey: string) => {
+    const at = w.blocks.findIndex((b) => b.key === bkey);
+    if (at < 0) return;
+    const copy = copyBlockDraft(w.blocks[at]!);
+    patch({ blocks: [...w.blocks.slice(0, at + 1), copy, ...w.blocks.slice(at + 1)] });
+    setSel({ k: 'block', b: copy.key });
   };
   const removeBlock = async (bkey: string) => {
     const b = w.blocks.find((x) => x.key === bkey);
@@ -243,17 +252,35 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
           </>
         }
       />
+      {statsOpen && <StatsDialog workoutId={workout.id} title={w.name || 'Rutina'} help="Todas las veces que se ha entrenado, desde cualquier programa o suelta." onClose={() => setStatsOpen(false)} />}
       {versionsOpen && <VersionsDialog kind="workout" ownerId={workout.id} catalog={catalog} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
       <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!card} card={card && <FloatingCard icon={card.icon} title={card.title} help={card.help} onClose={() => setSel(null)}>{card.body}</FloatingCard>}>
         <DayBranch pill={<Pill>Rutina</Pill>}>
-          <DayNode on={sel?.k === 'rutina'} onClick={() => setSel({ k: 'rutina' })} kind="rutina" name={w.name || 'Sin nombre'} meta={w.blocks.length ? fmtMinutes(workoutDuration(w, catalog)) : 'Sin bloques'} cover={w.thumbnailAssetId} />
+          <DayNode
+            on={sel?.k === 'rutina'}
+            onClick={() => setSel({ k: 'rutina' })}
+            kind="rutina"
+            name={w.name || 'Sin nombre'}
+            meta={w.blocks.length ? fmtMinutes(workoutDuration(w, catalog)) : 'Sin bloques'}
+            cover={w.thumbnailAssetId}
+            tools={[{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStatsOpen(true) }]}
+          />
           {orderBlocks(w.blocks).map((b) => (
             <div key={b.key} className="flex flex-col items-center">
-              <Wire h={10} />
-              <BlockNode block={b} catalog={catalog} on={sel?.k === 'block' && sel.b === b.key} onClick={() => setSel({ k: 'block', b: b.key })} />
+              <Wire h={18} />
+              <BlockNode
+                block={b}
+                catalog={catalog}
+                on={sel?.k === 'block' && sel.b === b.key}
+                onClick={() => setSel({ k: 'block', b: b.key })}
+                tools={[
+                  { label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(b.key) },
+                  { label: 'Quitar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(b.key) },
+                ]}
+              />
             </div>
           ))}
-          <Wire h={10} />
+          <Wire h={18} />
           <AddBlockMenu onAdd={addBlock} onPickSaved={() => setPickingSaved(true)} hasWarmup={w.blocks.some((b) => b.section === 'warmup')} hasCooldown={w.blocks.some((b) => b.section === 'cooldown')} size={32} />
           {!w.blocks.length && (
             <p style={{ width: DAY_W }} className="mt-3 text-center text-[12px] leading-snug text-ink-3">

@@ -256,6 +256,11 @@ export function newWorkoutDraft(name: string, place: Place, difficulty: Difficul
   };
 }
 
+/** A copy of a block for the same rutina: its own content copied; a linked block keeps its link. */
+export function copyBlockDraft(b: BlockDraft): BlockDraft {
+  return { ...b, key: newKey('blk'), id: undefined, currentRevision: null, editingSaved: false };
+}
+
 export function newBlockDraft(section: BlockSection, name: string | null = null): BlockDraft {
   return { key: newKey('blk'), section, name, savedBlockId: null, savedBlock: null, text: '', goals: [], videoAssetId: null, videoSeconds: null, mode: 'text', currentRevision: null };
 }

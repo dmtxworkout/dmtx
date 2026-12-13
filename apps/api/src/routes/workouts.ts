@@ -1,13 +1,13 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
-import { programs, savedBlocks, workoutBlocks, workoutRevisions, workouts } from '@dmtx/db';
+import { programs, savedBlocks, workoutBlocks, workoutLogs, workoutRevisions, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
-import { createWorkoutSchema, duplicateWorkoutSchema, paginated, paginationQuerySchema, placeSchema, slugify, updateWorkoutSchema, workoutDraftSchema, workoutListItemSchema, workoutSchema } from '@dmtx/schemas';
+import { createWorkoutSchema, duplicateWorkoutSchema, paginated, paginationQuerySchema, placeSchema, slugify, updateWorkoutSchema, workoutDraftSchema, workoutListItemSchema, workoutSchema, workoutStatsSchema } from '@dmtx/schemas';
 import type { RevisionRef, WorkoutBlockInput } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
 import { blocksOfWorkouts, groupsByOwner, missingVideosMessage, refreshWorkoutCaches, replaceGroups, serializeWorkoutBlocks, syncWorkoutBlocks } from '../lib/blocks';
-import { publishSavedBlock, publishWorkout } from '../lib/revisions';
+import { publishSavedBlock, publishWorkout, visibleLog } from '../lib/revisions';
 import { musclesOfWorkout, syncSavedBlockTags, syncWorkoutMuscles } from '../lib/workout-muscles';
 import { workoutUsage } from '../lib/workout-usage';
 import { requireAdmin } from '../middleware/auth';
@@ -314,6 +314,55 @@ workoutsRoute.openapi(
     await writeBlocksAndRefresh(db, id, input.blocks, input.extraMuscleIds, status, c.get('user')?.id ?? null);
     const [fresh] = await db.select().from(workouts).where(eq(workouts.id, id)).limit(1);
     return c.json(await loadWorkout(db, fresh ?? row), 200);
+  },
+);
+
+// How the rutina has been trained (the builder's «Estadísticas»): everyone, or from one program day.
+workoutsRoute.openapi(
+  createRoute({
+    method: 'get',
+    path: '/{id}/stats',
+    tags: ['workouts'],
+    request: { params: idParam, query: z.object({ programDayId: z.uuid().optional() }) },
+    responses: {
+      200: { description: 'Estadísticas', content: { 'application/json': { schema: workoutStatsSchema } } },
+    },
+  }),
+  async (c) => {
+    const db = c.get('db');
+    const { id } = c.req.valid('param');
+    const { programDayId } = c.req.valid('query');
+    const where = and(eq(workoutLogs.workoutId, id), visibleLog, programDayId ? eq(workoutLogs.programDayId, programDayId) : undefined);
+    const at = sql`coalesce(${workoutLogs.completedAt}, ${workoutLogs.startedAt}, ${workoutLogs.createdAt})`;
+    const [t] = await db
+      .select({
+        people: sql<number>`count(distinct ${workoutLogs.userId})::int`,
+        sessions: sql<number>`count(*)::int`,
+        completed: sql<number>`count(*) filter (where ${workoutLogs.completedAt} is not null)::int`,
+        avgDurationSeconds: sql<number | null>`avg(${workoutLogs.durationSeconds}) filter (where ${workoutLogs.completedAt} is not null)::int`,
+        last30Days: sql<number>`count(*) filter (where ${at} > now() - interval '30 days')::int`,
+        lastAt: sql<string | null>`max(${at})`,
+      })
+      .from(workoutLogs)
+      .where(where);
+    const byBlock = await db
+      .select({ blockName: workoutLogs.blockName, sessions: sql<number>`count(*)::int`, people: sql<number>`count(distinct ${workoutLogs.userId})::int` })
+      .from(workoutLogs)
+      .where(where)
+      .groupBy(workoutLogs.blockName)
+      .orderBy(desc(sql`count(*)`));
+    return c.json(
+      {
+        people: t?.people ?? 0,
+        sessions: t?.sessions ?? 0,
+        completed: t?.completed ?? 0,
+        avgDurationSeconds: t?.avgDurationSeconds ?? null,
+        last30Days: t?.last30Days ?? 0,
+        lastAt: t?.lastAt ? new Date(t.lastAt).toISOString() : null,
+        byBlock,
+      },
+      200,
+    );
   },
 );
 
