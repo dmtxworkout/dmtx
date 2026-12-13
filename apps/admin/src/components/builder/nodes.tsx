@@ -4,16 +4,15 @@
 // weeks, the days (one branch each) and the blocks hanging under a day.
 import { useRef, useState, type ReactNode } from 'react';
 import type { Catalog } from '@dmtx/core';
-import { formatDuration } from '@dmtx/core';
 import type { BlockSection } from '@dmtx/schemas';
 import { cn } from '@/lib/utils';
 import { MediaThumb } from '@/components/media-thumb';
 import { Popover } from '@/components/ui/popover';
 import { VideoPoster, previewLines } from '@/components/rutina-preview';
 import { PlusDot, Wire, ring } from './ui';
-import { fmtMinutes, viewOfBlock, type BlockDraft } from './model';
+import { viewOfBlock, type BlockDraft } from './model';
 
-export const DAY_W = 240;
+export const DAY_W = 280;
 export const WIDE_W = 360;
 
 /** The top node: a cover, a kind label, the name and a line of facts. */
@@ -148,7 +147,7 @@ export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, t
         )}
         {label && <span className="font-mono text-[10px] uppercase tracking-wider text-muted">{label}</span>}
         <span className={cn('truncate text-[13px] leading-tight', kind === 'rutina' ? 'w-full font-bold text-ink' : kind === 'rest' ? 'font-medium text-ink-3' : 'font-bold text-accent-dark')}>{name}</span>
-        <span className="text-[11px] text-ink-3">{meta}</span>
+        {meta && <span className="text-[11px] text-ink-3">{meta}</span>}
       </button>
     </NodeShell>
   );
@@ -191,7 +190,6 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
           {lines.more > 0 && <span className="pl-[34px] text-[11px] text-muted">y {lines.more} más</span>}
           {lines.note && <span className="text-[10px] italic leading-[1.35] text-ink-3">{lines.note}</span>}
           {!lines.lines.length && !block.videoAssetId && <span className="text-[11px] text-muted">{isVideo ? '' : 'Vacío: escribe el bloque'}</span>}
-          {view.durationSeconds ? <span className="pt-0.5 font-mono text-[10px] text-muted">{view.durationSeconds % 60 === 0 ? fmtMinutes(view.durationSeconds) : formatDuration(view.durationSeconds)}</span> : null}
         </button>
       </div>
     </NodeShell>

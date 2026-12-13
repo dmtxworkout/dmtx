@@ -64,6 +64,8 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
   const [pickingSaved, setPickingSaved] = useState<number | null>(null);
   const [moveAsk, setMoveAsk] = useState<MovePreview | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  // The versions card can put the published version on the canvas while a draft exists.
+  const [showLive, setShowLive] = useState(false);
   // «Estadísticas» of a level: shown in the card in the editor's place until a node is clicked.
   const [stats, setStats] = useState<StatsTarget | null>(null);
   const select = (s: Sel | null) => {
@@ -77,7 +79,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
   const draftJson = useMemo(() => (ready && skill.draft ? JSON.stringify(skillInput(skillFromApi(skill), catalog)) : null), [skill, catalog, ready]);
   const payload = useMemo(() => (ready ? skillInput(s, catalog) : null), [s, catalog, ready]);
   const payloadJson = payload ? JSON.stringify(payload) : null;
-  const versioning = useVersioning({ status: skill.status, hasDraft: !!skill.draft, revisionNumber: skill.currentRevision?.number ?? null, payload, payloadJson, publishedJson, draftJson, saveDraft: (p) => api.skills.saveDraft(skill.id, p) });
+  const versioning = useVersioning({ status: skill.status, hasDraft: !!skill.draft && !showLive, revisionNumber: skill.currentRevision?.number ?? null, payload, payloadJson, publishedJson, draftJson, saveDraft: (p) => api.skills.saveDraft(skill.id, p) });
 
   useEffect(() => {
     const all = s.levels.flatMap((lv) => lv.workout.blocks);
@@ -85,26 +87,30 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
     void hydrateLinkedBlocks(all).then((fixed) => {
       if (fixed.size) setS((x) => ({ ...x, levels: x.levels.map((lv) => ({ ...lv, workout: { ...lv.workout, blocks: lv.workout.blocks.map((b) => fixed.get(b.key) ?? b) } })) }));
     });
-  }, [ready, skill]);
+  }, [ready, s]);
 
   const reload = useCallback(async () => {
     const fresh = await api.skills.get(skill.id);
     qc.setQueryData(['skill', skill.id], fresh);
     reset(skillFromApi(fresh));
     versioning.reset();
+    setShowLive(false);
   }, [skill.id, qc, reset, versioning]);
-  const discard = async () => {
-    if (versioning.mode === 'draft') {
+  /** The draft's bin: the whole version in progress goes, the published one shows again. */
+  const deleteDraft = async () => {
       if (!(await confirm({ title: `Descartar la versión ${versioning.nextNumber}`, message: 'Se pierde el borrador entero y el skill vuelve a su versión publicada.', confirmLabel: 'Descartar versión' }))) return;
       await api.skills.discardDraft(skill.id);
       await reload();
-      return;
-    }
+  };
+  const discard = async () => {
+    if (versioning.mode === 'draft') return deleteDraft();
     if (!(await confirm({ title: 'Descartar los cambios', message: 'Se pierde lo que no está guardado.', confirmLabel: 'Descartar' }))) return;
     reset(skillFromApi(skill));
   };
   const saveDraft = async (asNew: boolean) => {
+    if (asNew && skill.draft && !(await confirm({ title: `Reemplazar la versión ${versioning.nextNumber}`, message: 'Ya hay una versión en borrador. Lo que ves en el lienzo la reemplaza.', confirmLabel: 'Reemplazar' }))) return;
     await versioning.saveDraft(asNew);
+    setShowLive(false);
     const fresh = await api.skills.get(skill.id);
     qc.setQueryData(['skill', skill.id], fresh);
   };
@@ -361,9 +367,23 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
     }
   }
 
-  const shown = versionsOpen ? versionsCard({ kind: 'skill', ownerId: skill.id, catalog, draft: versioning.mode === 'draft' ? { number: versioning.nextNumber, savedAt: skill.draftUpdatedAt, unsaved: versioning.unsaved } : null, onRestored: () => void reload() }) : stats ? { icon: STATS_ICON, title: `Estadísticas · ${stats.title}`, help: stats.help, body: <StatsBody workoutId={stats.workoutId} /> } : card;
+  const shown = versionsOpen ? versionsCard({
+          kind: 'skill',
+          ownerId: skill.id,
+          catalog,
+          draft: skill.draft ? { number: (skill.currentRevision?.number ?? 0) + 1, savedAt: skill.draftUpdatedAt, unsaved: !showLive && versioning.unsaved } : null,
+          current: skill.status !== 'published' ? null : showLive || !skill.draft ? 'live' : 'draft',
+          onShow: (which) => {
+            setShowLive(which === 'live');
+            reset(skillFromApi(which === 'live' ? { ...skill, draft: null } : skill));
+            setSel(null);
+          },
+          onCopyLive: skill.status === 'published' && !skill.draft ? () => void saveDraft(true) : undefined,
+          onDeleteDraft: skill.draft ? () => void deleteDraft() : undefined,
+          onRestored: () => void reload(),
+        }) : stats ? { icon: STATS_ICON, title: `Estadísticas · ${stats.title}`, help: stats.help, body: <StatsBody workoutId={stats.workoutId} /> } : card;
   // The name in the top bar carries the version on the canvas: the draft's, or the live one's.
-  const shownNumber = versioning.mode === 'draft' ? versioning.nextNumber : skill.currentRevision?.number ?? null;
+  const shownNumber = versioning.mode === 'draft' && !showLive ? versioning.nextNumber : skill.currentRevision?.number ?? null;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -376,7 +396,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
       <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}>
         <HeadNode on={sel?.k === 'skill'} onClick={() => select({ k: 'skill' })} kind="Skill" name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} />
         <Wire />
-        <div className="flex items-start gap-3 rounded-[26px] border-[1.5px] border-dashed border-[#d6d1c7] px-4 pb-4 pt-3.5">
+        <div className="flex items-start gap-6 rounded-[26px] border-[1.5px] border-dashed border-[#d6d1c7] px-4 pb-4 pt-3.5">
           {s.levels.map((lv, l) => (
             <DayBranch key={lv.key} pill={<Pill>Nivel {l + 1}</Pill>}>
               <DayNode
@@ -384,7 +404,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
                 onClick={() => select({ k: 'level', l })}
                 kind="rutina"
                 name={lv.name}
-                meta={lv.workout.blocks.length ? fmtMinutes(workoutDuration(lv.workout, catalog)) : 'Sin bloques'}
+                meta={lv.workout.blocks.length ? '' : 'Sin bloques'}
                 cover={null}
                 tools={[
                   ...(lv.workout.id ? [{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStats({ workoutId: lv.workout.id!, title: lv.name }) }] : []),

@@ -57,6 +57,8 @@ export function ProgramBuilder({ program }: { program: Program }) {
   const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
   const { state, setState, reset, undo, redo, canUndo, canRedo } = useUndoable<ProgramState>(() => programFromApi(program));
   const [versionsOpen, setVersionsOpen] = useState(false);
+  // The versions card can put the published version on the canvas while a draft exists.
+  const [showLive, setShowLive] = useState(false);
   // «Estadísticas» of a day's rutina: shown in the card in the editor's place until a node is clicked.
   const [stats, setStats] = useState<StatsTarget | null>(null);
   // A shared rutina's day opens on a gate; «Editar en todos los días» lets the editor through until another node is clicked.
@@ -79,7 +81,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
   const draftJson = useMemo(() => (ready && program.draft ? JSON.stringify(programInput(programFromApi(program), catalog)) : null), [program, catalog, ready]);
   const payload = useMemo(() => (ready ? programInput(state, catalog) : null), [state, catalog, ready]);
   const payloadJson = payload ? JSON.stringify(payload) : null;
-  const versioning = useVersioning({ status: program.status, hasDraft: !!program.draft, revisionNumber: program.currentRevision?.number ?? null, payload, payloadJson, publishedJson, draftJson, saveDraft: (p) => api.programs.saveDraft(program.id, p) });
+  const versioning = useVersioning({ status: program.status, hasDraft: !!program.draft && !showLive, revisionNumber: program.currentRevision?.number ?? null, payload, payloadJson, publishedJson, draftJson, saveDraft: (p) => api.programs.saveDraft(program.id, p) });
 
   // A linked block the draft could not fill in (see hydrateLinkedBlocks): fetched once the page is up.
   useEffect(() => {
@@ -90,14 +92,15 @@ export function ProgramBuilder({ program }: { program: Program }) {
       if (!fixed.size) return;
       setState((s) => ({ ...s, workouts: Object.fromEntries(Object.entries(s.workouts).map(([k, w]) => [k, { ...w, blocks: w.blocks.map((b) => fixed.get(b.key) ?? b) }])) }));
     });
-    // Only when the page is ready or the entity reloads.
-  }, [ready, program]);
+    // Whenever the state is rebuilt (open, reload, a version switch); it fetches only while an orphan is left.
+  }, [ready, state]);
 
   const reload = useCallback(async () => {
     const fresh = await api.programs.get(program.id);
     qc.setQueryData(['program', program.id], fresh);
     reset(programFromApi(fresh));
     versioning.reset();
+    setShowLive(false);
   }, [program.id, qc, reset, versioning]);
 
   // --- Publish: apply everything (the saved-block edits first), then pass members along when asked.
@@ -136,19 +139,22 @@ export function ProgramBuilder({ program }: { program: Program }) {
     publish.mutate({ moveMembers: false });
   };
   // «Descartar»: the edits on screen go (back to what is live or saved); in draft mode the whole version goes.
-  const discard = async () => {
-    if (versioning.mode === 'draft') {
+  /** The draft's bin: the whole version in progress goes, the published one shows again. */
+  const deleteDraft = async () => {
       if (!(await confirm({ title: `Descartar la versión ${versioning.nextNumber}`, message: 'Se pierde el borrador entero y el programa vuelve a su versión publicada.', confirmLabel: 'Descartar versión' }))) return;
       await api.programs.discardDraft(program.id);
       await reload();
-      return;
-    }
+  };
+  const discard = async () => {
+    if (versioning.mode === 'draft') return deleteDraft();
     if (!(await confirm({ title: 'Descartar los cambios', message: 'Se pierde lo que no está guardado.', confirmLabel: 'Descartar' }))) return;
     reset(programFromApi(program));
   };
   // «Guardar como versión N» in live mode: the server now has a draft, which the builder shows from here on.
   const saveDraft = async (asNew: boolean) => {
+    if (asNew && program.draft && !(await confirm({ title: `Reemplazar la versión ${versioning.nextNumber}`, message: 'Ya hay una versión en borrador. Lo que ves en el lienzo la reemplaza.', confirmLabel: 'Reemplazar' }))) return;
     await versioning.saveDraft(asNew);
+    setShowLive(false);
     const fresh = await api.programs.get(program.id);
     qc.setQueryData(['program', program.id], fresh);
   };
@@ -576,9 +582,23 @@ export function ProgramBuilder({ program }: { program: Program }) {
     }
   }
 
-  const shown = versionsOpen ? versionsCard({ kind: 'program', ownerId: program.id, catalog, draft: versioning.mode === 'draft' ? { number: versioning.nextNumber, savedAt: program.draftUpdatedAt, unsaved: versioning.unsaved } : null, onRestored: () => void reload() }) : stats ? { icon: STATS_ICON, title: `Estadísticas · ${stats.title}`, help: stats.help, body: <StatsBody workoutId={stats.workoutId} programDayId={stats.programDayId} /> } : card;
+  const shown = versionsOpen ? versionsCard({
+          kind: 'program',
+          ownerId: program.id,
+          catalog,
+          draft: program.draft ? { number: (program.currentRevision?.number ?? 0) + 1, savedAt: program.draftUpdatedAt, unsaved: !showLive && versioning.unsaved } : null,
+          current: program.status !== 'published' ? null : showLive || !program.draft ? 'live' : 'draft',
+          onShow: (which) => {
+            setShowLive(which === 'live');
+            reset(programFromApi(which === 'live' ? { ...program, draft: null } : program));
+            setSel(null);
+          },
+          onCopyLive: program.status === 'published' && !program.draft ? () => void saveDraft(true) : undefined,
+          onDeleteDraft: program.draft ? () => void deleteDraft() : undefined,
+          onRestored: () => void reload(),
+        }) : stats ? { icon: STATS_ICON, title: `Estadísticas · ${stats.title}`, help: stats.help, body: <StatsBody workoutId={stats.workoutId} programDayId={stats.programDayId} /> } : card;
   // The name in the top bar carries the version on the canvas: the draft's, or the live one's.
-  const shownNumber = versioning.mode === 'draft' ? versioning.nextNumber : program.currentRevision?.number ?? null;
+  const shownNumber = versioning.mode === 'draft' && !showLive ? versioning.nextNumber : program.currentRevision?.number ?? null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -612,7 +632,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
                 ]}
               />
               <Wire />
-              <div className="flex items-start gap-3 rounded-[26px] border-[1.5px] border-dashed border-[#d6d1c7] px-4 pb-4 pt-3.5">
+              <div className="flex items-start gap-6 rounded-[26px] border-[1.5px] border-dashed border-[#d6d1c7] px-4 pb-4 pt-3.5">
                 {week.map((day, d) => {
                   const wk = workoutOf(day);
                   const daySel = sel?.k === 'day' && sel.w === w && sel.d === d;
@@ -624,7 +644,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
                         onClick={() => select({ k: 'day', w, d })}
                         kind={kind}
                         name={wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Vacío'}
-                        meta={wk ? (wk.blocks.length ? fmtMinutes(workoutDuration(wk, catalog)) : 'Sin bloques') : day.isRestDay ? 'Sin rutina' : 'Elige qué va'}
+                        meta={wk ? (wk.blocks.length ? '' : 'Sin bloques') : day.isRestDay ? 'Sin rutina' : 'Elige qué va'}
                         cover={wk?.thumbnailAssetId ?? null}
                         shared={!!wk && !!sharedWhere(wk, state, day.key)}
                         tools={[

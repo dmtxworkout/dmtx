@@ -23,8 +23,8 @@ export const VERSIONS_ICON = 'M12 8v4l2.5 2.5M3.5 12a8.5 8.5 0 1 0 2.5-6M3 3v4h4
 const TITLE: Record<RevisionKind, string> = { program: 'Versiones del programa', workout: 'Versiones de la rutina', skill: 'Versiones del skill', block: 'Versiones del bloque', saved_block: 'Versiones del bloque guardado' };
 
 /** What the builders' card shows for «Versiones»: the history, the draft in progress on top. */
-export function versionsCard({ kind, ownerId, catalog, draft, onRestored }: { kind: RevisionKind; ownerId: string; catalog: Catalog | null; draft: DraftRow | null; onRestored: () => void }) {
-  return { icon: VERSIONS_ICON, title: TITLE[kind], help: draft ? `Editando la v${draft.number}, un borrador` : undefined, body: <RevisionHistory kind={kind} ownerId={ownerId} catalog={catalog} draft={draft} onRestored={onRestored} bare /> };
+export function versionsCard({ kind, ownerId, catalog, draft, current, onShow, onCopyLive, onDeleteDraft, onRestored }: { kind: RevisionKind; ownerId: string; catalog: Catalog | null; draft: DraftRow | null; current: 'draft' | 'live' | null; onShow: (which: 'draft' | 'live') => void; onCopyLive?: () => void; onDeleteDraft?: () => void; onRestored: () => void }): CardSpec {
+  return { icon: VERSIONS_ICON, title: TITLE[kind], help: 'Haz clic en una para verla en el lienzo', body: <RevisionHistory kind={kind} ownerId={ownerId} catalog={catalog} draft={draft} current={current} onShow={onShow} onCopyLive={onCopyLive} onDeleteDraft={onDeleteDraft} onRestored={onRestored} bare /> };
 }
 
 /** What a builder shows in its floating card. */

@@ -14,7 +14,7 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
-import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, workoutDuration, workoutFromApi, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
+import { blockFromApi, blockInput, copyBlockDraft, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, workoutFromApi, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, Pill, TOOL_PATHS } from './nodes';
 import { applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
@@ -44,6 +44,8 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
   const [zoom, setZoom] = useState(0.85);
   const [pickingSaved, setPickingSaved] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  // The versions card can put the published version on the canvas while a draft exists.
+  const [showLive, setShowLive] = useState(false);
   // «Estadísticas»: shown in the card in the editor's place until a node is clicked.
   const [statsOpen, setStatsOpen] = useState(false);
   // A rutina used elsewhere opens on a gate; «Editar en todos» lets the editor through until another node is clicked.
@@ -60,33 +62,37 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
   const draftJson = useMemo(() => (ready && workout.draft ? JSON.stringify(workoutInput(workoutFromApi(workout), catalog)) : null), [workout, catalog, ready]);
   const payload = useMemo(() => (ready ? workoutInput(w, catalog) : null), [w, catalog, ready]);
   const payloadJson = payload ? JSON.stringify(payload) : null;
-  const versioning = useVersioning({ status: workout.status, hasDraft: !!workout.draft, revisionNumber: workout.currentRevision?.number ?? null, payload, payloadJson, publishedJson, draftJson, saveDraft: (p) => api.workouts.saveDraft(workout.id, p) });
+  const versioning = useVersioning({ status: workout.status, hasDraft: !!workout.draft && !showLive, revisionNumber: workout.currentRevision?.number ?? null, payload, payloadJson, publishedJson, draftJson, saveDraft: (p) => api.workouts.saveDraft(workout.id, p) });
 
   useEffect(() => {
     if (!ready || !w.blocks.some(isOrphanLinked)) return;
     void hydrateLinkedBlocks(w.blocks).then((fixed) => {
       if (fixed.size) setW((s) => ({ ...s, blocks: s.blocks.map((b) => fixed.get(b.key) ?? b) }));
     });
-  }, [ready, workout]);
+  }, [ready, w]);
 
   const reload = useCallback(async () => {
     const fresh = await api.workouts.get(workout.id);
     qc.setQueryData(['workout', workout.id], fresh);
     reset(workoutFromApi(fresh));
     versioning.reset();
+    setShowLive(false);
   }, [workout.id, qc, reset, versioning]);
-  const discard = async () => {
-    if (versioning.mode === 'draft') {
+  /** The draft's bin: the whole version in progress goes, the published one shows again. */
+  const deleteDraft = async () => {
       if (!(await confirm({ title: `Descartar la versión ${versioning.nextNumber}`, message: 'Se pierde el borrador entero y la rutina vuelve a su versión publicada.', confirmLabel: 'Descartar versión' }))) return;
       await api.workouts.discardDraft(workout.id);
       await reload();
-      return;
-    }
+  };
+  const discard = async () => {
+    if (versioning.mode === 'draft') return deleteDraft();
     if (!(await confirm({ title: 'Descartar los cambios', message: 'Se pierde lo que no está guardado.', confirmLabel: 'Descartar' }))) return;
     reset(workoutFromApi(workout));
   };
   const saveDraft = async (asNew: boolean) => {
+    if (asNew && workout.draft && !(await confirm({ title: `Reemplazar la versión ${versioning.nextNumber}`, message: 'Ya hay una versión en borrador. Lo que ves en el lienzo la reemplaza.', confirmLabel: 'Reemplazar' }))) return;
     await versioning.saveDraft(asNew);
+    setShowLive(false);
     const fresh = await api.workouts.get(workout.id);
     qc.setQueryData(['workout', workout.id], fresh);
   };
@@ -255,9 +261,23 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
     };
   }
 
-  const shown = versionsOpen ? versionsCard({ kind: 'workout', ownerId: workout.id, catalog, draft: versioning.mode === 'draft' ? { number: versioning.nextNumber, savedAt: workout.draftUpdatedAt, unsaved: versioning.unsaved } : null, onRestored: () => void reload() }) : statsOpen ? { icon: STATS_ICON, title: `Estadísticas · ${w.name || 'Rutina'}`, help: 'Todas las veces que se ha entrenado, desde cualquier programa o suelta.', body: <StatsBody workoutId={workout.id} /> } : card;
+  const shown = versionsOpen ? versionsCard({
+          kind: 'workout',
+          ownerId: workout.id,
+          catalog,
+          draft: workout.draft ? { number: (workout.currentRevision?.number ?? 0) + 1, savedAt: workout.draftUpdatedAt, unsaved: !showLive && versioning.unsaved } : null,
+          current: workout.status !== 'published' ? null : showLive || !workout.draft ? 'live' : 'draft',
+          onShow: (which) => {
+            setShowLive(which === 'live');
+            reset(workoutFromApi(which === 'live' ? { ...workout, draft: null } : workout));
+            setSel(null);
+          },
+          onCopyLive: workout.status === 'published' && !workout.draft ? () => void saveDraft(true) : undefined,
+          onDeleteDraft: workout.draft ? () => void deleteDraft() : undefined,
+          onRestored: () => void reload(),
+        }) : statsOpen ? { icon: STATS_ICON, title: `Estadísticas · ${w.name || 'Rutina'}`, help: 'Todas las veces que se ha entrenado, desde cualquier programa o suelta.', body: <StatsBody workoutId={workout.id} /> } : card;
   // The name in the top bar carries the version on the canvas: the draft's, or the live one's.
-  const shownNumber = versioning.mode === 'draft' ? versioning.nextNumber : workout.currentRevision?.number ?? null;
+  const shownNumber = versioning.mode === 'draft' && !showLive ? versioning.nextNumber : workout.currentRevision?.number ?? null;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -283,7 +303,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
             onClick={() => select({ k: 'rutina' })}
             kind="rutina"
             name={w.name || 'Sin nombre'}
-            meta={w.blocks.length ? fmtMinutes(workoutDuration(w, catalog)) : 'Sin bloques'}
+            meta={w.blocks.length ? '' : 'Sin bloques'}
             cover={w.thumbnailAssetId}
             tools={[{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStatsOpen(true) }]}
           />

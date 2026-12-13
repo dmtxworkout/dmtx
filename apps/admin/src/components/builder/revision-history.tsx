@@ -21,12 +21,6 @@ import { confirm } from '@/components/ui/confirm';
 import { RutinaPreview, previewFrom } from '@/components/rutina-preview';
 import { Panel, inputClass } from './ui';
 
-const shortDate = (iso: string) => {
-  const d = new Date(iso);
-  const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-  return `${d.getDate()} ${months[d.getMonth()]}`;
-};
-
 /** The version in progress, as the builder knows it. */
 export interface DraftRow {
   number: number;
@@ -104,6 +98,10 @@ export function RevisionHistory({
   className,
   draft = null,
   bare = false,
+  current = null,
+  onShow,
+  onCopyLive,
+  onDeleteDraft,
 }: {
   kind: RevisionKind;
   ownerId: string;
@@ -115,6 +113,13 @@ export function RevisionHistory({
   draft?: DraftRow | null;
   /** Without the panel frame and title (inside a card screen that already has them). */
   bare?: boolean;
+  /** Which version the canvas shows now (highlighted); a click on the other one switches. */
+  current?: 'draft' | 'live' | null;
+  onShow?: (which: 'draft' | 'live') => void;
+  /** «Copiar» on the published version (no draft yet): start the next version from it. */
+  onCopyLive?: () => void;
+  /** The draft's bin. */
+  onDeleteDraft?: () => void;
 }) {
   const qc = useQueryClient();
   const key = ['revisions', kind, ownerId];
@@ -164,8 +169,35 @@ export function RevisionHistory({
   const live = list.filter((r) => !r.deletedAt);
   const trash = list.filter((r) => r.deletedAt);
   const canMove = kind === 'program' || kind === 'skill';
-
   const Frame = bare ? ({ children }: { children: ReactNode }) => <div className={cn('flex flex-col', className)}>{children}</div> : ({ children }: { children: ReactNode }) => <Panel title="Historial de versiones" className={className}>{children}</Panel>;
+
+  /** One row: «Versión 3 · Publicado», when and by whom; the actions show on hover. */
+  const row = ({ key, number, badge, meta, selected, onOpen, actions }: { key: string; number: number; badge?: ReactNode; meta: string; selected: boolean; onOpen?: () => void; actions: { label: string; path: string; onClick: () => void; danger?: boolean }[] }) => (
+    <div key={key} className={cn('group relative flex items-center gap-3 rounded-[12px] border px-3.5 py-2.5 transition-colors', selected ? 'border-line-2 bg-line-4' : 'border-transparent hover:bg-surface-2')}>
+      <button type="button" onClick={onOpen} disabled={!onOpen} className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left disabled:cursor-default">
+        <span className="flex items-center gap-2">
+          <span className="text-[14px] font-semibold text-ink">Versión {number}</span>
+          {badge}
+        </span>
+        <span className="text-[12px] text-ink-3">{meta}</span>
+      </button>
+      {actions.length > 0 && (
+        <span className="flex shrink-0 gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+          {actions.map((a) => (
+            <button key={a.label} type="button" title={a.label} aria-label={a.label} onClick={a.onClick} className={cn('flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-line-4 hover:text-ink', a.danger && 'hover:text-accent-dark')}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d={a.path} />
+              </svg>
+            </button>
+          ))}
+        </span>
+      )}
+    </div>
+  );
+  const when = (iso: string) => `${formatDateEs(iso)}, ${new Date(iso).toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit' })}`;
+  const P = { copy: 'M8 8h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1zM16 8V5a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h4', trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6', restore: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5', move: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6' };
+  const badge = (text: string, tone: 'live' | 'draft') => <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-semibold', tone === 'live' ? 'bg-[#e3f1e8] text-[#1a5c36]' : 'bg-[#fdf1e4] text-[#8a4b12]')}>{text}</span>;
+
   return (
     <Frame>
       {viewing ? (
@@ -175,62 +207,42 @@ export function RevisionHistory({
       ) : !live.length && !trash.length && !draft ? (
         <div className="text-[13px] text-muted">Aún no se ha publicado ninguna versión. Al publicar se guarda la primera.</div>
       ) : (
-        <div className="flex flex-col">
-          {draft && (
-            <div className="flex flex-col gap-1 py-2.5">
-              <div className="flex items-center gap-2">
-                <span className="rounded-md bg-line-3 px-1.5 py-0.5 font-mono text-[12px] font-medium text-ink">v{draft.number}</span>
-                <span className="rounded-full bg-[#fdf1e4] px-2 py-0.5 text-[11px] font-semibold text-[#8a4b12]">Borrador</span>
-                <span className="min-w-0 flex-1 truncate text-[12px] text-ink-3">{draft.savedAt ? `guardado ${shortDate(draft.savedAt)}` : 'sin guardar aún'}</span>
-              </div>
-              <div className="text-[13px] text-ink">La versión que estás editando: es lo que ves en el lienzo.</div>
-              <div className="text-[12px] text-ink-3">{draft.unsaved ? 'Hay cambios en la página que el borrador no tiene todavía: «Guardar» los escribe.' : 'Nadie la ve hasta «Publicar».'}</div>
-            </div>
+        <div className="-mx-1 flex flex-col gap-1">
+          {draft &&
+            row({
+              key: 'draft',
+              number: draft.number,
+              badge: badge('Borrador', 'draft'),
+              meta: draft.savedAt ? `Última edición ${when(draft.savedAt)}` : 'Sin guardar todavía',
+              selected: current === 'draft',
+              onOpen: onShow && current !== 'draft' ? () => onShow('draft') : undefined,
+              actions: onDeleteDraft ? [{ label: 'Eliminar versión', path: P.trash, onClick: onDeleteDraft, danger: true }] : [],
+            })}
+          {live.map((r) =>
+            row({
+              key: r.id,
+              number: r.number,
+              badge: r.live ? badge('Publicado', 'live') : undefined,
+              meta: `Publicada ${when(r.publishedAt)}${r.publishedBy ? ` por ${r.publishedBy.name}` : ''}${canMove && r.members > 0 ? ` · ${n(r.members, 'persona', 'personas')}${r.live ? ' en curso' : ' siguen aquí'}` : ''}`,
+              selected: r.live && current === 'live',
+              onOpen: r.live ? (onShow && current !== 'live' ? () => onShow('live') : undefined) : () => setViewing(r.id),
+              actions: r.live
+                ? onCopyLive && !draft
+                  ? [{ label: 'Copiar como versión nueva', path: P.copy, onClick: onCopyLive }]
+                  : []
+                : [
+                    ...(canMove && r.members > 0 ? [{ label: 'Pasar a la versión publicada a quienes siguen aquí', path: P.move, onClick: () => void openMove(r) }] : []),
+                    {
+                      label: 'Restaurar: publicar una versión nueva igual a esta',
+                      path: P.restore,
+                      onClick: async () => {
+                        if (await confirm({ title: `Restaurar la versión ${r.number}`, message: 'Se publica una versión nueva igual a esta. Nadie cambia de versión por sí solo.', confirmLabel: 'Restaurar' })) restore.mutate(r.id);
+                      },
+                    },
+                    { label: 'Eliminar versión', path: P.trash, onClick: () => setDeleting(r), danger: true },
+                  ],
+            }),
           )}
-          {live.map((r) => (
-            <div key={r.id} className={cn('flex flex-col gap-1 border-t border-line-3 py-2.5', !draft && 'first:border-t-0')}>
-              <div className="flex items-center gap-2">
-                <span className="rounded-md bg-line-3 px-1.5 py-0.5 font-mono text-[12px] font-medium text-ink">v{r.number}</span>
-                {r.live && <span className="rounded-full bg-[#e3f1e8] px-2 py-0.5 text-[11px] font-semibold text-[#1a5c36]">En vivo</span>}
-                <span className="min-w-0 flex-1 truncate text-[12px] text-ink-3">
-                  {shortDate(r.publishedAt)}
-                  {r.publishedBy ? ` · ${r.publishedBy.name}` : ''}
-                </span>
-                <Button variant="outline" size="sm" onClick={() => setViewing(r.id)}>
-                  Ver
-                </Button>
-                {!r.live && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={restore.isPending}
-                    onClick={async () => {
-                      if (await confirm({ title: `Restaurar v${r.number}`, message: 'Se publica una versión nueva igual a esta. Nadie cambia de versión por sí solo.', confirmLabel: 'Restaurar' })) restore.mutate(r.id);
-                    }}
-                  >
-                    Restaurar
-                  </Button>
-                )}
-              </div>
-              <div className="text-[13px] text-ink">{r.summary.join(' · ')}</div>
-              <div className="text-[12px] text-ink-3">
-                {n(r.sessions, 'sesión', 'sesiones')}
-                {canMove ? ` · ${r.live ? n(r.members, 'persona en curso', 'personas en curso') : n(r.members, 'persona sigue aquí', 'personas siguen aquí')}` : ''}
-              </div>
-              {!r.live && (
-                <div className="mt-1 flex flex-wrap gap-2">
-                  {canMove && r.members > 0 && (
-                    <Button variant="outline" size="sm" onClick={() => void openMove(r)}>
-                      Pasar a la versión en vivo a quienes siguen aquí
-                    </Button>
-                  )}
-                  <Button variant="outline" size="sm" className="text-accent-dark" onClick={() => setDeleting(r)}>
-                    Eliminar
-                  </Button>
-                </div>
-              )}
-            </div>
-          ))}
           {trash.length > 0 && (
             <div className="mt-2 flex flex-col gap-1.5 rounded-[10px] bg-line-4 px-3 py-2.5">
               <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-muted">Eliminadas</div>
@@ -238,10 +250,8 @@ export function RevisionHistory({
                 const days = Math.max(0, 30 - Math.floor((Date.now() - new Date(r.deletedAt!).getTime()) / 86_400_000));
                 return (
                   <div key={r.id} className="flex items-center gap-2 text-[12px] text-ink-2">
-                    <span className="font-mono font-medium">v{r.number}</span>
-                    <span className="min-w-0 flex-1 truncate">
-                      {r.summary[0]} · se borra en {n(days, 'día', 'días')}
-                    </span>
+                    <span className="font-medium">Versión {r.number}</span>
+                    <span className="min-w-0 flex-1 truncate text-ink-3">se borra en {n(days, 'día', 'días')}</span>
                     <Button variant="outline" size="sm" disabled={recover.isPending} onClick={() => recover.mutate(r.id)}>
                       Recuperar
                     </Button>
