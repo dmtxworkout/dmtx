@@ -9,10 +9,12 @@ import { Loader } from '@/components/ui/gorilla-loader';
 
 /**
  * The rutina builder. Opens on what the server has now, never on a cached copy; `?v=<id>` opens
- * one of its versions in progress instead of the live one (the builder remounts per version).
+ * one of its versions in progress and `?r=<id>` a published one instead of the live one (the builder remounts per version).
  */
 export function EditRutina({ id }: { id: string }) {
-  const v = useSearchParams().get('v');
+  const params = useSearchParams();
+  const v = params.get('v');
+  const r = params.get('r');
   const { data, isFetchedAfterMount, isError } = useQuery({
     queryKey: ['workout', id],
     queryFn: () => api.workouts.get(id),
@@ -22,8 +24,13 @@ export function EditRutina({ id }: { id: string }) {
     queryFn: () => api.drafts.get('workout', id, v!),
     enabled: !!v,
   });
-  if ((!isFetchedAfterMount && !isError) || (v && draft.isPending)) return <Loader className="flex-1" />;
+  const revision = useQuery({
+    queryKey: ['revision', 'workout', id, r],
+    queryFn: () => api.revisions.get('workout', id, r!),
+    enabled: !!r,
+  });
+  if ((!isFetchedAfterMount && !isError) || (v && draft.isPending) || (r && revision.isPending)) return <Loader className="flex-1" />;
   if (isError || !data) return <div className="p-6 text-sm text-accent-dark">{es.app.error}</div>;
   // A version that no longer exists (deleted elsewhere): the live one shows.
-  return <RutinaBuilder key={`${data.id}:${draft.data?.id ?? 'live'}`} workout={data} draft={draft.data ?? null} />;
+  return <RutinaBuilder key={`${data.id}:${draft.data?.id ?? revision.data?.id ?? 'live'}`} workout={data} draft={draft.data ?? null} revision={revision.data ?? null} />;
 }

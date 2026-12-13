@@ -22,10 +22,11 @@ import { RutinaPreview, previewFrom } from '@/components/rutina-preview';
 import { Panel, inputClass } from './ui';
 
 /** A version the canvas can show: the live one, or a draft. */
-export type VersionTarget = 'live' | { draftId: string };
+export type VersionTarget = 'live' | { draftId: string } | { revisionId: string };
 /** Where a copy comes from. */
 export type VersionSource = 'live' | { draftId: string } | { revisionId: string };
-const isDraft = (t: VersionTarget | null | undefined, id: string) => !!t && t !== 'live' && t.draftId === id;
+const isDraft = (t: VersionTarget | null | undefined, id: string) => !!t && t !== 'live' && 'draftId' in t && t.draftId === id;
+const isRevision = (t: VersionTarget | null | undefined, id: string) => !!t && t !== 'live' && 'revisionId' in t && t.revisionId === id;
 
 const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -170,12 +171,20 @@ export function RevisionHistory({
   const Frame = bare ? ({ children }: { children: ReactNode }) => <div className={cn('flex flex-col', className)}>{children}</div> : ({ children }: { children: ReactNode }) => <Panel title="Historial de versiones" className={className}>{children}</Panel>;
 
   /** One row: «Versión 3 · Publicado», when and by whom; the actions show on hover. */
-  const row = ({ key, number, title, badge, meta, selected, onOpen, actions }: { key: string; number?: number; title?: string; badge?: ReactNode; meta: string; selected: boolean; onOpen?: () => void; actions: { label: string; path: string; onClick: () => void; danger?: boolean; disabled?: boolean }[] }) => (
+  const row = ({ key, number, title, badge, meta, members = 0, selected, onOpen, actions }: { key: string; number?: number; title?: string; badge?: ReactNode; meta: string; /** Members on this version (programs and skills): a small badge. */ members?: number; selected: boolean; onOpen?: () => void; actions: { label: string; path: string; onClick: () => void; danger?: boolean; disabled?: boolean }[] }) => (
     <div key={key} className={cn('group relative flex items-center gap-3 rounded-[12px] border px-3.5 py-2.5 transition-colors', selected ? 'border-line-2 bg-line-4' : 'border-transparent hover:bg-surface-2')}>
       <button type="button" onClick={onOpen} disabled={!onOpen} className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left disabled:cursor-default">
         <span className="flex items-center gap-2">
           <span className="text-[14px] font-semibold text-ink">{title ?? `Versión ${number}`}</span>
           {badge}
+          {members > 0 && (
+            <span title="Personas que siguen esta versión" className="flex items-center gap-1 rounded-full bg-line-4 px-2 py-0.5 text-[11px] font-semibold text-ink-2">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+              </svg>
+              {n(members, 'usuario', 'usuarios')}
+            </span>
+          )}
         </span>
         <span className="text-[12px] text-ink-3">{meta}</span>
       </button>
@@ -239,7 +248,6 @@ export function RevisionHistory({
             row({
               key: d.id,
               title: d.name,
-              badge: badge('Borrador', 'draft'),
               meta: `Última edición ${when(d.updatedAt)}${d.updatedBy ? ` por ${d.updatedBy.name}` : ''}`,
               selected: isDraft(current, d.id),
               onOpen: onShow && !isDraft(current, d.id) ? () => onShow({ draftId: d.id }) : undefined,
@@ -254,9 +262,11 @@ export function RevisionHistory({
               key: r.id,
               number: r.number,
               badge: r.live ? badge('Publicado', 'live') : undefined,
-              meta: `Publicada ${when(r.publishedAt)}${r.publishedBy ? ` por ${r.publishedBy.name}` : ''}${canMove && r.members > 0 ? ` · ${n(r.members, 'persona', 'personas')}${r.live ? ' en curso' : ' siguen aquí'}` : ''}`,
-              selected: r.live && current === 'live',
-              onOpen: r.live ? (onShow && current !== 'live' ? () => onShow('live') : undefined) : () => setViewing(r.id),
+              meta: `Publicada ${when(r.publishedAt)}${r.publishedBy ? ` por ${r.publishedBy.name}` : ''}`,
+              members: canMove ? r.members : 0,
+              selected: r.live ? current === 'live' : isRevision(current, r.id),
+              // Older versions open on the canvas too when the builder can show them; a block's history shows the snapshot here.
+              onOpen: r.live ? (onShow && current !== 'live' ? () => onShow('live') : undefined) : onShow ? (isRevision(current, r.id) ? undefined : () => onShow({ revisionId: r.id })) : () => setViewing(r.id),
               actions: r.live
                 ? onCopy
                   ? [{ label: 'Copiar como versión nueva', path: P.copy, onClick: () => onCopy('live') }]

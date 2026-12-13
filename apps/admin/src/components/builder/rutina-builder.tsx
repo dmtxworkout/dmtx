@@ -6,7 +6,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { Draft, SavedBlockListItem, Workout, WorkoutDraftInput, WorkoutRevisionSnapshot } from '@dmtx/schemas';
+import type { Draft, RevisionDetail, SavedBlockListItem, Workout, WorkoutDraftInput, WorkoutRevisionSnapshot } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { Button } from '@/components/ui/button';
@@ -36,12 +36,15 @@ function insertBlock(blocks: BlockDraft[], b: BlockDraft): BlockDraft[] {
   return at < 0 ? [...blocks, b] : [...blocks.slice(0, at), b, ...blocks.slice(at)];
 }
 
-export function RutinaBuilder({ workout, draft }: { workout: Workout; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null }) {
+export function RutinaBuilder({ workout, draft, revision = null }: { workout: Workout; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
   const draftPayload = (draft?.payload as WorkoutDraftInput | undefined) ?? null;
+  const revisionSnapshot = (revision?.snapshot as WorkoutRevisionSnapshot | undefined) ?? null;
+  /** What the canvas shows at open: the draft, the published version asked for, or the live one. */
+  const initialState = () => (draftPayload ? workoutFromApi(workout, draftPayload) : revisionSnapshot ? workoutFromRevision(workout, revisionSnapshot) : workoutFromApi(workout, null));
   const router = useRouter();
   const qc = useQueryClient();
   const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
-  const { state: w, setState: setW, reset, undo, redo, canUndo, canRedo } = useUndoable<WorkoutDraft>(() => workoutFromApi(workout, draftPayload));
+  const { state: w, setState: setW, reset, undo, redo, canUndo, canRedo } = useUndoable<WorkoutDraft>(initialState);
   const [sel, setSel] = useState<Sel | null>(null);
   const [zoom, setZoom] = useState(0.85);
   const [pickingSaved, setPickingSaved] = useState(false);
@@ -58,7 +61,7 @@ export function RutinaBuilder({ workout, draft }: { workout: Workout; /** The ve
   };
 
   // What is live and what the draft holds, to know when there is something to save; see use-versioning.
-  const publishedJson = useMemo(() => (ready ? JSON.stringify(workoutInput(workoutFromApi(workout, null), catalog)) : null), [workout, catalog, ready]);
+  const publishedJson = useMemo(() => (ready ? JSON.stringify(workoutInput(revisionSnapshot ? workoutFromRevision(workout, revisionSnapshot) : workoutFromApi(workout, null), catalog)) : null), [workout, revisionSnapshot, catalog, ready]);
   const draftJson = useMemo(() => (ready && draftPayload ? JSON.stringify(workoutInput(workoutFromApi(workout, draftPayload), catalog)) : null), [workout, draftPayload, catalog, ready]);
   const payload = useMemo(() => (ready ? workoutInput(w, catalog) : null), [w, catalog, ready]);
   const payloadJson = payload ? JSON.stringify(payload) : null;
@@ -78,8 +81,8 @@ export function RutinaBuilder({ workout, draft }: { workout: Workout; /** The ve
     reset(workoutFromApi(fresh, null));
     versioning.reset();
     // Saved or published from a version in progress: it is spent, the live one is what shows now.
-    if (draft) router.replace(versioning.href(null));
-  }, [workout.id, qc, reset, versioning, draft, router]);
+    if (draft || revision) router.replace(versioning.href(null));
+  }, [workout.id, qc, reset, versioning, draft, revision, router]);
   /** A version in progress goes to the bin (the open one, or another from the panel). */
   const deleteDraft = async (draftId: string) => {
     const name = workout.drafts.find((d) => d.id === draftId)?.name ?? 'esta versión';
@@ -261,14 +264,14 @@ export function RutinaBuilder({ workout, draft }: { workout: Workout; /** The ve
           ownerId: workout.id,
           catalog,
           drafts: workout.drafts,
-          current: workout.status !== 'published' ? null : draft ? { draftId: draft.id } : 'live',
-          onShow: (which) => leave.go(versioning.href(which === 'live' ? null : which.draftId)),
+          current: workout.status !== 'published' ? null : draft ? { draftId: draft.id } : revision ? { revisionId: revision.id } : 'live',
+          onShow: (which) => leave.go(versioning.href(which)),
           onCopy: (source) => void copyFrom(source),
           onDeleteDraft: (id) => void deleteDraft(id),
           onRestored: () => void reload(),
         }) : statsOpen ? { icon: STATS_ICON, title: `Estadísticas · ${w.name || 'Rutina'}`, help: 'Todas las veces que se ha entrenado, desde cualquier programa o suelta.', body: <StatsBody workoutId={workout.id} /> } : card;
   // The name in the top bar carries the version on the canvas: the draft's name, or the live one's number.
-  const versionSuffix = draft ? ` – ${draft.name}` : workout.currentRevision ? ` – v${workout.currentRevision.number}` : '';
+  const versionSuffix = draft ? ` – ${draft.name}` : revision ? ` – v${revision.number}` : workout.currentRevision ? ` – v${workout.currentRevision.number}` : '';
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">

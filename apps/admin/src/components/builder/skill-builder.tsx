@@ -7,7 +7,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { ContentStatus, Difficulty, Draft, MovePreview, SavedBlockListItem, Skill, SkillDraftInput, SkillRevisionSnapshot } from '@dmtx/schemas';
+import type { ContentStatus, Difficulty, Draft, MovePreview, RevisionDetail, SavedBlockListItem, Skill, SkillDraftInput, SkillRevisionSnapshot } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { Button } from '@/components/ui/button';
@@ -55,12 +55,15 @@ const skillInput = (s: SkillState, catalog: Parameters<typeof blockInput>[1]) =>
   levels: s.levels.map((l) => ({ id: l.id, name: l.name, description: l.description || null, blocks: l.workout.blocks.map((b) => blockInput(b, catalog)) })),
 });
 
-export function SkillBuilder({ skill, draft }: { skill: Skill; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null }) {
+export function SkillBuilder({ skill, draft, revision = null }: { skill: Skill; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
   const draftPayload = (draft?.payload as SkillDraftInput | undefined) ?? null;
+  const revisionSnapshot = (revision?.snapshot as SkillRevisionSnapshot | undefined) ?? null;
+  /** What the canvas shows at open: the draft, the published version asked for, or the live one. */
+  const initialState = () => (draftPayload ? skillFromApi(skill, draftPayload) : revisionSnapshot ? skillFromRevision(skill, revisionSnapshot) : skillFromApi(skill, null));
   const router = useRouter();
   const qc = useQueryClient();
   const { catalog, exerciseMedia, ready, refetch } = useCatalog();
-  const { state: s, setState: setS, reset, undo, redo, canUndo, canRedo } = useUndoable<SkillState>(() => skillFromApi(skill, draftPayload));
+  const { state: s, setState: setS, reset, undo, redo, canUndo, canRedo } = useUndoable<SkillState>(initialState);
   const [sel, setSel] = useState<Sel | null>(null);
   const [zoom, setZoom] = useState(0.7);
   const [pickingSaved, setPickingSaved] = useState<number | null>(null);
@@ -75,7 +78,7 @@ export function SkillBuilder({ skill, draft }: { skill: Skill; /** The version i
   };
 
   // What is live and what the draft holds, to know when there is something to save; see use-versioning.
-  const publishedJson = useMemo(() => (ready ? JSON.stringify(skillInput(skillFromApi(skill, null), catalog)) : null), [skill, catalog, ready]);
+  const publishedJson = useMemo(() => (ready ? JSON.stringify(skillInput(revisionSnapshot ? skillFromRevision(skill, revisionSnapshot) : skillFromApi(skill, null), catalog)) : null), [skill, revisionSnapshot, catalog, ready]);
   const draftJson = useMemo(() => (ready && draftPayload ? JSON.stringify(skillInput(skillFromApi(skill, draftPayload), catalog)) : null), [skill, draftPayload, catalog, ready]);
   const payload = useMemo(() => (ready ? skillInput(s, catalog) : null), [s, catalog, ready]);
   const payloadJson = payload ? JSON.stringify(payload) : null;
@@ -96,8 +99,8 @@ export function SkillBuilder({ skill, draft }: { skill: Skill; /** The version i
     reset(skillFromApi(fresh, null));
     versioning.reset();
     // Saved or published from a version in progress: it is spent, the live one is what shows now.
-    if (draft) router.replace(versioning.href(null));
-  }, [skill.id, qc, reset, versioning, draft, router]);
+    if (draft || revision) router.replace(versioning.href(null));
+  }, [skill.id, qc, reset, versioning, draft, revision, router]);
   /** A version in progress goes to the bin (the open one, or another from the panel). */
   const deleteDraft = async (draftId: string) => {
     const name = skill.drafts.find((d) => d.id === draftId)?.name ?? 'esta versión';
@@ -364,14 +367,14 @@ export function SkillBuilder({ skill, draft }: { skill: Skill; /** The version i
           ownerId: skill.id,
           catalog,
           drafts: skill.drafts,
-          current: skill.status !== 'published' ? null : draft ? { draftId: draft.id } : 'live',
-          onShow: (which) => leave.go(versioning.href(which === 'live' ? null : which.draftId)),
+          current: skill.status !== 'published' ? null : draft ? { draftId: draft.id } : revision ? { revisionId: revision.id } : 'live',
+          onShow: (which) => leave.go(versioning.href(which)),
           onCopy: (source) => void copyFrom(source),
           onDeleteDraft: (id) => void deleteDraft(id),
           onRestored: () => void reload(),
         }) : stats ? { icon: STATS_ICON, title: `Estadísticas · ${stats.title}`, help: stats.help, body: <StatsBody workoutId={stats.workoutId} /> } : card;
   // The name in the top bar carries the version on the canvas: the draft's name, or the live one's number.
-  const versionSuffix = draft ? ` – ${draft.name}` : skill.currentRevision ? ` – v${skill.currentRevision.number}` : '';
+  const versionSuffix = draft ? ` – ${draft.name}` : revision ? ` – v${revision.number}` : skill.currentRevision ? ` – v${skill.currentRevision.number}` : '';
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">

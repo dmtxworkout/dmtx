@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Catalog } from '@dmtx/core';
 import { PROGRAM_WEEK_MAX_DAYS } from '@dmtx/schemas';
-import type { ContentStatus, Difficulty, Draft, MovePreview, Program, ProgramDraft, ProgramRevisionSnapshot, SavedBlockListItem, WorkoutListItem } from '@dmtx/schemas';
+import type { ContentStatus, Difficulty, Draft, MovePreview, Program, ProgramDraft, ProgramRevisionSnapshot, RevisionDetail, SavedBlockListItem, WorkoutListItem } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { cn } from '@/lib/utils';
@@ -52,12 +52,15 @@ function insertBlock(blocks: BlockDraft[], b: BlockDraft): BlockDraft[] {
   return at < 0 ? [...blocks, b] : [...blocks.slice(0, at), b, ...blocks.slice(at)];
 }
 
-export function ProgramBuilder({ program, draft }: { program: Program; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null }) {
+export function ProgramBuilder({ program, draft, revision = null }: { program: Program; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
   const draftPayload = (draft?.payload as ProgramDraft | undefined) ?? null;
+  const revisionSnapshot = (revision?.snapshot as ProgramRevisionSnapshot | undefined) ?? null;
+  /** What the canvas shows at open: the draft, the published version asked for, or the live one. */
+  const initialState = () => (draftPayload ? programFromApi(program, draftPayload) : revisionSnapshot ? programFromRevision(program, revisionSnapshot) : programFromApi(program, null));
   const router = useRouter();
   const qc = useQueryClient();
   const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
-  const { state, setState, reset, undo, redo, canUndo, canRedo } = useUndoable<ProgramState>(() => programFromApi(program, draftPayload));
+  const { state, setState, reset, undo, redo, canUndo, canRedo } = useUndoable<ProgramState>(initialState);
   const [versionsOpen, setVersionsOpen] = useState(false);
   // «Estadísticas» of a day's rutina: shown in the card in the editor's place until a node is clicked.
   const [stats, setStats] = useState<StatsTarget | null>(null);
@@ -77,7 +80,7 @@ export function ProgramBuilder({ program, draft }: { program: Program; /** The v
   const [moveAsk, setMoveAsk] = useState<null | { preview: MovePreview; onlyOnce: boolean }>(null);
 
   // What is live and what the open draft holds, to know when there is something to save; see use-versioning.
-  const publishedJson = useMemo(() => (ready ? JSON.stringify(programInput(programFromApi(program, null), catalog)) : null), [program, catalog, ready]);
+  const publishedJson = useMemo(() => (ready ? JSON.stringify(programInput(revisionSnapshot ? programFromRevision(program, revisionSnapshot) : programFromApi(program, null), catalog)) : null), [program, revisionSnapshot, catalog, ready]);
   const draftJson = useMemo(() => (ready && draftPayload ? JSON.stringify(programInput(programFromApi(program, draftPayload), catalog)) : null), [program, draftPayload, catalog, ready]);
   const payload = useMemo(() => (ready ? programInput(state, catalog) : null), [state, catalog, ready]);
   const payloadJson = payload ? JSON.stringify(payload) : null;
@@ -101,8 +104,8 @@ export function ProgramBuilder({ program, draft }: { program: Program; /** The v
     reset(programFromApi(fresh, null));
     versioning.reset();
     // Published from a version in progress: it is spent, the live one is what shows now.
-    if (draft) router.replace(versioning.href(null));
-  }, [program.id, qc, reset, versioning, draft, router]);
+    if (draft || revision) router.replace(versioning.href(null));
+  }, [program.id, qc, reset, versioning, draft, revision, router]);
 
   // --- Publish: apply everything (the saved-block edits first), then pass members along when asked.
   const publish = useMutation({
@@ -587,14 +590,14 @@ export function ProgramBuilder({ program, draft }: { program: Program; /** The v
           ownerId: program.id,
           catalog,
           drafts: program.drafts,
-          current: program.status !== 'published' ? null : draft ? { draftId: draft.id } : 'live',
-          onShow: (which) => leave.go(versioning.href(which === 'live' ? null : which.draftId)),
+          current: program.status !== 'published' ? null : draft ? { draftId: draft.id } : revision ? { revisionId: revision.id } : 'live',
+          onShow: (which) => leave.go(versioning.href(which)),
           onCopy: (source) => void copyFrom(source),
           onDeleteDraft: (id) => void deleteDraft(id),
           onRestored: () => void reload(),
         }) : stats ? { icon: STATS_ICON, title: `Estadísticas · ${stats.title}`, help: stats.help, body: <StatsBody workoutId={stats.workoutId} programDayId={stats.programDayId} /> } : card;
   // The name in the top bar carries the version on the canvas: the draft's name, or the live one's number.
-  const versionSuffix = draft ? ` – ${draft.name}` : program.currentRevision ? ` – v${program.currentRevision.number}` : '';
+  const versionSuffix = draft ? ` – ${draft.name}` : revision ? ` – v${revision.number}` : program.currentRevision ? ` – v${program.currentRevision.number}` : '';
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

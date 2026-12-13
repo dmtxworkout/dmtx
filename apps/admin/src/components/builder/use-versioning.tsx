@@ -21,11 +21,12 @@ import { Dialog } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/toast';
 import { es } from '@/i18n/es';
 import type { BarAction } from './ui';
+import type { VersionTarget } from './revision-history';
 
 export type VersionMode = 'unpublished' | 'live' | 'draft';
 
-/** The URL of a version of the entity at `pathname`: the live one, or a draft by id. */
-export const versionHref = (pathname: string, draftId: string | null) => (draftId ? `${pathname}?v=${draftId}` : pathname);
+/** The URL of a version of the entity at `pathname`: the live one, a draft (`?v=`) or a published version (`?r=`). */
+export const versionHref = (pathname: string, target: VersionTarget | null) => (!target || target === 'live' ? pathname : 'draftId' in target ? `${pathname}?v=${target.draftId}` : `${pathname}?r=${target.revisionId}`);
 
 export function useVersioning<P extends DraftPayload>({
   kind,
@@ -97,7 +98,7 @@ export function useVersioning<P extends DraftPayload>({
         saved.current = payloadJson;
       }
       void invalidate();
-      router.push(versionHref(pathname, ref.id));
+      router.push(versionHref(pathname, { draftId: ref.id }));
     },
     onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
   });
@@ -140,7 +141,7 @@ export function useVersioning<P extends DraftPayload>({
     saving: write.isPending || create.isPending,
     reset,
     /** The URL of a version, to switch through the leave guard. */
-    href: (draftId: string | null) => versionHref(pathname, draftId),
+    href: (target: VersionTarget | null) => versionHref(pathname, target),
   };
 }
 
