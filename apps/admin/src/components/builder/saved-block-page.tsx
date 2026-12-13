@@ -132,7 +132,7 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
   const uses = saved.usedIn.workouts.length;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <TopBar crumbs={[{ label: es.savedBlocks.title, href: '/bloques' }, { label: b.name || 'Bloque guardado' }]} status={<Badge tone="neutral">{SECTION_LABEL[b.section]}</Badge>} dirty={false} saving={false} onDiscard={() => undefined} onSave={() => undefined} saveLabel="" />
+      <TopBar crumbs={[{ label: es.savedBlocks.title, href: '/bloques' }, { label: b.name || 'Bloque guardado' }]} status={<Badge tone="neutral">{SECTION_LABEL[b.section]}</Badge>} actions={[]} />
       {bar}
       <div className="min-h-0 flex-1 overflow-y-auto bg-paper px-6 py-5">
         <div className="mx-auto flex max-w-[640px] flex-col gap-4">

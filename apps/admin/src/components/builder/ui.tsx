@@ -155,33 +155,21 @@ export function IconButton({ label, path, onClick, disabled = false }: { label: 
   );
 }
 
-/** The bar at the top: breadcrumb left, «Cambios sin publicar · Descartar · Publicar cambios» right. */
-export function TopBar({
-  crumbs,
-  status,
-  dirty,
-  saving,
-  note,
-  onDiscard,
-  onSave,
-  saveLabel,
-  canSave = true,
-  right,
-  autosave,
-}: {
-  crumbs: { label: string; href?: string }[];
-  status?: ReactNode;
-  /** Shown next to the name: a spinner while the draft is being saved, a check once it is. */
-  autosave?: 'saving' | 'saved' | null;
-  dirty: boolean;
-  saving: boolean;
-  note?: ReactNode;
-  onDiscard: () => void;
-  onSave: () => void;
-  saveLabel: string;
-  canSave?: boolean;
-  right?: ReactNode;
-}) {
+/** A button in the top bar's right side. */
+export interface BarAction {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  variant?: 'outline' | 'solid';
+  busy?: boolean;
+  busyLabel?: string;
+}
+
+/**
+ * The builders' top bar: crumbs and status on the left; on the right the
+ * tools, a note («Cambios sin guardar»), and the actions of the moment.
+ */
+export function TopBar({ crumbs, status, note, actions, right }: { crumbs: { label: string; href?: string }[]; status?: ReactNode; note?: ReactNode; actions: BarAction[]; right?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-6 py-3">
       <div className="flex min-w-0 items-center gap-2 text-[14px] text-ink-3">
@@ -197,37 +185,16 @@ export function TopBar({
             )}
           </span>
         ))}
-        {autosave === 'saving' && (
-          <span role="status" aria-label="Guardando borrador" title="Guardando borrador…" className="flex h-5 w-5 items-center justify-center">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" className="animate-spin text-ink-3">
-              <path d="M8 1.5A6.5 6.5 0 1 1 1.5 8" />
-            </svg>
-          </span>
-        )}
-        {autosave === 'saved' && (
-          <span role="status" aria-label="Borrador guardado" title="Borrador guardado" className="flex h-5 w-5 items-center justify-center">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-[#2e7d4f]">
-              <path d="M3 8.5l3 3 7-7" />
-            </svg>
-          </span>
-        )}
         {status}
       </div>
       <div className="flex items-center gap-2.5">
         {right}
-        {dirty ? (
-          <>
-            <span className="text-[13px] text-ink-3">{note ?? 'Cambios sin guardar'}</span>
-            <Button variant="outline" onClick={onDiscard} disabled={saving}>
-              Descartar
-            </Button>
-            <Button onClick={onSave} disabled={saving || !canSave} className="bg-ink hover:bg-ink-2">
-              {saving ? 'Guardando…' : saveLabel}
-            </Button>
-          </>
-        ) : (
-          note && <span className="text-[13px] text-ink-3">{note}</span>
-        )}
+        {note && <span className="text-[13px] text-ink-3">{note}</span>}
+        {actions.map((a) => (
+          <Button key={a.label} variant={a.variant === 'outline' ? 'outline' : undefined} onClick={a.onClick} disabled={a.disabled} className={a.variant === 'outline' ? undefined : 'bg-ink hover:bg-ink-2'}>
+            {a.busy ? (a.busyLabel ?? a.label) : a.label}
+          </Button>
+        ))}
       </div>
     </div>
   );
@@ -267,13 +234,11 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
     zoomRef.current = next;
     zoomSent.current = next;
     // A pinch that starts mid-animation goes on from where the flow is drawn, not from where it was heading.
-    let from: { x: number; y: number } | null = null;
     if (!animated && smoothRef.current && flow.current) {
       const m = new DOMMatrix(getComputedStyle(flow.current).transform);
       const drawn = m.a || z;
-      from = { x: m.e, y: m.f };
       // Also the zoom as drawn, so the point under the pointer stays put.
-      setPan({ x: cx - ((cx - from.x) * next) / drawn, y: cy - ((cy - from.y) * next) / drawn });
+      setPan({ x: cx - ((cx - m.e) * next) / drawn, y: cy - ((cy - m.f) * next) / drawn });
     } else {
       setPan((p) => (p ? { x: cx - ((cx - p.x) * next) / z, y: cy - ((cy - p.y) * next) / z } : p));
     }

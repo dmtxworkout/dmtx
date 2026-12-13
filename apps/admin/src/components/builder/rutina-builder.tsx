@@ -1,15 +1,14 @@
 'use client';
 
 // The rutina page: the same block nodes and floating card as the program
-// builder, for one rutina (no weeks). Changes autosave to the rutina's draft;
-// «Guardar» / «Publicar cambios» applies them.
+// builder, for one rutina (no weeks). Saving follows use-versioning: a published
+// rutina is never saved onto — its changes go to a new version, published apart.
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { SavedBlockListItem, Workout } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
@@ -18,9 +17,9 @@ import { BlockEditor } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, workoutDuration, workoutFromApi, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, Pill, TOOL_PATHS } from './nodes';
 import { applySavedEdits } from './program-builder';
-import { BuilderTools, VersionsDialog } from './builder-tools';
+import { BuilderTools, VersionBadge, VersionsDialog } from './builder-tools';
 import { STATS_ICON, StatsBody } from './stats-dialog';
-import { useAutosave } from './use-autosave';
+import { useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, FloatingCard, ICONS, TopBar, Wire } from './ui';
@@ -52,30 +51,33 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
     setSel(s);
   };
 
-  // What is saved, to know when there are changes; the draft on the server, to know what is autosaved.
-  const baseline = useMemo(() => JSON.stringify(workoutInput(workoutFromApi({ ...workout, draft: null }), catalog)), [workout, catalog]);
+  // What is live and what the draft holds, to know when there is something to save; see use-versioning.
+  const publishedJson = useMemo(() => (ready ? JSON.stringify(workoutInput(workoutFromApi({ ...workout, draft: null }), catalog)) : null), [workout, catalog, ready]);
+  const draftJson = useMemo(() => (ready && workout.draft ? JSON.stringify(workoutInput(workoutFromApi(workout), catalog)) : null), [workout, catalog, ready]);
   const payload = useMemo(() => (ready ? workoutInput(w, catalog) : null), [w, catalog, ready]);
   const payloadJson = payload ? JSON.stringify(payload) : null;
-  const dirty = !!payloadJson && payloadJson !== baseline;
-  const autosave = useAutosave({
-    payload,
-    payloadJson,
-    dirty,
-    savedJson: workout.draft ? JSON.stringify(workoutInput(workoutFromApi(workout), catalog)) : null,
-    savedAt: workout.draftUpdatedAt,
-    save: (p) => api.workouts.saveDraft(workout.id, p),
-  });
+  const versioning = useVersioning({ status: workout.status, hasDraft: !!workout.draft, revisionNumber: workout.currentRevision?.number ?? null, payload, payloadJson, publishedJson, draftJson, saveDraft: (p) => api.workouts.saveDraft(workout.id, p) });
 
   const reload = useCallback(async () => {
     const fresh = await api.workouts.get(workout.id);
     qc.setQueryData(['workout', workout.id], fresh);
     reset(workoutFromApi(fresh));
-    autosave.reset(null, fresh.draftUpdatedAt);
-  }, [workout.id, qc, reset, autosave]);
+    versioning.reset();
+  }, [workout.id, qc, reset, versioning]);
   const discard = async () => {
-    if (!(await confirm({ title: 'Descartar los cambios', message: 'Se pierde lo que no está guardado y la rutina vuelve a su última versión.', confirmLabel: 'Descartar' }))) return;
-    await api.workouts.discardDraft(workout.id);
-    await reload();
+    if (versioning.mode === 'draft') {
+      if (!(await confirm({ title: `Descartar la versión ${versioning.nextNumber}`, message: 'Se pierde el borrador entero y la rutina vuelve a su versión publicada.', confirmLabel: 'Descartar versión' }))) return;
+      await api.workouts.discardDraft(workout.id);
+      await reload();
+      return;
+    }
+    if (!(await confirm({ title: 'Descartar los cambios', message: 'Se pierde lo que no está guardado.', confirmLabel: 'Descartar' }))) return;
+    reset(workoutFromApi(workout));
+  };
+  const saveDraft = async (asNew: boolean) => {
+    await versioning.saveDraft(asNew);
+    const fresh = await api.workouts.get(workout.id);
+    qc.setQueryData(['workout', workout.id], fresh);
   };
 
   const save = useMutation({
@@ -91,6 +93,18 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
       qc.invalidateQueries({ queryKey: ['revisions'] });
     },
     onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
+  });
+
+  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: save.isPending, savingDraft: versioning.savingDraft, nextNumber: versioning.nextNumber, saveDraft, onSaveLive: () => save.mutate(), onPublish: () => save.mutate(), onDiscard: () => void discard(), saveLiveLabel: w.status === 'published' ? 'Publicar' : 'Guardar' });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 's') return;
+      e.preventDefault();
+      if (versioning.mode === 'draft' && versioning.unsaved) void saveDraft(false);
+      else if (versioning.mode === 'unpublished' && versioning.unsaved) save.mutate();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   });
 
   const patch = (p: Partial<WorkoutDraft>) => setW((s) => ({ ...s, ...p }));
@@ -240,14 +254,9 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
         crumbs={[{ label: 'Rutinas', href: '/rutinas' }, { label: w.name || 'Rutina' }]}
-        status={<Badge tone={w.status}>{es.status[w.status]}</Badge>}
-        dirty={dirty}
-        saving={save.isPending}
-        note={dirty ? (w.status === 'published' ? 'Cambios sin publicar' : 'Cambios sin guardar') : undefined}
-        autosave={autosave.status}
-        onDiscard={() => void discard()}
-        onSave={() => save.mutate()}
-        saveLabel={w.status === 'published' ? 'Publicar cambios' : 'Guardar'}
+        status={<VersionBadge status={workout.status} number={workout.currentRevision?.number ?? null} mode={versioning.mode} nextNumber={versioning.nextNumber} />}
+        note={bar.note}
+        actions={bar.actions}
         right={
           <>
             {workout.createdInProgram && (

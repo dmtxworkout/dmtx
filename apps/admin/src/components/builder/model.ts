@@ -152,7 +152,7 @@ export function blockFromApi(b: WorkoutBlock): BlockDraft {
 }
 
 /**
- * A rutina as the builder holds it: its autosaved draft when there is one (the
+ * A rutina as the builder holds it: its draft (the version in progress) when there is one (the
  * admin's unsaved work), else what is saved. A program's rutina never carries a
  * draft of its own (the program's draft holds it).
  */
@@ -162,7 +162,7 @@ export function workoutFromApi(w: Workout | ProgramWorkout): WorkoutDraft {
   return draft ? workoutFromInput({ key: w.id, id: w.id, ...draft }, saved, { status: saved.status, difficulty: saved.difficulty, place: saved.place }) : saved;
 }
 
-/** Blocks as the autosave kept them, with what the draft does not carry (a saved block's name and usage, a video's length) read from the saved copy. */
+/** Blocks as the draft kept them, with what the draft does not carry (a saved block's name and usage, a video's length) read from the saved copy. */
 export function blocksFromInput(blocks: WorkoutBlockInput[], base: BlockDraft[]): BlockDraft[] {
   const savedMeta = new Map(base.map((b) => [b.savedBlockId ?? b.id ?? '', b]));
   return blocks.map((b) => {
@@ -187,7 +187,7 @@ export function blocksFromInput(blocks: WorkoutBlockInput[], base: BlockDraft[])
 
 type WorkoutInputLike = Omit<WorkoutDraftInput, 'blocks' | 'status' | 'difficulty' | 'place'> & { key: string; id?: string; blocks: WorkoutBlockInput[]; status?: ContentStatus; difficulty?: Difficulty; place?: Place };
 
-/** A rutina rebuilt from what the autosave kept (a program's draft, or the rutina's own). */
+/** A rutina rebuilt from what the draft kept (a program's draft, or the rutina's own). */
 export function workoutFromInput(w: WorkoutInputLike, base: WorkoutDraft | undefined, fallback: { status: ContentStatus; difficulty: Difficulty; place: Place }): WorkoutDraft {
   return {
     key: w.key,
@@ -284,7 +284,7 @@ export function linkedBlockDraft(saved: { id: string; name: string; section: Blo
 }
 
 /**
- * The program as the builder holds it: the autosaved draft when there is one
+ * The program as the builder holds it: the draft (the version in progress) when there is one
  * (the admin's unpublished work), else what is published. The draft's rutinas
  * come without the saved blocks' names and usage, so those are read from the
  * published copy of each rutina when it exists.
@@ -339,7 +339,7 @@ export function programFromApi(p: Program): ProgramState {
   };
 }
 
-/** The skill as the builder holds it: its autosaved draft when there is one, else what is saved. */
+/** The skill as the builder holds it: its draft (the version in progress) when there is one, else what is saved. */
 export function skillFromApi(s: Skill): SkillState {
   const saved = skillFromSaved(s);
   const d: SkillDraftInput | null = s.draft;
@@ -454,7 +454,7 @@ export function workoutInput(w: WorkoutDraft, catalog: Catalog) {
   };
 }
 
-/** The publish payload of a program (also what the autosave keeps as its draft). */
+/** The publish payload of a program (also what a draft version holds). */
 export function programInput(s: ProgramState, catalog: Catalog): ProgramDraft {
   const days = s.weeks.flatMap((week, w) => week.map((d) => ({ id: d.id, week: w, isRestDay: d.isRestDay, workoutKey: d.isRestDay ? null : d.workoutKey })));
   const linked = new Set(days.map((d) => d.workoutKey).filter((k): k is string => !!k));

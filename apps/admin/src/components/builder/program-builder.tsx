@@ -2,11 +2,12 @@
 
 // The program builder: a flow on a dotted canvas — the program at the top, each
 // week with its days as branches, each day's blocks chained under it — and a
-// floating card where whatever is clicked is edited. Changes autosave to the
-// program's draft; «Publicar cambios» applies them (and offers to pass the
-// members on older versions to the new one).
+// floating card where whatever is clicked is edited. Saving follows
+// use-versioning: the published version is never saved onto — «Guardar como
+// versión N» starts a draft, «Guardar» writes it, «Publicar» makes it live (and
+// offers to pass the members on older versions to the new one).
 import { useRouter } from 'next/navigation';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Catalog } from '@dmtx/core';
 import { PROGRAM_WEEK_MAX_DAYS } from '@dmtx/schemas';
@@ -14,7 +15,6 @@ import type { ContentStatus, Difficulty, MovePreview, Program, SavedBlockListIte
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Dropdown } from '@/components/ui/dropdown';
@@ -30,8 +30,8 @@ import { blockFromApi, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newW
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, WeekNode } from './nodes';
 import { RevisionHistory } from './revision-history';
 import { useUndoable } from './use-undoable';
-import { useAutosave } from './use-autosave';
-import { BuilderTools, VersionsDialog } from './builder-tools';
+import { useVersioning, versionActions } from './use-versioning';
+import { BuilderTools, VersionBadge, VersionsDialog } from './builder-tools';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, FloatingCard, Field, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
@@ -71,27 +71,19 @@ export function ProgramBuilder({ program }: { program: Program }) {
   const [pickingSaved, setPickingSaved] = useState<null | { w: number; d: number }>(null);
   const [moveAsk, setMoveAsk] = useState<null | { preview: MovePreview; onlyOnce: boolean }>(null);
 
-  // What is published, to know when there are changes to publish; the draft on the server, to know what is autosaved.
-  const publishedJson = useMemo(() => JSON.stringify(programInput(programFromApi({ ...program, draft: null }), catalog)), [program, catalog]);
+  // What is live and what the draft holds, to know when there is something to save; see use-versioning.
+  const publishedJson = useMemo(() => (ready ? JSON.stringify(programInput(programFromApi({ ...program, draft: null }), catalog)) : null), [program, catalog, ready]);
+  const draftJson = useMemo(() => (ready && program.draft ? JSON.stringify(programInput(programFromApi(program), catalog)) : null), [program, catalog, ready]);
   const payload = useMemo(() => (ready ? programInput(state, catalog) : null), [state, catalog, ready]);
   const payloadJson = payload ? JSON.stringify(payload) : null;
-  const dirty = !!payloadJson && payloadJson !== publishedJson;
-  // --- Autosave: the whole program as the admin leaves it, a moment after each change.
-  const autosave = useAutosave({
-    payload,
-    payloadJson,
-    dirty,
-    savedJson: program.draft ? JSON.stringify(programInput(programFromApi(program), catalog)) : null,
-    savedAt: program.draftUpdatedAt,
-    save: (p) => api.programs.saveDraft(program.id, p),
-  });
+  const versioning = useVersioning({ status: program.status, hasDraft: !!program.draft, revisionNumber: program.currentRevision?.number ?? null, payload, payloadJson, publishedJson, draftJson, saveDraft: (p) => api.programs.saveDraft(program.id, p) });
 
   const reload = useCallback(async () => {
     const fresh = await api.programs.get(program.id);
     qc.setQueryData(['program', program.id], fresh);
     reset(programFromApi(fresh));
-    autosave.reset(null, fresh.draftUpdatedAt);
-  }, [program.id, qc, reset, autosave]);
+    versioning.reset();
+  }, [program.id, qc, reset, versioning]);
 
   // --- Publish: apply everything (the saved-block edits first), then pass members along when asked.
   const publish = useMutation({
@@ -128,11 +120,35 @@ export function ProgramBuilder({ program }: { program: Program }) {
     }
     publish.mutate({ moveMembers: false });
   };
+  // «Descartar»: the edits on screen go (back to what is live or saved); in draft mode the whole version goes.
   const discard = async () => {
-    if (!(await confirm({ title: 'Descartar los cambios', message: 'Se pierde lo que no está publicado y el programa vuelve a su última versión.', confirmLabel: 'Descartar' }))) return;
-    await api.programs.discardDraft(program.id);
-    await reload();
+    if (versioning.mode === 'draft') {
+      if (!(await confirm({ title: `Descartar la versión ${versioning.nextNumber}`, message: 'Se pierde el borrador entero y el programa vuelve a su versión publicada.', confirmLabel: 'Descartar versión' }))) return;
+      await api.programs.discardDraft(program.id);
+      await reload();
+      return;
+    }
+    if (!(await confirm({ title: 'Descartar los cambios', message: 'Se pierde lo que no está guardado.', confirmLabel: 'Descartar' }))) return;
+    reset(programFromApi(program));
   };
+  // «Guardar como versión N» in live mode: the server now has a draft, which the builder shows from here on.
+  const saveDraft = async (asNew: boolean) => {
+    await versioning.saveDraft(asNew);
+    const fresh = await api.programs.get(program.id);
+    qc.setQueryData(['program', program.id], fresh);
+  };
+  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: publish.isPending, savingDraft: versioning.savingDraft, nextNumber: versioning.nextNumber, saveDraft, onSaveLive: () => void askAndPublish(), onPublish: () => void askAndPublish(), onDiscard: () => void discard(), saveLiveLabel: state.status === 'published' ? 'Publicar' : 'Guardar' });
+  // ⌘S: save the draft (or the unpublished program).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 's') return;
+      e.preventDefault();
+      if (versioning.mode === 'draft' && versioning.unsaved) void saveDraft(false);
+      else if (versioning.mode === 'unpublished' && versioning.unsaved) void askAndPublish();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   // --- State helpers.
   const patch = (p: Partial<ProgramState>) => setState((s) => ({ ...s, ...p }));
@@ -551,14 +567,9 @@ export function ProgramBuilder({ program }: { program: Program }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <TopBar
         crumbs={[{ label: 'Programas', href: '/programas' }, { label: state.name || 'Programa' }]}
-        status={<Badge tone={state.status}>{es.status[state.status]}</Badge>}
-        dirty={dirty}
-        saving={publish.isPending}
-        note={dirty ? 'Cambios sin publicar' : undefined}
-        autosave={autosave.status}
-        onDiscard={() => void discard()}
-        onSave={() => void askAndPublish()}
-        saveLabel={state.status === 'published' ? 'Publicar cambios' : 'Guardar'}
+        status={<VersionBadge status={program.status} number={program.currentRevision?.number ?? null} mode={versioning.mode} nextNumber={versioning.nextNumber} />}
+        note={bar.note}
+        actions={bar.actions}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
       />
       {versionsOpen && <VersionsDialog kind="program" ownerId={program.id} catalog={catalog} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}

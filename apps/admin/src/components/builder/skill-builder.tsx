@@ -2,14 +2,14 @@
 
 // The skill page: the skill at the top, its levels as branches (each one a
 // rutina) and their blocks under them; levels and goals are pinned by the skill's
-// revision when published. Changes autosave to the skill's draft.
+// revision when published. Saving follows use-versioning: a published skill is
+// never saved onto — its changes go to a new version, published apart.
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ContentStatus, Difficulty, MovePreview, SavedBlockListItem, Skill } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dropdown } from '@/components/ui/dropdown';
 import { Switch } from '@/components/ui/switch';
@@ -22,9 +22,9 @@ import { BlockEditor } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, workoutDuration, type BlockDraft, type LevelDraft, type SkillState } from './model';
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
-import { BuilderTools, VersionsDialog } from './builder-tools';
+import { BuilderTools, VersionBadge, VersionsDialog } from './builder-tools';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
-import { useAutosave } from './use-autosave';
+import { useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, Field, FloatingCard, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
@@ -71,30 +71,33 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
     setSel(s);
   };
 
-  // What is saved, to know when there are changes; the draft on the server, to know what is autosaved.
-  const baseline = useMemo(() => JSON.stringify(skillInput(skillFromApi({ ...skill, draft: null }), catalog)), [skill, catalog]);
+  // What is live and what the draft holds, to know when there is something to save; see use-versioning.
+  const publishedJson = useMemo(() => (ready ? JSON.stringify(skillInput(skillFromApi({ ...skill, draft: null }), catalog)) : null), [skill, catalog, ready]);
+  const draftJson = useMemo(() => (ready && skill.draft ? JSON.stringify(skillInput(skillFromApi(skill), catalog)) : null), [skill, catalog, ready]);
   const payload = useMemo(() => (ready ? skillInput(s, catalog) : null), [s, catalog, ready]);
   const payloadJson = payload ? JSON.stringify(payload) : null;
-  const dirty = !!payloadJson && payloadJson !== baseline;
-  const autosave = useAutosave({
-    payload,
-    payloadJson,
-    dirty,
-    savedJson: skill.draft ? JSON.stringify(skillInput(skillFromApi(skill), catalog)) : null,
-    savedAt: skill.draftUpdatedAt,
-    save: (p) => api.skills.saveDraft(skill.id, p),
-  });
+  const versioning = useVersioning({ status: skill.status, hasDraft: !!skill.draft, revisionNumber: skill.currentRevision?.number ?? null, payload, payloadJson, publishedJson, draftJson, saveDraft: (p) => api.skills.saveDraft(skill.id, p) });
 
   const reload = useCallback(async () => {
     const fresh = await api.skills.get(skill.id);
     qc.setQueryData(['skill', skill.id], fresh);
     reset(skillFromApi(fresh));
-    autosave.reset(null, fresh.draftUpdatedAt);
-  }, [skill.id, qc, reset, autosave]);
+    versioning.reset();
+  }, [skill.id, qc, reset, versioning]);
   const discard = async () => {
-    if (!(await confirm({ title: 'Descartar los cambios', message: 'Se pierde lo que no está guardado y el skill vuelve a su última versión.', confirmLabel: 'Descartar' }))) return;
-    await api.skills.discardDraft(skill.id);
-    await reload();
+    if (versioning.mode === 'draft') {
+      if (!(await confirm({ title: `Descartar la versión ${versioning.nextNumber}`, message: 'Se pierde el borrador entero y el skill vuelve a su versión publicada.', confirmLabel: 'Descartar versión' }))) return;
+      await api.skills.discardDraft(skill.id);
+      await reload();
+      return;
+    }
+    if (!(await confirm({ title: 'Descartar los cambios', message: 'Se pierde lo que no está guardado.', confirmLabel: 'Descartar' }))) return;
+    reset(skillFromApi(skill));
+  };
+  const saveDraft = async (asNew: boolean) => {
+    await versioning.saveDraft(asNew);
+    const fresh = await api.skills.get(skill.id);
+    qc.setQueryData(['skill', skill.id], fresh);
   };
 
   const save = useMutation({
@@ -123,6 +126,18 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
     }
     save.mutate({ moveMembers: false });
   };
+
+  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: save.isPending, savingDraft: versioning.savingDraft, nextNumber: versioning.nextNumber, saveDraft, onSaveLive: () => void askAndSave(), onPublish: () => void askAndSave(), onDiscard: () => void discard(), saveLiveLabel: s.status === 'published' ? 'Publicar' : 'Guardar' });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 's') return;
+      e.preventDefault();
+      if (versioning.mode === 'draft' && versioning.unsaved) void saveDraft(false);
+      else if (versioning.mode === 'unpublished' && versioning.unsaved) void askAndSave();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const patch = (p: Partial<SkillState>) => setS((x) => ({ ...x, ...p }));
   const patchLevel = (l: number, p: Partial<LevelDraft>) => setS((x) => ({ ...x, levels: x.levels.map((lv, i) => (i === l ? { ...lv, ...p } : lv)) }));
@@ -352,14 +367,9 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
         crumbs={[{ label: 'Skills', href: '/skills' }, { label: s.name || 'Skill' }]}
-        status={<Badge tone={s.status}>{es.status[s.status]}</Badge>}
-        dirty={dirty}
-        saving={save.isPending}
-        note={dirty ? (s.status === 'published' ? 'Cambios sin publicar' : 'Cambios sin guardar') : undefined}
-        autosave={autosave.status}
-        onDiscard={() => void discard()}
-        onSave={() => void askAndSave()}
-        saveLabel={s.status === 'published' ? 'Publicar cambios' : 'Guardar'}
+        status={<VersionBadge status={skill.status} number={skill.currentRevision?.number ?? null} mode={versioning.mode} nextNumber={versioning.nextNumber} />}
+        note={bar.note}
+        actions={bar.actions}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
       />
       {versionsOpen && <VersionsDialog kind="skill" ownerId={skill.id} catalog={catalog} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
