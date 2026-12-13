@@ -185,12 +185,13 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
           )}
           {view.head && <span className={cn('pb-0.5 font-mono text-[11px] font-medium text-ink', block.videoAssetId && 'pt-1')}>{view.head}</span>}
           {lines.lines.map((l, i) => (
-            <span key={i} className="flex items-baseline gap-1.5">
-              <span className="w-8 flex-none font-mono text-[11px] text-ink-2">{l.reps}</span>
-              <span className="min-w-0 truncate text-[12px] leading-[1.35] text-ink">{l.name}</span>
+            // One line per exercise, the count in front of the name (no columns: «1 min» must not wrap).
+            <span key={i} className="truncate text-[12px] leading-[1.35] text-ink">
+              {l.reps && <span className="font-mono text-[11px] text-ink-2">{l.reps} </span>}
+              {l.name}
             </span>
           ))}
-          {lines.more > 0 && <span className="pl-[38px] text-[11px] text-muted">y {lines.more} {lines.more === 1 ? 'ejercicio' : 'ejercicios'} más</span>}
+          {lines.more > 0 && <span className="text-[11px] text-muted">y {lines.more} {lines.more === 1 ? 'ejercicio' : 'ejercicios'} más</span>}
           {lines.note && <span className="text-[10px] italic leading-[1.35] text-ink-3">{lines.note}</span>}
           {!lines.lines.length && !block.videoAssetId && <span className="text-[11px] text-muted">{isVideo ? '' : 'Vacío: escribe el bloque'}</span>}
         </button>
