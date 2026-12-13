@@ -1,55 +1,62 @@
 'use client';
 
-// How the builders save, in three situations (like YouSendIt's flow builder):
+// How the builders save, with versions like YouSendIt's flow builder:
 //
 // - Not published yet («unpublished»): «Guardar» writes it; nothing is live.
-// - Published, with no version in progress («live»): the canvas shows what is
-//   live and it is NEVER saved onto. Edits wait in the page; «Guardar como
-//   versión nueva» (always there) stores them as the next version, a draft.
-// - Published, with a version in progress («draft»): the canvas shows the
-//   draft. «Guardar» writes it (⌘S too), «Descartar versión» drops it, and
+// - Published, the live version on the canvas («live»): it is NEVER saved onto.
+//   «Guardar» stores the edits as a new version in progress (a draft) and opens it.
+// - A version in progress on the canvas («draft», `?v=<id>` in the URL): «Guardar»
+//   writes it (⌘S too); the chevron copies it as another version or deletes it;
 //   «Publicar» makes it live — asking what to do with the members mid-way.
 //
+// Several versions in progress may exist at once (see @dmtx/schemas dto/draft).
 // Nothing autosaves: leaving with unsaved edits asks first.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { ContentStatus, DraftKind, DraftPayload, DraftRef } from '@dmtx/schemas';
+import { api } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { useMutation } from '@tanstack/react-query';
-import type { ContentStatus } from '@dmtx/schemas';
 import { toast } from '@/components/ui/toast';
 import { es } from '@/i18n/es';
 import type { BarAction } from './ui';
 
 export type VersionMode = 'unpublished' | 'live' | 'draft';
 
-export function useVersioning<P>({
+/** The URL of a version of the entity at `pathname`: the live one, or a draft by id. */
+export const versionHref = (pathname: string, draftId: string | null) => (draftId ? `${pathname}?v=${draftId}` : pathname);
+
+export function useVersioning<P extends DraftPayload>({
+  kind,
+  ownerId,
   status,
-  hasDraft,
-  revisionNumber,
+  draft,
   payload,
   payloadJson,
   publishedJson,
   draftJson,
-  saveDraft,
 }: {
+  kind: DraftKind;
+  ownerId: string;
   /** What is live on the server (not what the card's dropdown says). */
   status: ContentStatus;
-  hasDraft: boolean;
-  revisionNumber: number | null;
+  /** The version in progress on the canvas, if the URL names one. */
+  draft: DraftRef | null;
   /** What «Guardar» would send, or null while the catalog is loading. */
   payload: P | null;
   payloadJson: string | null;
-  /** What is live / saved, as that same JSON. */
+  /** What is live, as that same JSON. */
   publishedJson: string | null;
-  /** The draft on the server as that JSON, if any. */
+  /** The open draft as loaded, as that JSON. */
   draftJson: string | null;
-  saveDraft: (p: P) => Promise<unknown>;
 }) {
-  const mode: VersionMode = status !== 'published' ? 'unpublished' : hasDraft ? 'draft' : 'live';
-  const nextNumber = (revisionNumber ?? 0) + 1;
+  const router = useRouter();
+  const pathname = usePathname();
+  const qc = useQueryClient();
+  const mode: VersionMode = status !== 'published' ? 'unpublished' : draft ? 'draft' : 'live';
 
-  // The draft as last saved from here (it follows the server until the first save here).
+  // The draft as last saved from here (it follows what was loaded until the first save here).
   const saved = useRef(draftJson);
   const touched = useRef(false);
   useEffect(() => {
@@ -59,23 +66,55 @@ export function useVersioning<P>({
   const reference = mode === 'draft' ? saved.current : publishedJson;
   /** Whether what is on screen differs from what is stored (live, or the saved draft). */
   const unsaved = !!payloadJson && !!reference && payloadJson !== reference;
+  const invalidate = () => qc.invalidateQueries({ queryKey: [kind, ownerId] });
 
+  /** «Guardar» on the open draft. */
   const write = useMutation({
-    mutationFn: async (asNew: boolean) => {
-      if (!payload || !payloadJson) return;
-      await saveDraft(payload);
+    mutationFn: async () => {
+      if (!payload || !payloadJson || !draft) return;
+      await api.drafts.update(kind, ownerId, draft.id, { payload });
       touched.current = true;
       saved.current = payloadJson;
-      return asNew;
     },
-    onSuccess: (asNew) => toast(asNew ? `Guardado como versión ${nextNumber} (borrador)` : 'Versión guardada'),
+    onSuccess: () => {
+      toast('Versión guardada');
+      void invalidate();
+    },
     onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
   });
-
-  /** After a reload: the server's draft (or none) is the reference again. */
-  const reset = useCallback(() => {
-    touched.current = false;
-  }, []);
+  /** «Guardar como versión nueva» / «Copiar»: a new draft from a payload (what is on screen by default), then opened. */
+  const create = useMutation({
+    mutationFn: async (from?: DraftPayload) => {
+      const p = from ?? payload;
+      if (!p) throw new Error('Todavía está cargando');
+      return api.drafts.create(kind, ownerId, { payload: p });
+    },
+    onSuccess: (ref, from) => {
+      toast(`Guardado como ${ref.name}`);
+      // A new version of what was on screen holds it all: opening it loses nothing.
+      if (!from) {
+        touched.current = true;
+        saved.current = payloadJson;
+      }
+      void invalidate();
+      router.push(versionHref(pathname, ref.id));
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
+  });
+  /** «Eliminar versión»: the draft goes; if it was the one open, the live version shows. */
+  const remove = useMutation({
+    mutationFn: (draftId: string) => api.drafts.remove(kind, ownerId, draftId),
+    onSuccess: (_r, draftId) => {
+      toast('Versión eliminada');
+      void invalidate();
+      if (draft?.id === draftId) {
+        touched.current = true;
+        saved.current = null;
+        router.replace(pathname);
+      }
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
+  });
 
   // Leaving the page with unsaved edits: the browser's own prompt.
   useEffect(() => {
@@ -85,43 +124,55 @@ export function useVersioning<P>({
     return () => window.removeEventListener('beforeunload', onUnload);
   }, [unsaved]);
 
-  return { mode, nextNumber, unsaved, saveDraft: write.mutateAsync, savingDraft: write.isPending, reset };
+  /** After the entity reloads (a publish): what the server has is the reference again. */
+  const reset = useCallback(() => {
+    touched.current = false;
+  }, []);
+
+  return {
+    mode,
+    unsaved,
+    /** «Guardar» on the open draft, or (anywhere) as a new version. */
+    save: (asNew: boolean) => (asNew || mode !== 'draft' ? create.mutateAsync(undefined) : write.mutateAsync()),
+    /** A new version from any payload (a copy of another draft, or of a published version). */
+    createFrom: (p: DraftPayload) => create.mutateAsync(p),
+    remove: remove.mutateAsync,
+    saving: write.isPending || create.isPending,
+    reset,
+    /** The URL of a version, to switch through the leave guard. */
+    href: (draftId: string | null) => versionHref(pathname, draftId),
+  };
 }
 
 /**
  * The top bar's buttons, like YouSendIt's: «Guardar» always there and disabled
  * with nothing to save, a chevron with the alternatives, and «Publicar».
- * - unpublished: «Guardar» writes it; «Publicar» writes it published.
- * - live: «Guardar» stores the edits as the next version (the published one is
- *   never saved onto); the chevron offers that even with no edits.
- * - draft: «Guardar» writes the draft; the chevron can delete the version;
- *   «Publicar» makes it live.
  */
 export function versionActions({
   mode,
   unsaved,
   busy,
-  savingDraft,
-  nextNumber,
-  saveDraft,
+  saving,
+  draft,
+  save,
   onSaveLive,
   onPublish,
-  onDiscardDraft,
+  onDeleteDraft,
 }: {
   mode: VersionMode;
   unsaved: boolean;
   /** A save or publish of the builder's own in flight. */
   busy: boolean;
-  savingDraft: boolean;
-  nextNumber: number;
-  saveDraft: (asNew: boolean) => Promise<unknown>;
+  saving: boolean;
+  draft: DraftRef | null;
+  save: (asNew: boolean) => Promise<unknown>;
   onSaveLive: () => void;
   onPublish: () => void;
-  /** Draft mode: drop the whole version. */
-  onDiscardDraft: () => void;
+  onDeleteDraft: () => void;
 }): BarAction[] {
-  const off = busy || savingDraft;
+  const off = busy || saving;
   const publish: BarAction = { label: 'Publicar', onClick: onPublish, disabled: off, busy, busyLabel: 'Publicando…' };
+  const asNew = { label: 'Guardar como versión nueva', onSelect: () => void save(true) };
   if (mode === 'unpublished') {
     return [{ label: 'Guardar', onClick: onSaveLive, variant: 'outline', disabled: off || !unsaved, title: unsaved ? undefined : 'Nada que guardar', busy, busyLabel: 'Guardando…' }, publish];
   }
@@ -129,38 +180,35 @@ export function versionActions({
     return [
       {
         label: 'Guardar',
-        onClick: () => void saveDraft(true),
+        onClick: () => void save(true),
         variant: 'outline',
         disabled: off || !unsaved,
-        title: unsaved ? `Se guarda como versión ${nextNumber}: la publicada no se toca` : 'Nada que guardar',
-        busy: savingDraft,
+        title: unsaved ? 'Se guarda como una versión nueva: la publicada no se toca' : 'Nada que guardar',
+        busy: saving,
         busyLabel: 'Guardando…',
-        menu: [{ label: `Guardar como versión ${nextNumber}`, onSelect: () => void saveDraft(true) }],
+        menu: [asNew],
       },
     ];
   }
   return [
     {
       label: 'Guardar',
-      onClick: () => void saveDraft(false),
+      onClick: () => void save(false),
       variant: 'outline',
       disabled: off || !unsaved,
       title: unsaved ? undefined : 'Nada que guardar',
-      busy: savingDraft,
+      busy: saving,
       busyLabel: 'Guardando…',
-      menu: [
-        { label: 'Guardar como versión nueva', onSelect: () => undefined, disabled: true, title: `Ya hay una versión en curso (la ${nextNumber}): publícala o elimínala para empezar otra` },
-        { label: `Eliminar versión ${nextNumber}`, onSelect: onDiscardDraft, danger: true },
-      ],
+      menu: [asNew, { label: `Eliminar ${draft?.name ?? 'esta versión'}`, onSelect: onDeleteDraft, danger: true }],
     },
     publish,
   ];
 }
 
 /**
- * Leaving the page (a link in the app) with unsaved edits asks first: «Descartar
- * cambios», «Seguir editando» or «Guardar» (then it goes). Reloading or closing
- * the tab gets the browser's own prompt from useVersioning.
+ * Leaving the page (a link in the app, or a version switch) with unsaved edits
+ * asks first: «Descartar cambios», «Seguir editando» or «Guardar» (then it goes).
+ * Reloading or closing the tab gets the browser's own prompt from useVersioning.
  */
 export function useLeaveGuard({ unsaved, save }: { unsaved: boolean; save: () => Promise<unknown> }) {
   const router = useRouter();
@@ -186,6 +234,11 @@ export function useLeaveGuard({ unsaved, save }: { unsaved: boolean; save: () =>
     unsavedRef.current = false;
     setLeaving(null);
     router.push(href);
+  };
+  /** Navigate, asking first when there are unsaved edits (version switches use this). */
+  const guardedGo = (href: string) => {
+    if (unsavedRef.current) setLeaving(href);
+    else router.push(href);
   };
   const dialog = leaving ? (
     <Dialog open onClose={() => setLeaving(null)} title="Cambios sin guardar" className="max-w-md">
@@ -221,5 +274,5 @@ export function useLeaveGuard({ unsaved, save }: { unsaved: boolean; save: () =>
       </div>
     </Dialog>
   ) : null;
-  return { dialog };
+  return { dialog, go: guardedGo };
 }

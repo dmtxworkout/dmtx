@@ -15,6 +15,13 @@
       "when": 1797119817613,
       "tag": "0001_late_ben_grimm",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797131749457,
+      "tag": "0002_faulty_vampiro",
+      "breakpoints": true
     }
   ]
 }

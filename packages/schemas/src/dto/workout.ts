@@ -15,7 +15,7 @@ import { formatConfigSchema } from '../format-config';
 import { rutinaGoalSchema } from './skill-goal';
 import { loadPrescriptionSchema } from '../load';
 import { tempoSchema } from '../tempo';
-import { coverCropSchema, slugSchema, updateSchemaOf, uuidSchema } from '../common';
+import { coverCropSchema, slugSchema, updateSchemaOf, uuidSchema, draftRefSchema } from '../common';
 
 // --- The structure inside a block: groups and items ---------------------------
 
@@ -120,7 +120,10 @@ export const createWorkoutSchema = z.object({
 });
 export type CreateWorkoutInput = z.infer<typeof createWorkoutSchema>;
 
-export const updateWorkoutSchema = updateSchemaOf(createWorkoutSchema);
+export const updateWorkoutSchema = updateSchemaOf(createWorkoutSchema).extend({
+  /** Saving / publishing a version in progress: it is removed once applied. */
+  draftId: uuidSchema.optional(),
+});
 export type UpdateWorkoutInput = z.infer<typeof updateWorkoutSchema>;
 
 /** The builder's autosave: the whole rutina as the admin left it (what «Guardar» would send). */
@@ -231,8 +234,8 @@ export const workoutSchema = z.object({
   updatedAt: z.iso.datetime(),
   blocks: z.array(workoutBlockSchema),
   /** Unsaved work the editor left (autosaved); null when what is saved is the latest. */
-  draft: workoutDraftSchema.nullable(),
-  draftUpdatedAt: z.iso.datetime().nullable(),
+  /** The versions in progress (see dto/draft.ts), newest first. */
+  drafts: z.array(draftRefSchema),
 });
 export type Workout = z.infer<typeof workoutSchema>;
 
@@ -253,6 +256,6 @@ export type WorkoutStats = z.infer<typeof workoutStatsSchema>;
 export const workoutListItemSchema = workoutSchema.omit({
   blocks: true,
   muscles: true,
-  draft: true,
+  drafts: true,
 });
 export type WorkoutListItem = z.infer<typeof workoutListItemSchema>;

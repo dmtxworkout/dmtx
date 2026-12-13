@@ -7,7 +7,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { ContentStatus, Difficulty, MovePreview, SavedBlockListItem, Skill } from '@dmtx/schemas';
+import type { ContentStatus, Difficulty, Draft, MovePreview, SavedBlockListItem, Skill, SkillDraftInput, SkillRevisionSnapshot } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { Button } from '@/components/ui/button';
@@ -19,10 +19,11 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
-import { blockFromApi, blockInput, copyBlockDraft, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, type BlockDraft, type LevelDraft, type SkillState } from './model';
+import { blockFromApi, blockInput, copyBlockDraft, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, skillFromRevision, type BlockDraft, type LevelDraft, type SkillState } from './model';
 import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, fanPos } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
+import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
@@ -54,18 +55,17 @@ const skillInput = (s: SkillState, catalog: Parameters<typeof blockInput>[1]) =>
   levels: s.levels.map((l) => ({ id: l.id, name: l.name, description: l.description || null, blocks: l.workout.blocks.map((b) => blockInput(b, catalog)) })),
 });
 
-export function SkillBuilder({ skill }: { skill: Skill }) {
+export function SkillBuilder({ skill, draft }: { skill: Skill; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null }) {
+  const draftPayload = (draft?.payload as SkillDraftInput | undefined) ?? null;
   const router = useRouter();
   const qc = useQueryClient();
   const { catalog, exerciseMedia, ready, refetch } = useCatalog();
-  const { state: s, setState: setS, reset, undo, redo, canUndo, canRedo } = useUndoable<SkillState>(() => skillFromApi(skill));
+  const { state: s, setState: setS, reset, undo, redo, canUndo, canRedo } = useUndoable<SkillState>(() => skillFromApi(skill, draftPayload));
   const [sel, setSel] = useState<Sel | null>(null);
   const [zoom, setZoom] = useState(0.7);
   const [pickingSaved, setPickingSaved] = useState<number | null>(null);
   const [moveAsk, setMoveAsk] = useState<MovePreview | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
-  // The versions card can put the published version on the canvas while a draft exists.
-  const [showLive, setShowLive] = useState(false);
   // «Estadísticas» of a level: shown in the card in the editor's place until a node is clicked.
   const [stats, setStats] = useState<StatsTarget | null>(null);
   const select = (s: Sel | null) => {
@@ -75,11 +75,12 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
   };
 
   // What is live and what the draft holds, to know when there is something to save; see use-versioning.
-  const publishedJson = useMemo(() => (ready ? JSON.stringify(skillInput(skillFromApi({ ...skill, draft: null }), catalog)) : null), [skill, catalog, ready]);
-  const draftJson = useMemo(() => (ready && skill.draft ? JSON.stringify(skillInput(skillFromApi(skill), catalog)) : null), [skill, catalog, ready]);
+  const publishedJson = useMemo(() => (ready ? JSON.stringify(skillInput(skillFromApi(skill, null), catalog)) : null), [skill, catalog, ready]);
+  const draftJson = useMemo(() => (ready && draftPayload ? JSON.stringify(skillInput(skillFromApi(skill, draftPayload), catalog)) : null), [skill, draftPayload, catalog, ready]);
   const payload = useMemo(() => (ready ? skillInput(s, catalog) : null), [s, catalog, ready]);
   const payloadJson = payload ? JSON.stringify(payload) : null;
-  const versioning = useVersioning({ status: skill.status, hasDraft: !!skill.draft && !showLive, revisionNumber: skill.currentRevision?.number ?? null, payload, payloadJson, publishedJson, draftJson, saveDraft: (p) => api.skills.saveDraft(skill.id, p) });
+  const draftRef = draft ? { id: draft.id, name: draft.name, createdAt: draft.createdAt, updatedAt: draft.updatedAt, updatedBy: draft.updatedBy } : null;
+  const versioning = useVersioning({ kind: 'skill', ownerId: skill.id, status: skill.status, draft: draftRef, payload, payloadJson, publishedJson, draftJson });
 
   useEffect(() => {
     const all = s.levels.flatMap((lv) => lv.workout.blocks);
@@ -92,34 +93,30 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
   const reload = useCallback(async () => {
     const fresh = await api.skills.get(skill.id);
     qc.setQueryData(['skill', skill.id], fresh);
-    reset(skillFromApi(fresh));
+    reset(skillFromApi(fresh, null));
     versioning.reset();
-    setShowLive(false);
-  }, [skill.id, qc, reset, versioning]);
-  /** The draft's bin: the whole version in progress goes, the published one shows again. */
-  const deleteDraft = async () => {
-      if (!(await confirm({ title: `Descartar la versión ${versioning.nextNumber}`, message: 'Se pierde el borrador entero y el skill vuelve a su versión publicada.', confirmLabel: 'Descartar versión' }))) return;
-      await api.skills.discardDraft(skill.id);
-      await reload();
+    // Saved or published from a version in progress: it is spent, the live one is what shows now.
+    if (draft) router.replace(versioning.href(null));
+  }, [skill.id, qc, reset, versioning, draft, router]);
+  /** A version in progress goes to the bin (the open one, or another from the panel). */
+  const deleteDraft = async (draftId: string) => {
+    const name = skill.drafts.find((d) => d.id === draftId)?.name ?? 'esta versión';
+    if (!(await confirm({ title: `Eliminar ${name}`, message: 'Se pierde esa versión entera. La publicada no cambia.', confirmLabel: 'Eliminar versión' }))) return;
+    await versioning.remove(draftId);
   };
-  const discard = async () => {
-    if (versioning.mode === 'draft') return deleteDraft();
-    if (!(await confirm({ title: 'Descartar los cambios', message: 'Se pierde lo que no está guardado.', confirmLabel: 'Descartar' }))) return;
-    reset(skillFromApi(skill));
-  };
-  const saveDraft = async (asNew: boolean) => {
-    if (asNew && skill.draft && !(await confirm({ title: `Reemplazar la versión ${versioning.nextNumber}`, message: 'Ya hay una versión en borrador. Lo que ves en el lienzo la reemplaza.', confirmLabel: 'Reemplazar' }))) return;
-    await versioning.saveDraft(asNew);
-    setShowLive(false);
-    const fresh = await api.skills.get(skill.id);
-    qc.setQueryData(['skill', skill.id], fresh);
+  /** «Copiar»: a new version in progress from a draft, the live one or a published version, then opened. */
+  const copyFrom = async (source: VersionSource) => {
+    if (source === 'live') return versioning.createFrom(skillInput(skillFromApi(skill, null), catalog));
+    if ('draftId' in source) return versioning.createFrom((await api.drafts.get('skill', skill.id, source.draftId)).payload);
+    const rev = await api.revisions.get('skill', skill.id, source.revisionId);
+    return versioning.createFrom(skillInput(skillFromRevision(skill, rev.snapshot as SkillRevisionSnapshot), catalog));
   };
 
   const save = useMutation({
     mutationFn: async ({ moveMembers, status }: { moveMembers: boolean; status?: 'published' }) => {
       if (!payload) return;
       await applySavedEdits(s, catalog);
-      await api.skills.update(skill.id, { ...payload, ...(status ? { status } : {}), moveMembers });
+      await api.skills.update(skill.id, { ...payload, ...(status ? { status } : {}), moveMembers, draftId: draft?.id });
     },
     onSuccess: async () => {
       toast(s.status === 'published' ? 'Skill publicado' : 'Skill guardado');
@@ -143,14 +140,13 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
   };
 
   const publishNow = () => (versioning.mode === 'unpublished' && s.status !== 'published' ? save.mutate({ moveMembers: false, status: 'published' }) : void askAndSave());
-  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: save.isPending, savingDraft: versioning.savingDraft, nextNumber: versioning.nextNumber, saveDraft, onSaveLive: () => save.mutate({ moveMembers: false }), onPublish: publishNow, onDiscardDraft: () => void discard() });
-  const leave = useLeaveGuard({ unsaved: versioning.unsaved, save: () => (versioning.mode === 'unpublished' ? save.mutateAsync({ moveMembers: false }) : saveDraft(versioning.mode === 'live')) });
+  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: save.isPending, saving: versioning.saving, draft: draftRef, save: versioning.save, onSaveLive: () => save.mutate({ moveMembers: false }), onPublish: publishNow, onDeleteDraft: () => draft && void deleteDraft(draft.id) });
+  const leave = useLeaveGuard({ unsaved: versioning.unsaved, save: () => (versioning.mode === 'unpublished' ? save.mutateAsync({ moveMembers: false }) : versioning.save(false)) });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 's') return;
       e.preventDefault();
-      if (versioning.mode === 'draft' && versioning.unsaved) void saveDraft(false);
-      else if (versioning.mode === 'live' && versioning.unsaved) void saveDraft(true);
+      if (versioning.mode !== 'unpublished' && versioning.unsaved) void versioning.save(false);
       else if (versioning.mode === 'unpublished' && versioning.unsaved) save.mutate({ moveMembers: false });
     };
     window.addEventListener('keydown', onKey);
@@ -367,24 +363,20 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
           kind: 'skill',
           ownerId: skill.id,
           catalog,
-          draft: skill.draft ? { number: (skill.currentRevision?.number ?? 0) + 1, savedAt: skill.draftUpdatedAt, unsaved: !showLive && versioning.unsaved } : null,
-          current: skill.status !== 'published' ? null : showLive || !skill.draft ? 'live' : 'draft',
-          onShow: (which) => {
-            setShowLive(which === 'live');
-            reset(skillFromApi(which === 'live' ? { ...skill, draft: null } : skill));
-            setSel(null);
-          },
-          onCopyLive: skill.status === 'published' && !skill.draft ? () => void saveDraft(true) : undefined,
-          onDeleteDraft: skill.draft ? () => void deleteDraft() : undefined,
+          drafts: skill.drafts,
+          current: skill.status !== 'published' ? null : draft ? { draftId: draft.id } : 'live',
+          onShow: (which) => leave.go(versioning.href(which === 'live' ? null : which.draftId)),
+          onCopy: (source) => void copyFrom(source),
+          onDeleteDraft: (id) => void deleteDraft(id),
           onRestored: () => void reload(),
         }) : stats ? { icon: STATS_ICON, title: `Estadísticas · ${stats.title}`, help: stats.help, body: <StatsBody workoutId={stats.workoutId} /> } : card;
-  // The name in the top bar carries the version on the canvas: the draft's, or the live one's.
-  const shownNumber = versioning.mode === 'draft' && !showLive ? versioning.nextNumber : skill.currentRevision?.number ?? null;
+  // The name in the top bar carries the version on the canvas: the draft's name, or the live one's number.
+  const versionSuffix = draft ? ` – ${draft.name}` : skill.currentRevision ? ` – v${skill.currentRevision.number}` : '';
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
-        crumbs={[{ label: 'Skills', href: '/skills' }, { label: `${s.name || 'Skill'}${shownNumber ? ` – v${shownNumber}` : ''}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
+        crumbs={[{ label: 'Skills', href: '/skills' }, { label: `${s.name || 'Skill'}${versionSuffix}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
         actions={bar}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} onSettings={() => select({ k: 'skill' })} />}
       />

@@ -64,16 +64,16 @@ export default function ProgramasPage() {
                 >
                   <div className="min-w-0 truncate text-sm font-semibold">{p.name}</div>
                   <span className="text-[13px] text-ink-2">{PLACE_LABEL[p.place]}</span>
-                  {/* Work autosaved in the editor and not yet published shows beside the published state. */}
+                  {/* Versions in progress (not published) show beside the published state. */}
                   <span className="flex flex-wrap items-center gap-1.5">
                     <Badge tone={p.status}>{es.status[p.status]}</Badge>
-                    {p.draftUpdatedAt && (
-                      <Badge tone="draft" title={`Borrador guardado el ${formatDateEs(p.draftUpdatedAt)}`}>
-                        Cambios sin publicar
+                    {p.draftCount > 0 && (
+                      <Badge tone="draft" title="Versiones en curso, sin publicar">
+                        {p.draftCount === 1 ? '1 versión en curso' : `${p.draftCount} versiones en curso`}
                       </Badge>
                     )}
                   </span>
-                  <span className="text-right font-mono text-[12px] text-muted">{formatDateEs(p.draftUpdatedAt && p.draftUpdatedAt > p.updatedAt ? p.draftUpdatedAt : p.updatedAt)}</span>
+                  <span className="text-right font-mono text-[12px] text-muted">{formatDateEs(p.updatedAt)}</span>
                 </div>
               );
             })

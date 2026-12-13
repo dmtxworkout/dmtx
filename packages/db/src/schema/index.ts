@@ -6,5 +6,6 @@ export * from './exercises';
 export * from './workouts';
 export * from './programs';
 export * from './skills';
+export * from './drafts';
 export * from './billing';
 export * from './progress';

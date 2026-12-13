@@ -9,7 +9,6 @@ import {
   paginated,
   paginationQuerySchema,
   PROGRAM_WEEK_MAX_DAYS,
-  programDraftSchema,
   programListItemSchema,
   programSchema,
   slugify,
@@ -19,6 +18,7 @@ import type { ProgramDayInput, ProgramWorkoutInput, RevisionRef } from '@dmtx/sc
 import { blockLabels, duplicateWorkout, loadWorkouts, uniqueSlug, writeBlocksAndRefresh } from './workouts';
 import { missingVideosMessage } from '../lib/blocks';
 import { moveAllToLive, publishProgram, visibleEnrollment } from '../lib/revisions';
+import { deleteDraft, draftCounts, listDrafts } from '../lib/drafts';
 import { retireOrphanedProgramWorkouts } from '../lib/workout-usage';
 import { createApp } from '../lib/openapi';
 import { requireAdmin } from '../middleware/auth';
@@ -53,7 +53,6 @@ function base(p: ProgramRow, currentRevision: RevisionRef | null) {
     trailerAssetId: p.trailerAssetId,
     startAnyDay: p.startAnyDay,
     currentRevision,
-    draftUpdatedAt: p.draftUpdatedAt?.toISOString() ?? null,
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
   };
@@ -103,11 +102,11 @@ async function loadFull(db: Database, p: ProgramRow) {
       }),
   ]);
   const live = new Set(rows.map((w) => w.id));
-  const [refs, members, full] = await Promise.all([programRevisionRefs(db, [p.currentRevisionId]), memberCounts(db, p), loadWorkouts(db, rows, p.id)]);
+  const [refs, members, full, drafts] = await Promise.all([programRevisionRefs(db, [p.currentRevisionId]), memberCounts(db, p), loadWorkouts(db, rows, p.id), listDrafts(db, 'program', p.id)]);
   return {
     ...base(p, (p.currentRevisionId && refs.get(p.currentRevisionId)) || null),
     ...members,
-    draft: p.draft ?? null,
+    drafts,
     // A day whose rutina is gone (deleted from the catalog) reads as empty.
     days: days.map((d) => ({ id: d.id, position: d.position, week: d.week, isRestDay: d.isRestDay, workoutId: d.workoutId && live.has(d.workoutId) ? d.workoutId : null })),
     workouts: full.map((w) => ({ ...w, createdHere: rows.find((r) => r.id === w.id)?.ownerProgramId === p.id })),
@@ -278,8 +277,8 @@ programsRoute.openapi(
           .groupBy(programDays.programId)
       : [];
     const byP = new Map(counts.map((r) => [r.programId, r.value]));
-    const refs = await programRevisionRefs(db, rows.map((p) => p.currentRevisionId));
-    const data = rows.map((p) => ({ ...base(p, (p.currentRevisionId && refs.get(p.currentRevisionId)) || null), dayCount: byP.get(p.id) ?? 0 }));
+    const [refs, draftN] = await Promise.all([programRevisionRefs(db, rows.map((p) => p.currentRevisionId)), draftCounts(db, 'program', rows.map((p) => p.id))]);
+    const data = rows.map((p) => ({ ...base(p, (p.currentRevisionId && refs.get(p.currentRevisionId)) || null), dayCount: byP.get(p.id) ?? 0, draftCount: draftN.get(p.id) ?? 0 }));
     return c.json({ data, total: totals?.value ?? 0, page, pageSize }, 200);
   },
 );
@@ -393,11 +392,6 @@ programsRoute.openapi(
       if (problem) return c.json({ error: problem }, 400);
     }
     const set: PgUpdateSetSource<typeof programs> = { updatedAt: new Date() };
-    // Publishing (days along): what is published is the latest, the builder's draft is spent.
-    if (input.days !== undefined) {
-      set.draft = null;
-      set.draftUpdatedAt = null;
-    }
     if (input.name !== undefined) set.name = input.name;
     if (input.slug !== undefined) set.slug = input.slug;
     if (input.description !== undefined) set.description = input.description ?? null;
@@ -432,6 +426,8 @@ programsRoute.openapi(
       // Members on older revisions stay where they are unless the admin asked to pass them to the new one.
       if (input.moveMembers) await moveAllToLive(db, 'program', row.id);
     }
+    // Saved or published from a version in progress: it is spent (what it made is the live program and its revision).
+    if (input.draftId) await deleteDraft(db, 'program', row.id, input.draftId);
     const [fresh] = await db.select().from(programs).where(eq(programs.id, id)).limit(1);
     return c.json(await loadFull(db, fresh ?? row), 200);
   },
@@ -490,57 +486,6 @@ programsRoute.openapi(
       );
     }
     return c.json(await loadFull(db, copy!), 201);
-  },
-);
-
-// The builder's autosave: the whole program as the admin left it, kept aside until «Publicar».
-programsRoute.openapi(
-  createRoute({
-    method: 'put',
-    path: '/{id}/draft',
-    tags: ['programs'],
-    request: { params: idParam, body: { content: { 'application/json': { schema: programDraftSchema } } } },
-    responses: {
-      200: { description: 'Borrador guardado', content: { 'application/json': { schema: z.object({ draftUpdatedAt: z.iso.datetime() }) } } },
-      404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
-    },
-  }),
-  async (c) => {
-    const db = c.get('db');
-    const { id } = c.req.valid('param');
-    const draft = c.req.valid('json');
-    const now = new Date();
-    const [row] = await db
-      .update(programs)
-      .set({ draft, draftUpdatedAt: now })
-      .where(and(eq(programs.id, id), isNull(programs.deletedAt)))
-      .returning({ id: programs.id });
-    if (!row) return c.json({ error: 'No encontrado' }, 404);
-    return c.json({ draftUpdatedAt: now.toISOString() }, 200);
-  },
-);
-
-programsRoute.openapi(
-  createRoute({
-    method: 'delete',
-    path: '/{id}/draft',
-    tags: ['programs'],
-    request: { params: idParam },
-    responses: {
-      204: { description: 'Borrador descartado' },
-      404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
-    },
-  }),
-  async (c) => {
-    const db = c.get('db');
-    const { id } = c.req.valid('param');
-    const [row] = await db
-      .update(programs)
-      .set({ draft: null, draftUpdatedAt: null })
-      .where(and(eq(programs.id, id), isNull(programs.deletedAt)))
-      .returning({ id: programs.id });
-    if (!row) return c.json({ error: 'No encontrado' }, 404);
-    return c.body(null, 204);
   },
 );
 

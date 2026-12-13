@@ -12,6 +12,7 @@ export * from './dto/skill';
 export * from './dto/progress';
 export * from './dto/saved-block';
 export * from './dto/revision';
+export * from './dto/draft';
 export * from './dto/taxonomy';
 export * from './dto/profile';
 export * from './dto/password';

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { contentStatusSchema, difficultySchema } from '../enums';
-import { coverCropSchema, slugSchema, uuidSchema, updateSchemaOf } from '../common';
+import { coverCropSchema, slugSchema, uuidSchema, updateSchemaOf, draftRefSchema } from '../common';
 import { revisionRefSchema, workoutBlockInputSchema, workoutBlockSchema } from './workout';
 import { skillGoalSchema } from './skill-goal';
 
@@ -45,6 +45,8 @@ export type CreateSkillInput = z.infer<typeof createSkillSchema>;
 /** Publishing with members on older revisions: `moveMembers` passes them to the new one (default: leave them). */
 export const updateSkillSchema = updateSchemaOf(createSkillSchema).extend({
   moveMembers: z.boolean().optional(),
+  /** Publishing a version in progress: it is removed once applied. */
+  draftId: uuidSchema.optional(),
 });
 export type UpdateSkillInput = z.infer<typeof updateSkillSchema>;
 
@@ -87,12 +89,12 @@ export const skillSchema = z.object({
   memberCount: z.number().int(),
   onOlderRevision: z.number().int(),
   /** Unsaved work the editor left (autosaved); null when what is saved is the latest. */
-  draft: skillDraftSchema.nullable(),
-  draftUpdatedAt: z.iso.datetime().nullable(),
+  /** The versions in progress (see dto/draft.ts), newest first. */
+  drafts: z.array(draftRefSchema),
 });
 export type Skill = z.infer<typeof skillSchema>;
 
-export const skillListItemSchema = skillSchema.omit({ levels: true, memberCount: true, onOlderRevision: true, draft: true }).extend({
+export const skillListItemSchema = skillSchema.omit({ levels: true, memberCount: true, onOlderRevision: true, drafts: true }).extend({
   levelCount: z.number().int(),
 });
 export type SkillListItem = z.infer<typeof skillListItemSchema>;

@@ -9,7 +9,7 @@ import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Catalog } from '@dmtx/core';
 import { parseRutina } from '@dmtx/core';
-import type { BlockRevisionSnapshot, MovePreview, ProgramRevisionSnapshot, RevisionDetail, RevisionKind, RevisionListItem, SkillRevisionSnapshot, WorkoutRevisionSnapshot } from '@dmtx/schemas';
+import type { BlockRevisionSnapshot, DraftRef, MovePreview, ProgramRevisionSnapshot, RevisionDetail, RevisionKind, RevisionListItem, SkillRevisionSnapshot, WorkoutRevisionSnapshot } from '@dmtx/schemas';
 import { PLACE_LABEL } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
@@ -21,14 +21,11 @@ import { confirm } from '@/components/ui/confirm';
 import { RutinaPreview, previewFrom } from '@/components/rutina-preview';
 import { Panel, inputClass } from './ui';
 
-/** The version in progress, as the builder knows it. */
-export interface DraftRow {
-  number: number;
-  /** When it was last saved, or null before the first save. */
-  savedAt: string | null;
-  /** Edits on screen that the draft does not hold yet. */
-  unsaved: boolean;
-}
+/** A version the canvas can show: the live one, or a draft. */
+export type VersionTarget = 'live' | { draftId: string };
+/** Where a copy comes from. */
+export type VersionSource = 'live' | { draftId: string } | { revisionId: string };
+const isDraft = (t: VersionTarget | null | undefined, id: string) => !!t && t !== 'live' && t.draftId === id;
 
 const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -96,11 +93,11 @@ export function RevisionHistory({
   catalog = null,
   onRestored,
   className,
-  draft = null,
+  drafts = [],
   bare = false,
   current = null,
   onShow,
-  onCopyLive,
+  onCopy,
   onDeleteDraft,
 }: {
   kind: RevisionKind;
@@ -109,17 +106,17 @@ export function RevisionHistory({
   /** After «Restaurar»: the entity changed on the server; the page reloads it. */
   onRestored?: () => void;
   className?: string;
-  /** The version in progress (the builder's draft), shown above the published ones. */
-  draft?: DraftRow | null;
+  /** The versions in progress (the entity's drafts), shown above the published ones. */
+  drafts?: DraftRef[];
   /** Without the panel frame and title (inside a card screen that already has them). */
   bare?: boolean;
-  /** Which version the canvas shows now (highlighted); a click on the other one switches. */
-  current?: 'draft' | 'live' | null;
-  onShow?: (which: 'draft' | 'live') => void;
-  /** «Copiar» on the published version (no draft yet): start the next version from it. */
-  onCopyLive?: () => void;
-  /** The draft's bin. */
-  onDeleteDraft?: () => void;
+  /** Which version the canvas shows now (highlighted); a click on another one switches. */
+  current?: VersionTarget | null;
+  onShow?: (which: VersionTarget) => void;
+  /** «Copiar»: a new version in progress from a draft, the published version or an older one (programs, rutinas, skills). */
+  onCopy?: (source: VersionSource) => void;
+  /** A draft's bin. */
+  onDeleteDraft?: (draftId: string) => void;
 }) {
   const qc = useQueryClient();
   const key = ['revisions', kind, ownerId];
@@ -173,11 +170,11 @@ export function RevisionHistory({
   const Frame = bare ? ({ children }: { children: ReactNode }) => <div className={cn('flex flex-col', className)}>{children}</div> : ({ children }: { children: ReactNode }) => <Panel title="Historial de versiones" className={className}>{children}</Panel>;
 
   /** One row: «Versión 3 · Publicado», when and by whom; the actions show on hover. */
-  const row = ({ key, number, badge, meta, selected, onOpen, actions }: { key: string; number: number; badge?: ReactNode; meta: string; selected: boolean; onOpen?: () => void; actions: { label: string; path: string; onClick: () => void; danger?: boolean; disabled?: boolean }[] }) => (
+  const row = ({ key, number, title, badge, meta, selected, onOpen, actions }: { key: string; number?: number; title?: string; badge?: ReactNode; meta: string; selected: boolean; onOpen?: () => void; actions: { label: string; path: string; onClick: () => void; danger?: boolean; disabled?: boolean }[] }) => (
     <div key={key} className={cn('group relative flex items-center gap-3 rounded-[12px] border px-3.5 py-2.5 transition-colors', selected ? 'border-line-2 bg-line-4' : 'border-transparent hover:bg-surface-2')}>
       <button type="button" onClick={onOpen} disabled={!onOpen} className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left disabled:cursor-default">
         <span className="flex items-center gap-2">
-          <span className="text-[14px] font-semibold text-ink">Versión {number}</span>
+          <span className="text-[14px] font-semibold text-ink">{title ?? `Versión ${number}`}</span>
           {badge}
         </span>
         <span className="text-[12px] text-ink-3">{meta}</span>
@@ -234,20 +231,24 @@ export function RevisionHistory({
         </div>
       ) : isLoading ? (
         <div className="text-[13px] text-muted">Cargando…</div>
-      ) : !live.length && !trash.length && !draft ? (
+      ) : !live.length && !trash.length && !drafts.length ? (
         <div className="text-[13px] text-muted">Aún no se ha publicado ninguna versión. Al publicar se guarda la primera.</div>
       ) : (
         <div className="-mx-1 flex flex-col gap-1">
-          {draft &&
+          {drafts.map((d) =>
             row({
-              key: 'draft',
-              number: draft.number,
+              key: d.id,
+              title: d.name,
               badge: badge('Borrador', 'draft'),
-              meta: draft.savedAt ? `Última edición ${when(draft.savedAt)}` : 'Sin guardar todavía',
-              selected: current === 'draft',
-              onOpen: onShow && current !== 'draft' ? () => onShow('draft') : undefined,
-              actions: onDeleteDraft ? [{ label: 'Eliminar versión', path: P.trash, onClick: onDeleteDraft, danger: true }] : [],
-            })}
+              meta: `Última edición ${when(d.updatedAt)}${d.updatedBy ? ` por ${d.updatedBy.name}` : ''}`,
+              selected: isDraft(current, d.id),
+              onOpen: onShow && !isDraft(current, d.id) ? () => onShow({ draftId: d.id }) : undefined,
+              actions: [
+                ...(onCopy ? [{ label: 'Copiar como versión nueva', path: P.copy, onClick: () => onCopy({ draftId: d.id }) }] : []),
+                ...(onDeleteDraft ? [{ label: 'Eliminar versión', path: P.trash, onClick: () => onDeleteDraft(d.id), danger: true }] : []),
+              ],
+            }),
+          )}
           {live.map((r) =>
             row({
               key: r.id,
@@ -257,18 +258,21 @@ export function RevisionHistory({
               selected: r.live && current === 'live',
               onOpen: r.live ? (onShow && current !== 'live' ? () => onShow('live') : undefined) : () => setViewing(r.id),
               actions: r.live
-                ? onCopyLive
-                  ? [draft ? { label: `Copiar como versión nueva: ya hay una en curso (la ${draft.number}); publícala o elimínala primero`, path: P.copy, onClick: () => undefined, disabled: true } : { label: 'Copiar como versión nueva', path: P.copy, onClick: onCopyLive }]
+                ? onCopy
+                  ? [{ label: 'Copiar como versión nueva', path: P.copy, onClick: () => onCopy('live') }]
                   : []
                 : [
                     ...(canMove && r.members > 0 ? [{ label: 'Pasar a la versión publicada a quienes siguen aquí', path: P.move, onClick: () => void openMove(r) }] : []),
-                    {
-                      label: 'Restaurar: publicar una versión nueva igual a esta',
-                      path: P.restore,
-                      onClick: async () => {
-                        if (await confirm({ title: `Restaurar la versión ${r.number}`, message: 'Se publica una versión nueva igual a esta. Nadie cambia de versión por sí solo.', confirmLabel: 'Restaurar' })) restore.mutate(r.id);
-                      },
-                    },
+                    onCopy
+                      ? { label: 'Copiar como versión nueva', path: P.copy, onClick: () => onCopy({ revisionId: r.id }) }
+                      : {
+                          // Blocks have no versions in progress: restoring publishes a copy of this one at once.
+                          label: 'Restaurar: publicar una versión nueva igual a esta',
+                          path: P.restore,
+                          onClick: async () => {
+                            if (await confirm({ title: `Restaurar la versión ${r.number}`, message: 'Se publica una versión nueva igual a esta. Nadie cambia de versión por sí solo.', confirmLabel: 'Restaurar' })) restore.mutate(r.id);
+                          },
+                        },
                     { label: 'Eliminar versión', path: P.trash, onClick: () => setDeleting(r), danger: true },
                   ],
             }),

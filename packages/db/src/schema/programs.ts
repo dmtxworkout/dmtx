@@ -1,4 +1,4 @@
-import type { CoverCrop, ProgramDraft, ProgramRevisionSnapshot } from '@dmtx/schemas';
+import type { CoverCrop, ProgramRevisionSnapshot } from '@dmtx/schemas';
 import { boolean, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { contentStatusEnum, difficultyEnum, placeEnum, primaryId, publishable, softDelete, timestamps } from './_shared';
 import { user } from './auth';
@@ -30,13 +30,6 @@ export const programs = pgTable('programs', {
   trailerAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   /** Whether a member may start it from any day instead of day 1. */
   startAnyDay: boolean().notNull().default(true),
-  /**
-   * The builder's unpublished work: the whole program as the admin last left it
-   * (the same shape «Publicar» applies), saved every few seconds while editing
-   * and never seen by the app. Null once published or discarded.
-   */
-  draft: jsonb().$type<ProgramDraft>(),
-  draftUpdatedAt: timestamp({ withTimezone: true }),
   /** The live revision (set on publish); members follow one revision each. */
   currentRevisionId: uuid().references((): AnyPgColumn => programRevisions.id, { onDelete: 'set null' }),
   status: contentStatusEnum().notNull().default('draft'),

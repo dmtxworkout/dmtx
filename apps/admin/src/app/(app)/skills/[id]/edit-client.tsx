@@ -1,17 +1,29 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import { SkillBuilder } from '@/components/builder/skill-builder';
 import { es } from '@/i18n/es';
 import { Loader } from '@/components/ui/gorilla-loader';
 
+/**
+ * The skill builder. Opens on what the server has now, never on a cached copy; `?v=<id>` opens
+ * one of its versions in progress instead of the live one (the builder remounts per version).
+ */
 export function EditSkill({ id }: { id: string }) {
+  const v = useSearchParams().get('v');
   const { data, isFetchedAfterMount, isError } = useQuery({
     queryKey: ['skill', id],
     queryFn: () => api.skills.get(id),
   });
-  if (!isFetchedAfterMount && !isError) return <Loader className="flex-1" />;
+  const draft = useQuery({
+    queryKey: ['draft', 'skill', id, v],
+    queryFn: () => api.drafts.get('skill', id, v!),
+    enabled: !!v,
+  });
+  if ((!isFetchedAfterMount && !isError) || (v && draft.isPending)) return <Loader className="flex-1" />;
   if (isError || !data) return <div className="p-6 text-sm text-accent-dark">{es.app.error}</div>;
-  return <SkillBuilder key={data.updatedAt} skill={data} />;
+  // A version that no longer exists (deleted elsewhere): the live one shows.
+  return <SkillBuilder key={`${data.id}:${draft.data?.id ?? 'live'}`} skill={data} draft={draft.data ?? null} />;
 }

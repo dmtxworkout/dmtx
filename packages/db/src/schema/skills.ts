@@ -1,5 +1,5 @@
 import { integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
-import type { CoverCrop, SkillDraftInput, SkillGoal, SkillRevisionSnapshot } from '@dmtx/schemas';
+import type { CoverCrop, SkillGoal, SkillRevisionSnapshot } from '@dmtx/schemas';
 import {
   contentStatusEnum,
   difficultyEnum,
@@ -29,9 +29,6 @@ export const skills = pgTable('skills', {
   trailerAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   /** Set when an admin features it: the newest featured piece leads the app's home. */
   featuredAt: timestamp({ withTimezone: true }),
-  /** The builder's unsaved work (autosaved while editing, never seen by the app); null once saved or discarded. */
-  draft: jsonb().$type<SkillDraftInput>(),
-  draftUpdatedAt: timestamp({ withTimezone: true }),
   /** The live revision (set on publish); a member's progress follows one revision. */
   currentRevisionId: uuid().references((): AnyPgColumn => skillRevisions.id, { onDelete: 'set null' }),
   status: contentStatusEnum().notNull().default('draft'),

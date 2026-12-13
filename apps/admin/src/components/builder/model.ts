@@ -24,15 +24,18 @@ import type {
   Place,
   Program,
   ProgramDraft,
+  ProgramRevisionSnapshot,
   ProgramWorkout,
   RevisionRef,
   Skill,
   SkillDraftInput,
   SkillGoal,
+  SkillRevisionSnapshot,
   Workout,
   WorkoutBlock,
   WorkoutBlockInput,
   WorkoutDraftInput,
+  WorkoutRevisionSnapshot,
   WorkoutUsage,
 } from '@dmtx/schemas';
 
@@ -157,10 +160,17 @@ export function blockFromApi(b: WorkoutBlock): BlockDraft {
  * admin's unsaved work), else what is saved. A program's rutina never carries a
  * draft of its own (the program's draft holds it).
  */
-export function workoutFromApi(w: Workout | ProgramWorkout): WorkoutDraft {
+export function workoutFromApi(w: Workout | ProgramWorkout, draft: WorkoutDraftInput | null = null): WorkoutDraft {
   const saved = workoutFromSaved(w);
-  const draft = 'draft' in w ? w.draft : null;
   return draft ? workoutFromInput({ key: w.id, id: w.id, ...draft }, saved, { status: saved.status, difficulty: saved.difficulty, place: saved.place }) : saved;
+}
+
+/** A rutina as a published version had it: its details and block order, each block's content as it is today (a block since removed is left out). */
+export function workoutFromRevision(w: Workout, snap: WorkoutRevisionSnapshot): WorkoutDraft {
+  const saved = workoutFromSaved(w);
+  const byId = new Map(saved.blocks.filter((b) => b.id).map((b) => [b.id!, b]));
+  const blocks = snap.blocks.map((b) => (b.workoutBlockId ? byId.get(b.workoutBlockId) : undefined)).filter((b): b is BlockDraft => !!b);
+  return { ...saved, name: snap.name, description: snap.description ?? '', difficulty: snap.difficulty, place: snap.place, thumbnailAssetId: snap.thumbnailAssetId, posterAssetId: snap.posterAssetId, thumbnailCrop: snap.thumbnailCrop, posterCrop: snap.posterCrop, blocks: blocks.map((b, i) => ({ ...b, section: snap.blocks[i]!.section, name: snap.blocks[i]!.name ?? b.name })) };
 }
 
 /** Blocks as the draft kept them, with what the draft does not carry (a saved block's name and usage, a video's length) read from the saved copy. */
@@ -290,7 +300,7 @@ export function linkedBlockDraft(saved: { id: string; name: string; section: Blo
  * come without the saved blocks' names and usage, so those are read from the
  * published copy of each rutina when it exists.
  */
-export function programFromApi(p: Program): ProgramState {
+export function programFromApi(p: Program, d: ProgramDraft | null = null): ProgramState {
   const published = Object.fromEntries(p.workouts.map((w) => [w.id, workoutFromSaved(w)]));
   const weeksOf = (days: { id?: string; week: number; isRestDay: boolean; workoutKey?: string | null; workoutId?: string | null }[]): DayDraft[][] => {
     const weeks: DayDraft[][] = [];
@@ -301,7 +311,6 @@ export function programFromApi(p: Program): ProgramState {
     }
     return weeks.filter((w) => w.length);
   };
-  const d = p.draft;
   if (!d) {
     return {
       name: p.name,
@@ -341,9 +350,8 @@ export function programFromApi(p: Program): ProgramState {
 }
 
 /** The skill as the builder holds it: its draft (the version in progress) when there is one, else what is saved. */
-export function skillFromApi(s: Skill): SkillState {
+export function skillFromApi(s: Skill, d: SkillDraftInput | null = null): SkillState {
   const saved = skillFromSaved(s);
-  const d: SkillDraftInput | null = s.draft;
   if (!d) return saved;
   const byId = new Map(saved.levels.filter((l) => l.id).map((l) => [l.id!, l]));
   return {
@@ -577,4 +585,23 @@ export async function hydrateLinkedBlocks(blocks: BlockDraft[]): Promise<Map<str
     if (s) out.set(b.key, { ...linkedBlockDraft({ ...s, usedIn: s.usedIn.workouts.length }), key: b.key, id: b.id, section: b.section, name: b.name });
   }
   return out;
+}
+
+/** A program as a published version had it: its details and days (a day whose rutina is gone reads as empty). */
+export function programFromRevision(p: Program, snap: ProgramRevisionSnapshot): ProgramState {
+  const live = programFromApi(p, null);
+  const weeks: DayDraft[][] = [];
+  for (const d of [...snap.days].sort((a, b) => a.position - b.position)) {
+    while (weeks.length <= d.week) weeks.push([]);
+    weeks[d.week]!.push({ key: d.dayId, id: d.dayId, isRestDay: d.isRestDay, workoutKey: d.isRestDay ? null : d.workoutId && live.workouts[d.workoutId] ? d.workoutId : null });
+  }
+  return { ...live, name: snap.name, description: snap.description ?? '', difficulty: snap.difficulty, place: snap.place, startAnyDay: snap.startAnyDay, thumbnailAssetId: snap.thumbnailAssetId, posterAssetId: snap.posterAssetId, trailerAssetId: snap.trailerAssetId, thumbnailCrop: snap.thumbnailCrop, posterCrop: snap.posterCrop, weeks: weeks.filter((w) => w.length) };
+}
+
+/** A skill as a published version had it: its details and the levels that still exist, in that order and with those names. */
+export function skillFromRevision(s: Skill, snap: SkillRevisionSnapshot): SkillState {
+  const live = skillFromApi(s, null);
+  const byId = new Map(live.levels.filter((l) => l.id).map((l) => [l.id!, l]));
+  const levels = [...snap.levels].sort((a, b) => a.position - b.position).map((l) => { const base = byId.get(l.levelId); return base ? { ...base, name: l.name } : null; }).filter((l): l is LevelDraft => !!l);
+  return { ...live, name: snap.name, description: snap.description ?? '', difficulty: snap.difficulty ?? null, thumbnailAssetId: snap.thumbnailAssetId, posterAssetId: snap.posterAssetId, trailerAssetId: snap.trailerAssetId, thumbnailCrop: snap.thumbnailCrop, posterCrop: snap.posterCrop, levels };
 }

@@ -3,7 +3,7 @@ import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import { programs, savedBlocks, workoutBlocks, workoutLogs, workoutRevisions, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
-import { createWorkoutSchema, duplicateWorkoutSchema, paginated, paginationQuerySchema, placeSchema, slugify, updateWorkoutSchema, workoutDraftSchema, workoutListItemSchema, workoutSchema, workoutStatsSchema } from '@dmtx/schemas';
+import { createWorkoutSchema, duplicateWorkoutSchema, paginated, paginationQuerySchema, placeSchema, slugify, updateWorkoutSchema, workoutListItemSchema, workoutSchema, workoutStatsSchema } from '@dmtx/schemas';
 import type { RevisionRef, WorkoutBlockInput } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
 import { blocksOfWorkouts, groupsByOwner, missingVideosMessage, refreshWorkoutCaches, replaceGroups, serializeWorkoutBlocks, syncWorkoutBlocks } from '../lib/blocks';
@@ -11,6 +11,7 @@ import { publishSavedBlock, publishWorkout, visibleLog } from '../lib/revisions'
 import { musclesOfWorkout, syncSavedBlockTags, syncWorkoutMuscles } from '../lib/workout-muscles';
 import { workoutUsage } from '../lib/workout-usage';
 import { requireAdmin } from '../middleware/auth';
+import { deleteDraft, draftRefsByOwner } from '../lib/drafts';
 
 const errorSchema = z.object({ error: z.string() });
 const idParam = z.object({ id: z.uuid() });
@@ -58,8 +59,6 @@ export function workoutBase(w: WorkoutRow, createdInProgram: { id: string; name:
     currentRevision,
     createdAt: w.createdAt.toISOString(),
     updatedAt: w.updatedAt.toISOString(),
-    draft: w.draft ?? null,
-    draftUpdatedAt: w.draftUpdatedAt?.toISOString() ?? null,
   };
 }
 
@@ -67,13 +66,14 @@ export function workoutBase(w: WorkoutRow, createdInProgram: { id: string; name:
 export async function loadWorkouts(db: Database, rows: WorkoutRow[], exceptProgramId?: string) {
   if (!rows.length) return [];
   const ids = rows.map((w) => w.id);
-  const [written, usage, refs, blocks] = await Promise.all([programsWritingThese(db, rows), workoutUsage(db, ids, exceptProgramId), workoutRevisionRefs(db, rows.map((w) => w.currentRevisionId)), blocksOfWorkouts(db, ids)]);
+  const [written, usage, refs, blocks, drafts] = await Promise.all([programsWritingThese(db, rows), workoutUsage(db, ids, exceptProgramId), workoutRevisionRefs(db, rows.map((w) => w.currentRevisionId)), blocksOfWorkouts(db, ids), draftRefsByOwner(db, 'workout', ids)]);
   const out = [];
   for (const w of rows) {
     out.push({
       ...workoutBase(w, written.get(w.id) ?? null, (w.currentRevisionId && refs.get(w.currentRevisionId)) || null),
       muscles: await musclesOfWorkout(db, w.id),
       usedIn: usage.get(w.id) ?? { programs: [], skills: [] },
+      drafts: drafts.get(w.id) ?? [],
       blocks: await serializeWorkoutBlocks(db, blocks.get(w.id) ?? []),
     });
   }
@@ -306,12 +306,11 @@ workoutsRoute.openapi(
     // Featuring keeps the date it was first featured: saving it again doesn't put it back on top.
     if (input.featured !== undefined) set.featuredAt = input.featured ? sql`coalesce(${workouts.featuredAt}, now())` : null;
     if (input.listed !== undefined) set.listed = input.listed;
-    // Saving: what is saved is the latest, the builder's draft is spent.
-    set.draft = null;
-    set.draftUpdatedAt = null;
     const [row] = await db.update(workouts).set(set).where(eq(workouts.id, id)).returning();
     if (!row) return c.json({ error: 'No encontrado' }, 404);
     await writeBlocksAndRefresh(db, id, input.blocks, input.extraMuscleIds, status, c.get('user')?.id ?? null);
+    // Saved from a version in progress: it is spent.
+    if (input.draftId) await deleteDraft(db, 'workout', id, input.draftId);
     const [fresh] = await db.select().from(workouts).where(eq(workouts.id, id)).limit(1);
     return c.json(await loadWorkout(db, fresh ?? row), 200);
   },
@@ -363,57 +362,6 @@ workoutsRoute.openapi(
       },
       200,
     );
-  },
-);
-
-// The builder's autosave: the whole rutina as the admin left it, kept aside until «Guardar».
-workoutsRoute.openapi(
-  createRoute({
-    method: 'put',
-    path: '/{id}/draft',
-    tags: ['workouts'],
-    request: { params: idParam, body: { content: { 'application/json': { schema: workoutDraftSchema } } } },
-    responses: {
-      200: { description: 'Borrador guardado', content: { 'application/json': { schema: z.object({ draftUpdatedAt: z.iso.datetime() }) } } },
-      404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
-    },
-  }),
-  async (c) => {
-    const db = c.get('db');
-    const { id } = c.req.valid('param');
-    const draft = c.req.valid('json');
-    const now = new Date();
-    const [row] = await db
-      .update(workouts)
-      .set({ draft, draftUpdatedAt: now })
-      .where(and(eq(workouts.id, id), isNull(workouts.deletedAt)))
-      .returning({ id: workouts.id });
-    if (!row) return c.json({ error: 'No encontrado' }, 404);
-    return c.json({ draftUpdatedAt: now.toISOString() }, 200);
-  },
-);
-
-workoutsRoute.openapi(
-  createRoute({
-    method: 'delete',
-    path: '/{id}/draft',
-    tags: ['workouts'],
-    request: { params: idParam },
-    responses: {
-      204: { description: 'Borrador descartado' },
-      404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
-    },
-  }),
-  async (c) => {
-    const db = c.get('db');
-    const { id } = c.req.valid('param');
-    const [row] = await db
-      .update(workouts)
-      .set({ draft: null, draftUpdatedAt: null })
-      .where(and(eq(workouts.id, id), isNull(workouts.deletedAt)))
-      .returning({ id: workouts.id });
-    if (!row) return c.json({ error: 'No encontrado' }, 404);
-    return c.body(null, 204);
   },
 );
 

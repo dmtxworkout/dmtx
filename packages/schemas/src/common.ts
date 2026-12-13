@@ -69,3 +69,13 @@ export function updateSchemaOf<T extends z.ZodRawShape>(create: z.ZodObject<T>) 
   ) as unknown as { [K in keyof T]: z.ZodOptional<T[K] extends z.ZodDefault<infer I> ? I : T[K]> };
   return z.object(shape);
 }
+
+/** A version in progress («borrador») as listed on its entity: no payload (see dto/draft.ts). */
+export const draftRefSchema = z.object({
+  id: uuidSchema,
+  name: z.string(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  updatedBy: z.object({ id: z.string(), name: z.string() }).nullable(),
+});
+export type DraftRef = z.infer<typeof draftRefSchema>;

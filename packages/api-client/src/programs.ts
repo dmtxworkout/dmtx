@@ -3,7 +3,6 @@ import type {
   DuplicateProgramInput,
   PaginationQuery,
   Program,
-  ProgramDraft,
   ProgramListItem,
   UpdateProgramInput,
 } from '@dmtx/schemas';
@@ -30,13 +29,6 @@ export function programsApi(http: Http) {
     /** «Duplicar como Casa»: a copy (a draft) with the other place, its days linking copies of the rutinas. */
     duplicate(id: string, input: DuplicateProgramInput): Promise<Program> {
       return http.request(`/api/programs/${id}/duplicate`, { method: 'POST', body: JSON.stringify(input) });
-    },
-    /** The editor's autosave: kept on the program, applied only by `update` (publishing). */
-    saveDraft(id: string, draft: ProgramDraft): Promise<{ draftUpdatedAt: string }> {
-      return http.request(`/api/programs/${id}/draft`, { method: 'PUT', body: JSON.stringify(draft) });
-    },
-    discardDraft(id: string): Promise<void> {
-      return http.request(`/api/programs/${id}/draft`, { method: 'DELETE' });
     },
   };
 }

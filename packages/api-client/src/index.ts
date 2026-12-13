@@ -4,6 +4,7 @@ import { mediaApi } from './media';
 import { workoutsApi } from './workouts';
 import { savedBlocksApi } from './saved-blocks';
 import { revisionsApi } from './revisions';
+import { draftsApi } from './drafts';
 import { programsApi } from './programs';
 import { skillsApi } from './skills';
 import { subscriptionsApi } from './subscriptions';
@@ -23,6 +24,7 @@ export function createApiClient(options: HttpClientOptions) {
     workouts: workoutsApi(http),
     savedBlocks: savedBlocksApi(http),
     revisions: revisionsApi(http),
+    drafts: draftsApi(http),
     programs: programsApi(http),
     skills: skillsApi(http),
     subscriptions: subscriptionsApi(http),

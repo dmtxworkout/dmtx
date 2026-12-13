@@ -3,8 +3,8 @@
 // What the three builders share in the top bar: «Deshacer», «Rehacer» and
 // «Versiones» (a panel with the entity's revision history).
 import type { Catalog } from '@dmtx/core';
-import type { RevisionKind } from '@dmtx/schemas';
-import { RevisionHistory, type DraftRow } from './revision-history';
+import type { DraftRef, RevisionKind } from '@dmtx/schemas';
+import { RevisionHistory, type VersionSource, type VersionTarget } from './revision-history';
 import { FloatingCard, IconButton } from './ui';
 import { useEffect, useState, type ReactNode } from 'react';
 
@@ -24,8 +24,8 @@ export const VERSIONS_ICON = 'M12 8v4l2.5 2.5M3.5 12a8.5 8.5 0 1 0 2.5-6M3 3v4h4
 const TITLE: Record<RevisionKind, string> = { program: 'Versiones del programa', workout: 'Versiones de la rutina', skill: 'Versiones del skill', block: 'Versiones del bloque', saved_block: 'Versiones del bloque guardado' };
 
 /** What the builders' card shows for «Versiones»: the history, the draft in progress on top. */
-export function versionsCard({ kind, ownerId, catalog, draft, current, onShow, onCopyLive, onDeleteDraft, onRestored }: { kind: RevisionKind; ownerId: string; catalog: Catalog | null; draft: DraftRow | null; current: 'draft' | 'live' | null; onShow: (which: 'draft' | 'live') => void; onCopyLive?: () => void; onDeleteDraft?: () => void; onRestored: () => void }): CardSpec {
-  return { icon: VERSIONS_ICON, title: TITLE[kind], help: 'Haz clic en una para verla en el lienzo', body: <RevisionHistory kind={kind} ownerId={ownerId} catalog={catalog} draft={draft} current={current} onShow={onShow} onCopyLive={onCopyLive} onDeleteDraft={onDeleteDraft} onRestored={onRestored} bare /> };
+export function versionsCard({ kind, ownerId, catalog, drafts, current, onShow, onCopy, onDeleteDraft, onRestored }: { kind: RevisionKind; ownerId: string; catalog: Catalog | null; drafts: DraftRef[]; current: VersionTarget | null; onShow: (which: VersionTarget) => void; onCopy: (source: VersionSource) => void; onDeleteDraft: (draftId: string) => void; onRestored: () => void }): CardSpec {
+  return { icon: VERSIONS_ICON, title: TITLE[kind], help: 'Haz clic en una para verla en el lienzo', body: <RevisionHistory kind={kind} ownerId={ownerId} catalog={catalog} drafts={drafts} current={current} onShow={onShow} onCopy={onCopy} onDeleteDraft={onDeleteDraft} onRestored={onRestored} bare /> };
 }
 
 /** What a builder shows in its floating card. */

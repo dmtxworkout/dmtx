@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { contentStatusSchema, difficultySchema, placeSchema } from '../enums';
-import { coverCropSchema, slugSchema, uuidSchema, updateSchemaOf } from '../common';
+import { coverCropSchema, slugSchema, uuidSchema, updateSchemaOf, draftRefSchema } from '../common';
 import { revisionRefSchema, workoutBlockInputSchema, workoutSchema } from './workout';
 
 /**
@@ -83,6 +83,8 @@ export type CreateProgramInput = z.infer<typeof createProgramSchema>;
  */
 export const updateProgramSchema = updateSchemaOf(createProgramSchema).extend({
   moveMembers: z.boolean().optional(),
+  /** Publishing a version in progress: it is removed once applied (what it made is the new revision). */
+  draftId: uuidSchema.optional(),
 });
 export type UpdateProgramInput = z.infer<typeof updateProgramSchema>;
 
@@ -141,8 +143,8 @@ export const programSchema = z.object({
   days: z.array(programDaySchema),
   workouts: z.array(programWorkoutSchema),
   /** Unpublished work the editor left (autosaved); null when what is published is the latest. */
-  draft: programDraftSchema.nullable(),
-  draftUpdatedAt: z.iso.datetime().nullable(),
+  /** The versions in progress (see dto/draft.ts), newest first. */
+  drafts: z.array(draftRefSchema),
   /** Members following the program now, and how many of them are on an older revision than the live one. */
   enrolledCount: z.number().int(),
   onOlderRevision: z.number().int(),
@@ -150,7 +152,8 @@ export const programSchema = z.object({
 export type Program = z.infer<typeof programSchema>;
 
 export const programListItemSchema = programSchema
-  .omit({ days: true, workouts: true, draft: true, enrolledCount: true, onOlderRevision: true })
+  .omit({ days: true, workouts: true, drafts: true, enrolledCount: true, onOlderRevision: true })
+  .extend({ draftCount: z.number().int() })
   .extend({
     dayCount: z.number().int(),
   });
