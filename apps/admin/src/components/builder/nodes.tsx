@@ -190,7 +190,7 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
               <span className="min-w-0 truncate text-[12px] leading-[1.35] text-ink">{l.name}</span>
             </span>
           ))}
-          {lines.more > 0 && <span className="pl-[38px] text-[11px] text-muted">y {lines.more} más</span>}
+          {lines.more > 0 && <span className="pl-[38px] text-[11px] text-muted">y {lines.more} {lines.more === 1 ? 'ejercicio' : 'ejercicios'} más</span>}
           {lines.note && <span className="text-[10px] italic leading-[1.35] text-ink-3">{lines.note}</span>}
           {!lines.lines.length && !block.videoAssetId && <span className="text-[11px] text-muted">{isVideo ? '' : 'Vacío: escribe el bloque'}</span>}
         </button>
