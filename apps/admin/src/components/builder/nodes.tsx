@@ -254,13 +254,34 @@ export type FanPos = 'only' | 'first' | 'mid' | 'last';
 export const BRANCH_GAP = 24;
 
 export function DayBranch({ pill, fan, join = false, dashed = false, children }: { pill: ReactNode; fan?: FanPos; /** The branches meet again under the row (the wire goes on to the next week). */ join?: boolean; dashed?: boolean; children: ReactNode }) {
-  const bus = (edge: 'top' | 'bottom') => fan && fan !== 'only' && <span className={cn('absolute h-0.5 bg-faint-2', edge === 'top' ? 'top-0' : 'bottom-0')} style={{ left: fan === 'first' ? '50%' : -BRANCH_GAP / 2, right: fan === 'last' ? '50%' : -BRANCH_GAP / 2 }} />;
+  /**
+   * The column's piece of the fan, at the top (the split) or the bottom (the join): the first and
+   * last columns draw an elbow with a rounded corner, the middle ones a straight bus with a drop.
+   */
+  const elbow = (edge: 'top' | 'bottom') => {
+    if (!fan) return null;
+    const line = dashed ? 'border-dashed' : 'border-solid';
+    if (fan === 'first' || fan === 'last') {
+      const side = fan === 'first' ? 'left' : 'right';
+      return (
+        <span
+          className={cn('absolute h-full border-faint-2', line, edge === 'top' ? 'top-0 border-t-2' : 'bottom-0 border-b-2', side === 'left' ? 'border-l-2' : 'border-r-2', edge === 'top' ? (side === 'left' ? 'rounded-tl-xl' : 'rounded-tr-xl') : side === 'left' ? 'rounded-bl-xl' : 'rounded-br-xl')}
+          style={{ left: side === 'left' ? 'calc(50% - 1px)' : -BRANCH_GAP / 2, right: side === 'right' ? 'calc(50% - 1px)' : -BRANCH_GAP / 2 }}
+        />
+      );
+    }
+    return (
+      <>
+        {fan === 'mid' && <span className={cn('absolute h-0.5 bg-faint-2', edge === 'top' ? 'top-0' : 'bottom-0')} style={{ left: -BRANCH_GAP / 2, right: -BRANCH_GAP / 2 }} />}
+        <span className={cn('absolute left-1/2 top-0 h-full -translate-x-1/2', dashed ? 'w-0 border-l-2 border-dashed border-faint-2' : 'w-0.5 bg-faint-2')} />
+      </>
+    );
+  };
   return (
     <div style={{ minWidth: DAY_W }} className={cn('flex flex-col items-center', join && 'self-stretch')}>
       {fan && (
         <div aria-hidden className="relative h-6 w-full">
-          {bus('top')}
-          <span className={cn('absolute left-1/2 top-0 h-full -translate-x-1/2', dashed ? 'w-0 border-l-2 border-dashed border-faint-2' : 'w-0.5 bg-faint-2')} />
+          {elbow('top')}
         </div>
       )}
       {pill}
@@ -271,8 +292,7 @@ export function DayBranch({ pill, fan, join = false, dashed = false, children }:
           {/* The wire runs on past the last node, however tall the other columns are, down to the bus. */}
           <span aria-hidden className="w-0.5 flex-1 bg-faint-2" style={{ minHeight: GAP }} />
           <div aria-hidden className="relative h-6 w-full">
-            <span className="absolute left-1/2 top-0 h-full w-0.5 -translate-x-1/2 bg-faint-2" />
-            {bus('bottom')}
+            {elbow('bottom')}
           </div>
         </>
       )}
