@@ -19,7 +19,7 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
-import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, workoutDuration, type BlockDraft, type LevelDraft, type SkillState } from './model';
+import { blockFromApi, blockInput, copyBlockDraft, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, type BlockDraft, type LevelDraft, type SkillState } from './model';
 import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, fanPos } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
@@ -347,9 +347,6 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
                 <p className="text-[12.5px] text-ink-3">{isLast ? 'Opcional: el último nivel no desbloquea otro.' : 'Sin objetivo todavía: ábrelo en un bloque, pestaña «Objetivo». Un nivel sin objetivo no deja publicar.'}</p>
               )}
             </Panel>
-            <Row label="Duración estimada">
-              <span className="font-mono text-[13px] text-ink-2">{fmtMinutes(workoutDuration(lv.workout, catalog))}</span>
-            </Row>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={() => moveLevel(l, -1)} disabled={l === 0}>
                 Subir
