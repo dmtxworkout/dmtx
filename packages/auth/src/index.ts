@@ -11,6 +11,9 @@ import { webHandoff } from './web-handoff';
 
 const DEFAULT_FROM = 'DMTX <no-reply@dmtxworkout.com>';
 
+/** A person's name goes into email HTML as text, never as markup. */
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
+
 /** The routes that set a password, and the body field that carries it. */
 const PASSWORD_FIELD: Record<string, 'password' | 'newPassword'> = {
   '/sign-up/email': 'password',
@@ -46,6 +49,9 @@ export function createAuth(env: AuthEnv) {
   const db = createDb(env.DATABASE_URL);
   const resend = env.RESEND_API_KEY ? new Resend(env.RESEND_API_KEY) : null;
   const from = env.EMAIL_FROM ?? DEFAULT_FROM;
+  const production = env.BETTER_AUTH_URL.startsWith('https://');
+  // The members' web pages (the password reset lands there; see apps/admin/src/app/restablecer).
+  const webOrigin = env.CHECKOUT_ORIGIN ?? env.ADMIN_ORIGIN ?? 'http://localhost:3001';
 
   const trustedOrigins = [
     ...(env.TRUSTED_ORIGINS?.split(',').map((s) => s.trim()) ?? []),
@@ -78,13 +84,16 @@ export function createAuth(env: AuthEnv) {
       // Whoever signed up with someone else's address loses the session when its
       // owner resets the password, before that owner verifies it.
       revokeSessionsOnPasswordReset: true,
-      sendResetPassword: async ({ user, url }) => {
+      // The link lands on our own web page, whatever `redirectTo` the client sent:
+      // a custom app scheme could be claimed by another app on the phone.
+      sendResetPassword: async ({ user, token }) => {
         if (!resend) return;
+        const url = `${webOrigin}/restablecer?token=${encodeURIComponent(token)}`;
         await resend.emails.send({
           from,
           to: user.email,
           subject: 'Restablece tu contraseña — DMTX',
-          html: `<p>Hola ${user.name ?? ''},</p><p>Para restablecer tu contraseña, haz clic <a href="${url}">aquí</a>. Si no lo solicitaste, ignora este correo.</p>`,
+          html: `<p>Hola ${escapeHtml(user.name ?? '')},</p><p>Para restablecer tu contraseña, haz clic <a href="${url}">aquí</a>. El enlace vale una hora. Si no lo solicitaste, ignora este correo.</p>`,
         });
       },
     },
@@ -107,15 +116,36 @@ export function createAuth(env: AuthEnv) {
           from,
           to: user.email,
           subject: 'Verifica tu correo — DMTX',
-          html: `<p>Hola ${user.name ?? ''},</p><p>Verifica tu correo haciendo clic <a href="${url}">aquí</a>.</p>`,
+          html: `<p>Hola ${escapeHtml(user.name ?? '')},</p><p>Verifica tu correo haciendo clic <a href="${url}">aquí</a>.</p>`,
         });
       },
     },
-    // In production the admin and the API are sibling subdomains (admin.* and api.*):
-    // the session cookie goes on their parent so both see it. Localhost needs none.
-    advanced: env.BETTER_AUTH_URL.startsWith('https://api.')
-      ? { crossSubDomainCookies: { enabled: true, domain: new URL(env.BETTER_AUTH_URL).hostname.slice('api.'.length) } }
-      : undefined,
+    // How many tries an address (IP) gets: the counters live in the database
+    // (table rate_limit in @dmtx/db), since a Worker's memory is per instance.
+    rateLimit: {
+      enabled: true,
+      storage: 'database',
+      modelName: 'rateLimit',
+      window: 60,
+      max: 60,
+      customRules: {
+        '/sign-in/email': { window: 60, max: 10 },
+        '/sign-up/email': { window: 60, max: 5 },
+        '/request-password-reset': { window: 60, max: 3 },
+        '/forget-password': { window: 60, max: 3 },
+        '/reset-password': { window: 60, max: 5 },
+        '/change-password': { window: 60, max: 5 },
+      },
+    },
+    advanced: {
+      // Behind Cloudflare the visitor's address is this header; the forwarded one can be set by the client.
+      ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
+      // In production the admin and the API are sibling subdomains (admin.* and api.*):
+      // the session cookie goes on their parent so both see it. Localhost needs none.
+      ...(production && env.BETTER_AUTH_URL.startsWith('https://api.')
+        ? { crossSubDomainCookies: { enabled: true, domain: new URL(env.BETTER_AUTH_URL).hostname.slice('api.'.length) } }
+        : {}),
+    },
     plugins: [
       admin({
         ac,
@@ -139,7 +169,7 @@ export function createAuth(env: AuthEnv) {
       // The app's member handed to the subscription pages on the web and back (see web-handoff.ts).
       webHandoff({
         webOrigin: env.CHECKOUT_ORIGIN ?? env.ADMIN_ORIGIN ?? 'http://localhost:3001',
-        production: env.BETTER_AUTH_URL.startsWith('https://'),
+        production,
       }),
     ],
   });

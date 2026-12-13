@@ -27,6 +27,8 @@ export interface MediaAsset {
   embedUrl: string | null;
   /** Video: the second its poster frame is taken from (null: one second in); `thumbnailUrl` already points at it. */
   posterSeconds: number | null;
+  /** What the public link names the file by (see `publicUrl`). */
+  shareKey: string;
   createdAt: string;
   /** The content that references the asset (present in lists and `view`). */
   usage?: MediaUsageItem[];
@@ -274,8 +276,8 @@ export function mediaApi(http: Http) {
     },
     /** The image at full size (through the API, so a canvas can read it), for the editor. */
     /** The public, permanent link to a file (view only): an image as itself, a video on a bare player page. */
-    publicUrl(id: string): string {
-      return `${http.baseUrl}/archivos/${id}`;
+    publicUrl(asset: { shareKey: string }): string {
+      return `${http.baseUrl}/archivos/${asset.shareKey}`;
     },
     async original(id: string): Promise<Blob> {
       const res = await fetch(`${http.baseUrl}/api/media/${id}/original`, { credentials: 'include', cache: 'no-store' });

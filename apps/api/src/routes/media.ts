@@ -54,6 +54,8 @@ const assetSchema = z.object({
   embedUrl: z.string().nullable(),
   /** Video: the second its poster frame is taken from (null: one second in). `thumbnailUrl` already points at it. */
   posterSeconds: z.number().int().nullable(),
+  /** What the public link names the file by (`/archivos/<shareKey>`). */
+  shareKey: z.uuid(),
   createdAt: z.iso.datetime(),
   /** The content that references the asset (lists and GET carry it). */
   usage: z.array(usageItem).optional(),

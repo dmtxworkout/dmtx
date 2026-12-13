@@ -2,7 +2,7 @@ import { cors } from 'hono/cors';
 import { createAuth } from '@dmtx/auth';
 import { createDb } from '@dmtx/db';
 import { createApp } from './lib/openapi';
-import { withSession } from './middleware/auth';
+import { requireAdmin, withSession } from './middleware/auth';
 import { exercisesRoute } from './routes/exercises';
 import { mediaRoute } from './routes/media';
 import { workoutsRoute } from './routes/workouts';
@@ -24,11 +24,16 @@ import { purgeRevisions } from './lib/revisions';
 import type { Env } from './env';
 
 const app = createApp();
-// An unexpected error reaches the admin as JSON with its message (the UI shows
-// it), and the log keeps the stack; never a bare "Internal Server Error" page.
+// An unexpected error reaches an admin as JSON with its message (the UI shows
+// it), and the log keeps the stack; anyone else gets a generic line, since the
+// message may describe the inside (a query, a table). An id that is not a UUID
+// makes Postgres throw (22P02): that is the client's mistake, a 400.
 app.onError((err, c) => {
   console.error(err);
-  return c.json({ error: err instanceof Error ? err.message : 'Error inesperado' }, 500);
+  const pg = (err as { cause?: { code?: unknown } }).cause ?? (err as { code?: unknown });
+  if (pg.code === '22P02') return c.json({ error: 'Identificador inválido' }, 400);
+  const admin = (c.get('user')?.role ?? '').split(',').some((r) => r.trim() === 'admin');
+  return c.json({ error: admin && err instanceof Error ? err.message : 'Error inesperado' }, 500);
 });
 
 // CORS — credentials require an explicit origin (never "*").
@@ -77,7 +82,8 @@ app.route('/api/app/me/billing', billingRoute);
 // Consumer / mobile-app API (read published content, entitlement-gated).
 app.route('/api/app', appRoute);
 
-// OpenAPI document (consumed by @dmtx/api-client codegen).
+// OpenAPI document (reference for @dmtx/api-client): admins only.
+app.use('/doc', withSession, requireAdmin);
 app.doc('/doc', {
   openapi: '3.0.0',
   info: { title: 'DMTX API', version: '0.0.0', description: 'Admin API para DMTX' },

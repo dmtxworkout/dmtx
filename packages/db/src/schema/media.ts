@@ -37,6 +37,8 @@ export const mediaAssets = pgTable('media_assets', {
   altText: text(),
   /** The folder it is filed under; null = the library's root. */
   folderId: uuid().references(() => mediaFolders.id, { onDelete: 'set null' }),
+  /** What the public link (`/archivos/<key>`) names the file by: random, so no one reaches a file by guessing its id. */
+  shareKey: uuid().notNull().defaultRandom().unique(),
   ...timestamps,
   ...softDelete,
 });

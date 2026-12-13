@@ -34,6 +34,7 @@ export async function serializeAsset(env: Env, r: MediaRow) {
     height: r.height,
     status: r.processingStatus,
     posterSeconds: r.posterSeconds,
+    shareKey: r.shareKey,
     createdAt: r.createdAt.toISOString(),
     viewUrl,
     thumbnailUrl,

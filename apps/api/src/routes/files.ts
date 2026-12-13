@@ -1,5 +1,6 @@
 // Public, permanent links to library files (no session): what «Copiar enlace»
-// hands out. The URL is ours and never expires, so it can be pasted anywhere;
+// hands out. The file is named by its random share key, not its id, so a link
+// cannot be guessed from an id the app shows. The URL is ours and never expires, so it can be pasted anywhere;
 // an image is served as itself (the browser shows it, like a Shopify CDN
 // link) and a video gets a bare page with Stream's player, with a fresh
 // signed token minted on every visit. Nothing can be edited from here.
@@ -13,15 +14,15 @@ export const filesRoute = createApp();
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
 
-filesRoute.get('/:id', async (c) => {
-  const id = c.req.param('id');
-  // Anything but a UUID cannot be a file (and would make Postgres throw).
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return c.text('No encontrado', 404);
+filesRoute.get('/:key', async (c) => {
+  const key = c.req.param('key');
+  // Anything but a UUID cannot be a key (and would make Postgres throw).
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) return c.text('No encontrado', 404);
   const [row] = await c
     .get('db')
     .select()
     .from(mediaAssets)
-    .where(and(eq(mediaAssets.id, id), isNull(mediaAssets.deletedAt)))
+    .where(and(eq(mediaAssets.shareKey, key), isNull(mediaAssets.deletedAt)))
     .limit(1);
   if (!row || row.processingStatus !== 'ready') return c.text('No encontrado', 404);
 

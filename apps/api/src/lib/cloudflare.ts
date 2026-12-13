@@ -191,5 +191,13 @@ export async function verifyStreamWebhook(secret: string, signature: string | un
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${time}.${body}`)));
   const hex = [...mac].map((b) => b.toString(16).padStart(2, '0')).join('');
-  return hex.length === sig1.length && hex === sig1.toLowerCase();
+  return constantTimeEqual(hex, sig1.toLowerCase());
+}
+
+/** Whether two strings match, taking the same time whatever the first difference. */
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }

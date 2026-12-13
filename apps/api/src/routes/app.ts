@@ -430,6 +430,8 @@ function workoutSummary(w: WorkoutRow, thumb: string | null) {
 interface CatalogFilter {
   /** Whose progress the skill cards show. */
   userId?: string;
+  /** Whether the member has access: without it no card carries a video frame (its link holds the playback token). */
+  access: boolean;
   /** Also the rutinas a program or a skill holds (its days, its levels), each card saying whose it is. */
   withOwned?: boolean;
   q?: string;
@@ -806,7 +808,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
   const dayCountBy = new Map(dayCounts.map((r) => [r.programId, r.value]));
   const weekCountBy = new Map(dayCounts.map((r) => [r.programId, r.weeks]));
 
-  const firstVideos = await firstVideoOf(db, wRows.filter((w) => !w.thumbnailAssetId).map((w) => w.id));
+  const firstVideos = f.access ? await firstVideoOf(db, wRows.filter((w) => !w.thumbnailAssetId).map((w) => w.id)) : new Map<string, string>();
   const media = await resolveMediaUrls(db, env, [
     ...[...wRows, ...pRows, ...sRows].flatMap((r) => [r.thumbnailAssetId, r.posterAssetId]),
     ...firstVideos.values(),
@@ -814,7 +816,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
 
   return {
     workouts: inRank(wRows, rank?.workout).map((w) => ({
-      ...workoutCard(w, workoutCovers(media, w, true, firstVideos.get(w.id) ?? null)),
+      ...workoutCard(w, workoutCovers(media, w, f.access, firstVideos.get(w.id) ?? null)),
       ...(wTags.get(w.id) ?? { muscles: [], equipment: [] }),
       partOf: owners.get(w.id) ?? null,
     })),
@@ -1123,17 +1125,18 @@ async function recommendedPiece(db: Database, userId: string): Promise<{ type: C
 }
 
 /** The home's top spot: the featured piece, or one picked for this member. */
-async function heroFor(db: Database, env: Env, userId: string) {
+async function heroFor(db: Database, env: Env, userId: string, access: boolean) {
   const featured = await featuredPiece(db);
   const piece = featured ?? (await recommendedPiece(db, userId));
   if (!piece) return null;
   const ranked: Ranked = { workout: [], program: [], skill: [], [piece.type]: [piece.id] };
-  const cat = await loadCatalog(db, env, { userId, types: [piece.type], limit: 1, ranked });
+  const cat = await loadCatalog(db, env, { userId, access, types: [piece.type], limit: 1, ranked });
   const card = cat.workouts[0] ?? cat.programs[0] ?? cat.skills[0];
   return card ? { ...card, label: featured ? 'Destacado' : 'Para ti', liked: await isLiked(db, userId, piece.type, piece.id) } : null;
 }
 
 appRoute.use('/browse', requireMember);
+appRoute.use('/filters', requireMember);
 appRoute.use('/workouts/*', requireMember);
 appRoute.use('/programs/*', requireMember);
 appRoute.use('/skills/*', requireMember);
@@ -1157,10 +1160,10 @@ const isLiked = async (db: Database, userId: string, kind: ContentType, contentI
   ).length > 0;
 
 /** The cards of some content, in the order given (each type is loaded apart). */
-async function cardsInOrder(db: Database, env: Env, userId: string, order: { kind: ContentType; id: string }[], limit: number) {
+async function cardsInOrder(db: Database, env: Env, userId: string, access: boolean, order: { kind: ContentType; id: string }[], limit: number) {
   const ranked: Ranked = { workout: [], program: [], skill: [] };
   for (const o of order) ranked[o.kind].push(o.id);
-  const cat = await loadCatalog(db, env, { userId, types: ['workout', 'program', 'skill'], limit, ranked, withOwned: true });
+  const cat = await loadCatalog(db, env, { userId, access, types: ['workout', 'program', 'skill'], limit, ranked, withOwned: true });
   const all = [...cat.workouts, ...cat.programs, ...cat.skills];
   return order.map((o) => all.find((card) => card.kind === o.kind && card.id === o.id)).filter((card) => !!card);
 }
@@ -1170,7 +1173,7 @@ async function cardsInOrder(db: Database, env: Env, userId: string, order: { kin
  * (a program or a skill works what its rutinas work), the liked ones left
  * out; the types take turns. Null until they like something.
  */
-async function youMayLike(db: Database, env: Env, userId: string) {
+async function youMayLike(db: Database, env: Env, userId: string, access: boolean) {
   const likes = await likesOf(db, userId);
   if (!likes.length) return null;
   const idsOf = (k: ContentType) => likes.filter((l) => l.kind === k).map((l) => l.contentId);
@@ -1197,7 +1200,7 @@ async function youMayLike(db: Database, env: Env, userId: string) {
   const lanes = [queue('workout'), queue('program'), queue('skill')];
   const order: { kind: ContentType; id: string }[] = [];
   for (let i = 0; order.length < 12 && lanes.some((l) => l.length > i); i += 1) for (const l of lanes) if (l[i]) order.push(l[i]!);
-  const items = await cardsInOrder(db, env, userId, order.slice(0, 12), 12);
+  const items = await cardsInOrder(db, env, userId, access, order.slice(0, 12), 12);
   return items.length ? { title: 'Te puede gustar', layout: 'row', items } : null;
 }
 
@@ -1209,7 +1212,7 @@ appRoute.get('/likes', async (c) => {
   const db = c.get('db');
   const userId = c.get('user')!.id;
   const likes = await likesOf(db, userId);
-  const items = await cardsInOrder(db, c.env, userId, likes.map((l) => ({ kind: l.kind, id: l.contentId })), 200);
+  const items = await cardsInOrder(db, c.env, userId, !!c.get('access'), likes.map((l) => ({ kind: l.kind, id: l.contentId })), 200);
   return c.json({ items });
 });
 
@@ -1237,10 +1240,11 @@ appRoute.delete('/likes/:kind/:id', async (c) => {
 appRoute.get('/home', async (c) => {
   const db = c.get('db');
   const userId = c.get('user')!.id;
+  const access = !!c.get('access');
   const [cat, hero, forYou] = await Promise.all([
-    loadCatalog(db, c.env, { userId, types: ['workout', 'program', 'skill'], limit: 12 }),
-    heroFor(db, c.env, userId),
-    youMayLike(db, c.env, userId),
+    loadCatalog(db, c.env, { userId, access, types: ['workout', 'program', 'skill'], limit: 12 }),
+    heroFor(db, c.env, userId, access),
+    youMayLike(db, c.env, userId, access),
   ]);
   return c.json({ hero, rows: [...(forYou ? [forYou] : []), ...rowsOf(cat)] });
 });
@@ -1304,7 +1308,7 @@ appRoute.get('/browse', async (c) => {
 
   const db = c.get('db');
   const ranked = zones.length || muscleSlugs.length || fullBody ? await rankByMuscles(db, { zones, muscles: muscleSlugs, fullBody }) : undefined;
-  const cat = await loadCatalog(db, c.env, { userId: c.get('user')!.id, q, types, limit: 30, equipment: equipmentSlug, video, guided, levels, ranked, place });
+  const cat = await loadCatalog(db, c.env, { userId: c.get('user')!.id, access: !!c.get('access'), q, types, limit: 30, equipment: equipmentSlug, video, guided, levels, ranked, place });
   // Kept after answering: the member never waits for it.
   if ((q && q.length >= 2) || zones.length || muscleSlugs.length || fullBody || equipmentSlug || video || guided || place) {
     const results = cat.workouts.length + cat.programs.length + cat.skills.length;

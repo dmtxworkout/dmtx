@@ -23,7 +23,8 @@ export default function Recover() {
     setLoading(true);
     // Best practice: always show success (no account enumeration).
     await authClient
-      .requestPasswordReset({ email: email.trim(), redirectTo: 'dmtx://reset-password' })
+      // The email's link lands on the web page the API chooses (/restablecer).
+      .requestPasswordReset({ email: email.trim() })
       .catch(() => undefined);
     setLoading(false);
     setSent(true);

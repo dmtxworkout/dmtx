@@ -761,7 +761,7 @@ export function MediaBrowser({
                             label="Copiar enlace"
                             onClick={() => {
                               void navigator.clipboard
-                                .writeText(api.media.publicUrl(m.id))
+                                .writeText(api.media.publicUrl(m))
                                 .then(() => toast('Enlace copiado'));
                             }}
                           >

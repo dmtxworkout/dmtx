@@ -299,13 +299,13 @@ export function MediaViewer({ id, onClose }: { id: string; onClose?: () => void 
                 label: 'Copiar enlace',
                 disabled: a.status !== 'ready',
                 onSelect: () => {
-                  void navigator.clipboard.writeText(api.media.publicUrl(id)).then(() => toast('Enlace copiado'));
+                  void navigator.clipboard.writeText(api.media.publicUrl(a)).then(() => toast('Enlace copiado'));
                 },
               },
               {
                 label: 'Abrir en una pestaña',
                 disabled: a.status !== 'ready',
-                onSelect: () => window.open(api.media.publicUrl(id), '_blank', 'noopener'),
+                onSelect: () => window.open(api.media.publicUrl(a), '_blank', 'noopener'),
               },
               {
                 label: a.kind === 'video' ? 'Reemplazar video' : 'Reemplazar imagen',

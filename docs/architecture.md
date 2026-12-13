@@ -24,6 +24,7 @@ Admin (Next.js, Vercel) ──fetch(credentials)──▶ API (Hono, Workers) �
 
 - The browser **never** touches the DB. It calls the API via `@dmtx/api-client` (cookies included) and Better Auth via `@dmtx/auth/client`.
 - The API resolves the Better Auth session on every `/api/*` request and enforces the **admin gate** (`requireAdmin`) in `apps/api/src/middleware/auth.ts`. Defense in depth: the admin app also guards client-side in `apps/admin/src/app/(app)/layout.tsx`.
+- **Hardening** (`packages/auth/src/index.ts`, `apps/api/src/index.ts`): Better Auth's rate limiter keeps its counters in the database (`rate_limit`; a Worker's memory is per instance) keyed by `cf-connecting-ip`, with tighter rules on sign-in, sign-up and the password reset; the password-reset email always lands on our web page (`/restablecer` on the members' web, `CHECKOUT_ORIGIN`), never on the app scheme a client asked for; an unexpected error's message reaches only admins (others get «Error inesperado», a non-UUID id a 400); `/doc` needs an admin session; public file links use a random `share_key`; the admin sends `X-Frame-Options`, `nosniff`, referrer and HSTS headers (`next.config.ts`).
 
 ## Why this stack (and portability)
 

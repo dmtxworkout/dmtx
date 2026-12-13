@@ -22,7 +22,7 @@ Follow the **exercises** slice as the template. To add, say, `equipment`:
 
 ## Type-safety without codegen
 
-`@dmtx/api-client` is hand-written but fully typed from `@dmtx/schemas` (the same types the server validates against) — a deliberate choice over Hono `hc` (which loses inference across a Turborepo boundary, honojs/hono#4638). If you later want a generated client, the API already emits an OpenAPI doc at `/doc`; run `openapi-typescript` against it and swap the client internals.
+`@dmtx/api-client` is hand-written but fully typed from `@dmtx/schemas` (the same types the server validates against) — a deliberate choice over Hono `hc` (which loses inference across a Turborepo boundary, honojs/hono#4638). If you later want a generated client, the API already emits an OpenAPI doc at `/doc` (admin session required); run `openapi-typescript` against it and swap the client internals.
 
 ## Git
 

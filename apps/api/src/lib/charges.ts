@@ -330,7 +330,7 @@ async function notify(env: Env, u: { email: string; name: string }, what: 'faile
     from: env.EMAIL_FROM ?? 'DMTX <no-reply@dmtxworkout.com>',
     to: u.email,
     subject,
-    html: `<p>Hola ${u.name ?? ''},</p>${body}`,
+    html: `<p>Hola ${(u.name ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!)},</p>${body}`,
   });
   if (error) console.error('billing email', what, error);
 }
