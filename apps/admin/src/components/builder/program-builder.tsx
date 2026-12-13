@@ -639,7 +639,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
                         onClick={() => select({ k: 'day', w, d })}
                         kind={kind}
                         name={wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Vacío'}
-                        meta={wk ? (wk.blocks.length ? '' : 'Sin bloques') : day.isRestDay ? 'Sin rutina' : 'Elige qué va'}
+                        meta={wk ? (wk.blocks.length ? '' : 'Sin bloques') : day.isRestDay ? '' : 'Elige qué va'}
                         cover={wk?.thumbnailAssetId ?? null}
                         shared={!!wk && !!sharedWhere(wk, state, day.key)}
                         tools={[
