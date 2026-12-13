@@ -34,7 +34,7 @@ import { useVersioning, versionActions } from './use-versioning';
 import { BuilderTools, versionsCard } from './builder-tools';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, FloatingCard, Field, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
+import { CanvasFrame, FloatingCard, Field, ICONS, Panel, Row, TopBar, Wire, inputClass } from './ui';
 import { PlaceSeg, WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
 
 type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; b: string };
@@ -587,7 +587,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
           return (
             <div key={w} className="flex flex-col items-center">
               <Wire />
-              <PlusDot label="Insertar una semana aquí" onClick={() => addWeekAt(w)} />
+              <AddWeekButton label="+ Nueva semana" title="Insertar una semana aquí" onClick={() => addWeekAt(w)} />
               <Wire />
               <WeekNode on={sel?.k === 'week' && sel.w === w} onClick={() => select({ k: 'week', w })} label={`Semana ${w + 1}`}
                 counts={`${week.length} días · ${f.rut} rutinas · ${f.rest} descansos`}
@@ -650,9 +650,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
           );
         })}
         <Wire />
-        <button type="button" onClick={() => addWeekAt(state.weeks.length)} className="h-11 rounded-[14px] border-[1.5px] border-dashed border-faint-2 bg-white/60 px-4.5 text-[14px] text-ink-2 hover:border-ink-3">
-          + Nueva semana
-        </button>
+        <AddWeekButton label="+ Nueva semana" onClick={() => addWeekAt(state.weeks.length)} />
       </CanvasFrame>
 
       <RutinaPicker open={!!picking} onClose={() => setPicking(null)} onPick={(wl) => picking && void useExisting(picking.w, picking.d, wl)} current={picking ? (workoutOf(dayOf(picking.w, picking.d))?.id ?? null) : null} programId={program.id} />
@@ -783,4 +781,13 @@ export async function applySavedEdits(state: { workouts: Record<string, WorkoutD
       await api.savedBlocks.update(b.savedBlockId, { sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals });
     }
   }
+}
+
+/** The dashed «+ Nueva semana»: before each week (it inserts there) and after the last. */
+function AddWeekButton({ label, title, onClick }: { label: string; title?: string; onClick: () => void }) {
+  return (
+    <button type="button" title={title} onClick={onClick} className="h-11 rounded-[14px] border-[1.5px] border-dashed border-faint-2 bg-white/60 px-4.5 text-[14px] text-ink-2 hover:border-ink-3">
+      {label}
+    </button>
+  );
 }
