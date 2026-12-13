@@ -39,10 +39,13 @@ export function HeadNode({ on, onClick, name, meta, cover }: { on: boolean; onCl
   );
 }
 
-export function WeekNode({ on, onClick, label, counts, total, tools }: { on: boolean; onClick: () => void; label: string; counts: string; total: string; tools?: NodeTool[] }) {
+/** While a copy is being placed, the nodes that can take it. */
+export const targetRing = 'cursor-copy border border-dashed border-[#1f3d66] shadow-[0_0_0_4px_rgba(31,61,102,0.12)]';
+
+export function WeekNode({ on, onClick, label, counts, total, tools, target = false }: { on: boolean; onClick: () => void; label: string; counts: string; total: string; tools?: NodeTool[]; target?: boolean }) {
   return (
     <NodeShell on={on} width={WIDE_W} tools={tools}>
-    <button type="button" onClick={onClick} style={{ width: WIDE_W }} className={cn('flex w-full items-center gap-3 rounded-[18px] bg-surface px-3.5 py-3 text-left text-ink', ring(on))}>
+    <button type="button" onClick={onClick} style={{ width: WIDE_W }} className={cn('flex w-full items-center gap-3 rounded-[18px] bg-surface px-3.5 py-3 text-left text-ink', target ? targetRing : ring(on))}>
       <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-line-3">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1a1a17" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M4 6h16M4 12h16M4 18h16M8 3v18" />
@@ -115,7 +118,7 @@ function NodeShell({ on, width, tools, children }: { on: boolean; width: number;
 }
 
 /** A day's node (240 px): cover, «Día N», the rutina's name and length; a moon for a rest day; dashed orange when empty. */
-export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, tools }: { on: boolean; onClick: () => void; kind: DayKind; name: string; meta: string; cover: string | null; shared?: boolean; label?: string; tools?: NodeTool[] }) {
+export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, tools, target = false }: { on: boolean; onClick: () => void; kind: DayKind; name: string; meta: string; cover: string | null; shared?: boolean; label?: string; tools?: NodeTool[]; target?: boolean }) {
   return (
     <NodeShell on={on} width={DAY_W} tools={tools}>
       <button
@@ -124,7 +127,7 @@ export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, t
         className={cn(
           'flex w-full flex-col items-start gap-1 rounded-2xl p-2.5 text-left text-ink',
           kind === 'rest' ? 'bg-surface-2' : 'bg-surface',
-          kind === 'empty' && !on ? 'border-[1.5px] border-dashed border-[#e3a58f]' : ring(on),
+          target ? targetRing : kind === 'empty' && !on ? 'border-[1.5px] border-dashed border-[#e3a58f]' : ring(on),
         )}
       >
         {kind === 'rutina' && (

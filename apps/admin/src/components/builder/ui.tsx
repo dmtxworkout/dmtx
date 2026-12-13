@@ -355,7 +355,7 @@ export function TopBar({ crumbs, status, note, actions, right }: { crumbs: { lab
  * (ctrl + wheel) or the control; it slides right with an animation while the
  * card is open, so nothing hides under it.
  */
-export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom: number; setZoom: (z: number) => void; cardOpen: boolean; children: ReactNode; card: ReactNode }) {
+export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }: { zoom: number; setZoom: (z: number) => void; cardOpen: boolean; children: ReactNode; card: ReactNode; /** A pill pinned to the top of the frame (a mode like «Copiando el día…»). */ banner?: ReactNode }) {
   const frame = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
   const [pan, setPan] = useState<{ x: number; y: number } | null>(null);
@@ -528,6 +528,11 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
       <div data-no-pan className="contents">
         {card}
       </div>
+      {banner && (
+        <div role="status" data-no-pan className="pointer-events-none absolute inset-x-0 top-5 z-20 flex justify-center px-4">
+          <div className="pointer-events-auto flex max-w-full items-center gap-3 rounded-full bg-ink py-2 pl-4 pr-2 text-[13px] text-white shadow-lg">{banner}</div>
+        </div>
+      )}
       {/* The flow: its left edge slides with the card (animated); the pan and the zoom are a transform. */}
       <div
         className="absolute top-0 transition-[left] duration-300 ease-out"

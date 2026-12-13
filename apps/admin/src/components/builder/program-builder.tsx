@@ -217,31 +217,44 @@ export function ProgramBuilder({ program }: { program: Program }) {
       const weeks = s.weeks.map((week, wi) => (wi === w ? week.filter((_, di) => di !== d) : week)).filter((week) => week.length);
       return { ...s, weeks };
     });
-    select(state.weeks[w]!.length > 1 ? { k: 'week', w } : { k: 'program' });
+    // The card closes only if it showed that day (or a later one of the week, whose index just moved).
+    if (sel && 'd' in sel && sel.w === w && sel.d >= d) select(null);
   };
   /** A copy of the day right after it, linking the same rutina (shared, like a repeated day). */
-  const duplicateDay = (w: number, d: number) => {
+  // «Copiar día»: a mode (like YouSendIt's move). The copy goes where the next click lands: after a
+  // day, or at the end of a week. Escape or «Cancelar» leaves the mode.
+  const [placing, setPlacing] = useState<{ w: number; d: number } | null>(null);
+  useEffect(() => {
+    if (!placing) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setPlacing(null);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [placing]);
+  const placeCopy = (w: number, after: number | null) => {
+    if (!placing) return;
+    const src = state.weeks[placing.w]?.[placing.d];
+    if (!src) return setPlacing(null);
+    if ((state.weeks[w]?.length ?? 0) >= PROGRAM_WEEK_MAX_DAYS) return toast(`La semana ${w + 1} ya tiene ${PROGRAM_WEEK_MAX_DAYS} días`, 'error');
+    const at = after === null ? state.weeks[w]!.length : after + 1;
     setState((s) => {
-      const day = s.weeks[w]![d]!;
       const week = [...s.weeks[w]!];
-      week.splice(d + 1, 0, { key: newKey('day'), isRestDay: day.isRestDay, workoutKey: day.workoutKey });
+      week.splice(at, 0, { key: newKey('day'), isRestDay: src.isRestDay, workoutKey: src.workoutKey });
       return { ...s, weeks: s.weeks.map((wk, wi) => (wi === w ? week : wk)) };
     });
-    select({ k: 'day', w, d: d + 1 });
+    setPlacing(null);
   };
-  const duplicateBlock = (wkey: string, bkey: string, w: number, d: number) => {
+  const duplicateBlock = (wkey: string, bkey: string) => {
     const blocks = state.workouts[wkey]!.blocks;
     const at = blocks.findIndex((b) => b.key === bkey);
     if (at < 0) return;
     const copy = copyBlockDraft(blocks[at]!);
     patchWorkout(wkey, { blocks: [...blocks.slice(0, at + 1), copy, ...blocks.slice(at + 1)] });
-    select({ k: 'block', w, d, b: copy.key });
   };
   const removeWeek = async (w: number) => {
     const week = state.weeks[w]!;
     if (!(await confirm({ title: `Eliminar la semana ${w + 1}`, message: week.some((d) => d.workoutKey) ? `Sus ${week.length} días y sus rutinas desaparecen del programa.` : 'La semana desaparece del programa.', confirmLabel: 'Eliminar semana' }))) return;
     setState((s) => ({ ...s, weeks: s.weeks.filter((_, wi) => wi !== w) }));
-    select({ k: 'program' });
+    if (sel && 'w' in sel && sel.w >= w) select(null);
   };
   const duplicateWeek = (w: number) => {
     setState((s) => {
@@ -249,7 +262,6 @@ export function ProgramBuilder({ program }: { program: Program }) {
       weeks.splice(w + 1, 0, s.weeks[w]!.map((d) => ({ key: newKey('day'), isRestDay: d.isRestDay, workoutKey: d.workoutKey })));
       return { ...s, weeks };
     });
-    select({ k: 'week', w: w + 1 });
   };
   const moveDay = (w: number, from: number, to: number) => {
     if (from === to) return;
@@ -297,11 +309,11 @@ export function ProgramBuilder({ program }: { program: Program }) {
     patchWorkout(wkey, { blocks: insertBlock(state.workouts[wkey]!.blocks, b) });
     select({ k: 'block', w, d, b: b.key });
   };
-  const removeBlock = async (wkey: string, bkey: string, w: number, d: number) => {
+  const removeBlock = async (wkey: string, bkey: string) => {
     const b = state.workouts[wkey]!.blocks.find((x) => x.key === bkey);
     if (!(await confirm({ title: 'Quitar este bloque', message: b?.savedBlockId ? 'El bloque guardado deja de estar en esta rutina; sigue existiendo en Bloques guardados.' : 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Quitar' }))) return;
     patchWorkout(wkey, { blocks: state.workouts[wkey]!.blocks.filter((x) => x.key !== bkey) });
-    select({ k: 'day', w, d });
+    if (sel?.k === 'block' && sel.b === bkey) select(null);
   };
   // «Desvincular»: a copy of the saved block's content, made here. It reaches the server with the draft / on publish, never before.
   const unlinkBlock = (wkey: string, bkey: string) => {
@@ -467,7 +479,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
                 onChange={(p) => patchBlock(wk.key, b.key, p)}
                 catalog={catalog}
                 exerciseMedia={exerciseMedia}
-                onRemove={() => void removeBlock(wk.key, b.key, w, d)}
+                onRemove={() => void removeBlock(wk.key, b.key)}
                 onUnlink={b.savedBlockId ? () => unlinkBlock(wk.key, b.key) : undefined}
                 onSaveAsBlock={!b.savedBlockId ? (name) => void saveAsBlock(wk.key, b.key, name) : undefined}
                 onCatalogChanged={() => void refetch()}
@@ -600,7 +612,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
       <TopBar
         crumbs={[{ label: 'Programas', href: '/programas' }, { label: `${state.name || 'Programa'}${shownNumber ? ` – v${shownNumber}` : ''}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
         actions={bar}
-        right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
+        right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} onSettings={() => select({ k: 'program' })} />}
       />
       {leave.dialog}
       <CanvasFrame
@@ -608,6 +620,18 @@ export function ProgramBuilder({ program }: { program: Program }) {
         setZoom={setZoom}
         cardOpen={!!shown}
         card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}
+        banner={
+          placing && (
+            <>
+              <span className="min-w-0 truncate">
+                Copiando <span className="font-semibold">{workoutOf(dayOf(placing.w, placing.d))?.name || (dayOf(placing.w, placing.d)?.isRestDay ? 'el descanso' : 'el día')}</span>: haz clic en el día tras el que va, o en una semana para ponerlo al final
+              </span>
+              <button type="button" onClick={() => setPlacing(null)} className="shrink-0 rounded-full bg-white/15 px-3 py-1 text-[12px] font-semibold hover:bg-white/25">
+                Cancelar
+              </button>
+            </>
+          )
+        }
       >
         <HeadNode on={sel?.k === 'program'} onClick={() => select({ k: 'program' })} name={state.name} meta={`${es.difficulty[state.difficulty]} · ${state.weeks.length} semanas · ${dayCount} días`} cover={state.thumbnailAssetId} />
         {state.weeks.map((week, w) => {
@@ -617,7 +641,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
               <Wire />
               <DashedButton label="+ Nueva semana" title="Insertar una semana aquí" onClick={() => addWeekAt(w)} />
               <Wire />
-              <WeekNode on={sel?.k === 'week' && sel.w === w} onClick={() => select({ k: 'week', w })} label={`Semana ${w + 1}`}
+              <WeekNode on={sel?.k === 'week' && sel.w === w} onClick={() => (placing ? placeCopy(w, null) : select({ k: 'week', w }))} target={!!placing} label={`Semana ${w + 1}`}
                 counts={`${week.length} días · ${f.rut} rutinas · ${f.rest} descansos`}
                 total={fmtMinutes(f.total)}
                 tools={[
@@ -637,7 +661,8 @@ export function ProgramBuilder({ program }: { program: Program }) {
                     <DayBranch key={day.key} fan={fanPos(d, week.length)} join pill={<Pill>Día {d + 1}</Pill>}>
                       <DayNode
                         on={daySel}
-                        onClick={() => select({ k: 'day', w, d })}
+                        onClick={() => (placing ? placeCopy(w, d) : select({ k: 'day', w, d }))}
+                        target={!!placing}
                         kind={kind}
                         name={wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Vacío'}
                         meta={wk ? (wk.blocks.length ? '' : 'Sin bloques') : day.isRestDay ? '' : 'Elige qué va'}
@@ -645,7 +670,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
                         shared={!!wk && !!sharedWhere(wk, state, day.key)}
                         tools={[
                           ...(wk?.id ? [{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStats({ workoutId: wk.id!, programDayId: day.id, title: wk.name || 'Rutina', help: `Semana ${w + 1} · Día ${d + 1}${day.id ? '' : ' (día sin publicar: se cuenta la rutina entera)'}` }) }] : []),
-                          { label: 'Duplicar día', path: TOOL_PATHS.copy, onClick: () => duplicateDay(w, d) },
+                          { label: 'Copiar día a…', path: TOOL_PATHS.copy, onClick: () => setPlacing({ w, d }) },
                           { label: 'Eliminar día', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeDay(w, d) },
                         ]}
                       />
@@ -659,8 +684,8 @@ export function ProgramBuilder({ program }: { program: Program }) {
                               on={sel?.k === 'block' && sel.b === b.key && sel.w === w && sel.d === d}
                               onClick={() => select({ k: 'block', w, d, b: b.key })}
                               tools={[
-                                { label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(wk.key, b.key, w, d) },
-                                { label: 'Quitar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(wk.key, b.key, w, d) },
+                                ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(wk.key, b.key) }] : []),
+                                { label: 'Quitar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(wk.key, b.key) },
                               ]}
                             />
                           </div>

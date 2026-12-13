@@ -174,7 +174,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
   const removeLevel = async (l: number) => {
     if (!(await confirm({ title: `Eliminar «${s.levels[l]!.name}»`, message: 'El nivel y su rutina desaparecen del skill. El progreso de quien lo tenía abierto se conserva por id.', confirmLabel: 'Eliminar nivel' }))) return;
     setS((x) => ({ ...x, levels: x.levels.filter((_, i) => i !== l) }));
-    select({ k: 'skill' });
+    if (sel && 'l' in sel && sel.l >= l) select(null);
   };
   const moveLevel = (l: number, dir: -1 | 1) => {
     const to = l + dir;
@@ -203,13 +203,12 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
     if (at < 0) return;
     const copy = copyBlockDraft(blocks[at]!);
     patchBlocks(l, (bs) => [...bs.slice(0, at + 1), copy, ...bs.slice(at + 1)]);
-    select({ k: 'block', l, b: copy.key });
   };
   const removeBlock = async (l: number, bkey: string) => {
     const b = s.levels[l]!.workout.blocks.find((x) => x.key === bkey);
     if (!(await confirm({ title: 'Quitar este bloque', message: b?.savedBlockId ? 'El bloque guardado deja de estar en este nivel; sigue existiendo en Bloques guardados.' : 'El bloque desaparece del nivel.', confirmLabel: 'Quitar' }))) return;
     patchBlocks(l, (blocks) => blocks.filter((x) => x.key !== bkey));
-    select({ k: 'level', l });
+    if (sel?.k === 'block' && sel.b === bkey) select(null);
   };
   // «Desvincular»: a copy of the saved block's content, made here. It reaches the server with the draft / on publish, never before.
   const unlink = (l: number, bkey: string) => {
@@ -387,7 +386,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
       <TopBar
         crumbs={[{ label: 'Skills', href: '/skills' }, { label: `${s.name || 'Skill'}${shownNumber ? ` – v${shownNumber}` : ''}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
         actions={bar}
-        right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
+        right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} onSettings={() => select({ k: 'skill' })} />}
       />
       {leave.dialog}
       <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}>
@@ -418,7 +417,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
                     on={sel?.k === 'block' && sel.l === l && sel.b === b.key}
                     onClick={() => select({ k: 'block', l, b: b.key })}
                     tools={[
-                      { label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(l, b.key) },
+                      ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(l, b.key) }] : []),
                       { label: 'Quitar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(l, b.key) },
                     ]}
                   />

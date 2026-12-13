@@ -147,13 +147,12 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
     if (at < 0) return;
     const copy = copyBlockDraft(w.blocks[at]!);
     patch({ blocks: [...w.blocks.slice(0, at + 1), copy, ...w.blocks.slice(at + 1)] });
-    select({ k: 'block', b: copy.key });
   };
   const removeBlock = async (bkey: string) => {
     const b = w.blocks.find((x) => x.key === bkey);
     if (!(await confirm({ title: 'Quitar este bloque', message: b?.savedBlockId ? 'El bloque guardado deja de estar en esta rutina; sigue existiendo en Bloques guardados.' : 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Quitar' }))) return;
     patch({ blocks: w.blocks.filter((x) => x.key !== bkey) });
-    select({ k: 'rutina' });
+    if (sel?.k === 'block' && sel.b === bkey) select(null);
   };
   // «Desvincular»: a copy of the saved block's content, made here. It reaches the server with the draft / on publish, never before.
   const unlink = (bkey: string) => {
@@ -291,7 +290,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
                 Escrita en el programa «{workout.createdInProgram.name}»
               </button>
             )}
-            <BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />
+            <BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} onSettings={() => select({ k: 'rutina' })} />
           </>
         }
       />
@@ -316,7 +315,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
                 on={sel?.k === 'block' && sel.b === b.key}
                 onClick={() => select({ k: 'block', b: b.key })}
                 tools={[
-                  { label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(b.key) },
+                  ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(b.key) }] : []),
                   { label: 'Quitar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(b.key) },
                 ]}
               />
