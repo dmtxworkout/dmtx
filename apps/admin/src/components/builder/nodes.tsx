@@ -238,7 +238,7 @@ export function DayBranch({ pill, children }: { pill: ReactNode; children: React
   return (
     <div style={{ minWidth: DAY_W }} className="flex flex-col items-center">
       {pill}
-      <Wire h={10} />
+      <Wire />
       {children}
     </div>
   );

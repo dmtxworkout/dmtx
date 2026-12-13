@@ -283,7 +283,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
           />
           {orderBlocks(w.blocks).map((b) => (
             <div key={b.key} className="flex flex-col items-center">
-              <Wire h={44} />
+              <Wire />
               <BlockNode
                 block={b}
                 catalog={catalog}
@@ -296,7 +296,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
               />
             </div>
           ))}
-          <Wire h={44} />
+          <Wire />
           <AddBlockMenu onAdd={addBlock} onPickSaved={() => setPickingSaved(true)} hasWarmup={w.blocks.some((b) => b.section === 'warmup')} hasCooldown={w.blocks.some((b) => b.section === 'cooldown')} size={32} />
           {!w.blocks.length && (
             <p style={{ width: DAY_W }} className="mt-3 text-center text-[12px] leading-snug text-ink-3">

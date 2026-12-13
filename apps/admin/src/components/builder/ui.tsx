@@ -68,7 +68,10 @@ export function Field({ label, children, htmlFor }: { label: string; children: R
 export const inputClass = 'h-[38px] w-full rounded-[10px] border border-line-2 bg-surface px-3 text-[14px] text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20';
 
 /** The vertical line between two nodes. */
-export const Wire = ({ h = 14, dashed = false }: { h?: number; dashed?: boolean }) => (
+/** One gap for the whole canvas (between any two nodes, a pill and its node, a node and a «+»): room for a node's toolbar above it. */
+export const GAP = 48;
+
+export const Wire = ({ h = GAP, dashed = false }: { h?: number; dashed?: boolean }) => (
   <div aria-hidden style={{ height: h }} className={cn('w-0.5 shrink-0', dashed ? 'w-0 border-l-2 border-dashed border-faint-2' : 'bg-faint-2')} />
 );
 

@@ -376,7 +376,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
       />
       <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <FloatingCard icon={shown.icon} title={shown.title} help={shown.help} onClose={() => select(null)}>{shown.body}</FloatingCard>}>
         <HeadNode on={sel?.k === 'skill'} onClick={() => select({ k: 'skill' })} kind="Skill" name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} />
-        <Wire h={16} />
+        <Wire />
         <div className="flex items-start gap-3 rounded-[26px] border-[1.5px] border-dashed border-[#d6d1c7] px-4 pb-4 pt-3.5">
           {s.levels.map((lv, l) => (
             <DayBranch key={lv.key} pill={<Pill>Nivel {l + 1}</Pill>}>
@@ -394,7 +394,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
               />
               {orderBlocks(lv.workout.blocks).map((b) => (
                 <div key={b.key} className="flex flex-col items-center">
-                  <Wire h={44} />
+                  <Wire />
                   <BlockNode
                     block={b}
                     catalog={catalog}
@@ -407,13 +407,13 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
                   />
                 </div>
               ))}
-              <Wire h={44} />
+              <Wire />
               <AddBlockMenu onAdd={(section) => addBlock(l, section)} onPickSaved={() => setPickingSaved(l)} hasWarmup={lv.workout.blocks.some((b) => b.section === 'warmup')} hasCooldown={lv.workout.blocks.some((b) => b.section === 'cooldown')} />
             </DayBranch>
           ))}
           <div style={{ width: DAY_W }} className="flex flex-col items-center">
             <Pill dashed>Nivel {s.levels.length + 1}</Pill>
-            <Wire h={10} dashed />
+            <Wire dashed />
             <button type="button" onClick={() => addLevel(s.levels.length)} style={{ width: DAY_W, height: 112 }} className="flex flex-col items-center justify-center gap-1 rounded-2xl border-[1.5px] border-dashed border-faint-2 bg-white/55 text-[13px] text-ink-2 hover:border-ink-3">
               <span className="text-[18px]" aria-hidden>
                 +

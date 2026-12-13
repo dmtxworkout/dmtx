@@ -598,7 +598,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
                   { label: 'Eliminar semana', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeWeek(w) },
                 ]}
               />
-              <Wire h={16} />
+              <Wire />
               <div className="flex items-start gap-3 rounded-[26px] border-[1.5px] border-dashed border-[#d6d1c7] px-4 pb-4 pt-3.5">
                 {week.map((day, d) => {
                   const wk = workoutOf(day);
@@ -623,7 +623,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
                       {wk &&
                         orderBlocks(wk.blocks).map((b) => (
                           <div key={b.key} className="flex flex-col items-center">
-                            <Wire h={44} />
+                            <Wire />
                             <BlockNode
                               block={b}
                               catalog={catalog}
@@ -638,7 +638,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
                         ))}
                       {wk && (
                         <>
-                          <Wire h={44} />
+                          <Wire />
                           <AddBlockMenu onAdd={(section) => addBlock(wk.key, section, w, d)} onPickSaved={() => setPickingSaved({ w, d })} hasWarmup={wk.blocks.some((b) => b.section === 'warmup')} hasCooldown={wk.blocks.some((b) => b.section === 'cooldown')} />
                         </>
                       )}
@@ -649,7 +649,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
             </div>
           );
         })}
-        <Wire h={20} />
+        <Wire />
         <button type="button" onClick={() => addWeekAt(state.weeks.length)} className="h-11 rounded-[14px] border-[1.5px] border-dashed border-faint-2 bg-white/60 px-4.5 text-[14px] text-ink-2 hover:border-ink-3">
           + Nueva semana
         </button>
