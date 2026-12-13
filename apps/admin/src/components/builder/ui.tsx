@@ -360,6 +360,8 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
   const flow = useRef<HTMLDivElement>(null);
   const [pan, setPan] = useState<{ x: number; y: number } | null>(null);
   const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
+  // The ref drives the maths; the state drives the cursor (a ref alone left the closed hand after a drag).
+  const [dragging, setDragging] = useState(false);
   // The zoom between renders: pinch events come faster than React commits, and a passive effect
   // syncing it from the prop ran late and put back a stale value (one step off → the flow jumped).
   // So the ref is the truth and the prop only overrides it when someone else changed it.
@@ -439,6 +441,7 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
     if ((e.target as HTMLElement).closest('button, a, input, textarea, [role="dialog"], [data-no-pan]')) return;
     if (!pan) return;
     drag.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
+    setDragging(true);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -448,6 +451,7 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
   };
   const onPointerUp = () => {
     drag.current = null;
+    setDragging(false);
   };
 
   // The card closing: the flow slides so what was in the middle stays in the middle (horizontally; the zoom stays).
@@ -481,7 +485,7 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
   return (
     <div
       ref={frame}
-      className={cn('relative min-h-0 flex-1 overflow-hidden select-none', drag.current ? 'cursor-grabbing' : 'cursor-grab')}
+      className={cn('relative min-h-0 flex-1 overflow-hidden select-none', dragging ? 'cursor-grabbing' : 'cursor-grab')}
       style={{ backgroundColor: '#f3f1ed', backgroundImage: 'radial-gradient(#d9d4ca 1px, transparent 1px)', backgroundSize: '18px 18px', touchAction: 'none' }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
