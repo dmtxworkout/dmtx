@@ -161,7 +161,7 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
   return (
     <NodeShell on={on} width={DAY_W} tools={tools}>
       <div className={cn('flex flex-col gap-1.5 rounded-xl bg-surface p-2.5 text-ink', ring(on))}>
-        <button type="button" onClick={onClick} className="flex w-full items-start justify-between gap-2 text-left">
+        <button type="button" onClick={onClick} className="flex w-full items-start justify-between gap-2 text-left outline-none">
           <span className="flex min-w-0 items-center gap-1.5 text-[12px] font-bold leading-tight">
             <span className="min-w-0">{view.title}</span>
             {block.savedBlock && (
@@ -174,7 +174,7 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
           </span>
           {view.hasErrors && <span className="shrink-0 rounded bg-accent-tint px-1 font-mono text-[9px] font-semibold text-accent-dark">errores</span>}
         </button>
-        <button type="button" onClick={onClick} aria-label={`Vista previa de ${view.title}`} className="flex w-full flex-col gap-[3px] border-t border-line-3 pt-1.5 text-left">
+        <button type="button" onClick={onClick} aria-label={`Vista previa de ${view.title}`} className="flex w-full flex-col gap-[3px] border-t border-line-3 pt-1.5 text-left outline-none">
           {block.videoAssetId && (
             <span className="relative w-full">
               <VideoPoster assetId={block.videoAssetId} seconds={block.videoSeconds} className="rounded-md" />
@@ -183,11 +183,11 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
           {view.head && <span className={cn('pb-0.5 font-mono text-[11px] font-medium text-ink', block.videoAssetId && 'pt-1')}>{view.head}</span>}
           {lines.lines.map((l, i) => (
             <span key={i} className="flex items-baseline gap-1.5">
-              <span className="w-7 flex-none text-right font-mono text-[11px] text-ink-2">{l.reps}</span>
+              <span className="w-8 flex-none font-mono text-[11px] text-ink-2">{l.reps}</span>
               <span className="min-w-0 truncate text-[12px] leading-[1.35] text-ink">{l.name}</span>
             </span>
           ))}
-          {lines.more > 0 && <span className="pl-[34px] text-[11px] text-muted">y {lines.more} más</span>}
+          {lines.more > 0 && <span className="pl-[38px] text-[11px] text-muted">y {lines.more} más</span>}
           {lines.note && <span className="text-[10px] italic leading-[1.35] text-ink-3">{lines.note}</span>}
           {!lines.lines.length && !block.videoAssetId && <span className="text-[11px] text-muted">{isVideo ? '' : 'Vacío: escribe el bloque'}</span>}
         </button>
