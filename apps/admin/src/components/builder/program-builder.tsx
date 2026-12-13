@@ -31,7 +31,7 @@ import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill, TOO
 import { RevisionHistory } from './revision-history';
 import { useUndoable } from './use-undoable';
 import { useVersioning, versionActions } from './use-versioning';
-import { BuilderTools, VersionBadge, VersionsDialog } from './builder-tools';
+import { BuilderTools, versionsCard } from './builder-tools';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, FloatingCard, Field, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
@@ -61,6 +61,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
   // «Estadísticas» of a day's rutina: shown in the card in the editor's place until a node is clicked.
   const [stats, setStats] = useState<StatsTarget | null>(null);
   const select = (s: Sel | null) => {
+    setVersionsOpen(false);
     setStats(null);
     setSel(s);
   };
@@ -561,18 +562,18 @@ export function ProgramBuilder({ program }: { program: Program }) {
     }
   }
 
-  const shown = stats ? { icon: STATS_ICON, title: `Estadísticas · ${stats.title}`, help: stats.help, body: <StatsBody workoutId={stats.workoutId} programDayId={stats.programDayId} /> } : card;
+  const shown = versionsOpen ? versionsCard({ kind: 'program', ownerId: program.id, catalog, draft: versioning.mode === 'draft' ? { number: versioning.nextNumber, savedAt: program.draftUpdatedAt, unsaved: versioning.unsaved } : null, onRestored: () => void reload() }) : stats ? { icon: STATS_ICON, title: `Estadísticas · ${stats.title}`, help: stats.help, body: <StatsBody workoutId={stats.workoutId} programDayId={stats.programDayId} /> } : card;
+  // The name in the top bar carries the version on the canvas: the draft's, or the live one's.
+  const shownNumber = versioning.mode === 'draft' ? versioning.nextNumber : program.currentRevision?.number ?? null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <TopBar
-        crumbs={[{ label: 'Programas', href: '/programas' }, { label: state.name || 'Programa' }]}
-        status={<VersionBadge status={program.status} number={program.currentRevision?.number ?? null} mode={versioning.mode} nextNumber={versioning.nextNumber} />}
+        crumbs={[{ label: 'Programas', href: '/programas' }, { label: `${state.name || 'Programa'}${shownNumber ? ` – v${shownNumber}` : ''}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
         note={bar.note}
         actions={bar.actions}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
       />
-      {versionsOpen && <VersionsDialog kind="program" ownerId={program.id} catalog={catalog} draft={versioning.mode === 'draft' ? { number: versioning.nextNumber, savedAt: program.draftUpdatedAt, unsaved: versioning.unsaved } : null} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
       <CanvasFrame
         zoom={zoom}
         setZoom={setZoom}

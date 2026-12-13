@@ -22,7 +22,7 @@ import { BlockEditor } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, workoutDuration, type BlockDraft, type LevelDraft, type SkillState } from './model';
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
-import { BuilderTools, VersionBadge, VersionsDialog } from './builder-tools';
+import { BuilderTools, versionsCard } from './builder-tools';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
@@ -67,6 +67,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
   // «Estadísticas» of a level: shown in the card in the editor's place until a node is clicked.
   const [stats, setStats] = useState<StatsTarget | null>(null);
   const select = (s: Sel | null) => {
+    setVersionsOpen(false);
     setStats(null);
     setSel(s);
   };
@@ -361,18 +362,18 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
     }
   }
 
-  const shown = stats ? { icon: STATS_ICON, title: `Estadísticas · ${stats.title}`, help: stats.help, body: <StatsBody workoutId={stats.workoutId} /> } : card;
+  const shown = versionsOpen ? versionsCard({ kind: 'skill', ownerId: skill.id, catalog, draft: versioning.mode === 'draft' ? { number: versioning.nextNumber, savedAt: skill.draftUpdatedAt, unsaved: versioning.unsaved } : null, onRestored: () => void reload() }) : stats ? { icon: STATS_ICON, title: `Estadísticas · ${stats.title}`, help: stats.help, body: <StatsBody workoutId={stats.workoutId} /> } : card;
+  // The name in the top bar carries the version on the canvas: the draft's, or the live one's.
+  const shownNumber = versioning.mode === 'draft' ? versioning.nextNumber : skill.currentRevision?.number ?? null;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
-        crumbs={[{ label: 'Skills', href: '/skills' }, { label: s.name || 'Skill' }]}
-        status={<VersionBadge status={skill.status} number={skill.currentRevision?.number ?? null} mode={versioning.mode} nextNumber={versioning.nextNumber} />}
+        crumbs={[{ label: 'Skills', href: '/skills' }, { label: `${s.name || 'Skill'}${shownNumber ? ` – v${shownNumber}` : ''}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
         note={bar.note}
         actions={bar.actions}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
       />
-      {versionsOpen && <VersionsDialog kind="skill" ownerId={skill.id} catalog={catalog} draft={versioning.mode === 'draft' ? { number: versioning.nextNumber, savedAt: skill.draftUpdatedAt, unsaved: versioning.unsaved } : null} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
       <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <FloatingCard icon={shown.icon} title={shown.title} help={shown.help} onClose={() => select(null)}>{shown.body}</FloatingCard>}>
         <HeadNode on={sel?.k === 'skill'} onClick={() => select({ k: 'skill' })} kind="Skill" name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} />
         <Wire h={16} />

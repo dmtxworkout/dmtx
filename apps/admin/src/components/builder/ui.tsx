@@ -169,7 +169,7 @@ export interface BarAction {
  * The builders' top bar: crumbs and status on the left; on the right the
  * tools, a note («Cambios sin guardar»), and the actions of the moment.
  */
-export function TopBar({ crumbs, status, note, actions, right }: { crumbs: { label: string; href?: string }[]; status?: ReactNode; note?: ReactNode; actions: BarAction[]; right?: ReactNode }) {
+export function TopBar({ crumbs, status, note, actions, right }: { crumbs: { label: string; href?: string; onClick?: () => void; title?: string }[]; status?: ReactNode; note?: ReactNode; actions: BarAction[]; right?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-6 py-3">
       <div className="flex min-w-0 items-center gap-2 text-[14px] text-ink-3">
@@ -180,6 +180,10 @@ export function TopBar({ crumbs, status, note, actions, right }: { crumbs: { lab
               <a href={c.href} className="truncate hover:text-ink">
                 {c.label}
               </a>
+            ) : c.onClick ? (
+              <button type="button" onClick={c.onClick} title={c.title} className="truncate rounded-md font-semibold text-ink hover:bg-surface-2 hover:underline">
+                {c.label}
+              </button>
             ) : (
               <span className="truncate font-semibold text-ink">{c.label}</span>
             )}

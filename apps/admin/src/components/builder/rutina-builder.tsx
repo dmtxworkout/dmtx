@@ -17,7 +17,7 @@ import { BlockEditor } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, workoutDuration, workoutFromApi, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, Pill, TOOL_PATHS } from './nodes';
 import { applySavedEdits } from './program-builder';
-import { BuilderTools, VersionBadge, VersionsDialog } from './builder-tools';
+import { BuilderTools, versionsCard } from './builder-tools';
 import { STATS_ICON, StatsBody } from './stats-dialog';
 import { useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
@@ -47,6 +47,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
   // «Estadísticas»: shown in the card in the editor's place until a node is clicked.
   const [statsOpen, setStatsOpen] = useState(false);
   const select = (s: Sel | null) => {
+    setVersionsOpen(false);
     setStatsOpen(false);
     setSel(s);
   };
@@ -248,13 +249,14 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
     };
   }
 
-  const shown = statsOpen ? { icon: STATS_ICON, title: `Estadísticas · ${w.name || 'Rutina'}`, help: 'Todas las veces que se ha entrenado, desde cualquier programa o suelta.', body: <StatsBody workoutId={workout.id} /> } : card;
+  const shown = versionsOpen ? versionsCard({ kind: 'workout', ownerId: workout.id, catalog, draft: versioning.mode === 'draft' ? { number: versioning.nextNumber, savedAt: workout.draftUpdatedAt, unsaved: versioning.unsaved } : null, onRestored: () => void reload() }) : statsOpen ? { icon: STATS_ICON, title: `Estadísticas · ${w.name || 'Rutina'}`, help: 'Todas las veces que se ha entrenado, desde cualquier programa o suelta.', body: <StatsBody workoutId={workout.id} /> } : card;
+  // The name in the top bar carries the version on the canvas: the draft's, or the live one's.
+  const shownNumber = versioning.mode === 'draft' ? versioning.nextNumber : workout.currentRevision?.number ?? null;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
-        crumbs={[{ label: 'Rutinas', href: '/rutinas' }, { label: w.name || 'Rutina' }]}
-        status={<VersionBadge status={workout.status} number={workout.currentRevision?.number ?? null} mode={versioning.mode} nextNumber={versioning.nextNumber} />}
+        crumbs={[{ label: 'Rutinas', href: '/rutinas' }, { label: `${w.name || 'Rutina'}${shownNumber ? ` – v${shownNumber}` : ''}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
         note={bar.note}
         actions={bar.actions}
         right={
@@ -268,7 +270,6 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
           </>
         }
       />
-      {versionsOpen && <VersionsDialog kind="workout" ownerId={workout.id} catalog={catalog} draft={versioning.mode === 'draft' ? { number: versioning.nextNumber, savedAt: workout.draftUpdatedAt, unsaved: versioning.unsaved } : null} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
       <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <FloatingCard icon={shown.icon} title={shown.title} help={shown.help} onClose={() => select(null)}>{shown.body}</FloatingCard>}>
         <DayBranch pill={<Pill>Rutina</Pill>}>
           <DayNode
