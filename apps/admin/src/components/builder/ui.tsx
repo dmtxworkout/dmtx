@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import type { ActionItem } from '@/components/ui/actions-menu';
 
 /** A rounded white section inside the floating card. */
 export function Panel({ title, children, className, dashed = false }: { title?: ReactNode; children: ReactNode; className?: string; dashed?: boolean }) {
@@ -238,9 +239,67 @@ export interface BarAction {
   label: string;
   onClick: () => void;
   disabled?: boolean;
+  /** Why it is disabled, on hover. */
+  title?: string;
   variant?: 'outline' | 'solid';
   busy?: boolean;
   busyLabel?: string;
+  /** Alternatives under a chevron glued to the button («Guardar como versión 3», «Eliminar versión»); the chevron works even when the button is disabled. */
+  menu?: ActionItem[];
+}
+
+function SplitAction({ a }: { a: BarAction }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  const outline = a.variant === 'outline';
+  // Disabled, only the label fades: the border stays, so the pair reads as one control with its chevron.
+  const base = outline ? 'border-[1.5px] border-ink text-ink hover:bg-ink hover:text-white disabled:text-muted' : 'bg-ink text-white hover:bg-ink-2 disabled:text-white/50';
+  return (
+    <div ref={ref} className="relative inline-flex">
+      <button type="button" onClick={a.onClick} disabled={a.disabled} title={a.title} className={cn('inline-flex h-9 items-center rounded-l-[10px] px-3.5 text-[13.5px] font-semibold transition-colors disabled:pointer-events-none', outline && 'border-r-0', base)}>
+        {a.busy ? (a.busyLabel ?? a.label) : a.label}
+      </button>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="Más opciones" className={cn('inline-flex h-9 items-center rounded-r-[10px] px-2 transition-colors', outline ? 'border-[1.5px] border-ink text-ink hover:bg-ink hover:text-white' : 'border-l border-white/25 bg-ink text-white hover:bg-ink-2')}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className={cn('transition-transform', open && 'rotate-180')} aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-full z-30 mt-1.5 w-60 rounded-xl border border-line-2 bg-surface p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]">
+          {a.menu!.map((it, i) => (
+            <button
+              key={i}
+              type="button"
+              role="menuitem"
+              disabled={it.disabled}
+              onClick={() => {
+                setOpen(false);
+                it.onSelect();
+              }}
+              className={cn('flex w-full items-center rounded-lg px-2.5 py-2 text-left text-[13px] font-semibold disabled:opacity-50', it.danger ? 'text-accent-dark hover:bg-red-50' : 'text-ink-2 hover:bg-surface-2')}
+            >
+              {it.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -259,7 +318,7 @@ export function TopBar({ crumbs, status, note, actions, right }: { crumbs: { lab
                 {c.label}
               </a>
             ) : c.onClick ? (
-              <button type="button" onClick={c.onClick} title={c.title} className="truncate rounded-md font-semibold text-ink hover:bg-surface-2 hover:underline">
+              <button type="button" onClick={c.onClick} title={c.title} className="-mx-2 truncate rounded-lg px-2 py-1 font-semibold text-ink transition-colors hover:bg-line-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-line-2">
                 {c.label}
               </button>
             ) : (
@@ -272,11 +331,15 @@ export function TopBar({ crumbs, status, note, actions, right }: { crumbs: { lab
       <div className="flex items-center gap-2.5">
         {right}
         {note && <span className="text-[13px] text-ink-3">{note}</span>}
-        {actions.map((a) => (
-          <Button key={a.label} variant={a.variant === 'outline' ? 'outline' : undefined} onClick={a.onClick} disabled={a.disabled} className={a.variant === 'outline' ? undefined : 'bg-ink hover:bg-ink-2'}>
-            {a.busy ? (a.busyLabel ?? a.label) : a.label}
-          </Button>
-        ))}
+        {actions.map((a) =>
+          a.menu?.length ? (
+            <SplitAction key={a.label} a={a} />
+          ) : (
+            <Button key={a.label} variant={a.variant === 'outline' ? 'outline' : undefined} onClick={a.onClick} disabled={a.disabled} title={a.title} className={a.variant === 'outline' ? undefined : 'bg-ink hover:bg-ink-2 disabled:opacity-40'}>
+              {a.busy ? (a.busyLabel ?? a.label) : a.label}
+            </Button>
+          ),
+        )}
       </div>
     </div>
   );

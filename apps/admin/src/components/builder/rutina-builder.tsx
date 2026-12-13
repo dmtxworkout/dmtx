@@ -14,12 +14,12 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
-import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, workoutDuration, workoutFromApi, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
+import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, workoutDuration, workoutFromApi, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, Pill, TOOL_PATHS } from './nodes';
 import { applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
 import { STATS_ICON, StatsBody } from './stats-dialog';
-import { useVersioning, versionActions } from './use-versioning';
+import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, GateLink, ICONS, Notice, SharedGate, TopBar, Wire } from './ui';
@@ -62,6 +62,13 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
   const payloadJson = payload ? JSON.stringify(payload) : null;
   const versioning = useVersioning({ status: workout.status, hasDraft: !!workout.draft, revisionNumber: workout.currentRevision?.number ?? null, payload, payloadJson, publishedJson, draftJson, saveDraft: (p) => api.workouts.saveDraft(workout.id, p) });
 
+  useEffect(() => {
+    if (!ready || !w.blocks.some(isOrphanLinked)) return;
+    void hydrateLinkedBlocks(w.blocks).then((fixed) => {
+      if (fixed.size) setW((s) => ({ ...s, blocks: s.blocks.map((b) => fixed.get(b.key) ?? b) }));
+    });
+  }, [ready, workout]);
+
   const reload = useCallback(async () => {
     const fresh = await api.workouts.get(workout.id);
     qc.setQueryData(['workout', workout.id], fresh);
@@ -85,10 +92,10 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
   };
 
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (status?: 'published') => {
       if (!payload) return;
       await applySavedEdits({ workouts: { [w.key]: w } }, catalog);
-      await api.workouts.update(workout.id, payload);
+      await api.workouts.update(workout.id, { ...payload, ...(status ? { status } : {}) });
     },
     onSuccess: async () => {
       toast('Rutina guardada');
@@ -99,13 +106,15 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
     onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
   });
 
-  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: save.isPending, savingDraft: versioning.savingDraft, nextNumber: versioning.nextNumber, saveDraft, onSaveLive: () => save.mutate(), onPublish: () => save.mutate(), onDiscard: () => void discard(), saveLiveLabel: w.status === 'published' ? 'Publicar' : 'Guardar' });
+  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: save.isPending, savingDraft: versioning.savingDraft, nextNumber: versioning.nextNumber, saveDraft, onSaveLive: () => save.mutate(undefined), onPublish: () => save.mutate(versioning.mode === 'unpublished' ? 'published' : undefined), onDiscardDraft: () => void discard() });
+  const leave = useLeaveGuard({ unsaved: versioning.unsaved, save: () => (versioning.mode === 'unpublished' ? save.mutateAsync(undefined) : saveDraft(versioning.mode === 'live')) });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 's') return;
       e.preventDefault();
       if (versioning.mode === 'draft' && versioning.unsaved) void saveDraft(false);
-      else if (versioning.mode === 'unpublished' && versioning.unsaved) save.mutate();
+      else if (versioning.mode === 'live' && versioning.unsaved) void saveDraft(true);
+      else if (versioning.mode === 'unpublished' && versioning.unsaved) save.mutate(undefined);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -140,18 +149,8 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
     patch({ blocks: w.blocks.filter((x) => x.key !== bkey) });
     select({ k: 'rutina' });
   };
-  const unlink = async (bkey: string) => {
-    const b = w.blocks.find((x) => x.key === bkey)!;
-    if (b.id) {
-      try {
-        const fresh = await api.workouts.unlinkBlock(workout.id, b.id);
-        const fb = fresh.blocks.find((x) => x.id === b.id);
-        if (fb) patch({ blocks: w.blocks.map((x) => (x.key === bkey ? { ...blockFromApi(fb), key: bkey } : x)) });
-      } catch (e) {
-        toast(e instanceof Error ? e.message : es.app.error, 'error');
-      }
-      return;
-    }
+  // «Desvincular»: a copy of the saved block's content, made here. It reaches the server with the draft / on publish, never before.
+  const unlink = (bkey: string) => {
     patch({ blocks: w.blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: null, savedBlock: null, editingSaved: false, currentRevision: null, name: x.name ?? x.savedBlock?.name ?? null } : x)) });
   };
   const saveAs = async (bkey: string, name: string) => {
@@ -212,7 +211,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
             catalog={catalog}
             exerciseMedia={exerciseMedia}
             onRemove={() => void removeBlock(b.key)}
-            onUnlink={b.savedBlockId ? () => void unlink(b.key) : undefined}
+            onUnlink={b.savedBlockId ? () => unlink(b.key) : undefined}
             onSaveAsBlock={!b.savedBlockId ? (name) => void saveAs(b.key, name) : undefined}
             onCatalogChanged={() => void refetch()}
           />
@@ -264,8 +263,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
         crumbs={[{ label: 'Rutinas', href: '/rutinas' }, { label: `${w.name || 'Rutina'}${shownNumber ? ` – v${shownNumber}` : ''}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
-        note={bar.note}
-        actions={bar.actions}
+        actions={bar}
         right={
           <>
             {workout.createdInProgram && (
@@ -277,6 +275,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
           </>
         }
       />
+      {leave.dialog}
       <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}>
         <DayBranch pill={<Pill>Rutina</Pill>}>
           <DayNode

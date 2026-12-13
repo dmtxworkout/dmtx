@@ -26,10 +26,10 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
-import { blockFromApi, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, programFromApi, programInput, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
+import { blockFromApi, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programInput, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
 import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, WeekNode } from './nodes';
 import { useUndoable } from './use-undoable';
-import { useVersioning, versionActions } from './use-versioning';
+import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
@@ -81,6 +81,18 @@ export function ProgramBuilder({ program }: { program: Program }) {
   const payloadJson = payload ? JSON.stringify(payload) : null;
   const versioning = useVersioning({ status: program.status, hasDraft: !!program.draft, revisionNumber: program.currentRevision?.number ?? null, payload, payloadJson, publishedJson, draftJson, saveDraft: (p) => api.programs.saveDraft(program.id, p) });
 
+  // A linked block the draft could not fill in (see hydrateLinkedBlocks): fetched once the page is up.
+  useEffect(() => {
+    if (!ready) return;
+    const all = Object.values(state.workouts).flatMap((w) => w.blocks);
+    if (!all.some(isOrphanLinked)) return;
+    void hydrateLinkedBlocks(all).then((fixed) => {
+      if (!fixed.size) return;
+      setState((s) => ({ ...s, workouts: Object.fromEntries(Object.entries(s.workouts).map(([k, w]) => [k, { ...w, blocks: w.blocks.map((b) => fixed.get(b.key) ?? b) }])) }));
+    });
+    // Only when the page is ready or the entity reloads.
+  }, [ready, program]);
+
   const reload = useCallback(async () => {
     const fresh = await api.programs.get(program.id);
     qc.setQueryData(['program', program.id], fresh);
@@ -90,10 +102,10 @@ export function ProgramBuilder({ program }: { program: Program }) {
 
   // --- Publish: apply everything (the saved-block edits first), then pass members along when asked.
   const publish = useMutation({
-    mutationFn: async ({ moveMembers }: { moveMembers: boolean }) => {
+    mutationFn: async ({ moveMembers, status }: { moveMembers: boolean; status?: 'published' }) => {
       if (!payload) return;
       await applySavedEdits(state, catalog);
-      await api.programs.update(program.id, { ...payload, moveMembers });
+      await api.programs.update(program.id, { ...payload, ...(status ? { status } : {}), moveMembers });
     },
     onSuccess: async () => {
       toast(state.status === 'published' ? 'Programa publicado' : 'Programa guardado');
@@ -140,14 +152,18 @@ export function ProgramBuilder({ program }: { program: Program }) {
     const fresh = await api.programs.get(program.id);
     qc.setQueryData(['program', program.id], fresh);
   };
-  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: publish.isPending, savingDraft: versioning.savingDraft, nextNumber: versioning.nextNumber, saveDraft, onSaveLive: () => void askAndPublish(), onPublish: () => void askAndPublish(), onDiscard: () => void discard(), saveLiveLabel: state.status === 'published' ? 'Publicar' : 'Guardar' });
+  // «Publicar» on a never-published program: written as published, whatever the card's dropdown says.
+  const publishNow = () => (versioning.mode === 'unpublished' && state.status !== 'published' ? publish.mutate({ moveMembers: false, status: 'published' }) : void askAndPublish());
+  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: publish.isPending, savingDraft: versioning.savingDraft, nextNumber: versioning.nextNumber, saveDraft, onSaveLive: () => publish.mutate({ moveMembers: false }), onPublish: publishNow, onDiscardDraft: () => void discard() });
+  const leave = useLeaveGuard({ unsaved: versioning.unsaved, save: () => (versioning.mode === 'unpublished' ? publish.mutateAsync({ moveMembers: false }) : saveDraft(versioning.mode === 'live')) });
   // ⌘S: save the draft (or the unpublished program).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 's') return;
       e.preventDefault();
       if (versioning.mode === 'draft' && versioning.unsaved) void saveDraft(false);
-      else if (versioning.mode === 'unpublished' && versioning.unsaved) void askAndPublish();
+      else if (versioning.mode === 'live' && versioning.unsaved) void saveDraft(true);
+      else if (versioning.mode === 'unpublished' && versioning.unsaved) publish.mutate({ moveMembers: false });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -281,21 +297,9 @@ export function ProgramBuilder({ program }: { program: Program }) {
     patchWorkout(wkey, { blocks: state.workouts[wkey]!.blocks.filter((x) => x.key !== bkey) });
     select({ k: 'day', w, d });
   };
-  const unlinkBlock = async (wkey: string, bkey: string) => {
+  // «Desvincular»: a copy of the saved block's content, made here. It reaches the server with the draft / on publish, never before.
+  const unlinkBlock = (wkey: string, bkey: string) => {
     const w = state.workouts[wkey]!;
-    const b = w.blocks.find((x) => x.key === bkey)!;
-    if (w.id && b.id) {
-      try {
-        const fresh = await api.workouts.unlinkBlock(w.id, b.id);
-        const fb = fresh.blocks.find((x) => x.id === b.id);
-        if (fb) patchWorkout(wkey, { blocks: w.blocks.map((x) => (x.key === bkey ? { ...blockFromApi(fb), key: bkey } : x)) });
-        return;
-      } catch (e) {
-        toast(e instanceof Error ? e.message : es.app.error, 'error');
-        return;
-      }
-    }
-    // Not saved yet: the copy is made here from what the block shows.
     patchWorkout(wkey, { blocks: w.blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: null, savedBlock: null, editingSaved: false, currentRevision: null, name: x.name ?? x.savedBlock?.name ?? null } : x)) });
   };
   const saveAsBlock = async (wkey: string, bkey: string, name: string) => {
@@ -458,7 +462,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
                 catalog={catalog}
                 exerciseMedia={exerciseMedia}
                 onRemove={() => void removeBlock(wk.key, b.key, w, d)}
-                onUnlink={b.savedBlockId ? () => void unlinkBlock(wk.key, b.key) : undefined}
+                onUnlink={b.savedBlockId ? () => unlinkBlock(wk.key, b.key) : undefined}
                 onSaveAsBlock={!b.savedBlockId ? (name) => void saveAsBlock(wk.key, b.key, name) : undefined}
                 onCatalogChanged={() => void refetch()}
               />
@@ -580,10 +584,10 @@ export function ProgramBuilder({ program }: { program: Program }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <TopBar
         crumbs={[{ label: 'Programas', href: '/programas' }, { label: `${state.name || 'Programa'}${shownNumber ? ` – v${shownNumber}` : ''}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
-        note={bar.note}
-        actions={bar.actions}
+        actions={bar}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
       />
+      {leave.dialog}
       <CanvasFrame
         zoom={zoom}
         setZoom={setZoom}

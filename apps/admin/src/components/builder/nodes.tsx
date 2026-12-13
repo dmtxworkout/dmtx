@@ -163,17 +163,18 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
     <NodeShell on={on} width={DAY_W} tools={tools}>
       <div className={cn('flex flex-col gap-1.5 rounded-xl bg-surface p-2.5 text-ink', ring(on))}>
         <button type="button" onClick={onClick} className="flex w-full items-start justify-between gap-2 text-left">
-          <span className="min-w-0 text-[12px] font-bold leading-tight">{view.title}</span>
+          <span className="flex min-w-0 items-center gap-1.5 text-[12px] font-bold leading-tight">
+            <span className="min-w-0">{view.title}</span>
+            {block.savedBlock && (
+              // A chain: a saved block, shared with other rutinas (the card says with how many).
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#1f3d66" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true" className="shrink-0">
+                <title>Bloque guardado</title>
+                <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" />
+              </svg>
+            )}
+          </span>
           {view.hasErrors && <span className="shrink-0 rounded bg-accent-tint px-1 font-mono text-[9px] font-semibold text-accent-dark">errores</span>}
         </button>
-        {block.savedBlock && (
-          <span className="flex items-center gap-1.5 text-[11px] text-[#1f3d66]">
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#1f3d66" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
-              <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" />
-            </svg>
-            Guardado · en {block.savedBlock.usedIn} {block.savedBlock.usedIn === 1 ? 'rutina' : 'rutinas'}
-          </span>
-        )}
         <button type="button" onClick={onClick} aria-label={`Vista previa de ${view.title}`} className="flex w-full flex-col gap-[3px] border-t border-line-3 pt-1.5 text-left">
           {view.head && <span className="pb-0.5 font-mono text-[11px] font-medium text-ink">{view.head}</span>}
           {block.videoAssetId && (

@@ -11,7 +11,10 @@
 //   «Publicar» makes it live — asking what to do with the members mid-way.
 //
 // Nothing autosaves: leaving with unsaved edits asks first.
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
 import { useMutation } from '@tanstack/react-query';
 import type { ContentStatus } from '@dmtx/schemas';
 import { toast } from '@/components/ui/toast';
@@ -86,9 +89,13 @@ export function useVersioning<P>({
 }
 
 /**
- * The top bar's buttons for a mode. `onSaveLive` writes an unpublished entity;
- * `onPublish` makes the draft live; `onDiscard` drops the edits on screen (or
- * the whole draft, in draft mode).
+ * The top bar's buttons, like YouSendIt's: «Guardar» always there and disabled
+ * with nothing to save, a chevron with the alternatives, and «Publicar».
+ * - unpublished: «Guardar» writes it; «Publicar» writes it published.
+ * - live: «Guardar» stores the edits as the next version (the published one is
+ *   never saved onto); the chevron offers that even with no edits.
+ * - draft: «Guardar» writes the draft; the chevron can delete the version;
+ *   «Publicar» makes it live.
  */
 export function versionActions({
   mode,
@@ -99,8 +106,7 @@ export function versionActions({
   saveDraft,
   onSaveLive,
   onPublish,
-  onDiscard,
-  saveLiveLabel = 'Guardar',
+  onDiscardDraft,
 }: {
   mode: VersionMode;
   unsaved: boolean;
@@ -111,26 +117,106 @@ export function versionActions({
   saveDraft: (asNew: boolean) => Promise<unknown>;
   onSaveLive: () => void;
   onPublish: () => void;
-  onDiscard: () => void;
-  saveLiveLabel?: string;
-}): { note?: string; actions: BarAction[] } {
+  /** Draft mode: drop the whole version. */
+  onDiscardDraft: () => void;
+}): BarAction[] {
   const off = busy || savingDraft;
-  const discard: BarAction = { label: mode === 'draft' ? 'Descartar versión' : 'Descartar', onClick: onDiscard, variant: 'outline', disabled: off };
+  const publish: BarAction = { label: 'Publicar', onClick: onPublish, disabled: off, busy, busyLabel: 'Publicando…' };
   if (mode === 'unpublished') {
-    return unsaved ? { note: 'Cambios sin guardar', actions: [discard, { label: saveLiveLabel, onClick: onSaveLive, disabled: off, busy, busyLabel: 'Guardando…' }] } : { actions: [] };
+    return [{ label: 'Guardar', onClick: onSaveLive, variant: 'outline', disabled: off || !unsaved, title: unsaved ? undefined : 'Nada que guardar', busy, busyLabel: 'Guardando…' }, publish];
   }
   if (mode === 'live') {
-    return {
-      note: unsaved ? 'Cambios sin guardar · la versión publicada no se toca' : undefined,
-      actions: [...(unsaved ? [discard] : []), { label: `Guardar como versión ${nextNumber}`, onClick: () => void saveDraft(true), disabled: off, busy: savingDraft, busyLabel: 'Guardando…' }],
-    };
+    return [
+      {
+        label: 'Guardar',
+        onClick: () => void saveDraft(true),
+        variant: 'outline',
+        disabled: off || !unsaved,
+        title: unsaved ? `Se guarda como versión ${nextNumber}: la publicada no se toca` : 'Nada que guardar',
+        busy: savingDraft,
+        busyLabel: 'Guardando…',
+        menu: [{ label: `Guardar como versión ${nextNumber}`, onSelect: () => void saveDraft(true) }],
+      },
+    ];
   }
-  return {
-    note: unsaved ? 'Cambios sin guardar' : undefined,
-    actions: [
-      discard,
-      ...(unsaved ? [{ label: 'Guardar', onClick: () => void saveDraft(false), variant: 'outline' as const, disabled: off, busy: savingDraft, busyLabel: 'Guardando…' }] : []),
-      { label: 'Publicar', onClick: onPublish, disabled: off, busy, busyLabel: 'Publicando…' },
-    ],
+  return [
+    {
+      label: 'Guardar',
+      onClick: () => void saveDraft(false),
+      variant: 'outline',
+      disabled: off || !unsaved,
+      title: unsaved ? undefined : 'Nada que guardar',
+      busy: savingDraft,
+      busyLabel: 'Guardando…',
+      menu: [{ label: `Eliminar versión ${nextNumber}`, onSelect: onDiscardDraft, danger: true }],
+    },
+    publish,
+  ];
+}
+
+/**
+ * Leaving the page (a link in the app) with unsaved edits asks first: «Descartar
+ * cambios», «Seguir editando» or «Guardar» (then it goes). Reloading or closing
+ * the tab gets the browser's own prompt from useVersioning.
+ */
+export function useLeaveGuard({ unsaved, save }: { unsaved: boolean; save: () => Promise<unknown> }) {
+  const router = useRouter();
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const unsavedRef = useRef(unsaved);
+  unsavedRef.current = unsaved;
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (!unsavedRef.current) return;
+      const a = (e.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a || a.target === '_blank' || e.metaKey || e.ctrlKey) return;
+      const url = new URL(a.href, window.location.href);
+      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setLeaving(url.pathname + url.search);
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, []);
+  const go = (href: string) => {
+    unsavedRef.current = false;
+    setLeaving(null);
+    router.push(href);
   };
+  const dialog = leaving ? (
+    <Dialog open onClose={() => setLeaving(null)} title="Cambios sin guardar" className="max-w-md">
+      <div className="flex flex-col gap-5 px-5 py-4">
+        <p className="text-[14px] text-ink-2">¿Guardar los cambios antes de salir?</p>
+        <div className="flex items-center justify-between gap-2">
+          <button type="button" onClick={() => go(leaving)} className="text-[13px] font-semibold text-accent-dark underline-offset-2 hover:underline">
+            Descartar cambios
+          </button>
+          <span className="flex gap-2">
+            <Button variant="outline" onClick={() => setLeaving(null)}>
+              Seguir editando
+            </Button>
+            <Button
+              disabled={saving}
+              className="bg-ink hover:bg-ink-2"
+              onClick={async () => {
+                setSaving(true);
+                try {
+                  await save();
+                  go(leaving);
+                } catch {
+                  // The save's own toast says what went wrong; the person stays.
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+              {saving ? 'Guardando…' : 'Guardar'}
+            </Button>
+          </span>
+        </div>
+      </div>
+    </Dialog>
+  ) : null;
+  return { dialog };
 }

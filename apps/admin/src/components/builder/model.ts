@@ -2,6 +2,7 @@
 // a rutina, or a skill (its levels), each rutina as a list of BLOCK drafts the
 // admin edits as text. What the API gets is built from here with the exercise
 // catalog (the text parsed into groups) — see `toWorkoutInput`.
+import { api } from '@/lib/api';
 import {
   type Catalog,
   blockCaches,
@@ -555,4 +556,25 @@ export function sharedWhere(w: WorkoutDraft, state: ProgramState | null, dayKey:
   const all = [...here, ...elsewhere];
   if (!all.length) return null;
   return all.length <= 2 ? all.join(' y ') : `${all.slice(0, 2).join(', ')} y ${all.length - 2} más`;
+}
+
+/**
+ * A draft's linked block whose saved copy no longer links the same saved block
+ * (it was unlinked on the server after the draft was written) comes out empty:
+ * its content lives in the saved block. This fetches those and rebuilds them.
+ */
+export function isOrphanLinked(b: BlockDraft): boolean {
+  return !!b.savedBlockId && !!b.savedBlock && b.savedBlock.usedIn === 0 && b.savedBlock.name === 'Bloque guardado' && !b.text.trim();
+}
+export async function hydrateLinkedBlocks(blocks: BlockDraft[]): Promise<Map<string, BlockDraft>> {
+  const out = new Map<string, BlockDraft>();
+  const ids = [...new Set(blocks.filter(isOrphanLinked).map((b) => b.savedBlockId!))];
+  if (!ids.length) return out;
+  const saved = new Map(await Promise.all(ids.map(async (id) => [id, await api.savedBlocks.get(id).catch(() => null)] as const)));
+  for (const b of blocks) {
+    if (!isOrphanLinked(b)) continue;
+    const s = saved.get(b.savedBlockId!);
+    if (s) out.set(b.key, { ...linkedBlockDraft({ ...s, usedIn: s.usedIn.workouts.length }), key: b.key, id: b.id, section: b.section, name: b.name });
+  }
+  return out;
 }

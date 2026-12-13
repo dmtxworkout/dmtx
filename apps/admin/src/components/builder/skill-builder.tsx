@@ -19,12 +19,12 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
-import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, workoutDuration, type BlockDraft, type LevelDraft, type SkillState } from './model';
+import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, workoutDuration, type BlockDraft, type LevelDraft, type SkillState } from './model';
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
-import { useVersioning, versionActions } from './use-versioning';
+import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, DashedButton, Field, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
@@ -79,6 +79,14 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
   const payloadJson = payload ? JSON.stringify(payload) : null;
   const versioning = useVersioning({ status: skill.status, hasDraft: !!skill.draft, revisionNumber: skill.currentRevision?.number ?? null, payload, payloadJson, publishedJson, draftJson, saveDraft: (p) => api.skills.saveDraft(skill.id, p) });
 
+  useEffect(() => {
+    const all = s.levels.flatMap((lv) => lv.workout.blocks);
+    if (!ready || !all.some(isOrphanLinked)) return;
+    void hydrateLinkedBlocks(all).then((fixed) => {
+      if (fixed.size) setS((x) => ({ ...x, levels: x.levels.map((lv) => ({ ...lv, workout: { ...lv.workout, blocks: lv.workout.blocks.map((b) => fixed.get(b.key) ?? b) } })) }));
+    });
+  }, [ready, skill]);
+
   const reload = useCallback(async () => {
     const fresh = await api.skills.get(skill.id);
     qc.setQueryData(['skill', skill.id], fresh);
@@ -102,10 +110,10 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
   };
 
   const save = useMutation({
-    mutationFn: async ({ moveMembers }: { moveMembers: boolean }) => {
+    mutationFn: async ({ moveMembers, status }: { moveMembers: boolean; status?: 'published' }) => {
       if (!payload) return;
       await applySavedEdits(s, catalog);
-      await api.skills.update(skill.id, { ...payload, moveMembers });
+      await api.skills.update(skill.id, { ...payload, ...(status ? { status } : {}), moveMembers });
     },
     onSuccess: async () => {
       toast(s.status === 'published' ? 'Skill publicado' : 'Skill guardado');
@@ -128,13 +136,16 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
     save.mutate({ moveMembers: false });
   };
 
-  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: save.isPending, savingDraft: versioning.savingDraft, nextNumber: versioning.nextNumber, saveDraft, onSaveLive: () => void askAndSave(), onPublish: () => void askAndSave(), onDiscard: () => void discard(), saveLiveLabel: s.status === 'published' ? 'Publicar' : 'Guardar' });
+  const publishNow = () => (versioning.mode === 'unpublished' && s.status !== 'published' ? save.mutate({ moveMembers: false, status: 'published' }) : void askAndSave());
+  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: save.isPending, savingDraft: versioning.savingDraft, nextNumber: versioning.nextNumber, saveDraft, onSaveLive: () => save.mutate({ moveMembers: false }), onPublish: publishNow, onDiscardDraft: () => void discard() });
+  const leave = useLeaveGuard({ unsaved: versioning.unsaved, save: () => (versioning.mode === 'unpublished' ? save.mutateAsync({ moveMembers: false }) : saveDraft(versioning.mode === 'live')) });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 's') return;
       e.preventDefault();
       if (versioning.mode === 'draft' && versioning.unsaved) void saveDraft(false);
-      else if (versioning.mode === 'unpublished' && versioning.unsaved) void askAndSave();
+      else if (versioning.mode === 'live' && versioning.unsaved) void saveDraft(true);
+      else if (versioning.mode === 'unpublished' && versioning.unsaved) save.mutate({ moveMembers: false });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -194,20 +205,9 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
     patchBlocks(l, (blocks) => blocks.filter((x) => x.key !== bkey));
     select({ k: 'level', l });
   };
-  const unlink = async (l: number, bkey: string) => {
-    const lv = s.levels[l]!;
-    const b = lv.workout.blocks.find((x) => x.key === bkey)!;
-    if (lv.workout.id && b.id) {
-      try {
-        const fresh = await api.workouts.unlinkBlock(lv.workout.id, b.id);
-        const fb = fresh.blocks.find((x) => x.id === b.id);
-        if (fb) patchBlocks(l, (blocks) => blocks.map((x) => (x.key === bkey ? { ...blockFromApi(fb), key: bkey } : x)));
-      } catch (e) {
-        toast(e instanceof Error ? e.message : es.app.error, 'error');
-      }
-      return;
-    }
-    patchBlocks(l, (blocks) => blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: null, savedBlock: null, editingSaved: false, currentRevision: null } : x)));
+  // «Desvincular»: a copy of the saved block's content, made here. It reaches the server with the draft / on publish, never before.
+  const unlink = (l: number, bkey: string) => {
+    patchBlocks(l, (blocks) => blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: null, savedBlock: null, editingSaved: false, currentRevision: null, name: x.name ?? x.savedBlock?.name ?? null } : x)));
   };
   const saveAs = async (l: number, bkey: string, name: string) => {
     const lv = s.levels[l]!;
@@ -303,7 +303,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
               goalsKind="level"
               isLastLevel={isLast}
               onRemove={() => void removeBlock(l, b.key)}
-              onUnlink={b.savedBlockId ? () => void unlink(l, b.key) : undefined}
+              onUnlink={b.savedBlockId ? () => unlink(l, b.key) : undefined}
               onSaveAsBlock={!b.savedBlockId ? (name) => void saveAs(l, b.key, name) : undefined}
               onCatalogChanged={() => void refetch()}
             />
@@ -369,10 +369,10 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
         crumbs={[{ label: 'Skills', href: '/skills' }, { label: `${s.name || 'Skill'}${shownNumber ? ` – v${shownNumber}` : ''}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
-        note={bar.note}
-        actions={bar.actions}
+        actions={bar}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
       />
+      {leave.dialog}
       <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}>
         <HeadNode on={sel?.k === 'skill'} onClick={() => select({ k: 'skill' })} kind="Skill" name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} />
         <Wire />

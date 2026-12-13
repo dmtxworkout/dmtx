@@ -24,7 +24,7 @@ const TITLE: Record<RevisionKind, string> = { program: 'Versiones del programa',
 
 /** What the builders' card shows for «Versiones»: the history, the draft in progress on top. */
 export function versionsCard({ kind, ownerId, catalog, draft, onRestored }: { kind: RevisionKind; ownerId: string; catalog: Catalog | null; draft: DraftRow | null; onRestored: () => void }) {
-  return { icon: VERSIONS_ICON, title: TITLE[kind], help: draft ? `Editando la v${draft.number}, un borrador` : undefined, body: <RevisionHistory kind={kind} ownerId={ownerId} catalog={catalog} draft={draft} onRestored={onRestored} /> };
+  return { icon: VERSIONS_ICON, title: TITLE[kind], help: draft ? `Editando la v${draft.number}, un borrador` : undefined, body: <RevisionHistory kind={kind} ownerId={ownerId} catalog={catalog} draft={draft} onRestored={onRestored} bare /> };
 }
 
 /** What a builder shows in its floating card. */
