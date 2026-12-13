@@ -81,13 +81,15 @@ export const Wire = ({ h = GAP, dashed = false }: { h?: number; dashed?: boolean
  * else uses it, a primary «Editar en todos», an optional way to edit only here,
  * a line that explains both, and quiet links under it.
  */
-export function SharedGate({ name, where, primary, secondary, explain, children }: { /** Only when it differs from the card's title (a saved block's own name). */ name?: string; where: ReactNode; primary: { label: string; onClick: () => void }; secondary?: { label: string; onClick: () => void }; explain: string; children?: ReactNode }) {
+export function SharedGate({ name, where, primary, secondary, explain, children }: { /** Only when it differs from the card's title (a saved block's own name). */ name?: string; where?: ReactNode; primary: { label: string; onClick: () => void }; secondary?: { label: string; onClick: () => void }; explain: string; children?: ReactNode }) {
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        {name && <span className="text-[15px] font-bold text-ink">{name}</span>}
-        <p className="text-[13.5px] leading-snug text-ink-2">{where}</p>
-      </div>
+      {(name || where) && (
+        <div className="flex flex-col gap-1">
+          {name && <span className="text-[15px] font-bold text-ink">{name}</span>}
+          {where && <p className="text-[13.5px] leading-snug text-ink-2">{where}</p>}
+        </div>
+      )}
       <div className="flex flex-col gap-2">
         <Button className="h-11 justify-center bg-ink text-[14px] hover:bg-ink-2" onClick={primary.onClick}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mr-2">
@@ -246,7 +248,7 @@ export interface BarAction {
   busy?: boolean;
   busyLabel?: string;
   /** Alternatives under a chevron glued to the button («Guardar como versión 3», «Eliminar versión»); the chevron works even when the button is disabled. */
-  menu?: ActionItem[];
+  menu?: (ActionItem & { title?: string })[];
 }
 
 function SplitAction({ a }: { a: BarAction }) {
@@ -268,20 +270,20 @@ function SplitAction({ a }: { a: BarAction }) {
     };
   }, [open]);
   const outline = a.variant === 'outline';
-  // Disabled, only the label fades: the border stays, so the pair reads as one control with its chevron.
-  const base = outline ? 'border-[1.5px] border-ink text-ink hover:bg-ink hover:text-white disabled:text-muted' : 'bg-ink text-white hover:bg-ink-2 disabled:text-white/50';
+  // One frame around both halves and a hairline between them; disabled, only the label fades.
+  const half = outline ? 'text-ink hover:bg-ink hover:text-white disabled:text-muted' : 'text-white hover:bg-ink-2 disabled:text-white/50';
   return (
-    <div ref={ref} className="relative inline-flex">
-      <button type="button" onClick={a.onClick} disabled={a.disabled} title={a.title} className={cn('inline-flex h-9 items-center rounded-l-[10px] px-3.5 text-[13.5px] font-semibold transition-colors disabled:pointer-events-none', outline && 'border-r-0', base)}>
+    <div ref={ref} className={cn('relative inline-flex h-9 overflow-visible rounded-[10px]', outline ? 'border-[1.5px] border-ink' : 'bg-ink')}>
+      <button type="button" onClick={a.onClick} disabled={a.disabled} title={a.title} className={cn('inline-flex items-center rounded-l-[8px] px-3.5 text-[13.5px] font-semibold transition-colors disabled:pointer-events-none', half)}>
         {a.busy ? (a.busyLabel ?? a.label) : a.label}
       </button>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="Más opciones" className={cn('inline-flex h-9 items-center rounded-r-[10px] px-2 transition-colors', outline ? 'border-[1.5px] border-ink text-ink hover:bg-ink hover:text-white' : 'border-l border-white/25 bg-ink text-white hover:bg-ink-2')}>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="Más opciones" className={cn('inline-flex items-center rounded-r-[8px] border-l px-2 transition-colors', outline ? 'border-ink/30' : 'border-white/25', half)}>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className={cn('transition-transform', open && 'rotate-180')} aria-hidden="true">
           <path d="M6 9l6 6 6-6" />
         </svg>
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 top-full z-30 mt-1.5 w-60 rounded-xl border border-line-2 bg-surface p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]">
+        <div role="menu" className="absolute right-0 top-full z-30 mt-1.5 w-max min-w-full rounded-xl border border-line-2 bg-surface p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]">
           {a.menu!.map((it, i) => (
             <button
               key={i}
@@ -292,7 +294,8 @@ function SplitAction({ a }: { a: BarAction }) {
                 setOpen(false);
                 it.onSelect();
               }}
-              className={cn('flex w-full items-center rounded-lg px-2.5 py-2 text-left text-[13px] font-semibold disabled:opacity-50', it.danger ? 'text-accent-dark hover:bg-red-50' : 'text-ink-2 hover:bg-surface-2')}
+              title={it.title}
+              className={cn('flex w-full items-center whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-[13px] font-semibold disabled:opacity-50', it.danger ? 'text-accent-dark hover:bg-red-50' : 'text-ink-2 hover:bg-surface-2')}
             >
               {it.label}
             </button>

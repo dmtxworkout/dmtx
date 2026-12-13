@@ -488,11 +488,6 @@ export function ProgramBuilder({ program }: { program: Program }) {
           body:
             shared && !editAll ? (
               <SharedGate
-                where={
-                  <>
-                    Es la misma rutina que en <strong className="font-semibold text-ink">{shared}</strong>.
-                  </>
-                }
                 primary={{ label: 'Editar en todos los días', onClick: () => setEditAll(true) }}
                 secondary={{ label: 'Editar solo aquí', onClick: () => editOnlyHere(w, d, wk) }}
                 explain="Editarla cambia todos los días y programas que la usan, al publicar. «Editar solo aquí» hace una copia propia de este día, con los mismos bloques guardados. Las sesiones ya hechas no cambian."

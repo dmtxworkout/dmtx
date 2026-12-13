@@ -148,7 +148,10 @@ export function versionActions({
       title: unsaved ? undefined : 'Nada que guardar',
       busy: savingDraft,
       busyLabel: 'Guardando…',
-      menu: [{ label: `Eliminar versión ${nextNumber}`, onSelect: onDiscardDraft, danger: true }],
+      menu: [
+        { label: 'Guardar como versión nueva', onSelect: () => undefined, disabled: true, title: `Ya hay una versión en curso (la ${nextNumber}): publícala o elimínala para empezar otra` },
+        { label: `Eliminar versión ${nextNumber}`, onSelect: onDiscardDraft, danger: true },
+      ],
     },
     publish,
   ];
