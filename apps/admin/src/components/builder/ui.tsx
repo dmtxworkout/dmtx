@@ -388,8 +388,10 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }:
     const h = fl.scrollHeight * z;
     const room = el.clientWidth - leftRef.current - 24;
     const axis = (size: number, span: number, v: number) => {
-      const lo = Math.min(MARGIN, span - size - MARGIN);
-      const hi = Math.max(MARGIN, span - size - MARGIN);
+      // Past the scroll bounds there is a third of the frame of slack, so the hand is not stopped short.
+      const slack = span / 3;
+      const lo = Math.min(MARGIN, span - size - MARGIN) - slack;
+      const hi = Math.max(MARGIN, span - size - MARGIN) + slack;
       return Math.min(hi, Math.max(lo, v));
     };
     return { x: axis(w, room, p.x), y: axis(h, el.clientHeight, p.y) };
@@ -473,14 +475,20 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }:
     setDragging(false);
   };
 
-  // The card closing: the flow slides so what was in the middle stays in the middle (horizontally; the zoom stays).
+  // The card opening or closing: the flow slides so what was in the middle stays in the middle
+  // (horizontally; the zoom stays). A click on a node centres that node itself instead (below).
   const wasOpen = useRef(cardOpen);
+  const centredByClick = useRef(false);
   useEffect(() => {
-    if (wasOpen.current && !cardOpen) {
-      smoothRef.current = true;
-      setSmooth(true);
-      setPan((p) => (p ? clamp({ ...p, x: p.x + (CARD_ROOM - 24) / 2 }) : p));
+    if (wasOpen.current !== cardOpen) {
+      const shift = (CARD_ROOM - 24) / 2;
+      if (!cardOpen || !centredByClick.current) {
+        smoothRef.current = true;
+        setSmooth(true);
+        setPan((p) => (p ? clamp({ ...p, x: p.x + (cardOpen ? -shift : shift) }) : p));
+      }
     }
+    centredByClick.current = false;
     wasOpen.current = cardOpen;
   }, [cardOpen, clamp]);
 
@@ -496,6 +504,7 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }:
     const centre = (r.left + r.width / 2 - f.left) / z;
     // The card is about to open for this node, so its room counts even before it does.
     const want = (el.clientWidth - CARD_ROOM) / 2 - centre * z;
+    centredByClick.current = true;
     smoothRef.current = true;
     setSmooth(true);
     setPan((p) => (p && Math.abs(p.x - want) > 1 ? clamp({ ...p, x: want }) : p));
