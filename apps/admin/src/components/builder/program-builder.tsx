@@ -609,7 +609,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
         cardOpen={!!shown}
         card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}
       >
-        <HeadNode on={sel?.k === 'program'} onClick={() => select({ k: 'program' })} kind="Programa" name={state.name} meta={`${es.difficulty[state.difficulty]} · ${state.weeks.length} semanas · ${dayCount} días`} cover={state.thumbnailAssetId} />
+        <HeadNode on={sel?.k === 'program'} onClick={() => select({ k: 'program' })} name={state.name} meta={`${es.difficulty[state.difficulty]} · ${state.weeks.length} semanas · ${dayCount} días`} cover={state.thumbnailAssetId} />
         {state.weeks.map((week, w) => {
           const f = weekFacts(w);
           return (

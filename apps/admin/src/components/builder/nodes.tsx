@@ -16,7 +16,7 @@ export const DAY_W = 280;
 export const WIDE_W = 360;
 
 /** The top node: a cover, a kind label, the name and a line of facts. */
-export function HeadNode({ on, onClick, kind, name, meta, cover }: { on: boolean; onClick: () => void; kind: string; name: string; meta: string; cover: string | null }) {
+export function HeadNode({ on, onClick, name, meta, cover }: { on: boolean; onClick: () => void; name: string; meta: string; cover: string | null }) {
   return (
     <button type="button" data-node onClick={onClick} style={{ width: WIDE_W }} className={cn('flex flex-col gap-2.5 rounded-[18px] bg-surface p-3 text-left text-ink', ring(on))}>
       {/* The trailer (or its stand-in) on top, like a block's video; the name under it. */}
@@ -32,7 +32,6 @@ export function HeadNode({ on, onClick, kind, name, meta, cover }: { on: boolean
         </span>
       )}
       <span className="flex min-w-0 flex-col items-start gap-0.5 px-0.5">
-        <span className="text-[12px] font-semibold text-ink-3">{kind}</span>
         <span className="w-full truncate text-[17px] font-bold">{name || 'Sin nombre'}</span>
         <span className="text-[12px] text-ink-3">{meta}</span>
       </span>
