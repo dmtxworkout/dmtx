@@ -27,7 +27,7 @@ import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
 import { blockFromApi, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, programFromApi, programInput, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
-import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, WeekNode } from './nodes';
+import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, WeekNode } from './nodes';
 import { RevisionHistory } from './revision-history';
 import { useUndoable } from './use-undoable';
 import { useVersioning, versionActions } from './use-versioning';
@@ -187,7 +187,8 @@ export function ProgramBuilder({ program }: { program: Program }) {
   };
   const removeDay = async (w: number, d: number) => {
     const day = dayOf(w, d);
-    if (day?.workoutKey && !(await confirm({ title: 'Eliminar el día', message: 'El día desaparece del programa. Su rutina sigue existiendo en Rutinas si está en el catálogo; si solo era de aquí, se retira al publicar.', confirmLabel: 'Eliminar día' }))) return;
+    // Every delete asks (there is «Deshacer» too, but a click on the bin should never surprise).
+    if (!(await confirm({ title: `Eliminar el día ${d + 1} de la semana ${w + 1}`, message: day?.workoutKey ? 'El día desaparece del programa. Su rutina sigue existiendo en Rutinas si está en el catálogo; si solo era de aquí, se retira al publicar.' : 'El día desaparece del programa.', confirmLabel: 'Eliminar día' }))) return;
     setState((s) => {
       const weeks = s.weeks.map((week, wi) => (wi === w ? week.filter((_, di) => di !== d) : week)).filter((week) => week.length);
       return { ...s, weeks };
@@ -214,7 +215,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
   };
   const removeWeek = async (w: number) => {
     const week = state.weeks[w]!;
-    if (week.some((d) => d.workoutKey) && !(await confirm({ title: `Eliminar la semana ${w + 1}`, message: 'Sus días desaparecen del programa.', confirmLabel: 'Eliminar semana' }))) return;
+    if (!(await confirm({ title: `Eliminar la semana ${w + 1}`, message: week.some((d) => d.workoutKey) ? `Sus ${week.length} días y sus rutinas desaparecen del programa.` : 'La semana desaparece del programa.', confirmLabel: 'Eliminar semana' }))) return;
     setState((s) => ({ ...s, weeks: s.weeks.filter((_, wi) => wi !== w) }));
     select({ k: 'program' });
   };
@@ -274,7 +275,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
   };
   const removeBlock = async (wkey: string, bkey: string, w: number, d: number) => {
     const b = state.workouts[wkey]!.blocks.find((x) => x.key === bkey);
-    if (b && (b.text.trim() || b.videoAssetId) && !b.savedBlockId && !(await confirm({ title: 'Quitar este bloque', message: 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Quitar' }))) return;
+    if (!(await confirm({ title: 'Quitar este bloque', message: b?.savedBlockId ? 'El bloque guardado deja de estar en esta rutina; sigue existiendo en Bloques guardados.' : 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Quitar' }))) return;
     patchWorkout(wkey, { blocks: state.workouts[wkey]!.blocks.filter((x) => x.key !== bkey) });
     select({ k: 'day', w, d });
   };
@@ -588,7 +589,15 @@ export function ProgramBuilder({ program }: { program: Program }) {
               <Wire />
               <PlusDot label="Insertar una semana aquí" onClick={() => addWeekAt(w)} />
               <Wire />
-              <WeekNode on={sel?.k === 'week' && sel.w === w} onClick={() => select({ k: 'week', w })} label={`Semana ${w + 1}`} counts={`${week.length} días · ${f.rut} rutinas · ${f.rest} descansos`} total={fmtMinutes(f.total)} />
+              <WeekNode on={sel?.k === 'week' && sel.w === w} onClick={() => select({ k: 'week', w })} label={`Semana ${w + 1}`}
+                counts={`${week.length} días · ${f.rut} rutinas · ${f.rest} descansos`}
+                total={fmtMinutes(f.total)}
+                tools={[
+                  ...(week.length < PROGRAM_WEEK_MAX_DAYS ? [{ label: 'Agregar día', path: TOOL_PATHS.plus, onClick: () => addDay(w) }] : []),
+                  { label: 'Duplicar semana', path: TOOL_PATHS.copy, onClick: () => duplicateWeek(w) },
+                  { label: 'Eliminar semana', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeWeek(w) },
+                ]}
+              />
               <Wire h={16} />
               <div className="flex items-start gap-3 rounded-[26px] border-[1.5px] border-dashed border-[#d6d1c7] px-4 pb-4 pt-3.5">
                 {week.map((day, d) => {
@@ -636,18 +645,6 @@ export function ProgramBuilder({ program }: { program: Program }) {
                     </DayBranch>
                   );
                 })}
-                {week.length < PROGRAM_WEEK_MAX_DAYS && (
-                  <div style={{ width: DAY_W }} className="flex flex-col items-center">
-                    <Pill dashed>Día {week.length + 1}</Pill>
-                    <Wire h={10} dashed />
-                    <button type="button" onClick={() => addDay(w)} style={{ width: DAY_W, height: 112 }} className="flex flex-col items-center justify-center gap-1 rounded-2xl border-[1.5px] border-dashed border-faint-2 bg-white/55 text-[13px] text-ink-2 hover:border-ink-3">
-                      <span className="text-[18px]" aria-hidden>
-                        +
-                      </span>
-                      Agregar día
-                    </button>
-                  </div>
-                )}
               </div>
             </div>
           );

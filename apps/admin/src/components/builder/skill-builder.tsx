@@ -190,7 +190,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
   };
   const removeBlock = async (l: number, bkey: string) => {
     const b = s.levels[l]!.workout.blocks.find((x) => x.key === bkey);
-    if (b && (b.text.trim() || b.videoAssetId) && !b.savedBlockId && !(await confirm({ title: 'Quitar este bloque', message: 'El bloque desaparece del nivel.', confirmLabel: 'Quitar' }))) return;
+    if (!(await confirm({ title: 'Quitar este bloque', message: b?.savedBlockId ? 'El bloque guardado deja de estar en este nivel; sigue existiendo en Bloques guardados.' : 'El bloque desaparece del nivel.', confirmLabel: 'Quitar' }))) return;
     patchBlocks(l, (blocks) => blocks.filter((x) => x.key !== bkey));
     select({ k: 'level', l });
   };

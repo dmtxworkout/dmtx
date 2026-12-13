@@ -164,7 +164,9 @@ export function RevisionHistory({
 
   return (
     <Panel title="Historial de versiones" className={className}>
-      {isLoading ? (
+      {viewing ? (
+        <RevisionView kind={kind} ownerId={ownerId} revisionId={viewing} catalog={catalog} onBack={() => setViewing(null)} />
+      ) : isLoading ? (
         <div className="text-[13px] text-muted">Cargando…</div>
       ) : !live.length && !trash.length && !draft ? (
         <div className="text-[13px] text-muted">Aún no se ha publicado ninguna versión. Al publicar se guarda la primera.</div>
@@ -247,7 +249,6 @@ export function RevisionHistory({
         </div>
       )}
 
-      {viewing && <ViewDialog kind={kind} ownerId={ownerId} revisionId={viewing} catalog={catalog} onClose={() => setViewing(null)} />}
       {deleting && data && (
         <DeleteDialog
           kind={kind}
@@ -283,16 +284,25 @@ export function RevisionHistory({
   );
 }
 
-function ViewDialog({ kind, ownerId, revisionId, catalog, onClose }: { kind: RevisionKind; ownerId: string; revisionId: string; catalog: Catalog | null; onClose: () => void }) {
+/** «Ver»: what a version looked like, in the place of the list, with a way back. */
+function RevisionView({ kind, ownerId, revisionId, catalog, onBack }: { kind: RevisionKind; ownerId: string; revisionId: string; catalog: Catalog | null; onBack: () => void }) {
   const { data, isLoading } = useQuery({ queryKey: ['revision', kind, ownerId, revisionId], queryFn: () => api.revisions.get(kind, ownerId, revisionId) });
   return (
-    <Dialog open onClose={onClose} title={data ? `v${data.number} · ${formatDateEs(data.publishedAt)}` : 'Versión'} className="max-w-xl">
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{isLoading || !data ? <div className="text-[13px] text-muted">Cargando…</div> : <Snapshot detail={data} catalog={catalog} />}</div>
-    </Dialog>
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={onBack} className="flex h-7 items-center gap-1 rounded-md pr-2 text-[13px] font-medium text-ink-3 hover:bg-surface-2 hover:text-ink">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+          Todas las versiones
+        </button>
+        {data && <span className="ml-auto text-[12px] text-ink-3">v{data.number} · {formatDateEs(data.publishedAt)}</span>}
+      </div>
+      {isLoading || !data ? <div className="text-[13px] text-muted">Cargando…</div> : <Snapshot detail={data} catalog={catalog} />}
+    </div>
   );
 }
 
-/** «Eliminar v3»: the counts, what happens to its members, and the name to type. */
 function DeleteDialog({ kind, ownerId, rev, name, onClose, onDone }: { kind: RevisionKind; ownerId: string; rev: RevisionListItem; name: string; onClose: () => void; onDone: () => void }) {
   const [typed, setTyped] = useState('');
   const [members, setMembers] = useState<'move' | 'end'>('move');

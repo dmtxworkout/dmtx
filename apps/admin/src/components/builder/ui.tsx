@@ -125,7 +125,7 @@ export function FloatingCard({ icon, title, help, onClose, children }: { icon: s
   return (
     <section
       aria-label="Editar lo seleccionado"
-      className="builder-card absolute left-4 top-4 z-10 flex max-h-[calc(100%-32px)] w-[560px] max-w-[calc(100%-32px)] cursor-auto select-text flex-col overflow-hidden rounded-[22px] border border-line bg-surface shadow-[0_24px_48px_-28px_rgba(26,26,23,0.35),0_2px_6px_rgba(26,26,23,0.06)]"
+      className="builder-card absolute left-4 top-4 z-10 flex h-[calc(100%-32px)] w-[560px] max-w-[calc(100%-32px)] cursor-auto select-text flex-col overflow-hidden rounded-[22px] border border-line bg-surface shadow-[0_24px_48px_-28px_rgba(26,26,23,0.35),0_2px_6px_rgba(26,26,23,0.06)]"
     >
       <div className="flex items-start gap-3 border-b border-line-3 px-5 pb-3.5 pt-[18px]">
         <CardIcon path={icon} />

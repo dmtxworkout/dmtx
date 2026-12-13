@@ -133,7 +133,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
   };
   const removeBlock = async (bkey: string) => {
     const b = w.blocks.find((x) => x.key === bkey);
-    if (b && (b.text.trim() || b.videoAssetId) && !b.savedBlockId && !(await confirm({ title: 'Quitar este bloque', message: 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Quitar' }))) return;
+    if (!(await confirm({ title: 'Quitar este bloque', message: b?.savedBlockId ? 'El bloque guardado deja de estar en esta rutina; sigue existiendo en Bloques guardados.' : 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Quitar' }))) return;
     patch({ blocks: w.blocks.filter((x) => x.key !== bkey) });
     select({ k: 'rutina' });
   };

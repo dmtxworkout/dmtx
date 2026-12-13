@@ -38,9 +38,10 @@ export function HeadNode({ on, onClick, kind, name, meta, cover }: { on: boolean
   );
 }
 
-export function WeekNode({ on, onClick, label, counts, total }: { on: boolean; onClick: () => void; label: string; counts: string; total: string }) {
+export function WeekNode({ on, onClick, label, counts, total, tools }: { on: boolean; onClick: () => void; label: string; counts: string; total: string; tools?: NodeTool[] }) {
   return (
-    <button type="button" data-node onClick={onClick} style={{ width: WIDE_W }} className={cn('flex items-center gap-3 rounded-[18px] bg-surface px-3.5 py-3 text-left text-ink', ring(on))}>
+    <NodeShell on={on} width={WIDE_W} tools={tools}>
+    <button type="button" onClick={onClick} style={{ width: WIDE_W }} className={cn('flex w-full items-center gap-3 rounded-[18px] bg-surface px-3.5 py-3 text-left text-ink', ring(on))}>
       <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-line-3">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1a1a17" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M4 6h16M4 12h16M4 18h16M8 3v18" />
@@ -52,6 +53,7 @@ export function WeekNode({ on, onClick, label, counts, total }: { on: boolean; o
       </span>
       <span className="rounded-md bg-line-4 px-2 py-0.5 font-mono text-[12px] text-ink-2">{total}</span>
     </button>
+    </NodeShell>
   );
 }
 
@@ -71,6 +73,7 @@ export const TOOL_PATHS = {
   copy: 'M8 8h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1zM16 8V5a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h4',
   trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
   stats: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  plus: 'M12 5v14M5 12h14',
 };
 
 /** The node with its toolbar: the tools float above its right edge while the pointer is on it or it is selected. */
