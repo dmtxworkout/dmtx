@@ -376,6 +376,25 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
   const leftRef = useRef(cardOpen ? CARD_ROOM : 24);
   leftRef.current = cardOpen ? CARD_ROOM : 24;
 
+  /**
+   * The flow pans like a scroll area with a margin: a flow larger than the frame scrolls edge to
+   * edge (never past them), a smaller one stays inside. So it can never be dragged out of sight.
+   */
+  const clamp = useCallback((p: { x: number; y: number }, z = zoomRef.current) => {
+    const el = frame.current;
+    const fl = flow.current;
+    if (!el || !fl) return p;
+    const w = fl.scrollWidth * z;
+    const h = fl.scrollHeight * z;
+    const room = el.clientWidth - leftRef.current - 24;
+    const axis = (size: number, span: number, v: number) => {
+      const lo = Math.min(MARGIN, span - size - MARGIN);
+      const hi = Math.max(MARGIN, span - size - MARGIN);
+      return Math.min(hi, Math.max(lo, v));
+    };
+    return { x: axis(w, room, p.x), y: axis(h, el.clientHeight, p.y) };
+  }, []);
+
   /** Zoom keeping the flow point under (cx, cy) — frame coordinates, the card's room taken out — where it is. */
   const [smooth, setSmooth] = useState(true);
   const smoothRef = useRef(true);
@@ -389,14 +408,14 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
       const m = new DOMMatrix(getComputedStyle(flow.current).transform);
       const drawn = m.a || z;
       // Also the zoom as drawn, so the point under the pointer stays put.
-      setPan({ x: cx - ((cx - m.e) * next) / drawn, y: cy - ((cy - m.f) * next) / drawn });
+      setPan(clamp({ x: cx - ((cx - m.e) * next) / drawn, y: cy - ((cy - m.f) * next) / drawn }, next));
     } else {
-      setPan((p) => (p ? { x: cx - ((cx - p.x) * next) / z, y: cy - ((cy - p.y) * next) / z } : p));
+      setPan((p) => (p ? clamp({ x: cx - ((cx - p.x) * next) / z, y: cy - ((cy - p.y) * next) / z }, next) : p));
     }
     smoothRef.current = animated;
     setSmooth(animated);
     setZoomRef.current(next);
-  }, []);
+  }, [clamp]);
   /** The buttons zoom around the middle of what is visible. */
   const zoomCentred = (next: number) => {
     const el = frame.current;
@@ -430,11 +449,11 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
         zoomAt(next, e.clientX - r.left - leftRef.current, e.clientY - r.top);
         return;
       }
-      setPan((p) => (p ? { x: p.x - e.deltaX, y: p.y - e.deltaY } : p));
+      setPan((p) => (p ? clamp({ x: p.x - e.deltaX, y: p.y - e.deltaY }) : p));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [zoomAt]);
+  }, [zoomAt, clamp]);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     // Only the background drags: a node or button keeps its click.
@@ -447,7 +466,7 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d) return;
-    setPan({ x: d.px + (e.clientX - d.x), y: d.py + (e.clientY - d.y) });
+    setPan(clamp({ x: d.px + (e.clientX - d.x), y: d.py + (e.clientY - d.y) }));
   };
   const onPointerUp = () => {
     drag.current = null;
@@ -460,10 +479,10 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
     if (wasOpen.current && !cardOpen) {
       smoothRef.current = true;
       setSmooth(true);
-      setPan((p) => (p ? { ...p, x: p.x + (CARD_ROOM - 24) / 2 } : p));
+      setPan((p) => (p ? clamp({ ...p, x: p.x + (CARD_ROOM - 24) / 2 }) : p));
     }
     wasOpen.current = cardOpen;
-  }, [cardOpen]);
+  }, [cardOpen, clamp]);
 
   // A click on a node centres it horizontally in the room beside the card (animated).
   const onClickCapture = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -479,7 +498,7 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
     const want = (el.clientWidth - CARD_ROOM) / 2 - centre * z;
     smoothRef.current = true;
     setSmooth(true);
-    setPan((p) => (p && Math.abs(p.x - want) > 1 ? { ...p, x: want } : p));
+    setPan((p) => (p && Math.abs(p.x - want) > 1 ? clamp({ ...p, x: want }) : p));
   };
 
   return (
@@ -528,3 +547,5 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
 
 /** How far the flow moves right while the card is open: its width plus a margin. */
 const CARD_ROOM = 600;
+/** The breathing room the flow keeps from the frame's edges when panned to a limit (px). */
+const MARGIN = 48;
