@@ -23,7 +23,7 @@ import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, linkedBlockDraft,
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
 import { BuilderTools, VersionsDialog } from './builder-tools';
-import { StatsDialog } from './stats-dialog';
+import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { useAutosave } from './use-autosave';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
@@ -64,7 +64,12 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
   const [pickingSaved, setPickingSaved] = useState<number | null>(null);
   const [moveAsk, setMoveAsk] = useState<MovePreview | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
-  const [stats, setStats] = useState<null | { workoutId: string; title: string }>(null);
+  // «Estadísticas» of a level: shown in the card in the editor's place until a node is clicked.
+  const [stats, setStats] = useState<StatsTarget | null>(null);
+  const select = (s: Sel | null) => {
+    setStats(null);
+    setSel(s);
+  };
 
   // What is saved, to know when there are changes; the draft on the server, to know what is autosaved.
   const baseline = useMemo(() => JSON.stringify(skillInput(skillFromApi({ ...skill, draft: null }), catalog)), [skill, catalog]);
@@ -131,12 +136,12 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
       levels.splice(at, 0, level);
       return { ...x, levels };
     });
-    setSel({ k: 'level', l: at });
+    select({ k: 'level', l: at });
   };
   const removeLevel = async (l: number) => {
     if (!(await confirm({ title: `Eliminar «${s.levels[l]!.name}»`, message: 'El nivel y su rutina desaparecen del skill. El progreso de quien lo tenía abierto se conserva por id.', confirmLabel: 'Eliminar nivel' }))) return;
     setS((x) => ({ ...x, levels: x.levels.filter((_, i) => i !== l) }));
-    setSel({ k: 'skill' });
+    select({ k: 'skill' });
   };
   const moveLevel = (l: number, dir: -1 | 1) => {
     const to = l + dir;
@@ -147,17 +152,17 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
       levels.splice(to, 0, m!);
       return { ...x, levels };
     });
-    setSel({ k: 'level', l: to });
+    select({ k: 'level', l: to });
   };
   const addBlock = (l: number, section: BlockDraft['section']) => {
     const b = newBlockDraft(section);
     patchBlocks(l, (blocks) => insertBlock(blocks, b));
-    setSel({ k: 'block', l, b: b.key });
+    select({ k: 'block', l, b: b.key });
   };
   const addSaved = (l: number, sb: SavedBlockListItem) => {
     const b = linkedBlockDraft({ ...sb, usedIn: sb.usedIn.workouts.length + 1 });
     patchBlocks(l, (blocks) => insertBlock(blocks, b));
-    setSel({ k: 'block', l, b: b.key });
+    select({ k: 'block', l, b: b.key });
   };
   const duplicateBlock = (l: number, bkey: string) => {
     const blocks = s.levels[l]!.workout.blocks;
@@ -165,13 +170,13 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
     if (at < 0) return;
     const copy = copyBlockDraft(blocks[at]!);
     patchBlocks(l, (bs) => [...bs.slice(0, at + 1), copy, ...bs.slice(at + 1)]);
-    setSel({ k: 'block', l, b: copy.key });
+    select({ k: 'block', l, b: copy.key });
   };
   const removeBlock = async (l: number, bkey: string) => {
     const b = s.levels[l]!.workout.blocks.find((x) => x.key === bkey);
     if (b && (b.text.trim() || b.videoAssetId) && !b.savedBlockId && !(await confirm({ title: 'Quitar este bloque', message: 'El bloque desaparece del nivel.', confirmLabel: 'Quitar' }))) return;
     patchBlocks(l, (blocks) => blocks.filter((x) => x.key !== bkey));
-    setSel({ k: 'level', l });
+    select({ k: 'level', l });
   };
   const unlink = async (l: number, bkey: string) => {
     const lv = s.levels[l]!;
@@ -341,6 +346,8 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
     }
   }
 
+  const shown = stats ? { icon: STATS_ICON, title: `Estadísticas · ${stats.title}`, help: stats.help, body: <StatsBody workoutId={stats.workoutId} /> } : card;
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
@@ -355,17 +362,16 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
         saveLabel={s.status === 'published' ? 'Publicar cambios' : 'Guardar'}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
       />
-      {stats && <StatsDialog workoutId={stats.workoutId} title={stats.title} onClose={() => setStats(null)} />}
       {versionsOpen && <VersionsDialog kind="skill" ownerId={skill.id} catalog={catalog} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
-      <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!card} card={card && <FloatingCard icon={card.icon} title={card.title} help={card.help} onClose={() => setSel(null)}>{card.body}</FloatingCard>}>
-        <HeadNode on={sel?.k === 'skill'} onClick={() => setSel({ k: 'skill' })} kind="Skill" name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} />
+      <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <FloatingCard icon={shown.icon} title={shown.title} help={shown.help} onClose={() => select(null)}>{shown.body}</FloatingCard>}>
+        <HeadNode on={sel?.k === 'skill'} onClick={() => select({ k: 'skill' })} kind="Skill" name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} />
         <Wire h={16} />
         <div className="flex items-start gap-3 rounded-[26px] border-[1.5px] border-dashed border-[#d6d1c7] px-4 pb-4 pt-3.5">
           {s.levels.map((lv, l) => (
             <DayBranch key={lv.key} pill={<Pill>Nivel {l + 1}</Pill>}>
               <DayNode
                 on={sel?.k === 'level' && sel.l === l}
-                onClick={() => setSel({ k: 'level', l })}
+                onClick={() => select({ k: 'level', l })}
                 kind="rutina"
                 name={lv.name}
                 meta={lv.workout.blocks.length ? fmtMinutes(workoutDuration(lv.workout, catalog)) : 'Sin bloques'}
@@ -377,12 +383,12 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
               />
               {orderBlocks(lv.workout.blocks).map((b) => (
                 <div key={b.key} className="flex flex-col items-center">
-                  <Wire h={18} />
+                  <Wire h={44} />
                   <BlockNode
                     block={b}
                     catalog={catalog}
                     on={sel?.k === 'block' && sel.l === l && sel.b === b.key}
-                    onClick={() => setSel({ k: 'block', l, b: b.key })}
+                    onClick={() => select({ k: 'block', l, b: b.key })}
                     tools={[
                       { label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(l, b.key) },
                       { label: 'Quitar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(l, b.key) },
@@ -390,7 +396,7 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
                   />
                 </div>
               ))}
-              <Wire h={18} />
+              <Wire h={44} />
               <AddBlockMenu onAdd={(section) => addBlock(l, section)} onPickSaved={() => setPickingSaved(l)} hasWarmup={lv.workout.blocks.some((b) => b.section === 'warmup')} hasCooldown={lv.workout.blocks.some((b) => b.section === 'cooldown')} />
             </DayBranch>
           ))}

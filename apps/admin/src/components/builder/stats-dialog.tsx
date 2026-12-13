@@ -1,15 +1,25 @@
 'use client';
 
 // «Estadísticas» of a rutina (a program's day, a level, a rutina): who has
-// trained it and how, from the members' sessions.
+// trained it and how, from the members' sessions. Shown in the builders' side
+// card, in the place of the editor.
 import { useQuery } from '@tanstack/react-query';
 import { formatDuration } from '@dmtx/core';
 import { api } from '@/lib/api';
 import { formatDateEs } from '@/lib/utils';
-import { Dialog } from '@/components/ui/dialog';
 import { Loader } from '@/components/ui/gorilla-loader';
 
-export function StatsDialog({ workoutId, programDayId, title, help, onClose }: { workoutId: string; programDayId?: string; title: string; help?: string; onClose: () => void }) {
+/** What a node's «Estadísticas» tool asks for; the card's title and help come with it. */
+export interface StatsTarget {
+  workoutId: string;
+  programDayId?: string;
+  title: string;
+  help?: string;
+}
+
+export const STATS_ICON = 'M4 20V10M10 20V4M16 20v-7M22 20H2';
+
+export function StatsBody({ workoutId, programDayId }: { workoutId: string; programDayId?: string }) {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['workout-stats', workoutId, programDayId ?? null],
     queryFn: () => api.workouts.stats(workoutId, { programDayId }),
@@ -21,44 +31,34 @@ export function StatsDialog({ workoutId, programDayId, title, help, onClose }: {
       {note && <span className="text-[11px] text-muted">{note}</span>}
     </div>
   );
+  if (isLoading) return <Loader className="py-10" />;
+  if (isError || !data) return <p className="text-sm text-accent-dark">No se pudieron cargar las estadísticas.</p>;
+  if (data.sessions === 0) return <p className="rounded-[14px] border border-dashed border-line-2 px-4 py-6 text-center text-[13px] text-muted">Nadie la ha entrenado todavía.</p>;
   return (
-    <Dialog open onClose={onClose} title={`Estadísticas · ${title}`} className="max-w-xl">
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-        {help && <p className="text-[13px] text-ink-3">{help}</p>}
-        {isLoading ? (
-          <Loader className="py-10" />
-        ) : isError || !data ? (
-          <p className="text-sm text-accent-dark">No se pudieron cargar las estadísticas.</p>
-        ) : data.sessions === 0 ? (
-          <p className="rounded-[14px] border border-dashed border-line-2 px-4 py-6 text-center text-[13px] text-muted">Nadie la ha entrenado todavía.</p>
-        ) : (
-          <>
-            <div className="grid grid-cols-3 gap-2.5">
-              {tile('Personas', String(data.people), 'hicieron al menos un bloque')}
-              {tile('Sesiones', String(data.sessions), 'un bloque hecho = una sesión')}
-              {tile('Completadas', `${Math.round((data.completed / data.sessions) * 100)} %`, `${data.completed} de ${data.sessions}`)}
-              {tile('Duración media', data.avgDurationSeconds ? formatDuration(data.avgDurationSeconds) : '—', 'de las completadas')}
-              {tile('Últimos 30 días', String(data.last30Days), 'sesiones')}
-              {tile('Última vez', data.lastAt ? formatDateEs(data.lastAt) : '—')}
-            </div>
-            {data.byBlock.length > 1 && (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[13px] font-semibold text-ink">Por bloque</span>
-                <div className="overflow-hidden rounded-[14px] border border-line">
-                  {data.byBlock.map((b, i) => (
-                    <div key={i} className="flex items-center justify-between border-b border-line-3 px-4 py-2 text-[13px] last:border-b-0">
-                      <span className="font-medium text-ink">{b.blockName ?? 'Bloque sin nombre'}</span>
-                      <span className="font-mono text-[12px] text-ink-3">
-                        {b.sessions} {b.sessions === 1 ? 'sesión' : 'sesiones'} · {b.people} {b.people === 1 ? 'persona' : 'personas'}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
-        )}
+    <>
+      <div className="grid grid-cols-3 gap-2.5">
+        {tile('Personas', String(data.people), 'hicieron al menos un bloque')}
+        {tile('Sesiones', String(data.sessions), 'un bloque hecho = una sesión')}
+        {tile('Completadas', `${Math.round((data.completed / data.sessions) * 100)} %`, `${data.completed} de ${data.sessions}`)}
+        {tile('Duración media', data.avgDurationSeconds ? formatDuration(data.avgDurationSeconds) : '—', 'de las completadas')}
+        {tile('Últimos 30 días', String(data.last30Days), 'sesiones')}
+        {tile('Última vez', data.lastAt ? formatDateEs(data.lastAt) : '—')}
       </div>
-    </Dialog>
+      {data.byBlock.length > 1 && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-semibold text-ink">Por bloque</span>
+          <div className="overflow-hidden rounded-[14px] border border-line">
+            {data.byBlock.map((b, i) => (
+              <div key={i} className="flex items-center justify-between border-b border-line-3 px-4 py-2 text-[13px] last:border-b-0">
+                <span className="font-medium text-ink">{b.blockName ?? 'Bloque sin nombre'}</span>
+                <span className="font-mono text-[12px] text-ink-3">
+                  {b.sessions} {b.sessions === 1 ? 'sesión' : 'sesiones'} · {b.people} {b.people === 1 ? 'persona' : 'personas'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
   );
 }

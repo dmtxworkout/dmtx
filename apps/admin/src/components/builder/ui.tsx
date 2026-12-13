@@ -244,10 +244,15 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
   const flow = useRef<HTMLDivElement>(null);
   const [pan, setPan] = useState<{ x: number; y: number } | null>(null);
   const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
+  // The zoom between renders: pinch events come faster than React commits, and a passive effect
+  // syncing it from the prop ran late and put back a stale value (one step off → the flow jumped).
+  // So the ref is the truth and the prop only overrides it when someone else changed it.
   const zoomRef = useRef(zoom);
-  useEffect(() => {
+  const zoomSent = useRef(zoom);
+  if (zoom !== zoomSent.current) {
     zoomRef.current = zoom;
-  }, [zoom]);
+    zoomSent.current = zoom;
+  }
   const setZoomRef = useRef(setZoom);
   setZoomRef.current = setZoom;
   const leftRef = useRef(cardOpen ? CARD_ROOM : 24);
@@ -255,13 +260,25 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
 
   /** Zoom keeping the flow point under (cx, cy) — frame coordinates, the card's room taken out — where it is. */
   const [smooth, setSmooth] = useState(true);
+  const smoothRef = useRef(true);
   const zoomAt = useCallback((next: number, cx: number, cy: number, animated = false) => {
-    // Several pinch events can land before React re-renders: the ref is the truth between them.
     const z = zoomRef.current;
     if (next === z) return;
     zoomRef.current = next;
+    zoomSent.current = next;
+    // A pinch that starts mid-animation goes on from where the flow is drawn, not from where it was heading.
+    let from: { x: number; y: number } | null = null;
+    if (!animated && smoothRef.current && flow.current) {
+      const m = new DOMMatrix(getComputedStyle(flow.current).transform);
+      const drawn = m.a || z;
+      from = { x: m.e, y: m.f };
+      // Also the zoom as drawn, so the point under the pointer stays put.
+      setPan({ x: cx - ((cx - from.x) * next) / drawn, y: cy - ((cy - from.y) * next) / drawn });
+    } else {
+      setPan((p) => (p ? { x: cx - ((cx - p.x) * next) / z, y: cy - ((cy - p.y) * next) / z } : p));
+    }
+    smoothRef.current = animated;
     setSmooth(animated);
-    setPan((p) => (p ? { x: cx - ((cx - p.x) * next) / z, y: cy - ((cy - p.y) * next) / z } : p));
     setZoomRef.current(next);
   }, []);
   /** The buttons zoom around the middle of what is visible. */
@@ -290,7 +307,9 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
       if ((e.target as HTMLElement).closest('[data-no-pan]')) return;
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
-        const next = Math.min(1.2, Math.max(0.4, Math.round((zoomRef.current - e.deltaY * 0.01) * 100) / 100));
+        if (e.deltaY === 0) return;
+        // Multiplicative, like every canvas: the same gesture feels the same at 50 % and at 100 %.
+        const next = Math.min(1.2, Math.max(0.4, Math.round(zoomRef.current * Math.exp(-e.deltaY * 0.01) * 100) / 100));
         const r = el.getBoundingClientRect();
         zoomAt(next, e.clientX - r.left - leftRef.current, e.clientY - r.top);
         return;
@@ -321,6 +340,7 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
   const wasOpen = useRef(cardOpen);
   useEffect(() => {
     if (wasOpen.current && !cardOpen) {
+      smoothRef.current = true;
       setSmooth(true);
       setPan((p) => (p ? { ...p, x: p.x + (CARD_ROOM - 24) / 2 } : p));
     }
@@ -339,6 +359,7 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
     const centre = (r.left + r.width / 2 - f.left) / z;
     // The card is about to open for this node, so its room counts even before it does.
     const want = (el.clientWidth - CARD_ROOM) / 2 - centre * z;
+    smoothRef.current = true;
     setSmooth(true);
     setPan((p) => (p && Math.abs(p.x - want) > 1 ? { ...p, x: want } : p));
   };

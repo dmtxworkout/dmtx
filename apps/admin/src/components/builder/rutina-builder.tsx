@@ -19,7 +19,7 @@ import { blockFromApi, blockInput, copyBlockDraft, fmtMinutes, linkedBlockDraft,
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, Pill, TOOL_PATHS } from './nodes';
 import { applySavedEdits } from './program-builder';
 import { BuilderTools, VersionsDialog } from './builder-tools';
-import { StatsDialog } from './stats-dialog';
+import { STATS_ICON, StatsBody } from './stats-dialog';
 import { useAutosave } from './use-autosave';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
@@ -45,7 +45,12 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
   const [zoom, setZoom] = useState(0.85);
   const [pickingSaved, setPickingSaved] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  // «Estadísticas»: shown in the card in the editor's place until a node is clicked.
   const [statsOpen, setStatsOpen] = useState(false);
+  const select = (s: Sel | null) => {
+    setStatsOpen(false);
+    setSel(s);
+  };
 
   // What is saved, to know when there are changes; the draft on the server, to know what is autosaved.
   const baseline = useMemo(() => JSON.stringify(workoutInput(workoutFromApi({ ...workout, draft: null }), catalog)), [workout, catalog]);
@@ -97,25 +102,25 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
   const addBlock = (section: BlockDraft['section']) => {
     const b = newBlockDraft(section);
     patch({ blocks: insertBlock(w.blocks, b) });
-    setSel({ k: 'block', b: b.key });
+    select({ k: 'block', b: b.key });
   };
   const addSaved = (s: SavedBlockListItem) => {
     const b = linkedBlockDraft({ ...s, usedIn: s.usedIn.workouts.length + 1 });
     patch({ blocks: insertBlock(w.blocks, b) });
-    setSel({ k: 'block', b: b.key });
+    select({ k: 'block', b: b.key });
   };
   const duplicateBlock = (bkey: string) => {
     const at = w.blocks.findIndex((b) => b.key === bkey);
     if (at < 0) return;
     const copy = copyBlockDraft(w.blocks[at]!);
     patch({ blocks: [...w.blocks.slice(0, at + 1), copy, ...w.blocks.slice(at + 1)] });
-    setSel({ k: 'block', b: copy.key });
+    select({ k: 'block', b: copy.key });
   };
   const removeBlock = async (bkey: string) => {
     const b = w.blocks.find((x) => x.key === bkey);
     if (b && (b.text.trim() || b.videoAssetId) && !b.savedBlockId && !(await confirm({ title: 'Quitar este bloque', message: 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Quitar' }))) return;
     patch({ blocks: w.blocks.filter((x) => x.key !== bkey) });
-    setSel({ k: 'rutina' });
+    select({ k: 'rutina' });
   };
   const unlink = async (bkey: string) => {
     const b = w.blocks.find((x) => x.key === bkey)!;
@@ -229,6 +234,8 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
     };
   }
 
+  const shown = statsOpen ? { icon: STATS_ICON, title: `Estadísticas · ${w.name || 'Rutina'}`, help: 'Todas las veces que se ha entrenado, desde cualquier programa o suelta.', body: <StatsBody workoutId={workout.id} /> } : card;
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
@@ -252,13 +259,12 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
           </>
         }
       />
-      {statsOpen && <StatsDialog workoutId={workout.id} title={w.name || 'Rutina'} help="Todas las veces que se ha entrenado, desde cualquier programa o suelta." onClose={() => setStatsOpen(false)} />}
       {versionsOpen && <VersionsDialog kind="workout" ownerId={workout.id} catalog={catalog} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
-      <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!card} card={card && <FloatingCard icon={card.icon} title={card.title} help={card.help} onClose={() => setSel(null)}>{card.body}</FloatingCard>}>
+      <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <FloatingCard icon={shown.icon} title={shown.title} help={shown.help} onClose={() => select(null)}>{shown.body}</FloatingCard>}>
         <DayBranch pill={<Pill>Rutina</Pill>}>
           <DayNode
             on={sel?.k === 'rutina'}
-            onClick={() => setSel({ k: 'rutina' })}
+            onClick={() => select({ k: 'rutina' })}
             kind="rutina"
             name={w.name || 'Sin nombre'}
             meta={w.blocks.length ? fmtMinutes(workoutDuration(w, catalog)) : 'Sin bloques'}
@@ -267,12 +273,12 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
           />
           {orderBlocks(w.blocks).map((b) => (
             <div key={b.key} className="flex flex-col items-center">
-              <Wire h={18} />
+              <Wire h={44} />
               <BlockNode
                 block={b}
                 catalog={catalog}
                 on={sel?.k === 'block' && sel.b === b.key}
-                onClick={() => setSel({ k: 'block', b: b.key })}
+                onClick={() => select({ k: 'block', b: b.key })}
                 tools={[
                   { label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(b.key) },
                   { label: 'Quitar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(b.key) },
@@ -280,7 +286,7 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
               />
             </div>
           ))}
-          <Wire h={18} />
+          <Wire h={44} />
           <AddBlockMenu onAdd={addBlock} onPickSaved={() => setPickingSaved(true)} hasWarmup={w.blocks.some((b) => b.section === 'warmup')} hasCooldown={w.blocks.some((b) => b.section === 'cooldown')} size={32} />
           {!w.blocks.length && (
             <p style={{ width: DAY_W }} className="mt-3 text-center text-[12px] leading-snug text-ink-3">

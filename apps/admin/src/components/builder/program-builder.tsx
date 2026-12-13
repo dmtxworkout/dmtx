@@ -32,7 +32,7 @@ import { RevisionHistory } from './revision-history';
 import { useUndoable } from './use-undoable';
 import { useAutosave } from './use-autosave';
 import { BuilderTools, VersionsDialog } from './builder-tools';
-import { StatsDialog } from './stats-dialog';
+import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, FloatingCard, Field, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
 import { PlaceSeg, WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
@@ -58,7 +58,12 @@ export function ProgramBuilder({ program }: { program: Program }) {
   const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
   const { state, setState, reset, undo, redo, canUndo, canRedo } = useUndoable<ProgramState>(() => programFromApi(program));
   const [versionsOpen, setVersionsOpen] = useState(false);
-  const [stats, setStats] = useState<null | { workoutId: string; programDayId?: string; title: string; help?: string }>(null);
+  // «Estadísticas» of a day's rutina: shown in the card in the editor's place until a node is clicked.
+  const [stats, setStats] = useState<StatsTarget | null>(null);
+  const select = (s: Sel | null) => {
+    setStats(null);
+    setSel(s);
+  };
   // Nothing selected on open: the flow shows whole; the card opens on a click.
   const [sel, setSel] = useState<Sel | null>(null);
   const [zoom, setZoom] = useState(0.7);
@@ -155,13 +160,13 @@ export function ProgramBuilder({ program }: { program: Program }) {
       weeks.splice(at, 0, [{ key: newKey('day'), isRestDay: false, workoutKey: null }]);
       return { ...s, weeks };
     });
-    setSel({ k: 'day', w: at, d: 0 });
+    select({ k: 'day', w: at, d: 0 });
   };
   const addDay = (w: number) => {
     const n = state.weeks[w]?.length ?? 0;
     if (n >= PROGRAM_WEEK_MAX_DAYS) return;
     setState((s) => ({ ...s, weeks: s.weeks.map((week, wi) => (wi === w ? [...week, { key: newKey('day'), isRestDay: false, workoutKey: null }] : week)) }));
-    setSel({ k: 'day', w, d: n });
+    select({ k: 'day', w, d: n });
   };
   const removeDay = async (w: number, d: number) => {
     const day = dayOf(w, d);
@@ -170,7 +175,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
       const weeks = s.weeks.map((week, wi) => (wi === w ? week.filter((_, di) => di !== d) : week)).filter((week) => week.length);
       return { ...s, weeks };
     });
-    setSel(state.weeks[w]!.length > 1 ? { k: 'week', w } : { k: 'program' });
+    select(state.weeks[w]!.length > 1 ? { k: 'week', w } : { k: 'program' });
   };
   /** A copy of the day right after it, linking the same rutina (shared, like a repeated day). */
   const duplicateDay = (w: number, d: number) => {
@@ -180,7 +185,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
       week.splice(d + 1, 0, { key: newKey('day'), isRestDay: day.isRestDay, workoutKey: day.workoutKey });
       return { ...s, weeks: s.weeks.map((wk, wi) => (wi === w ? week : wk)) };
     });
-    setSel({ k: 'day', w, d: d + 1 });
+    select({ k: 'day', w, d: d + 1 });
   };
   const duplicateBlock = (wkey: string, bkey: string, w: number, d: number) => {
     const blocks = state.workouts[wkey]!.blocks;
@@ -188,13 +193,13 @@ export function ProgramBuilder({ program }: { program: Program }) {
     if (at < 0) return;
     const copy = copyBlockDraft(blocks[at]!);
     patchWorkout(wkey, { blocks: [...blocks.slice(0, at + 1), copy, ...blocks.slice(at + 1)] });
-    setSel({ k: 'block', w, d, b: copy.key });
+    select({ k: 'block', w, d, b: copy.key });
   };
   const removeWeek = async (w: number) => {
     const week = state.weeks[w]!;
     if (week.some((d) => d.workoutKey) && !(await confirm({ title: `Eliminar la semana ${w + 1}`, message: 'Sus días desaparecen del programa.', confirmLabel: 'Eliminar semana' }))) return;
     setState((s) => ({ ...s, weeks: s.weeks.filter((_, wi) => wi !== w) }));
-    setSel({ k: 'program' });
+    select({ k: 'program' });
   };
   const duplicateWeek = (w: number) => {
     setState((s) => {
@@ -202,7 +207,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
       weeks.splice(w + 1, 0, s.weeks[w]!.map((d) => ({ key: newKey('day'), isRestDay: d.isRestDay, workoutKey: d.workoutKey })));
       return { ...s, weeks };
     });
-    setSel({ k: 'week', w: w + 1 });
+    select({ k: 'week', w: w + 1 });
   };
   const moveDay = (w: number, from: number, to: number) => {
     if (from === to) return;
@@ -243,18 +248,18 @@ export function ProgramBuilder({ program }: { program: Program }) {
   const addBlock = (wkey: string, section: BlockDraft['section'], w: number, d: number) => {
     const b = newBlockDraft(section);
     patchWorkout(wkey, { blocks: insertBlock(state.workouts[wkey]!.blocks, b) });
-    setSel({ k: 'block', w, d, b: b.key });
+    select({ k: 'block', w, d, b: b.key });
   };
   const addSavedBlock = (wkey: string, s: SavedBlockListItem, w: number, d: number) => {
     const b = linkedBlockDraft({ ...s, usedIn: s.usedIn.workouts.length + 1 });
     patchWorkout(wkey, { blocks: insertBlock(state.workouts[wkey]!.blocks, b) });
-    setSel({ k: 'block', w, d, b: b.key });
+    select({ k: 'block', w, d, b: b.key });
   };
   const removeBlock = async (wkey: string, bkey: string, w: number, d: number) => {
     const b = state.workouts[wkey]!.blocks.find((x) => x.key === bkey);
     if (b && (b.text.trim() || b.videoAssetId) && !b.savedBlockId && !(await confirm({ title: 'Quitar este bloque', message: 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Quitar' }))) return;
     patchWorkout(wkey, { blocks: state.workouts[wkey]!.blocks.filter((x) => x.key !== bkey) });
-    setSel({ k: 'day', w, d });
+    select({ k: 'day', w, d });
   };
   const unlinkBlock = async (wkey: string, bkey: string) => {
     const w = state.workouts[wkey]!;
@@ -396,7 +401,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
               </div>
             ))}
           </div>
-          <WeekDays week={week} w={w} state={state} catalog={catalog} onPick={(d) => setSel({ k: 'day', w, d })} onMove={(from, to) => moveDay(w, from, to)} />
+          <WeekDays week={week} w={w} state={state} catalog={catalog} onPick={(d) => select({ k: 'day', w, d })} onMove={(from, to) => moveDay(w, from, to)} />
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => addDay(w)} disabled={week.length >= PROGRAM_WEEK_MAX_DAYS} className="bg-ink hover:bg-ink-2">
               {week.length < PROGRAM_WEEK_MAX_DAYS ? '+ Agregar día' : 'Semana completa (7 días)'}
@@ -540,6 +545,8 @@ export function ProgramBuilder({ program }: { program: Program }) {
     }
   }
 
+  const shown = stats ? { icon: STATS_ICON, title: `Estadísticas · ${stats.title}`, help: stats.help, body: <StatsBody workoutId={stats.workoutId} programDayId={stats.programDayId} /> } : card;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <TopBar
@@ -554,15 +561,14 @@ export function ProgramBuilder({ program }: { program: Program }) {
         saveLabel={state.status === 'published' ? 'Publicar cambios' : 'Guardar'}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
       />
-      {stats && <StatsDialog workoutId={stats.workoutId} programDayId={stats.programDayId} title={stats.title} help={stats.help} onClose={() => setStats(null)} />}
       {versionsOpen && <VersionsDialog kind="program" ownerId={program.id} catalog={catalog} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
       <CanvasFrame
         zoom={zoom}
         setZoom={setZoom}
-        cardOpen={!!card}
-        card={card && <FloatingCard icon={card.icon} title={card.title} help={card.help} onClose={() => setSel(null)}>{card.body}</FloatingCard>}
+        cardOpen={!!shown}
+        card={shown && <FloatingCard icon={shown.icon} title={shown.title} help={shown.help} onClose={() => select(null)}>{shown.body}</FloatingCard>}
       >
-        <HeadNode on={sel?.k === 'program'} onClick={() => setSel({ k: 'program' })} kind="Programa" name={state.name} meta={`${es.difficulty[state.difficulty]} · ${state.weeks.length} semanas · ${dayCount} días`} cover={state.thumbnailAssetId} />
+        <HeadNode on={sel?.k === 'program'} onClick={() => select({ k: 'program' })} kind="Programa" name={state.name} meta={`${es.difficulty[state.difficulty]} · ${state.weeks.length} semanas · ${dayCount} días`} cover={state.thumbnailAssetId} />
         {state.weeks.map((week, w) => {
           const f = weekFacts(w);
           return (
@@ -570,7 +576,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
               <Wire />
               <PlusDot label="Insertar una semana aquí" onClick={() => addWeekAt(w)} />
               <Wire />
-              <WeekNode on={sel?.k === 'week' && sel.w === w} onClick={() => setSel({ k: 'week', w })} label={`Semana ${w + 1}`} counts={`${week.length} días · ${f.rut} rutinas · ${f.rest} descansos`} total={fmtMinutes(f.total)} />
+              <WeekNode on={sel?.k === 'week' && sel.w === w} onClick={() => select({ k: 'week', w })} label={`Semana ${w + 1}`} counts={`${week.length} días · ${f.rut} rutinas · ${f.rest} descansos`} total={fmtMinutes(f.total)} />
               <Wire h={16} />
               <div className="flex items-start gap-3 rounded-[26px] border-[1.5px] border-dashed border-[#d6d1c7] px-4 pb-4 pt-3.5">
                 {week.map((day, d) => {
@@ -581,7 +587,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
                     <DayBranch key={day.key} pill={<Pill>Día {d + 1}</Pill>}>
                       <DayNode
                         on={daySel}
-                        onClick={() => setSel({ k: 'day', w, d })}
+                        onClick={() => select({ k: 'day', w, d })}
                         kind={kind}
                         name={wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Vacío'}
                         meta={wk ? (wk.blocks.length ? fmtMinutes(workoutDuration(wk, catalog)) : 'Sin bloques') : day.isRestDay ? 'Sin rutina' : 'Elige qué va'}
@@ -596,12 +602,12 @@ export function ProgramBuilder({ program }: { program: Program }) {
                       {wk &&
                         orderBlocks(wk.blocks).map((b) => (
                           <div key={b.key} className="flex flex-col items-center">
-                            <Wire h={18} />
+                            <Wire h={44} />
                             <BlockNode
                               block={b}
                               catalog={catalog}
                               on={sel?.k === 'block' && sel.b === b.key && sel.w === w && sel.d === d}
-                              onClick={() => setSel({ k: 'block', w, d, b: b.key })}
+                              onClick={() => select({ k: 'block', w, d, b: b.key })}
                               tools={[
                                 { label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(wk.key, b.key, w, d) },
                                 { label: 'Quitar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(wk.key, b.key, w, d) },
@@ -611,7 +617,7 @@ export function ProgramBuilder({ program }: { program: Program }) {
                         ))}
                       {wk && (
                         <>
-                          <Wire h={18} />
+                          <Wire h={44} />
                           <AddBlockMenu onAdd={(section) => addBlock(wk.key, section, w, d)} onPickSaved={() => setPickingSaved({ w, d })} hasWarmup={wk.blocks.some((b) => b.section === 'warmup')} hasCooldown={wk.blocks.some((b) => b.section === 'cooldown')} />
                         </>
                       )}
