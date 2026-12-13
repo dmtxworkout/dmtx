@@ -18,19 +18,22 @@ export const WIDE_W = 360;
 /** The top node: a cover, a kind label, the name and a line of facts. */
 export function HeadNode({ on, onClick, kind, name, meta, cover }: { on: boolean; onClick: () => void; kind: string; name: string; meta: string; cover: string | null }) {
   return (
-    <button type="button" data-node onClick={onClick} style={{ width: WIDE_W }} className={cn('flex items-center gap-3.5 rounded-[18px] bg-surface p-3 text-left text-ink', ring(on))}>
+    <button type="button" data-node onClick={onClick} style={{ width: WIDE_W }} className={cn('flex flex-col gap-2.5 rounded-[18px] bg-surface p-3 text-left text-ink', ring(on))}>
+      {/* The trailer (or its stand-in) on top, like a block's video; the name under it. */}
       {cover ? (
-        <MediaThumb assetId={cover} className="h-[54px] w-24 flex-none rounded-[10px]" />
+        <MediaThumb assetId={cover} className="aspect-video w-full rounded-[12px]" />
       ) : (
-        <span className="flex h-[54px] w-24 flex-none items-center justify-center rounded-[10px] bg-[#2b2a26]">
-          <svg width="18" height="18" viewBox="0 0 18 18" fill="#ffffff" aria-hidden="true">
-            <path d="M6 4l8 5-8 5z" />
-          </svg>
+        <span className="flex aspect-video w-full items-center justify-center rounded-[12px] bg-[#2b2a26]">
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15">
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="#ffffff" aria-hidden="true">
+              <path d="M6 4l8 5-8 5z" />
+            </svg>
+          </span>
         </span>
       )}
-      <span className="flex min-w-0 flex-col items-start gap-0.5">
+      <span className="flex min-w-0 flex-col items-start gap-0.5 px-0.5">
         <span className="text-[12px] font-semibold text-ink-3">{kind}</span>
-        <span className="truncate text-[17px] font-bold">{name || 'Sin nombre'}</span>
+        <span className="w-full truncate text-[17px] font-bold">{name || 'Sin nombre'}</span>
         <span className="text-[12px] text-ink-3">{meta}</span>
       </span>
     </button>
