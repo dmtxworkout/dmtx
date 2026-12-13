@@ -170,6 +170,35 @@ export function SkillBuilder({ skill, draft, revision = null }: { skill: Skill; 
     });
     select({ k: 'level', l: at });
   };
+  // «Copiar nivel a…»: a mode (like the program's day copy). The copy — a new level with a copy of the
+  // level's rutina, its own blocks copied and its saved blocks linked — goes after the level clicked, or
+  // at the end through «+ Copiar aquí». Escape or «Cancelar» leaves the mode.
+  const [placing, setPlacing] = useState<number | null>(null);
+  useEffect(() => {
+    if (placing === null) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setPlacing(null);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [placing]);
+  const placeCopy = (after: number | null) => {
+    if (placing === null) return;
+    const src = s.levels[placing];
+    if (!src) return setPlacing(null);
+    const at = after === null ? s.levels.length : after + 1;
+    const name = `${src.name} (copia)`;
+    const level: LevelDraft = {
+      key: newKey('lvl'),
+      name,
+      description: src.description,
+      workout: { ...src.workout, key: newKey('new'), id: undefined, name: `${s.name} · ${name}`, createdHere: true, usedIn: { programs: [], skills: [] }, blocks: src.workout.blocks.map(copyBlockDraft) },
+    };
+    setS((x) => {
+      const levels = [...x.levels];
+      levels.splice(at, 0, level);
+      return { ...x, levels };
+    });
+    setPlacing(null);
+  };
   const removeLevel = async (l: number) => {
     if (!(await confirm({ title: `Eliminar «${s.levels[l]!.name}»`, message: 'El nivel y su rutina desaparecen del skill. El progreso de quien lo tenía abierto se conserva por id.', confirmLabel: 'Eliminar nivel' }))) return;
     setS((x) => ({ ...x, levels: x.levels.filter((_, i) => i !== l) }));
@@ -384,7 +413,24 @@ export function SkillBuilder({ skill, draft, revision = null }: { skill: Skill; 
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} onSettings={() => select({ k: 'skill' })} />}
       />
       {leave.dialog}
-      <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}>
+      <CanvasFrame
+        zoom={zoom}
+        setZoom={setZoom}
+        cardOpen={!!shown}
+        card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}
+        banner={
+          placing !== null && (
+            <>
+              <span className="min-w-0 truncate">
+                Copiando <span className="font-semibold">{s.levels[placing]?.name ?? 'el nivel'}</span>: haz clic en el nivel tras el que va, o en «+ Copiar aquí» para ponerlo al final
+              </span>
+              <button type="button" onClick={() => setPlacing(null)} className="shrink-0 rounded-full bg-white/15 px-3 py-1 text-[12px] font-semibold hover:bg-white/25">
+                Cancelar
+              </button>
+            </>
+          )
+        }
+      >
         <HeadNode on={sel?.k === 'skill'} onClick={() => select({ k: 'skill' })} name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} />
         <Wire />
         {/* The skill's wire splits into one branch per level, plus a dashed one to «+ Nuevo nivel». */}
@@ -393,13 +439,15 @@ export function SkillBuilder({ skill, draft, revision = null }: { skill: Skill; 
             <DayBranch key={lv.key} fan={fanPos(l, s.levels.length + 1)} pill={<Pill>Nivel {l + 1}</Pill>}>
               <DayNode
                 on={sel?.k === 'level' && sel.l === l}
-                onClick={() => select({ k: 'level', l })}
+                onClick={() => (placing !== null ? placeCopy(l) : select({ k: 'level', l }))}
+                target={placing !== null}
                 kind="rutina"
                 name={lv.name}
                 meta={lv.workout.blocks.length ? '' : 'Sin bloques'}
                 cover={null}
                 tools={[
                   ...(lv.workout.id ? [{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStats({ workoutId: lv.workout.id!, title: lv.name }) }] : []),
+                  { label: 'Copiar nivel a…', path: TOOL_PATHS.copy, onClick: () => setPlacing(l) },
                   { label: 'Eliminar nivel', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeLevel(l) },
                 ]}
               />
@@ -432,7 +480,7 @@ export function SkillBuilder({ skill, draft, revision = null }: { skill: Skill; 
               </span>
             }
           >
-            <DashedButton label="+ Nuevo nivel" onClick={() => addLevel(s.levels.length)} />
+            <DashedButton label={placing !== null ? '+ Copiar aquí' : '+ Nuevo nivel'} onClick={() => (placing !== null ? placeCopy(null) : addLevel(s.levels.length))} />
           </DayBranch>
         </div>
       </CanvasFrame>
