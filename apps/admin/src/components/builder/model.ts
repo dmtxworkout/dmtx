@@ -26,10 +26,12 @@ import type {
   ProgramWorkout,
   RevisionRef,
   Skill,
+  SkillDraftInput,
   SkillGoal,
   Workout,
   WorkoutBlock,
   WorkoutBlockInput,
+  WorkoutDraftInput,
   WorkoutUsage,
 } from '@dmtx/schemas';
 
@@ -149,7 +151,67 @@ export function blockFromApi(b: WorkoutBlock): BlockDraft {
   };
 }
 
+/**
+ * A rutina as the builder holds it: its autosaved draft when there is one (the
+ * admin's unsaved work), else what is saved. A program's rutina never carries a
+ * draft of its own (the program's draft holds it).
+ */
 export function workoutFromApi(w: Workout | ProgramWorkout): WorkoutDraft {
+  const saved = workoutFromSaved(w);
+  const draft = 'draft' in w ? w.draft : null;
+  return draft ? workoutFromInput({ key: w.id, id: w.id, ...draft }, saved, { status: saved.status, difficulty: saved.difficulty, place: saved.place }) : saved;
+}
+
+/** Blocks as the autosave kept them, with what the draft does not carry (a saved block's name and usage, a video's length) read from the saved copy. */
+export function blocksFromInput(blocks: WorkoutBlockInput[], base: BlockDraft[]): BlockDraft[] {
+  const savedMeta = new Map(base.map((b) => [b.savedBlockId ?? b.id ?? '', b]));
+  return blocks.map((b) => {
+    const meta = savedMeta.get(b.savedBlockId ?? b.id ?? '');
+    const { main } = splitSections(b.sourceText ?? '');
+    return {
+      key: b.id ?? newKey('blk'),
+      id: b.id,
+      section: b.section,
+      name: b.name ?? null,
+      savedBlockId: b.savedBlockId ?? null,
+      savedBlock: b.savedBlockId ? (meta?.savedBlock ?? { id: b.savedBlockId, name: 'Bloque guardado', usedIn: 0 }) : null,
+      text: b.savedBlockId ? (meta?.text ?? '') : main,
+      goals: b.savedBlockId ? (meta?.goals ?? []) : b.goals,
+      videoAssetId: b.savedBlockId ? (meta?.videoAssetId ?? null) : (b.videoAssetId ?? null),
+      videoSeconds: meta?.videoSeconds ?? null,
+      mode: (b.savedBlockId ? meta?.videoAssetId : b.videoAssetId) && !main.trim() ? 'video' : 'text',
+      currentRevision: meta?.currentRevision ?? null,
+    } satisfies BlockDraft;
+  });
+}
+
+type WorkoutInputLike = Omit<WorkoutDraftInput, 'blocks' | 'status' | 'difficulty' | 'place'> & { key: string; id?: string; blocks: WorkoutBlockInput[]; status?: ContentStatus; difficulty?: Difficulty; place?: Place };
+
+/** A rutina rebuilt from what the autosave kept (a program's draft, or the rutina's own). */
+export function workoutFromInput(w: WorkoutInputLike, base: WorkoutDraft | undefined, fallback: { status: ContentStatus; difficulty: Difficulty; place: Place }): WorkoutDraft {
+  return {
+    key: w.key,
+    id: w.id,
+    name: w.name,
+    description: w.description ?? '',
+    thumbnailAssetId: w.thumbnailAssetId ?? null,
+    posterAssetId: w.posterAssetId ?? null,
+    thumbnailCrop: w.thumbnailCrop ?? null,
+    posterCrop: w.posterCrop ?? null,
+    listed: w.listed ?? base?.listed ?? false,
+    status: w.status ?? base?.status ?? fallback.status,
+    difficulty: w.difficulty ?? base?.difficulty ?? fallback.difficulty,
+    place: w.place ?? base?.place ?? fallback.place,
+    featured: w.featured ?? base?.featured ?? false,
+    extraMuscleIds: w.extraMuscleIds ?? base?.extraMuscleIds ?? [],
+    blocks: blocksFromInput(w.blocks, base?.blocks ?? []),
+    createdHere: base?.createdHere ?? true,
+    usedIn: base?.usedIn ?? { programs: [], skills: [] },
+    currentRevision: base?.currentRevision ?? null,
+  };
+}
+
+function workoutFromSaved(w: Workout | ProgramWorkout): WorkoutDraft {
   return {
     key: w.id,
     id: w.id,
@@ -223,7 +285,7 @@ export function linkedBlockDraft(saved: { id: string; name: string; section: Blo
  * published copy of each rutina when it exists.
  */
 export function programFromApi(p: Program): ProgramState {
-  const published = Object.fromEntries(p.workouts.map((w) => [w.id, workoutFromApi(w)]));
+  const published = Object.fromEntries(p.workouts.map((w) => [w.id, workoutFromSaved(w)]));
   const weeksOf = (days: { id?: string; week: number; isRestDay: boolean; workoutKey?: string | null; workoutId?: string | null }[]): DayDraft[][] => {
     const weeks: DayDraft[][] = [];
     for (const d of days) {
@@ -253,47 +315,7 @@ export function programFromApi(p: Program): ProgramState {
     };
   }
   const workouts: Record<string, WorkoutDraft> = { ...published };
-  for (const w of d.workouts) {
-    const base = w.id ? published[w.id] : undefined;
-    const savedMeta = new Map((base?.blocks ?? []).map((b) => [b.savedBlockId ?? b.id ?? '', b]));
-    workouts[w.key] = {
-      key: w.key,
-      id: w.id,
-      name: w.name,
-      description: w.description ?? '',
-      thumbnailAssetId: w.thumbnailAssetId ?? null,
-      posterAssetId: w.posterAssetId ?? null,
-      thumbnailCrop: w.thumbnailCrop ?? null,
-      posterCrop: w.posterCrop ?? null,
-      listed: w.listed ?? base?.listed ?? false,
-      status: w.status ?? base?.status ?? d.status,
-      difficulty: w.difficulty ?? base?.difficulty ?? d.difficulty,
-      place: w.place ?? base?.place ?? d.place,
-      featured: base?.featured ?? false,
-      extraMuscleIds: w.extraMuscleIds ?? base?.extraMuscleIds ?? [],
-      blocks: w.blocks.map((b: WorkoutBlockInput) => {
-        const meta = savedMeta.get(b.savedBlockId ?? b.id ?? '');
-        const { main } = splitSections(b.sourceText ?? '');
-        return {
-          key: b.id ?? newKey('blk'),
-          id: b.id,
-          section: b.section,
-          name: b.name ?? null,
-          savedBlockId: b.savedBlockId ?? null,
-          savedBlock: b.savedBlockId ? (meta?.savedBlock ?? { id: b.savedBlockId, name: 'Bloque guardado', usedIn: 0 }) : null,
-          text: b.savedBlockId ? (meta?.text ?? '') : main,
-          goals: b.savedBlockId ? (meta?.goals ?? []) : b.goals,
-          videoAssetId: b.savedBlockId ? (meta?.videoAssetId ?? null) : (b.videoAssetId ?? null),
-          videoSeconds: meta?.videoSeconds ?? null,
-          mode: (b.savedBlockId ? meta?.videoAssetId : b.videoAssetId) && !main.trim() ? 'video' : 'text',
-          currentRevision: meta?.currentRevision ?? null,
-        } satisfies BlockDraft;
-      }),
-      createdHere: base?.createdHere ?? true,
-      usedIn: base?.usedIn ?? { programs: [], skills: [] },
-      currentRevision: base?.currentRevision ?? null,
-    };
-  }
+  for (const w of d.workouts) workouts[w.key] = workoutFromInput(w, w.id ? published[w.id] : undefined, { status: d.status, difficulty: d.difficulty, place: d.place });
   return {
     name: d.name,
     description: d.description ?? '',
@@ -312,7 +334,38 @@ export function programFromApi(p: Program): ProgramState {
   };
 }
 
+/** The skill as the builder holds it: its autosaved draft when there is one, else what is saved. */
 export function skillFromApi(s: Skill): SkillState {
+  const saved = skillFromSaved(s);
+  const d: SkillDraftInput | null = s.draft;
+  if (!d) return saved;
+  const byId = new Map(saved.levels.filter((l) => l.id).map((l) => [l.id!, l]));
+  return {
+    name: d.name,
+    description: d.description ?? '',
+    difficulty: d.difficulty ?? null,
+    status: d.status,
+    featured: d.featured ?? saved.featured,
+    thumbnailAssetId: d.thumbnailAssetId ?? null,
+    posterAssetId: d.posterAssetId ?? null,
+    thumbnailCrop: d.thumbnailCrop ?? null,
+    posterCrop: d.posterCrop ?? null,
+    trailerAssetId: d.trailerAssetId ?? null,
+    levels: d.levels.map((l) => {
+      const base = l.id ? byId.get(l.id) : undefined;
+      const workout = base?.workout ?? newWorkoutDraft(`${d.name} · ${l.name}`, 'gym', d.difficulty ?? 'beginner', d.status);
+      return {
+        key: base?.key ?? newKey('lvl'),
+        id: l.id,
+        name: l.name,
+        description: l.description ?? '',
+        workout: { ...workout, name: `${d.name} · ${l.name}`, description: l.description ?? '', status: d.status, difficulty: d.difficulty ?? 'beginner', blocks: blocksFromInput(l.blocks, workout.blocks) },
+      };
+    }),
+  };
+}
+
+function skillFromSaved(s: Skill): SkillState {
   return {
     name: s.name,
     description: s.description ?? '',

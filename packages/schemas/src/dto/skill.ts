@@ -48,6 +48,10 @@ export const updateSkillSchema = updateSchemaOf(createSkillSchema).extend({
 });
 export type UpdateSkillInput = z.infer<typeof updateSkillSchema>;
 
+/** The builder's autosave: the whole skill as the admin left it (what «Guardar» would send). */
+export const skillDraftSchema = createSkillSchema;
+export type SkillDraftInput = z.infer<typeof skillDraftSchema>;
+
 // --- Responses ---------------------------------------------------------------
 export const skillLevelSchema = z.object({
   id: uuidSchema,
@@ -82,10 +86,13 @@ export const skillSchema = z.object({
   /** Members with progress on it, and how many of them are on an older revision than the live one. */
   memberCount: z.number().int(),
   onOlderRevision: z.number().int(),
+  /** Unsaved work the editor left (autosaved); null when what is saved is the latest. */
+  draft: skillDraftSchema.nullable(),
+  draftUpdatedAt: z.iso.datetime().nullable(),
 });
 export type Skill = z.infer<typeof skillSchema>;
 
-export const skillListItemSchema = skillSchema.omit({ levels: true, memberCount: true, onOlderRevision: true }).extend({
+export const skillListItemSchema = skillSchema.omit({ levels: true, memberCount: true, onOlderRevision: true, draft: true }).extend({
   levelCount: z.number().int(),
 });
 export type SkillListItem = z.infer<typeof skillListItemSchema>;

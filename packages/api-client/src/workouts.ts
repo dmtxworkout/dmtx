@@ -5,6 +5,7 @@ import type {
   Place,
   UpdateWorkoutInput,
   Workout,
+  WorkoutDraftInput,
   WorkoutListItem,
 } from '@dmtx/schemas';
 import { type Http, listQuery } from './http';
@@ -30,6 +31,13 @@ export function workoutsApi(http: Http) {
     },
     remove(id: string): Promise<void> {
       return http.request(`/api/workouts/${id}`, { method: 'DELETE' });
+    },
+    /** The builder's autosave: kept aside until «Guardar». */
+    saveDraft(id: string, draft: WorkoutDraftInput): Promise<{ draftUpdatedAt: string }> {
+      return http.request(`/api/workouts/${id}/draft`, { method: 'PUT', body: JSON.stringify(draft) });
+    },
+    discardDraft(id: string): Promise<void> {
+      return http.request(`/api/workouts/${id}/draft`, { method: 'DELETE' });
     },
     /** «Duplicar como Casa»: a copy with the other place, the same saved blocks, copies of its own blocks. */
     duplicate(id: string, input: DuplicateWorkoutInput): Promise<Workout> {

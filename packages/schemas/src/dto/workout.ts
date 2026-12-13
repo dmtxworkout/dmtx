@@ -123,6 +123,10 @@ export type CreateWorkoutInput = z.infer<typeof createWorkoutSchema>;
 export const updateWorkoutSchema = updateSchemaOf(createWorkoutSchema);
 export type UpdateWorkoutInput = z.infer<typeof updateWorkoutSchema>;
 
+/** The builder's autosave: the whole rutina as the admin left it (what «Guardar» would send). */
+export const workoutDraftSchema = createWorkoutSchema;
+export type WorkoutDraftInput = z.infer<typeof workoutDraftSchema>;
+
 /** «Duplicar como Casa»: a copy of the rutina with the other place, the same saved-block links and copies of its own blocks. */
 export const duplicateWorkoutSchema = z.object({
   place: placeSchema,
@@ -226,11 +230,15 @@ export const workoutSchema = z.object({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   blocks: z.array(workoutBlockSchema),
+  /** Unsaved work the editor left (autosaved); null when what is saved is the latest. */
+  draft: workoutDraftSchema.nullable(),
+  draftUpdatedAt: z.iso.datetime().nullable(),
 });
 export type Workout = z.infer<typeof workoutSchema>;
 
 export const workoutListItemSchema = workoutSchema.omit({
   blocks: true,
   muscles: true,
+  draft: true,
 });
 export type WorkoutListItem = z.infer<typeof workoutListItemSchema>;

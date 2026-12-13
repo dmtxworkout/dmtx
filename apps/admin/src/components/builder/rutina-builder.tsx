@@ -1,7 +1,8 @@
 'use client';
 
 // The rutina page: the same block nodes and floating card as the program
-// builder, for one rutina (no weeks). Saved with «Guardar» (no autosave).
+// builder, for one rutina (no weeks). Changes autosave to the rutina's draft;
+// «Guardar» / «Publicar cambios» applies them.
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -12,13 +13,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
-import { useUnsavedChanges } from '@/components/unsaved-changes';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
 import { blockFromApi, blockInput, fmtMinutes, linkedBlockDraft, newBlockDraft, workoutDuration, workoutFromApi, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, Pill } from './nodes';
 import { applySavedEdits } from './program-builder';
-import { RevisionHistory } from './revision-history';
+import { BuilderTools, VersionsDialog } from './builder-tools';
+import { useAutosave } from './use-autosave';
+import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, FloatingCard, ICONS, TopBar, Wire } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel } from './workout-panels';
@@ -37,20 +39,37 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
   const router = useRouter();
   const qc = useQueryClient();
   const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
-  const [w, setW] = useState<WorkoutDraft>(() => workoutFromApi(workout));
+  const { state: w, setState: setW, reset, undo, redo, canUndo, canRedo } = useUndoable<WorkoutDraft>(() => workoutFromApi(workout));
   const [sel, setSel] = useState<Sel | null>(null);
   const [zoom, setZoom] = useState(0.85);
   const [pickingSaved, setPickingSaved] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
 
-  const baseline = useMemo(() => JSON.stringify(workoutInput(workoutFromApi(workout), catalog)), [workout, catalog]);
+  // What is saved, to know when there are changes; the draft on the server, to know what is autosaved.
+  const baseline = useMemo(() => JSON.stringify(workoutInput(workoutFromApi({ ...workout, draft: null }), catalog)), [workout, catalog]);
   const payload = useMemo(() => (ready ? workoutInput(w, catalog) : null), [w, catalog, ready]);
-  const dirty = !!payload && JSON.stringify(payload) !== baseline;
+  const payloadJson = payload ? JSON.stringify(payload) : null;
+  const dirty = !!payloadJson && payloadJson !== baseline;
+  const autosave = useAutosave({
+    payload,
+    payloadJson,
+    dirty,
+    savedJson: workout.draft ? JSON.stringify(workoutInput(workoutFromApi(workout), catalog)) : null,
+    savedAt: workout.draftUpdatedAt,
+    save: (p) => api.workouts.saveDraft(workout.id, p),
+  });
 
   const reload = useCallback(async () => {
     const fresh = await api.workouts.get(workout.id);
     qc.setQueryData(['workout', workout.id], fresh);
-    setW(workoutFromApi(fresh));
-  }, [workout.id, qc]);
+    reset(workoutFromApi(fresh));
+    autosave.reset(null, fresh.draftUpdatedAt);
+  }, [workout.id, qc, reset, autosave]);
+  const discard = async () => {
+    if (!(await confirm({ title: 'Descartar los cambios', message: 'Se pierde lo que no está guardado y la rutina vuelve a su última versión.', confirmLabel: 'Descartar' }))) return;
+    await api.workouts.discardDraft(workout.id);
+    await reload();
+  };
 
   const save = useMutation({
     mutationFn: async () => {
@@ -66,7 +85,6 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
     },
     onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
   });
-  const { bar, guardNav } = useUnsavedChanges({ dirty, saving: save.isPending, onSave: () => save.mutate(), onDiscard: () => setW(workoutFromApi(workout)) });
 
   const patch = (p: Partial<WorkoutDraft>) => setW((s) => ({ ...s, ...p }));
   const patchBlock = (bkey: string, p: Partial<BlockDraft>) =>
@@ -197,7 +215,6 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
               Eliminar rutina
             </Button>
           </div>
-          <RevisionHistory kind="workout" ownerId={workout.id} catalog={catalog} onRestored={() => void reload()} />
         </>
       ),
     };
@@ -208,20 +225,25 @@ export function RutinaBuilder({ workout }: { workout: Workout }) {
       <TopBar
         crumbs={[{ label: 'Rutinas', href: '/rutinas' }, { label: w.name || 'Rutina' }]}
         status={<Badge tone={w.status}>{es.status[w.status]}</Badge>}
-        dirty={false}
+        dirty={dirty}
         saving={save.isPending}
-        onDiscard={() => undefined}
-        onSave={() => undefined}
-        saveLabel=""
+        note={dirty ? (w.status === 'published' ? 'Cambios sin publicar' : 'Cambios sin guardar') : undefined}
+        autosave={autosave.status}
+        onDiscard={() => void discard()}
+        onSave={() => save.mutate()}
+        saveLabel={w.status === 'published' ? 'Publicar cambios' : 'Guardar'}
         right={
-          workout.createdInProgram ? (
-            <button type="button" onClick={() => guardNav(() => router.push(`/programas/${workout.createdInProgram!.id}`))} className="text-[13px] text-ink-3 hover:text-ink">
-              Escrita en el programa «{workout.createdInProgram.name}»
-            </button>
-          ) : undefined
+          <>
+            {workout.createdInProgram && (
+              <button type="button" onClick={() => router.push(`/programas/${workout.createdInProgram!.id}`)} className="text-[13px] text-ink-3 hover:text-ink">
+                Escrita en el programa «{workout.createdInProgram.name}»
+              </button>
+            )}
+            <BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />
+          </>
         }
       />
-      {bar}
+      {versionsOpen && <VersionsDialog kind="workout" ownerId={workout.id} catalog={catalog} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
       <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!card} card={card && <FloatingCard icon={card.icon} title={card.title} help={card.help} onClose={() => setSel(null)}>{card.body}</FloatingCard>}>
         <DayBranch pill={<Pill>Rutina</Pill>}>
           <DayNode on={sel?.k === 'rutina'} onClick={() => setSel({ k: 'rutina' })} kind="rutina" name={w.name || 'Sin nombre'} meta={w.blocks.length ? fmtMinutes(workoutDuration(w, catalog)) : 'Sin bloques'} cover={w.thumbnailAssetId} />

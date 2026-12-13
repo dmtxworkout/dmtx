@@ -6,7 +6,7 @@
 // program's draft; «Publicar cambios» applies them (and offers to pass the
 // members on older versions to the new one).
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Catalog } from '@dmtx/core';
 import { PROGRAM_WEEK_MAX_DAYS } from '@dmtx/schemas';
@@ -46,8 +46,10 @@ import {
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill, WeekNode } from './nodes';
 import { RevisionHistory } from './revision-history';
 import { useUndoable } from './use-undoable';
+import { useAutosave } from './use-autosave';
+import { BuilderTools, VersionsDialog } from './builder-tools';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, FloatingCard, Field, ICONS, IconButton, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
+import { CanvasFrame, FloatingCard, Field, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
 import { PlaceSeg, WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
 
 type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; b: string };
@@ -83,30 +85,22 @@ export function ProgramBuilder({ program }: { program: Program }) {
   const payload = useMemo(() => (ready ? programInput(state, catalog) : null), [state, catalog, ready]);
   const payloadJson = payload ? JSON.stringify(payload) : null;
   const dirty = !!payloadJson && payloadJson !== publishedJson;
-  const savedJson = useRef<string | null>(program.draft ? JSON.stringify(programInput(programFromApi(program), catalog)) : null);
-  const [draftAt, setDraftAt] = useState<string | null>(program.draftUpdatedAt);
-
   // --- Autosave: the whole program as the admin leaves it, a moment after each change.
-  const saveDraft = useMutation({
-    mutationFn: (p: NonNullable<typeof payload>) => api.programs.saveDraft(program.id, p),
-    onSuccess: (r) => setDraftAt(r.draftUpdatedAt),
+  const autosave = useAutosave({
+    payload,
+    payloadJson,
+    dirty,
+    savedJson: program.draft ? JSON.stringify(programInput(programFromApi(program), catalog)) : null,
+    savedAt: program.draftUpdatedAt,
+    save: (p) => api.programs.saveDraft(program.id, p),
   });
-  useEffect(() => {
-    if (!payload || !payloadJson || !dirty || payloadJson === savedJson.current) return;
-    const t = window.setTimeout(() => {
-      savedJson.current = payloadJson;
-      saveDraft.mutate(payload);
-    }, 1500);
-    return () => window.clearTimeout(t);
-  }, [payload, payloadJson, dirty, saveDraft]);
 
   const reload = useCallback(async () => {
     const fresh = await api.programs.get(program.id);
     qc.setQueryData(['program', program.id], fresh);
     reset(programFromApi(fresh));
-    savedJson.current = null;
-    setDraftAt(fresh.draftUpdatedAt);
-  }, [program.id, qc, reset]);
+    autosave.reset(null, fresh.draftUpdatedAt);
+  }, [program.id, qc, reset, autosave]);
 
   // --- Publish: apply everything (the saved-block edits first), then pass members along when asked.
   const publish = useMutation({
@@ -550,25 +544,13 @@ export function ProgramBuilder({ program }: { program: Program }) {
         dirty={dirty}
         saving={publish.isPending}
         note={dirty ? 'Cambios sin publicar' : undefined}
-        autosave={!dirty ? null : saveDraft.isPending || payloadJson !== savedJson.current ? 'saving' : draftAt ? 'saved' : null}
+        autosave={autosave.status}
         onDiscard={() => void discard()}
         onSave={() => void askAndPublish()}
         saveLabel={state.status === 'published' ? 'Publicar cambios' : 'Guardar'}
-        right={
-          <span className="mr-1 flex items-center gap-0.5">
-            <IconButton label="Deshacer (⌘Z)" onClick={undo} disabled={!canUndo} path="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
-            <IconButton label="Rehacer (⇧⌘Z)" onClick={redo} disabled={!canRedo} path="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
-            <IconButton label="Versiones" onClick={() => setVersionsOpen(true)} path="M12 8v4l2.5 2.5M3.5 12a8.5 8.5 0 1 0 2.5-6M3 3v4h4" />
-          </span>
-        }
+        right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
       />
-      {versionsOpen && (
-        <Dialog open onClose={() => setVersionsOpen(false)} title="Versiones del programa" className="max-w-2xl">
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-            <RevisionHistory kind="program" ownerId={program.id} catalog={catalog} onRestored={() => void reload()} />
-          </div>
-        </Dialog>
-      )}
+      {versionsOpen && <VersionsDialog kind="program" ownerId={program.id} catalog={catalog} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
       <CanvasFrame
         zoom={zoom}
         setZoom={setZoom}

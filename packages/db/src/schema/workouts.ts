@@ -13,7 +13,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import type { CoverCrop, FormatConfig, LoadPrescription, RutinaGoal, Tempo, WorkoutRevisionSnapshot } from '@dmtx/schemas';
+import type { CoverCrop, FormatConfig, LoadPrescription, RutinaGoal, Tempo, WorkoutDraftInput, WorkoutRevisionSnapshot } from '@dmtx/schemas';
 import {
   blockKindEnum,
   blockSectionEnum,
@@ -83,6 +83,9 @@ export const workouts = pgTable('workouts', {
   posterCrop: jsonb().$type<CoverCrop>(),
   /** Set when an admin features it: the newest featured piece leads the app's home. */
   featuredAt: timestamp({ withTimezone: true }),
+  /** The builder's unsaved work (autosaved while editing, never seen by the app); null once saved or discarded. */
+  draft: jsonb().$type<WorkoutDraftInput>(),
+  draftUpdatedAt: timestamp({ withTimezone: true }),
   // A skill level's rutina belongs to the skill: edited there, hidden from the
   // catalog, deleted with it.
   ownerSkillId: uuid().references(() => skills.id, { onDelete: 'cascade' }),

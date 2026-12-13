@@ -245,16 +245,22 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
   const [pan, setPan] = useState<{ x: number; y: number } | null>(null);
   const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const zoomRef = useRef(zoom);
-  zoomRef.current = zoom;
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
   const setZoomRef = useRef(setZoom);
   setZoomRef.current = setZoom;
   const leftRef = useRef(cardOpen ? CARD_ROOM : 24);
   leftRef.current = cardOpen ? CARD_ROOM : 24;
 
   /** Zoom keeping the flow point under (cx, cy) — frame coordinates, the card's room taken out — where it is. */
-  const zoomAt = useCallback((next: number, cx: number, cy: number) => {
+  const [smooth, setSmooth] = useState(true);
+  const zoomAt = useCallback((next: number, cx: number, cy: number, animated = false) => {
+    // Several pinch events can land before React re-renders: the ref is the truth between them.
     const z = zoomRef.current;
     if (next === z) return;
+    zoomRef.current = next;
+    setSmooth(animated);
     setPan((p) => (p ? { x: cx - ((cx - p.x) * next) / z, y: cy - ((cy - p.y) * next) / z } : p));
     setZoomRef.current(next);
   }, []);
@@ -262,7 +268,7 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
   const zoomCentred = (next: number) => {
     const el = frame.current;
     if (!el) return;
-    zoomAt(next, (el.clientWidth - leftRef.current) / 2, el.clientHeight / 2);
+    zoomAt(next, (el.clientWidth - leftRef.current) / 2, el.clientHeight / 2, true);
   };
 
   // Start centred horizontally (the card's room taken out), a little under the top.
@@ -311,6 +317,32 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
     drag.current = null;
   };
 
+  // The card closing: the flow slides so what was in the middle stays in the middle (horizontally; the zoom stays).
+  const wasOpen = useRef(cardOpen);
+  useEffect(() => {
+    if (wasOpen.current && !cardOpen) {
+      setSmooth(true);
+      setPan((p) => (p ? { ...p, x: p.x + (CARD_ROOM - 24) / 2 } : p));
+    }
+    wasOpen.current = cardOpen;
+  }, [cardOpen]);
+
+  // A click on a node centres it horizontally in the room beside the card (animated).
+  const onClickCapture = (e: React.MouseEvent<HTMLDivElement>) => {
+    const node = (e.target as HTMLElement).closest<HTMLElement>('[data-node]');
+    const el = frame.current;
+    const fl = flow.current;
+    if (!node || !el || !fl || !fl.contains(node)) return;
+    const r = node.getBoundingClientRect();
+    const f = fl.getBoundingClientRect();
+    const z = zoomRef.current;
+    const centre = (r.left + r.width / 2 - f.left) / z;
+    // The card is about to open for this node, so its room counts even before it does.
+    const want = (el.clientWidth - CARD_ROOM) / 2 - centre * z;
+    setSmooth(true);
+    setPan((p) => (p && Math.abs(p.x - want) > 1 ? { ...p, x: want } : p));
+  };
+
   return (
     <div
       ref={frame}
@@ -320,6 +352,7 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onClickCapture={onClickCapture}
     >
       <div role="toolbar" aria-label="Zoom" data-no-pan className="absolute right-5 top-5 z-20 flex items-center gap-0.5 rounded-full border border-line bg-surface p-1 shadow-sm">
         <button type="button" aria-label="Alejar" onClick={() => zoomCentred(Math.max(0.4, Math.round((zoom - 0.1) * 10) / 10))} className="flex h-9 w-9 items-center justify-center rounded-full text-ink-2 hover:bg-line-4">
@@ -345,7 +378,7 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card }: { zoom:
         <div
           ref={flow}
           className="flex w-max flex-col items-center select-text"
-          style={{ transform: `translate(${pan?.x ?? 0}px, ${pan?.y ?? 0}px) scale(${zoom})`, transformOrigin: '0 0', transition: drag.current ? 'none' : 'transform 120ms ease-out' }}
+          style={{ transform: `translate(${pan?.x ?? 0}px, ${pan?.y ?? 0}px) scale(${zoom})`, transformOrigin: '0 0', transition: drag.current || !smooth ? 'none' : 'transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1)' }}
         >
           {children}
         </div>

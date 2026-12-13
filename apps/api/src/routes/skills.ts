@@ -3,7 +3,7 @@ import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import { skillLevels, skillProgress, skillRevisions, skills, workoutBlocks, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
-import { createSkillSchema, paginated, paginationQuerySchema, skillListItemSchema, skillSchema, slugify, updateSkillSchema } from '@dmtx/schemas';
+import { createSkillSchema, paginated, paginationQuerySchema, skillDraftSchema, skillListItemSchema, skillSchema, slugify, updateSkillSchema } from '@dmtx/schemas';
 import type { RevisionRef, SkillGoal, SkillLevelInput } from '@dmtx/schemas';
 import { blockLabels, uniqueSlug, writeBlocksAndRefresh } from './workouts';
 import { blocksOfWorkouts, missingVideosMessage, serializeWorkoutBlocks } from '../lib/blocks';
@@ -41,6 +41,8 @@ function base(s: SkillRow, currentRevision: RevisionRef | null) {
     currentRevision,
     createdAt: s.createdAt.toISOString(),
     updatedAt: s.updatedAt.toISOString(),
+    draft: s.draft ?? null,
+    draftUpdatedAt: s.draftUpdatedAt?.toISOString() ?? null,
   };
 }
 
@@ -282,6 +284,9 @@ skillsRoute.openapi(
     if (input.posterCrop !== undefined) set.posterCrop = input.posterCrop ?? null;
     // Featuring keeps the date it was first featured: saving it again doesn't put it back on top.
     if (input.featured !== undefined) set.featuredAt = input.featured ? sql`coalesce(${skills.featuredAt}, now())` : null;
+    // Saving: what is saved is the latest, the builder's draft is spent.
+    set.draft = null;
+    set.draftUpdatedAt = null;
 
     const [row] = await db.update(skills).set(set).where(eq(skills.id, id)).returning();
     if (!row) return c.json({ error: 'No encontrado' }, 404);
@@ -308,6 +313,57 @@ skillsRoute.openapi(
     }
     const [fresh] = await db.select().from(skills).where(eq(skills.id, id)).limit(1);
     return c.json(await loadFull(db, fresh ?? row), 200);
+  },
+);
+
+// The builder's autosave: the whole skill as the admin left it, kept aside until «Guardar».
+skillsRoute.openapi(
+  createRoute({
+    method: 'put',
+    path: '/{id}/draft',
+    tags: ['skills'],
+    request: { params: idParam, body: { content: { 'application/json': { schema: skillDraftSchema } } } },
+    responses: {
+      200: { description: 'Borrador guardado', content: { 'application/json': { schema: z.object({ draftUpdatedAt: z.iso.datetime() }) } } },
+      404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
+    },
+  }),
+  async (c) => {
+    const db = c.get('db');
+    const { id } = c.req.valid('param');
+    const draft = c.req.valid('json');
+    const now = new Date();
+    const [row] = await db
+      .update(skills)
+      .set({ draft, draftUpdatedAt: now })
+      .where(and(eq(skills.id, id), isNull(skills.deletedAt)))
+      .returning({ id: skills.id });
+    if (!row) return c.json({ error: 'No encontrado' }, 404);
+    return c.json({ draftUpdatedAt: now.toISOString() }, 200);
+  },
+);
+
+skillsRoute.openapi(
+  createRoute({
+    method: 'delete',
+    path: '/{id}/draft',
+    tags: ['skills'],
+    request: { params: idParam },
+    responses: {
+      204: { description: 'Borrador descartado' },
+      404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
+    },
+  }),
+  async (c) => {
+    const db = c.get('db');
+    const { id } = c.req.valid('param');
+    const [row] = await db
+      .update(skills)
+      .set({ draft: null, draftUpdatedAt: null })
+      .where(and(eq(skills.id, id), isNull(skills.deletedAt)))
+      .returning({ id: skills.id });
+    if (!row) return c.json({ error: 'No encontrado' }, 404);
+    return c.body(null, 204);
   },
 );
 

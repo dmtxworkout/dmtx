@@ -1,4 +1,4 @@
-import type { CreateSkillInput, PaginationQuery, Skill, SkillListItem, UpdateSkillInput } from '@dmtx/schemas';
+import type { CreateSkillInput, PaginationQuery, Skill, SkillDraftInput, SkillListItem, UpdateSkillInput } from '@dmtx/schemas';
 import { type Http, listQuery } from './http';
 import type { Paginated } from './exercises';
 
@@ -18,6 +18,13 @@ export function skillsApi(http: Http) {
     },
     remove(id: string): Promise<void> {
       return http.request(`/api/skills/${id}`, { method: 'DELETE' });
+    },
+    /** The builder's autosave: kept aside until «Guardar». */
+    saveDraft(id: string, draft: SkillDraftInput): Promise<{ draftUpdatedAt: string }> {
+      return http.request(`/api/skills/${id}/draft`, { method: 'PUT', body: JSON.stringify(draft) });
+    },
+    discardDraft(id: string): Promise<void> {
+      return http.request(`/api/skills/${id}/draft`, { method: 'DELETE' });
     },
   };
 }

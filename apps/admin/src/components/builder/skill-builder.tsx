@@ -2,7 +2,7 @@
 
 // The skill page: the skill at the top, its levels as branches (each one a
 // rutina) and their blocks under them; levels and goals are pinned by the skill's
-// revision when published.
+// revision when published. Changes autosave to the skill's draft.
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -17,13 +17,14 @@ import { MediaField } from '@/components/media-field';
 import { RichTextField } from '@/components/rich-text';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
-import { useUnsavedChanges } from '@/components/unsaved-changes';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
 import { blockFromApi, blockInput, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, workoutDuration, type BlockDraft, type LevelDraft, type SkillState } from './model';
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, HeadNode, Pill } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
-import { RevisionHistory } from './revision-history';
+import { BuilderTools, VersionsDialog } from './builder-tools';
+import { useAutosave } from './use-autosave';
+import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, Field, FloatingCard, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
 import { difficultyOptions, statusOptions } from './workout-panels';
@@ -56,21 +57,38 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
   const router = useRouter();
   const qc = useQueryClient();
   const { catalog, exerciseMedia, ready, refetch } = useCatalog();
-  const [s, setS] = useState<SkillState>(() => skillFromApi(skill));
+  const { state: s, setState: setS, reset, undo, redo, canUndo, canRedo } = useUndoable<SkillState>(() => skillFromApi(skill));
   const [sel, setSel] = useState<Sel | null>(null);
   const [zoom, setZoom] = useState(0.7);
   const [pickingSaved, setPickingSaved] = useState<number | null>(null);
   const [moveAsk, setMoveAsk] = useState<MovePreview | null>(null);
+  const [versionsOpen, setVersionsOpen] = useState(false);
 
-  const baseline = useMemo(() => JSON.stringify(skillInput(skillFromApi(skill), catalog)), [skill, catalog]);
+  // What is saved, to know when there are changes; the draft on the server, to know what is autosaved.
+  const baseline = useMemo(() => JSON.stringify(skillInput(skillFromApi({ ...skill, draft: null }), catalog)), [skill, catalog]);
   const payload = useMemo(() => (ready ? skillInput(s, catalog) : null), [s, catalog, ready]);
-  const dirty = !!payload && JSON.stringify(payload) !== baseline;
+  const payloadJson = payload ? JSON.stringify(payload) : null;
+  const dirty = !!payloadJson && payloadJson !== baseline;
+  const autosave = useAutosave({
+    payload,
+    payloadJson,
+    dirty,
+    savedJson: skill.draft ? JSON.stringify(skillInput(skillFromApi(skill), catalog)) : null,
+    savedAt: skill.draftUpdatedAt,
+    save: (p) => api.skills.saveDraft(skill.id, p),
+  });
 
   const reload = useCallback(async () => {
     const fresh = await api.skills.get(skill.id);
     qc.setQueryData(['skill', skill.id], fresh);
-    setS(skillFromApi(fresh));
-  }, [skill.id, qc]);
+    reset(skillFromApi(fresh));
+    autosave.reset(null, fresh.draftUpdatedAt);
+  }, [skill.id, qc, reset, autosave]);
+  const discard = async () => {
+    if (!(await confirm({ title: 'Descartar los cambios', message: 'Se pierde lo que no está guardado y el skill vuelve a su última versión.', confirmLabel: 'Descartar' }))) return;
+    await api.skills.discardDraft(skill.id);
+    await reload();
+  };
 
   const save = useMutation({
     mutationFn: async ({ moveMembers }: { moveMembers: boolean }) => {
@@ -98,13 +116,6 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
     }
     save.mutate({ moveMembers: false });
   };
-  const { bar } = useUnsavedChanges({
-    dirty,
-    saving: save.isPending,
-    onSave: () => void askAndSave(),
-    onDiscard: () => setS(skillFromApi(skill)),
-    labels: { save: s.status === 'published' ? 'Publicar cambios' : 'Guardar', title: s.status === 'published' ? 'Cambios sin publicar' : 'Cambios sin guardar' },
-  });
 
   const patch = (p: Partial<SkillState>) => setS((x) => ({ ...x, ...p }));
   const patchLevel = (l: number, p: Partial<LevelDraft>) => setS((x) => ({ ...x, levels: x.levels.map((lv, i) => (i === l ? { ...lv, ...p } : lv)) }));
@@ -237,7 +248,6 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
           <Button variant="outline" className="self-start text-accent-dark" onClick={() => void remove()}>
             Eliminar skill
           </Button>
-          <RevisionHistory kind="skill" ownerId={skill.id} catalog={catalog} onRestored={() => void reload()} />
         </>
       ),
     };
@@ -323,8 +333,19 @@ export function SkillBuilder({ skill }: { skill: Skill }) {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <TopBar crumbs={[{ label: 'Skills', href: '/skills' }, { label: s.name || 'Skill' }]} status={<Badge tone={s.status}>{es.status[s.status]}</Badge>} dirty={false} saving={save.isPending} onDiscard={() => undefined} onSave={() => undefined} saveLabel="" />
-      {bar}
+      <TopBar
+        crumbs={[{ label: 'Skills', href: '/skills' }, { label: s.name || 'Skill' }]}
+        status={<Badge tone={s.status}>{es.status[s.status]}</Badge>}
+        dirty={dirty}
+        saving={save.isPending}
+        note={dirty ? (s.status === 'published' ? 'Cambios sin publicar' : 'Cambios sin guardar') : undefined}
+        autosave={autosave.status}
+        onDiscard={() => void discard()}
+        onSave={() => void askAndSave()}
+        saveLabel={s.status === 'published' ? 'Publicar cambios' : 'Guardar'}
+        right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} />}
+      />
+      {versionsOpen && <VersionsDialog kind="skill" ownerId={skill.id} catalog={catalog} onRestored={() => void reload()} onClose={() => setVersionsOpen(false)} />}
       <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!card} card={card && <FloatingCard icon={card.icon} title={card.title} help={card.help} onClose={() => setSel(null)}>{card.body}</FloatingCard>}>
         <HeadNode on={sel?.k === 'skill'} onClick={() => setSel({ k: 'skill' })} kind="Skill" name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} />
         <Wire h={16} />

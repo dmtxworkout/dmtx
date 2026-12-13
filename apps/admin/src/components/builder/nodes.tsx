@@ -19,7 +19,7 @@ export const WIDE_W = 360;
 /** The top node: a cover, a kind label, the name and a line of facts. */
 export function HeadNode({ on, onClick, kind, name, meta, cover }: { on: boolean; onClick: () => void; kind: string; name: string; meta: string; cover: string | null }) {
   return (
-    <button type="button" onClick={onClick} style={{ width: WIDE_W }} className={cn('flex items-center gap-3.5 rounded-[18px] bg-surface p-3 text-left text-ink', ring(on))}>
+    <button type="button" data-node onClick={onClick} style={{ width: WIDE_W }} className={cn('flex items-center gap-3.5 rounded-[18px] bg-surface p-3 text-left text-ink', ring(on))}>
       {cover ? (
         <MediaThumb assetId={cover} className="h-[54px] w-24 flex-none rounded-[10px]" />
       ) : (
@@ -40,7 +40,7 @@ export function HeadNode({ on, onClick, kind, name, meta, cover }: { on: boolean
 
 export function WeekNode({ on, onClick, label, counts, total }: { on: boolean; onClick: () => void; label: string; counts: string; total: string }) {
   return (
-    <button type="button" onClick={onClick} style={{ width: WIDE_W }} className={cn('flex items-center gap-3 rounded-[18px] bg-surface px-3.5 py-3 text-left text-ink', ring(on))}>
+    <button type="button" data-node onClick={onClick} style={{ width: WIDE_W }} className={cn('flex items-center gap-3 rounded-[18px] bg-surface px-3.5 py-3 text-left text-ink', ring(on))}>
       <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-line-3">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1a1a17" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M4 6h16M4 12h16M4 18h16M8 3v18" />
@@ -62,6 +62,7 @@ export function DayNode({ on, onClick, kind, name, meta, cover, shared, label }:
   return (
     <button
       type="button"
+      data-node
       onClick={onClick}
       style={{ width: DAY_W }}
       className={cn(
@@ -110,7 +111,7 @@ export function BlockNode({ block, catalog, on, onClick }: { block: BlockDraft; 
   const lines = previewLines(view.parsed);
   const isVideo = !!block.videoAssetId && !view.isGuided;
   return (
-    <div style={{ width: DAY_W }} className={cn('flex flex-col gap-1.5 rounded-xl bg-surface p-2.5 text-ink', ring(on))}>
+    <div data-node style={{ width: DAY_W }} className={cn('flex flex-col gap-1.5 rounded-xl bg-surface p-2.5 text-ink', ring(on))}>
       <button type="button" onClick={onClick} className="flex w-full items-start justify-between gap-2 text-left">
         <span className="min-w-0 text-[12px] font-bold leading-tight">{view.title}</span>
         {view.hasErrors && <span className="shrink-0 rounded bg-accent-tint px-1 font-mono text-[9px] font-semibold text-accent-dark">errores</span>}
