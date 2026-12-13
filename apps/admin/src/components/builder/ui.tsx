@@ -164,7 +164,8 @@ export function PlusDot({ onClick, label, size = 28 }: { onClick: () => void; la
 }
 
 /** The ring around a selected node. */
-export const ring = (on: boolean) => (on ? 'border-2 border-accent shadow-[0_0_0_4px_var(--color-accent-tint)]' : 'border border-[#e3ded4] shadow-[0_1px_2px_rgba(26,26,26,0.05)]');
+// The same 1 px border on and off (a thicker one moved the content by a pixel); the selection is drawn with shadows.
+export const ring = (on: boolean) => (on ? 'border border-accent shadow-[0_0_0_1px_var(--color-accent),0_0_0_5px_var(--color-accent-tint)]' : 'border border-[#e3ded4] shadow-[0_1px_2px_rgba(26,26,26,0.05)]');
 
 /** The card's top-left round icon. */
 export function CardIcon({ path }: { path: string }) {

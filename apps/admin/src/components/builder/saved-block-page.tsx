@@ -25,8 +25,9 @@ import { useUnsavedChanges } from '@/components/unsaved-changes';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
 import { RevisionHistory } from './revision-history';
+import { VERSIONS_ICON } from './builder-tools';
 import { SECTION_LABEL, blockInput, fmtMinutes, type BlockDraft } from './model';
-import { Panel, Seg, TopBar, inputClass } from './ui';
+import { IconButton, inputClass, Panel, Seg, TopBar } from './ui';
 
 const COLS = 'grid-cols-[minmax(0,1fr)_130px_120px_150px] items-center gap-3.5 px-4';
 
@@ -119,6 +120,7 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
     onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
   });
   const { bar } = useUnsavedChanges({ dirty, saving: save.isPending, onSave: () => save.mutate(), onDiscard: () => setB(draftOf(saved)), canSave: !!b.name?.trim() });
+  const [historyOpen, setHistoryOpen] = useState(false);
   const remove = async () => {
     if (!(await confirm({ title: 'Eliminar el bloque guardado', message: 'Se rechaza mientras alguna rutina lo use: desvincúlalo ahí primero.', confirmLabel: 'Eliminar' }))) return;
     try {
@@ -133,9 +135,33 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
   const uses = saved.usedIn.workouts.length;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <TopBar crumbs={[{ label: es.savedBlocks.title, href: '/bloques' }, { label: b.name || 'Bloque guardado' }]} status={<Badge tone="neutral">{SECTION_LABEL[b.section]}</Badge>} actions={[]} />
+      <TopBar
+        crumbs={[{ label: es.savedBlocks.title, href: '/bloques' }, { label: b.name || 'Bloque guardado', title: 'Ver las versiones', onClick: () => setHistoryOpen((v) => !v) }]}
+        status={<Badge tone="neutral">{SECTION_LABEL[b.section]}</Badge>}
+        actions={[]}
+        right={<IconButton label="Versiones" path={VERSIONS_ICON} onClick={() => setHistoryOpen((v) => !v)} />}
+      />
       {bar}
       <div className="min-h-0 flex-1 overflow-y-auto bg-paper px-6 py-5">
+        {historyOpen ? (
+          // The versions, in the form's place (like a builder card's second screen), with a way back.
+          <div className="mx-auto flex max-w-[640px] flex-col gap-4">
+            <div className="flex items-center gap-3">
+              <button type="button" aria-label="Volver" onClick={() => setHistoryOpen(false)} className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-line-3 text-ink hover:bg-line-2">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m15 18-6-6 6-6" />
+                </svg>
+              </button>
+              <span className="flex min-w-0 flex-col">
+                <span className="text-[16px] font-bold text-ink">Versiones del bloque guardado</span>
+                <span className="truncate text-[13px] text-ink-3">{b.name || 'Bloque guardado'}</span>
+              </span>
+            </div>
+            <div className="rounded-[18px] border border-line bg-surface px-4 py-3">
+              <RevisionHistory kind="saved_block" ownerId={saved.id} catalog={catalog} current="live" onShow={() => undefined} onRestored={() => qc.invalidateQueries({ queryKey: ['saved-block', saved.id] })} bare />
+            </div>
+          </div>
+        ) : (
         <div className="mx-auto flex max-w-[640px] flex-col gap-4">
           <div className="rounded-[14px] border border-[#c9d8ef] bg-[#f1f6fd] px-3.5 py-2.5 text-[13px] leading-snug text-[#1f3d66]">
             {uses ? (
@@ -164,11 +190,11 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
             </div>
           </Panel>
           <BlockEditor block={{ ...b, name: null, section: 'main' }} onChange={(p) => setB((x) => ({ ...x, ...p, name: x.name, section: x.section }))} catalog={catalog} exerciseMedia={exerciseMedia} onCatalogChanged={() => void refetch()} hideName />
-          <RevisionHistory kind="saved_block" ownerId={saved.id} catalog={catalog} onRestored={() => qc.invalidateQueries({ queryKey: ['saved-block', saved.id] })} />
           <Button variant="outline" className="self-start text-accent-dark" onClick={() => void remove()}>
             Eliminar bloque guardado
           </Button>
         </div>
+        )}
       </div>
     </div>
   );
