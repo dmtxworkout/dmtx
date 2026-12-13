@@ -173,7 +173,7 @@ export function RevisionHistory({
   const Frame = bare ? ({ children }: { children: ReactNode }) => <div className={cn('flex flex-col', className)}>{children}</div> : ({ children }: { children: ReactNode }) => <Panel title="Historial de versiones" className={className}>{children}</Panel>;
 
   /** One row: «Versión 3 · Publicado», when and by whom; the actions show on hover. */
-  const row = ({ key, number, badge, meta, selected, onOpen, actions }: { key: string; number: number; badge?: ReactNode; meta: string; selected: boolean; onOpen?: () => void; actions: { label: string; path: string; onClick: () => void; danger?: boolean }[] }) => (
+  const row = ({ key, number, badge, meta, selected, onOpen, actions }: { key: string; number: number; badge?: ReactNode; meta: string; selected: boolean; onOpen?: () => void; actions: { label: string; path: string; onClick: () => void; danger?: boolean; disabled?: boolean }[] }) => (
     <div key={key} className={cn('group relative flex items-center gap-3 rounded-[12px] border px-3.5 py-2.5 transition-colors', selected ? 'border-line-2 bg-line-4' : 'border-transparent hover:bg-surface-2')}>
       <button type="button" onClick={onOpen} disabled={!onOpen} className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left disabled:cursor-default">
         <span className="flex items-center gap-2">
@@ -185,7 +185,7 @@ export function RevisionHistory({
       {actions.length > 0 && (
         <span className="flex shrink-0 gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
           {actions.map((a) => (
-            <button key={a.label} type="button" title={a.label} aria-label={a.label} onClick={a.onClick} className={cn('flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-line-4 hover:text-ink', a.danger && 'hover:text-accent-dark')}>
+            <button key={a.label} type="button" title={a.label} aria-label={a.label} onClick={a.onClick} disabled={a.disabled} className={cn('flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-line-4 hover:text-ink disabled:pointer-events-none disabled:opacity-35', a.danger && 'hover:text-accent-dark')}>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d={a.path} />
               </svg>
@@ -257,8 +257,8 @@ export function RevisionHistory({
               selected: r.live && current === 'live',
               onOpen: r.live ? (onShow && current !== 'live' ? () => onShow('live') : undefined) : () => setViewing(r.id),
               actions: r.live
-                ? onCopyLive && !draft
-                  ? [{ label: 'Copiar como versión nueva', path: P.copy, onClick: onCopyLive }]
+                ? onCopyLive
+                  ? [draft ? { label: `Copiar como versión nueva: ya hay una en curso (la ${draft.number}); publícala o elimínala primero`, path: P.copy, onClick: () => undefined, disabled: true } : { label: 'Copiar como versión nueva', path: P.copy, onClick: onCopyLive }]
                   : []
                 : [
                     ...(canMove && r.members > 0 ? [{ label: 'Pasar a la versión publicada a quienes siguen aquí', path: P.move, onClick: () => void openMove(r) }] : []),
