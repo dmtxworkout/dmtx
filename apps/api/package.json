@@ -13,6 +13,7 @@
     "cf:setup": "node scripts/cf-setup.mjs"
   },
   "dependencies": {
+    "@asteasolutions/zod-to-openapi": "^8.5.0",
     "@dmtx/auth": "workspace:*",
     "@dmtx/core": "workspace:*",
     "@dmtx/db": "workspace:*",

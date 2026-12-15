@@ -139,6 +139,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@asteasolutions/zod-to-openapi':
+        specifier: ^8.5.0
+        version: 8.5.0(zod@4.4.3)
       '@dmtx/auth':
         specifier: workspace:*
         version: link:../../packages/auth
