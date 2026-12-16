@@ -28,18 +28,33 @@ export function Popover({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  // Smart placement: it renders once unseen to learn its size, then goes where it
+  // fits — below the anchor first, else above, else to its right, else to its left;
+  // with no side roomy enough, the one with most room, nudged inside the viewport.
   useLayoutEffect(() => {
     const r = anchor.current?.getBoundingClientRect();
-    if (!r) return;
-    // Keep it inside the viewport horizontally (an 'auto' one is nudged once it has a size, below).
-    const left = width === 'auto' ? r.left : Math.min(r.left, window.innerWidth - width - 8);
-    setPos({ top: r.bottom + 4, left: Math.max(8, left) });
+    const el = ref.current;
+    if (!r || !el) return;
+    const M = 8;
+    const GAP = 4;
+    const w = width === 'auto' ? el.offsetWidth : width;
+    const h = el.offsetHeight;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const room = { below: vh - r.bottom - GAP - M, above: r.top - GAP - M, right: vw - r.right - GAP - M, left: r.left - GAP - M };
+    const side = room.below >= h ? 'below' : room.above >= h ? 'above' : room.right >= w ? 'right' : room.left >= w ? 'left' : (Object.keys(room) as (keyof typeof room)[]).reduce((a, b) => (room[b] > room[a] ? b : a));
+    const clamp = (v: number, max: number) => Math.max(M, Math.min(v, max - M));
+    let top: number;
+    let left: number;
+    if (side === 'below' || side === 'above') {
+      top = side === 'below' ? r.bottom + GAP : r.top - GAP - h;
+      left = clamp(r.left, vw - w);
+    } else {
+      left = side === 'right' ? r.right + GAP : r.left - GAP - w;
+      top = clamp(r.top, vh - h);
+    }
+    setPos({ top: clamp(top, vh - h), left: clamp(left, vw - w) });
   }, [anchor, width]);
-  useLayoutEffect(() => {
-    if (width !== 'auto' || !pos || !ref.current) return;
-    const over = pos.left + ref.current.offsetWidth - (window.innerWidth - 8);
-    if (over > 0) setPos({ ...pos, left: Math.max(8, pos.left - over) });
-  }, [width, pos]);
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node) && !anchor.current?.contains(e.target as Node))
@@ -55,11 +70,10 @@ export function Popover({
       window.removeEventListener('scroll', onClose, true);
     };
   }, [anchor, onClose]);
-  if (!pos) return null;
   return createPortal(
     <div
       ref={ref}
-      style={{ position: 'fixed', top: pos.top, left: pos.left, width: width === 'auto' ? 'max-content' : width, maxWidth: 'calc(100vw - 16px)' }}
+      style={{ position: 'fixed', top: pos?.top ?? 0, left: pos?.left ?? 0, visibility: pos ? 'visible' : 'hidden', width: width === 'auto' ? 'max-content' : width, maxWidth: 'calc(100vw - 16px)' }}
       className="z-[80] rounded-xl border border-line-2 bg-surface p-2 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]"
     >
       {children}
