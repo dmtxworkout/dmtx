@@ -357,7 +357,6 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
     return { rut, rest, total };
   };
   const dayCount = state.weeks.reduce((s, w) => s + w.length, 0);
-  const programTotal = state.weeks.reduce((s, _, w) => s + weekFacts(w).total, 0);
 
   if (!ready) return <div className="flex flex-1 items-center justify-center text-[13px] text-muted">Cargando…</div>;
 
@@ -396,11 +395,6 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
             </Row>
             <Row label="Lugar">
               <PlaceSeg value={state.place} onChange={(place) => patch({ place })} />
-            </Row>
-            <Row label="Duración estimada">
-              <span className="font-mono text-[13px] text-ink-2">
-                {state.weeks.length} {state.weeks.length === 1 ? 'semana' : 'semanas'} · {fmtMinutes(programTotal)}
-              </span>
             </Row>
             {program.enrolledCount > 0 && (
               <p className="text-[12px] text-ink-3">
