@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Catalog } from '@dmtx/core';
 import { parseRutina } from '@dmtx/core';
 import type { BlockRevisionSnapshot, DraftRef, MovePreview, ProgramRevisionSnapshot, RevisionDetail, RevisionKind, RevisionListItem, SkillRevisionSnapshot, WorkoutRevisionSnapshot } from '@dmtx/schemas';
-import { PLACE_LABEL } from '@dmtx/schemas';
+import { VARIANT_LABEL } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { cn, formatDateEs } from '@/lib/utils';
@@ -43,23 +43,26 @@ function Snapshot({ detail, catalog }: { detail: RevisionDetail; catalog: Catalo
       <dl className="flex flex-col gap-2 text-[13px]">
         <Line k="Nombre" v={s.name} />
         <Line k="Dificultad" v={es.difficulty[s.difficulty]} />
-        <Line k="Lugar" v={PLACE_LABEL[s.place]} />
+        <Line k="Variante" v={VARIANT_LABEL[s.variant]} />
         <Line k="Bloques" v={s.blocks.map((b) => b.name ?? (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque')).join(' · ') || '—'} />
       </dl>
     );
   }
   if (detail.kind === 'program') {
     const s = detail.snapshot as ProgramRevisionSnapshot;
-    const weeks = Math.max(0, ...s.days.map((d) => d.week + 1));
+    const several = s.variants.length > 1;
     return (
       <dl className="flex flex-col gap-2 text-[13px]">
         <Line k="Nombre" v={s.name} />
         <Line k="Dificultad" v={es.difficulty[s.difficulty]} />
-        <Line k="Lugar" v={PLACE_LABEL[s.place]} />
-        <Line k="Semanas" v={String(weeks)} />
-        {Array.from({ length: weeks }, (_, w) => (
-          <Line key={w} k={`Semana ${w + 1}`} v={s.days.filter((d) => d.week === w).map((d) => (d.isRestDay ? 'Descanso' : d.workoutId ? 'Rutina' : 'Vacío')).join(' · ')} />
-        ))}
+        <Line k="Variantes" v={s.variants.map((v) => VARIANT_LABEL[v.variant]).join(' · ') || '—'} />
+        {s.variants.map((v) => {
+          const weeks = Math.max(0, ...v.days.map((d) => d.week + 1));
+          const tag = several ? `${VARIANT_LABEL[v.variant]} · ` : '';
+          return Array.from({ length: weeks }, (_, w) => (
+            <Line key={`${v.variantId}-${w}`} k={`${tag}Semana ${w + 1}`} v={v.days.filter((d) => d.week === w).map((d) => (d.isRestDay ? 'Descanso' : d.workoutId ? 'Rutina' : 'Vacío')).join(' · ')} />
+          ));
+        })}
       </dl>
     );
   }

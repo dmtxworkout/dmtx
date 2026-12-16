@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { blockSectionSchema, difficultySchema, placeSchema } from '../enums';
+import { blockSectionSchema, difficultySchema, variantSchema, type Variant } from '../enums';
 import { coverCropSchema, uuidSchema } from '../common';
 import { skillGoalSchema } from './skill-goal';
 
@@ -25,7 +25,7 @@ export const workoutRevisionSnapshotSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
   difficulty: difficultySchema,
-  place: placeSchema,
+  variant: variantSchema,
   thumbnailAssetId: uuidSchema.nullable(),
   posterAssetId: uuidSchema.nullable(),
   thumbnailCrop: coverCropSchema.nullable(),
@@ -42,29 +42,47 @@ export const workoutRevisionSnapshotSchema = z.object({
 });
 export type WorkoutRevisionSnapshot = z.infer<typeof workoutRevisionSnapshotSchema>;
 
-/** A program revision: its details and its days (the live days are `program_days`; members read their enrollment's revision). */
+/** A day as a program revision keeps it. */
+export const programRevisionDaySchema = z.object({
+  dayId: uuidSchema,
+  week: z.number().int(),
+  position: z.number().int(),
+  isRestDay: z.boolean(),
+  workoutId: uuidSchema.nullable(),
+});
+export type ProgramRevisionDay = z.infer<typeof programRevisionDaySchema>;
+
+/**
+ * A program revision: its details and each variant's days (the live days are
+ * `program_days`; a member reads their variant's days from their enrollment's
+ * revision).
+ */
 export const programRevisionSnapshotSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
   difficulty: difficultySchema,
-  place: placeSchema,
   startAnyDay: z.boolean(),
   thumbnailAssetId: uuidSchema.nullable(),
   posterAssetId: uuidSchema.nullable(),
   trailerAssetId: uuidSchema.nullable(),
   thumbnailCrop: coverCropSchema.nullable(),
   posterCrop: coverCropSchema.nullable(),
-  days: z.array(
+  variants: z.array(
     z.object({
-      dayId: uuidSchema,
-      week: z.number().int(),
+      variantId: uuidSchema,
+      variant: variantSchema,
       position: z.number().int(),
-      isRestDay: z.boolean(),
-      workoutId: uuidSchema.nullable(),
+      days: z.array(programRevisionDaySchema),
     }),
   ),
 });
 export type ProgramRevisionSnapshot = z.infer<typeof programRevisionSnapshotSchema>;
+
+/** The days of one variant in a program revision: the one asked for, else the first (a variant since removed reads as the first). */
+export function revisionVariantDays(snapshot: ProgramRevisionSnapshot, variant: Variant | null | undefined): ProgramRevisionDay[] {
+  const v = (variant && snapshot.variants.find((x) => x.variant === variant)) || snapshot.variants[0];
+  return v?.days ?? [];
+}
 
 /** A skill revision: its details and its levels with their goals. */
 export const skillRevisionSnapshotSchema = z.object({

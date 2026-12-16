@@ -3,6 +3,9 @@ import { api } from './api';
 import { useAccess } from './access';
 import type { MyProgram, ProgramDay, SessionLog } from './types';
 
+/** A followed program's name, with its variant when the program has several («Fuerza base · Casa»). */
+export const programTitle = (p: Pick<MyProgram, 'name' | 'variantName'>) => (p.variantName ? `${p.name} · ${p.variantName}` : p.name);
+
 // Calendar days are the member's local days, written YYYY-MM-DD.
 
 /** A local date → "2026-11-08". */

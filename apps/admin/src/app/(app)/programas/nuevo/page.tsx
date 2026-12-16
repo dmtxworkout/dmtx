@@ -14,7 +14,7 @@ export default function NuevoProgramaPage() {
     if (once.current) return;
     once.current = true;
     api.programs
-      .create({ name: 'Nuevo programa', difficulty: 'intermediate', status: 'draft', place: 'gym', workouts: [], days: [{ week: 0, isRestDay: false, workoutKey: null }] })
+      .create({ name: 'Nuevo programa', difficulty: 'intermediate', status: 'draft', workouts: [], variants: [{ variant: 'gym', days: [{ week: 0, isRestDay: false, workoutKey: null }] }] })
       .then((p) => router.replace(`/programas/${p.id}`))
       .catch(() => setFailed(true));
   }, [router]);

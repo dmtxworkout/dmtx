@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trailer } from '../../../components/trailer';
 import { useStickyHeader } from '../../../components/sticky-header';
-import { Button, Loading, Thumb } from '../../../components/ui';
+import { Button, Loading, Segmented, Thumb } from '../../../components/ui';
 import { Markdown } from '../../../components/markdown';
 import { LikeButton } from '../../../components/like-button';
 import { CollectionDownloadButton } from '../../../components/collection-download-button';
@@ -27,7 +27,8 @@ import {
 import { useAccess } from '../../../lib/access';
 import { useSubscribe } from '../../../lib/subscribe';
 import { useColors } from '../../../theme';
-import type { MovePreview, ProgramDetail, Range } from '../../../lib/types';
+import type { MovePreview, ProgramDetail, ProgramVariantDetail, Range } from '../../../lib/types';
+import type { Variant } from '@dmtx/schemas';
 
 const rangeLabel = (r: Range | null) =>
   r ? (r.min === r.max ? `${r.min}` : `${r.min}–${r.max}`) : '—';
@@ -58,6 +59,12 @@ export default function ProgramaDetalle() {
   const offline = q.isError && !!data;
   const onPhone = (workoutId: string) => downloads.some((d) => d.id === workoutId && d.status === 'done');
   const [offlineNotice, setOfflineNotice] = useState(false);
+  // The variant on the screen («Gym» / «Casa»): the one followed, else the one picked here (the first to start with).
+  const [picked, setPicked] = useState<Variant | null>(null);
+  const variantKey = data?.enrollment?.variant ?? picked ?? data?.variant ?? null;
+  const shown: ProgramVariantDetail | null = data ? (data.variants.find((v) => v.variant === variantKey) ?? data.variants[0] ?? null) : null;
+  const days = shown?.days ?? data?.days ?? [];
+  const [switchTo, setSwitchTo] = useState<Variant | null>(null);
   // The bar pinned to the top: back, download and like from the start; the name once the title scrolls away.
   const actions = data ? (
     <>
@@ -65,7 +72,7 @@ export default function ProgramaDetalle() {
         <CollectionDownloadButton
           name={data.name}
           owner={{ key, name: data.name, thumbnailUrl: data.thumbnailUrl }}
-          workouts={data.days.map((d) => d.workout)}
+          workouts={days.map((d) => d.workout)}
           variant="round"
         />
       )}
@@ -90,6 +97,8 @@ export default function ProgramaDetalle() {
     qc.invalidateQueries({ queryKey: ['program', id] });
   };
   const leave = useMutation({ mutationFn: () => api.leaveProgram(id), onSuccess: refreshMine });
+  // Following it: a switch to the other variant goes through the API (the days done stay done).
+  const switchVariant = useMutation({ mutationFn: (v: Variant) => api.setProgramVariant(id, v), onSuccess: refreshMine });
   // A newer version of the program: what moving to it would do, and «Cambiarme».
   const outdated = !!data?.enrollment?.outdated;
   const preview = useQuery<MovePreview>({ queryKey: ['program-move', id], queryFn: () => api.programMovePreview(id), enabled: outdated });
@@ -128,11 +137,20 @@ export default function ProgramaDetalle() {
             </Text>
           </View>
 
+          {/* Its variants («Gym», «Casa»), when it has more than one: the member picks one before starting, or switches while following. */}
+          {p.variants.length > 1 ? (
+            <Segmented
+              value={shown?.variant ?? p.variants[0]!.variant}
+              options={p.variants.map((v) => ({ value: v.variant, label: v.name }))}
+              onChange={(v) => (p.enrollment ? (v !== p.enrollment.variant ? setSwitchTo(v) : undefined) : setPicked(v))}
+            />
+          ) : null}
+
           {/* What it asks */}
           <View className="flex-row gap-2.5">
-            <Stat value={String(p.weeks)} label={p.weeks === 1 ? 'semana' : 'semanas'} />
-            <Stat value={rangeLabel(p.workoutsPerWeek)} label="rutinas por semana" />
-            <Stat value={rangeLabel(p.minutesPerWorkout)} label="min por rutina" />
+            <Stat value={String(shown?.weeks ?? p.weeks)} label={(shown?.weeks ?? p.weeks) === 1 ? 'semana' : 'semanas'} />
+            <Stat value={rangeLabel(shown?.workoutsPerWeek ?? p.workoutsPerWeek)} label="rutinas por semana" />
+            <Stat value={rangeLabel(shown?.minutesPerWorkout ?? p.minutesPerWorkout)} label="min por rutina" />
           </View>
 
           {p.description ? <Markdown text={p.description} /> : null}
@@ -151,7 +169,7 @@ export default function ProgramaDetalle() {
 
           {/* Every week (the program's own, 1–7 days), day by day */}
           <View>
-            {weeksOf(p.days).map((wk) => (
+            {weeksOf(days).map((wk) => (
               <View key={wk.week}>
                 <Text className="border-b border-line-2 pb-2 pt-5 font-bold text-[17px] text-ink">
                   Semana {wk.week}
@@ -267,12 +285,22 @@ export default function ProgramaDetalle() {
             label="Empezar programa"
             variant="primary"
             onPress={() => setStarting(true)}
-            disabled={p.days.length === 0}
+            disabled={days.length === 0}
           />
         )}
       </View>
 
-      {starting ? <StartSheet program={p} onClose={() => setStarting(false)} /> : null}
+      {starting ? <StartSheet program={p} variant={shown} onClose={() => setStarting(false)} /> : null}
+      <ConfirmDialog
+        visible={!!switchTo}
+        title={switchTo ? `Cambiar a ${p.variants.find((v) => v.variant === switchTo)?.name ?? ''}` : ''}
+        message="Sigues el programa con las rutinas de esa variante. Lo que ya hiciste se mantiene."
+        actions={[
+          { label: 'Cancelar', style: 'cancel' },
+          { label: 'Cambiar', onPress: () => switchTo && switchVariant.mutate(switchTo) },
+        ]}
+        onClose={() => setSwitchTo(null)}
+      />
       <ConfirmDialog
         visible={offlineNotice}
         title="Sin conexión"
@@ -299,10 +327,11 @@ function Stat({ value, label }: { value: string; label: string }) {
  * they want. When the program allows it, they pick the week to start from (its
  * first day). `startDate` is today: the API only counts sessions from then on.
  */
-function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: () => void }) {
+function StartSheet({ program: p, variant, onClose }: { program: ProgramDetail; /** The variant picked on the screen (null: the program's first). */ variant: ProgramVariantDetail | null; onClose: () => void }) {
   const router = useRouter();
   const qc = useQueryClient();
-  const weeks = weeksOf(p.days).map((w) => w.week);
+  const days = variant?.days ?? p.days;
+  const weeks = weeksOf(days).map((w) => w.week);
   const [week, setWeek] = useState(weeks[0] ?? 1);
   // «Cambiar» opens the week wheel in this one's place; «Listo» comes back.
   const [picking, setPicking] = useState(false);
@@ -313,7 +342,8 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
     mutationFn: () =>
       api.startProgram(p.id, {
         startDate: isoDay(today()),
-        startPosition: pickWeek ? weekStartPosition(p.days, week) : 0,
+        startPosition: pickWeek ? weekStartPosition(days, week) : 0,
+        variant: variant?.variant,
       }),
     onSuccess: async () => {
       await Promise.all([
@@ -351,7 +381,7 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
               <View className="gap-1.5">
                 <Text className="font-extrabold text-[22px] text-ink">Empezar programa</Text>
                 <Text className="font-sans text-[13px] leading-5 text-ink-3">
-                  Haz los días en orden, cuando quieras. Siempre verás cuál te toca.
+                  {variant && p.variants.length > 1 ? `Versión ${variant.name}. ` : ''}Haz los días en orden, cuando quieras. Siempre verás cuál te toca.
                 </Text>
               </View>
               {pickWeek ? (

@@ -176,11 +176,11 @@ export function RutinaBuilder({ workout, draft, revision = null }: { workout: Wo
     }
   };
   const duplicate = async () => {
-    const place = w.place === 'home' ? 'gym' : 'home';
+    const variant = w.variant === 'home' ? 'gym' : 'home';
     try {
-      const copy = await api.workouts.duplicate(workout.id, { place });
+      const copy = await api.workouts.duplicate(workout.id, { variant });
       qc.invalidateQueries({ queryKey: ['workouts'] });
-      toast(`Copia creada como ${place === 'home' ? 'Casa' : 'Gym'}`);
+      toast(`Copia creada como ${variant === 'home' ? 'Casa' : 'Gym'}`);
       router.push(`/rutinas/${copy.id}`);
     } catch (e) {
       toast(e instanceof Error ? e.message : es.app.error, 'error');
@@ -237,7 +237,7 @@ export function RutinaBuilder({ workout, draft, revision = null }: { workout: Wo
             primary={{ label: 'Editar en todos', onClick: () => setEditAll(true) }}
             explain="Lo que edites cambia en cada programa y skill que la usa, al publicar. Para una variante, duplícala. Las sesiones ya hechas no cambian."
           >
-            <GateLink onClick={() => void duplicate()}>{w.place === 'home' ? 'Duplicar como Gym' : 'Duplicar como Casa'}</GateLink>
+            <GateLink onClick={() => void duplicate()}>{w.variant === 'home' ? 'Duplicar como Gym' : 'Duplicar como Casa'}</GateLink>
           </SharedGate>
         ) : (
         <>
@@ -248,7 +248,7 @@ export function RutinaBuilder({ workout, draft, revision = null }: { workout: Wo
           <WorkoutMusclesPanel w={w} onChange={patch} catalog={catalog} exerciseMuscles={exerciseMuscles} />
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => void duplicate()}>
-              {w.place === 'home' ? 'Duplicar como Gym' : 'Duplicar como Casa'}
+              {w.variant === 'home' ? 'Duplicar como Gym' : 'Duplicar como Casa'}
             </Button>
             <Button variant="outline" className="text-accent-dark" onClick={() => void remove()}>
               Eliminar rutina
@@ -335,7 +335,7 @@ export function NewRutina() {
   const router = useRouter();
   const [failed, setFailed] = useState(false);
   const create = useMutation({
-    mutationFn: () => api.workouts.create({ name: 'Nueva rutina', difficulty: 'intermediate', status: 'draft', place: 'gym', listed: true, blocks: [] }),
+    mutationFn: () => api.workouts.create({ name: 'Nueva rutina', difficulty: 'intermediate', status: 'draft', variant: 'gym', listed: true, blocks: [] }),
     onSuccess: (w) => router.replace(`/rutinas/${w.id}`),
     onError: () => setFailed(true),
   });

@@ -3,7 +3,7 @@ import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import { programs, savedBlocks, workoutBlocks, workoutLogs, workoutRevisions, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
-import { createWorkoutSchema, duplicateWorkoutSchema, paginated, paginationQuerySchema, placeSchema, slugify, updateWorkoutSchema, workoutListItemSchema, workoutSchema, workoutStatsSchema } from '@dmtx/schemas';
+import { createWorkoutSchema, duplicateWorkoutSchema, paginated, paginationQuerySchema, variantSchema, slugify, updateWorkoutSchema, workoutListItemSchema, workoutSchema, workoutStatsSchema } from '@dmtx/schemas';
 import type { RevisionRef, WorkoutBlockInput } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
 import { blocksOfWorkouts, groupsByOwner, missingVideosMessage, refreshWorkoutCaches, replaceGroups, serializeWorkoutBlocks, syncWorkoutBlocks } from '../lib/blocks';
@@ -46,7 +46,7 @@ export function workoutBase(w: WorkoutRow, createdInProgram: { id: string; name:
     fullBody: w.fullBody,
     format: w.format,
     difficulty: w.difficulty,
-    place: w.place,
+    variant: w.variant,
     estimatedDurationSeconds: w.estimatedDurationSeconds,
     status: w.status,
     thumbnailAssetId: w.thumbnailAssetId,
@@ -110,19 +110,19 @@ export async function writeBlocksAndRefresh(db: Database, workoutId: string, blo
 }
 
 /**
- * A copy of a rutina with another place («Duplicar como Casa»): the same
+ * A copy of a rutina with another variant («Duplicar como Casa»): the same
  * saved-block links, copies of its own blocks, no revisions yet (a draft).
  */
-export async function duplicateWorkout(db: Database, w: WorkoutRow, input: { place: WorkoutRow['place']; name?: string; ownerProgramId?: string | null }): Promise<WorkoutRow> {
+export async function duplicateWorkout(db: Database, w: WorkoutRow, input: { variant: WorkoutRow['variant']; name?: string; ownerProgramId?: string | null }): Promise<WorkoutRow> {
   const name = input.name ?? w.name;
   const [row] = await db
     .insert(workouts)
     .values({
-      slug: await uniqueSlug(db, slugify(`${name} ${input.place === 'home' ? 'casa' : 'gym'}`)),
+      slug: await uniqueSlug(db, slugify(`${name} ${input.variant === 'home' ? 'casa' : 'gym'}`)),
       name,
       description: w.description,
       difficulty: w.difficulty,
-      place: input.place,
+      variant: input.variant,
       status: 'draft',
       thumbnailAssetId: w.thumbnailAssetId,
       posterAssetId: w.posterAssetId,
@@ -170,20 +170,20 @@ workoutsRoute.openapi(
     method: 'get',
     path: '/',
     tags: ['workouts'],
-    request: { query: paginationQuerySchema.extend({ place: placeSchema.optional(), listed: z.enum(['true', 'false']).optional() }) },
+    request: { query: paginationQuerySchema.extend({ variant: variantSchema.optional(), listed: z.enum(['true', 'false']).optional() }) },
     responses: {
       200: { description: 'Lista de rutinas', content: { 'application/json': { schema: paginated(workoutListItemSchema) } } },
     },
   }),
   async (c) => {
     const db = c.get('db');
-    const { page, pageSize, search, place, listed } = c.req.valid('query');
+    const { page, pageSize, search, variant, listed } = c.req.valid('query');
     const where = and(
       isNull(workouts.deletedAt),
       // A skill level's rutina is edited from its skill, not here. A program's days' rutinas are rutinas like any other.
       isNull(workouts.ownerSkillId),
       search ? ilike(workouts.name, `%${search}%`) : undefined,
-      place ? eq(workouts.place, place) : undefined,
+      variant ? eq(workouts.variant, variant) : undefined,
       listed ? eq(workouts.listed, listed === 'true') : undefined,
     );
     const [rows, [totals]] = await Promise.all([
@@ -248,7 +248,7 @@ workoutsRoute.openapi(
         name: input.name,
         description: input.description ?? null,
         difficulty: input.difficulty,
-        place: input.place,
+        variant: input.variant,
         status: input.status,
         thumbnailAssetId: input.thumbnailAssetId ?? null,
         posterAssetId: input.posterAssetId ?? null,
@@ -297,7 +297,7 @@ workoutsRoute.openapi(
     if (input.slug !== undefined) set.slug = input.slug;
     if (input.description !== undefined) set.description = input.description ?? null;
     if (input.difficulty !== undefined) set.difficulty = input.difficulty;
-    if (input.place !== undefined) set.place = input.place;
+    if (input.variant !== undefined) set.variant = input.variant;
     if (input.status !== undefined) set.status = input.status;
     if (input.thumbnailAssetId !== undefined) set.thumbnailAssetId = input.thumbnailAssetId ?? null;
     if (input.posterAssetId !== undefined) set.posterAssetId = input.posterAssetId ?? null;
@@ -365,7 +365,7 @@ workoutsRoute.openapi(
   },
 );
 
-// «Duplicar como Casa»: a copy with the other place, the same saved blocks and copies of its own blocks.
+// «Duplicar como Casa»: a copy with the other variant, the same saved blocks and copies of its own blocks.
 workoutsRoute.openapi(
   createRoute({
     method: 'post',
@@ -383,7 +383,7 @@ workoutsRoute.openapi(
     const input = c.req.valid('json');
     const [row] = await db.select().from(workouts).where(and(eq(workouts.id, id), isNull(workouts.deletedAt))).limit(1);
     if (!row) return c.json({ error: 'No encontrado' }, 404);
-    const copy = await duplicateWorkout(db, row, { place: input.place, name: input.name });
+    const copy = await duplicateWorkout(db, row, { variant: input.variant, name: input.name });
     return c.json(await loadWorkout(db, copy), 201);
   },
 );

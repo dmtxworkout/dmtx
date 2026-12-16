@@ -1,6 +1,5 @@
 import type {
   CreateProgramInput,
-  DuplicateProgramInput,
   PaginationQuery,
   Program,
   ProgramListItem,
@@ -25,10 +24,6 @@ export function programsApi(http: Http) {
     },
     remove(id: string): Promise<void> {
       return http.request(`/api/programs/${id}`, { method: 'DELETE' });
-    },
-    /** «Duplicar como Casa»: a copy (a draft) with the other place, its days linking copies of the rutinas. */
-    duplicate(id: string, input: DuplicateProgramInput): Promise<Program> {
-      return http.request(`/api/programs/${id}/duplicate`, { method: 'POST', body: JSON.stringify(input) });
     },
   };
 }

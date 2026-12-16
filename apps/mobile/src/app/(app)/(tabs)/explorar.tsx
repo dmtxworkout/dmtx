@@ -52,7 +52,7 @@ export default function Explorar() {
   const [video, setVideo] = useState(false);
   const [guided, setGuided] = useState(false);
   // Where it is done (Gym / Casa): rutinas and programs; null is anywhere.
-  const [place, setPlace] = useState<string | null>(null);
+  const [variant, setVariant] = useState<string | null>(null);
   const showTags = types.length === 0 || types.includes('workout');
   const filters = useQuery({ queryKey: ['browse-filters'], queryFn: api.filters });
   const browse = useQuery({
@@ -67,7 +67,7 @@ export default function Explorar() {
       showTags ? equipment : null,
       showTags && video,
       showTags && guided,
-      place,
+      variant,
     ],
     queryFn: () =>
       api.browse({
@@ -80,7 +80,7 @@ export default function Explorar() {
         equipment: showTags ? (equipment ?? undefined) : undefined,
         video: showTags && video,
         guided: showTags && guided,
-        place: place ?? undefined,
+        variant: variant ?? undefined,
       }),
     // Typing or changing a filter keeps the results on screen until the new ones are in.
     placeholderData: keepPreviousData,
@@ -111,7 +111,7 @@ export default function Explorar() {
     types.length +
     levels.length +
     (fullBody ? 1 : 0) +
-    (place ? 1 : 0) +
+    (variant ? 1 : 0) +
     zoneList.filter((z) => zoneOn(z.zone)).length +
     (showTags ? (video ? 1 : 0) + (guided ? 1 : 0) + (equipment ? 1 : 0) : 0);
   const clearAll = () => {
@@ -123,9 +123,9 @@ export default function Explorar() {
     setGuided(false);
     setTypes([]);
     setLevels([]);
-    setPlace(null);
+    setVariant(null);
   };
-  const places = filters.data?.places ?? [];
+  const variants = filters.data?.variants ?? [];
 
   // Opened from Inicio's magnifier: the search box takes the keyboard at once (a new value each time).
   const { focus } = useLocalSearchParams<{ focus?: string }>();
@@ -167,15 +167,15 @@ export default function Explorar() {
         </View>
       </View>
 
-      {/* Where to train: a chip per place, by the search (the filters sheet has it too). */}
-      {places.length > 1 ? (
+      {/* Where to train: a chip per variant, by the search (the filters sheet has it too). */}
+      {variants.length > 1 ? (
         <View className="flex-row gap-2 px-5 pb-3">
-          {[{ place: null as string | null, name: 'Todo' }, ...places.map((p) => ({ place: p.place as string | null, name: p.name }))].map((p) => {
-            const on = place === p.place;
+          {[{ variant: null as string | null, name: 'Todo' }, ...variants.map((p) => ({ variant: p.variant as string | null, name: p.name }))].map((p) => {
+            const on = variant === p.variant;
             return (
               <Pressable
-                key={p.place ?? 'all'}
-                onPress={() => setPlace(p.place)}
+                key={p.variant ?? 'all'}
+                onPress={() => setVariant(p.variant)}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
                 className={`h-9 justify-center rounded-full px-4 ${on ? 'bg-ink' : 'bg-surface-2'}`}

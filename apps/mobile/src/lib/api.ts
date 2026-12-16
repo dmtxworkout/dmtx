@@ -79,7 +79,7 @@ export const api = {
     /** Levels (beginner, intermediate, advanced); none is any. */
     levels?: string[];
     /** Where it is done (gym / home); none is anywhere. */
-    place?: string;
+    variant?: string;
   }) => {
     const p = new URLSearchParams();
     if (opts?.q) p.set('q', opts.q);
@@ -91,14 +91,17 @@ export const api = {
     if (opts?.video) p.set('video', '1');
     if (opts?.guided) p.set('guided', '1');
     if (opts?.levels?.length) p.set('levels', opts.levels.join(','));
-    if (opts?.place) p.set('place', opts.place);
+    if (opts?.variant) p.set('variant', opts.variant);
     const qs = p.toString();
     return req<Browse>(`/app/browse${qs ? `?${qs}` : ''}`);
   },
   workout: (id: string) => req<WorkoutDetail>(`/app/workouts/${id}`),
   program: (id: string) => req<ProgramDetail>(`/app/programs/${id}`),
-  startProgram: (id: string, body: { startDate: string; startPosition: number }) =>
+  startProgram: (id: string, body: { startDate: string; startPosition: number; variant?: string }) =>
     req<{ ok: true }>(`/app/programs/${id}/start`, { method: 'POST', body: JSON.stringify(body) }),
+  /** Switch the variant followed («Gym» ↔ «Casa»); the days done stay done. */
+  setProgramVariant: (id: string, variant: string) =>
+    req<{ ok: true }>(`/app/programs/${id}/variant`, { method: 'POST', body: JSON.stringify({ variant }) }),
   leaveProgram: (id: string) => req<{ ok: true }>(`/app/programs/${id}/leave`, { method: 'POST' }),
   /** The programs the member follows, each on its revision. */
   myPrograms: () => req<{ programs: MyProgram[] }>('/app/my-programs'),

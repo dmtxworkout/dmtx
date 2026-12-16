@@ -2,7 +2,7 @@
  * Response shapes from the consumer API (`/api/app/*`). Hand-written to mirror
  * apps/api/src/routes/app.ts (these endpoints aren't in the OpenAPI client).
  */
-import type { ActivityLevel, BodyFigure, BodyPart, Difficulty, Gender, LoadPrescription, Place, SkillGoal, Tempo, WorkoutFormat } from '@dmtx/schemas';
+import type { ActivityLevel, BodyFigure, BodyPart, Difficulty, Gender, LoadPrescription, Variant, SkillGoal, Tempo, WorkoutFormat } from '@dmtx/schemas';
 
 export type ContentKind = 'workout' | 'program' | 'skill';
 
@@ -48,7 +48,7 @@ export interface ContentCard {
   name: string;
   difficulty: Difficulty | null;
   /** Where it is done («Gym» / «Casa»); skills have none. */
-  place?: Place | null;
+  variant?: Variant | null;
   /** The horizontal (16:9) cover. */
   thumbnailUrl: string | null;
   /** The vertical (9:16) cover, when the admin added one. */
@@ -152,12 +152,12 @@ export interface Browse {
   rows: ContentRow[];
 }
 
-/** What the app can browse by: body zones with their muscles, «Cuerpo completo», (rutinas only) equipment, and the places. */
+/** What the app can browse by: body zones with their muscles, «Cuerpo completo», (rutinas only) equipment, and the variants. */
 export interface BrowseFilters {
   zones: { zone: string; name: string; muscles: { slug: string; name: string }[] }[];
   fullBody: boolean;
   equipment: { slug: string; name: string }[];
-  places: { place: Place; name: string }[];
+  variants: { variant: Variant; name: string }[];
 }
 
 export interface WorkoutSummary {
@@ -169,7 +169,7 @@ export interface WorkoutSummary {
   isGuided: boolean;
   format: WorkoutFormat | null;
   difficulty: Difficulty | null;
-  place?: Place;
+  variant?: Variant;
   durationSeconds: number | null;
   thumbnailUrl: string | null;
   meta: string;
@@ -299,7 +299,7 @@ export interface WorkoutDetail {
   /** The first main block's format. */
   format: WorkoutFormat | null;
   difficulty: Difficulty | null;
-  place?: Place;
+  variant?: Variant;
   estimatedDurationSeconds: number | null;
   thumbnailUrl: string | null;
   /** The vertical (9:16) cover, when there is one: the screen's top shows it cut square. */
@@ -371,8 +371,21 @@ export interface Enrollment {
   id: string;
   startDate: string;
   startPosition: number;
+  /** The variant the member follows («Gym» / «Casa»). */
+  variant: Variant;
   revisionId: string;
   outdated: boolean;
+}
+
+/** A variant of a program («Gym», «Casa»): its own weeks of days and what they ask. */
+export interface ProgramVariantDetail {
+  variant: Variant;
+  name: string;
+  durationDays: number;
+  weeks: number;
+  workoutsPerWeek: Range | null;
+  minutesPerWorkout: Range | null;
+  days: ProgramDay[];
 }
 
 export interface ProgramDetail {
@@ -381,7 +394,10 @@ export interface ProgramDetail {
   name: string;
   description: string | null;
   difficulty: Difficulty | null;
-  place?: Place;
+  /** The variant the top-level days are: the member's, else the first. */
+  variant: Variant | null;
+  /** Its variants in order (one or more); the member picks one when starting. */
+  variants: ProgramVariantDetail[];
   durationDays: number;
   weeks: number;
   /** The member has no subscription: they can look, not follow it. */
@@ -425,7 +441,9 @@ export interface MovePreview {
 export interface MyProgram {
   id: string;
   name: string;
-  place?: Place;
+  /** The variant followed, and its name when the program has several (to say «Fuerza base · Casa»). */
+  variant: Variant;
+  variantName: string | null;
   thumbnailUrl: string | null;
   weeks: number;
   startDate: string;

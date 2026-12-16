@@ -1,6 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { programDays, programs, savedBlocks, skillLevels, skills, workoutBlocks, workouts } from '@dmtx/db';
+import { programDays, programVariants, programs, savedBlocks, skillLevels, skills, workoutBlocks, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import {
   deleteRevisionSchema,
@@ -118,7 +118,7 @@ async function restoreFrom(db: Database, kind: RevisionKind, ownerId: string, re
         name: s.name,
         description: s.description,
         difficulty: s.difficulty,
-        place: s.place,
+        variant: s.variant,
         thumbnailAssetId: s.thumbnailAssetId,
         posterAssetId: s.posterAssetId,
         thumbnailCrop: s.thumbnailCrop,
@@ -141,7 +141,6 @@ async function restoreFrom(db: Database, kind: RevisionKind, ownerId: string, re
         name: s.name,
         description: s.description,
         difficulty: s.difficulty,
-        place: s.place,
         startAnyDay: s.startAnyDay,
         thumbnailAssetId: s.thumbnailAssetId,
         posterAssetId: s.posterAssetId,
@@ -151,13 +150,29 @@ async function restoreFrom(db: Database, kind: RevisionKind, ownerId: string, re
         updatedAt: new Date(),
       })
       .where(eq(programs.id, ownerId));
+    // The variants as the version had them (matched by value: a row per «Gym» / «Casa»), then each one's days.
+    const variants = await db.select().from(programVariants).where(eq(programVariants.programId, ownerId));
+    const variantIdOf = new Map<string, string>();
+    for (const [i, v] of s.variants.entries()) {
+      const current = variants.find((x) => x.variant === v.variant);
+      if (current) {
+        await db.update(programVariants).set({ position: i, updatedAt: new Date() }).where(eq(programVariants.id, current.id));
+        variantIdOf.set(v.variant, current.id);
+      } else {
+        const [row] = await db.insert(programVariants).values({ programId: ownerId, variant: v.variant, position: i }).returning({ id: programVariants.id });
+        variantIdOf.set(v.variant, row!.id);
+      }
+    }
+    const goneVariants = variants.filter((x) => !variantIdOf.has(x.variant)).map((x) => x.id);
+    if (goneVariants.length) await db.delete(programVariants).where(inArray(programVariants.id, goneVariants));
     const days = await db.select().from(programDays).where(eq(programDays.programId, ownerId));
-    const keep = new Set(s.days.map((d) => d.dayId));
+    const snapDays = s.variants.flatMap((v) => v.days.map((d) => ({ ...d, variantId: variantIdOf.get(v.variant)! })));
+    const keep = new Set(snapDays.map((d) => d.dayId));
     const gone = days.filter((d) => !keep.has(d.id)).map((d) => d.id);
     if (gone.length) await db.delete(programDays).where(inArray(programDays.id, gone));
     const liveWorkouts = new Set((await db.select({ id: workouts.id }).from(workouts).where(isNull(workouts.deletedAt))).map((w) => w.id));
-    for (const d of s.days) {
-      const values = { position: d.position, week: d.week, isRestDay: d.isRestDay, workoutId: d.workoutId && liveWorkouts.has(d.workoutId) ? d.workoutId : null };
+    for (const d of snapDays) {
+      const values = { variantId: d.variantId, position: d.position, week: d.week, isRestDay: d.isRestDay, workoutId: d.workoutId && liveWorkouts.has(d.workoutId) ? d.workoutId : null };
       if (days.some((x) => x.id === d.dayId)) await db.update(programDays).set(values).where(eq(programDays.id, d.dayId));
       else await db.insert(programDays).values({ id: d.dayId, programId: ownerId, ...values });
     }

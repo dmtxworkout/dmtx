@@ -1,11 +1,11 @@
 'use client';
 
 // The floating card's panels for a rutina (a program's day, the rutina page):
-// Detalles, Multimedia, «En la app» (listed → status, difficulty), Lugar,
+// Detalles, Multimedia, «En la app» (listed → status, difficulty), Variante,
 // Duración, Músculos and Zonas. Shared by the program builder and the rutina page.
 import type { Catalog } from '@dmtx/core';
-import { CONTENT_STATUS, DIFFICULTY, PLACE, PLACE_LABEL } from '@dmtx/schemas';
-import type { ContentStatus, Difficulty, Place } from '@dmtx/schemas';
+import { CONTENT_STATUS, DIFFICULTY, VARIANT, VARIANT_LABEL } from '@dmtx/schemas';
+import type { ContentStatus, Difficulty, Variant } from '@dmtx/schemas';
 import { es } from '@/i18n/es';
 import { Dropdown } from '@/components/ui/dropdown';
 import { Switch } from '@/components/ui/switch';
@@ -17,10 +17,10 @@ import { fmtMinutes, mainTextOf, workoutDuration, type WorkoutDraft } from './mo
 
 export const statusOptions = CONTENT_STATUS.map((s) => ({ value: s, label: es.status[s] }));
 export const difficultyOptions = DIFFICULTY.map((d) => ({ value: d, label: es.difficulty[d] }));
-export const placeOptions = PLACE.map((p) => ({ value: p, label: PLACE_LABEL[p] }));
+export const variantOptions = VARIANT.map((p) => ({ value: p, label: VARIANT_LABEL[p] }));
 
-export function PlaceSeg({ value, onChange }: { value: Place; onChange: (p: Place) => void }) {
-  return <Seg label="Lugar" value={value} options={placeOptions} onChange={onChange} />;
+export function VariantSeg({ value, onChange }: { value: Variant; onChange: (p: Variant) => void }) {
+  return <Seg label="Variante" value={value} options={variantOptions} onChange={onChange} />;
 }
 
 export function WorkoutDetailsPanel({ w, onChange, idPrefix = 'w' }: { w: WorkoutDraft; onChange: (patch: Partial<WorkoutDraft>) => void; idPrefix?: string }) {
@@ -47,7 +47,7 @@ export function WorkoutMediaPanel({ w, onChange }: { w: WorkoutDraft; onChange: 
 
 /**
  * «En la app»: whether the rutina also stands on its own in the catalog (then
- * its status and difficulty are its own), its place, and its length.
+ * its status and difficulty are its own), its variant, and its length.
  */
 export function WorkoutAppPanel({ w, onChange, catalog, inProgram }: { w: WorkoutDraft; onChange: (patch: Partial<WorkoutDraft>) => void; catalog: Catalog; inProgram: boolean }) {
   return (
@@ -81,8 +81,8 @@ export function WorkoutAppPanel({ w, onChange, catalog, inProgram }: { w: Workou
           </Row>
         </>
       )}
-      <Row label="Lugar">
-        <PlaceSeg value={w.place} onChange={(place) => onChange({ place })} />
+      <Row label="Variante" hint="Gym o Casa: lo que dice la ficha y filtra el catálogo.">
+        <VariantSeg value={w.variant} onChange={(variant) => onChange({ variant })} />
       </Row>
       <Row label="Duración estimada">
         <span className="font-mono text-[13px] text-ink-2">{fmtMinutes(workoutDuration(w, catalog))}</span>

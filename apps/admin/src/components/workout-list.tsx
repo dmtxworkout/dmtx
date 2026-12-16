@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CONTENT_STATUS, PLACE_LABEL } from '@dmtx/schemas';
+import { CONTENT_STATUS, VARIANT_LABEL } from '@dmtx/schemas';
 import type { ContentStatus, WorkoutListItem, WorkoutUsage } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
@@ -150,7 +150,7 @@ export function WorkoutList({
                   }
                 />
               ) : (
-                <TableLabels labels={['', 'Nombre', 'Formato', 'Lugar', 'Estado', 'Usos', 'Actualizado', '']} />
+                <TableLabels labels={['', 'Nombre', 'Formato', 'Variante', 'Estado', 'Usos', 'Actualizado', '']} />
               )}
             </TableHead>
             <div>
@@ -178,7 +178,7 @@ export function WorkoutList({
                     )}
                   </span>
                   <span className="text-[13px] text-ink-2">{w.isGuided && w.format ? (FORMAT_LABEL[w.format] ?? w.format) : w.hasVideo ? 'Video' : '—'}</span>
-                  <span className="text-[13px] text-ink-2">{PLACE_LABEL[w.place]}</span>
+                  <span className="text-[13px] text-ink-2">{VARIANT_LABEL[w.variant]}</span>
                   <span>
                     <Badge tone={w.status}>{es.status[w.status]}</Badge>
                   </span>

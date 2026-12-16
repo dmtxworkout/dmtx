@@ -8,7 +8,7 @@ import {
   itemKindSchema,
   measurementTypeSchema,
   muscleRoleSchema,
-  placeSchema,
+  variantSchema,
   workoutFormatSchema,
 } from '../enums';
 import { formatConfigSchema } from '../format-config';
@@ -102,7 +102,7 @@ export const createWorkoutSchema = z.object({
   difficulty: difficultySchema,
   status: contentStatusSchema.default('draft'),
   /** Where it is done («Gym» / «Casa»); a home version is another rutina. */
-  place: placeSchema.default('gym'),
+  variant: variantSchema.default('gym'),
   thumbnailAssetId: uuidSchema.nullish(),
   /** The vertical (9:16) cover; optional. `thumbnailAssetId` is the horizontal (16:9) one. */
   posterAssetId: uuidSchema.nullish(),
@@ -130,9 +130,9 @@ export type UpdateWorkoutInput = z.infer<typeof updateWorkoutSchema>;
 export const workoutDraftSchema = createWorkoutSchema;
 export type WorkoutDraftInput = z.infer<typeof workoutDraftSchema>;
 
-/** «Duplicar como Casa»: a copy of the rutina with the other place, the same saved-block links and copies of its own blocks. */
+/** «Duplicar como Casa»: a copy of the rutina with the other variant, the same saved-block links and copies of its own blocks. */
 export const duplicateWorkoutSchema = z.object({
-  place: placeSchema,
+  variant: variantSchema,
   name: z.string().min(1).max(200).optional(),
 });
 export type DuplicateWorkoutInput = z.infer<typeof duplicateWorkoutSchema>;
@@ -212,7 +212,7 @@ export const workoutSchema = z.object({
   /** The first main block's format. */
   format: workoutFormatSchema.nullable(),
   difficulty: difficultySchema,
-  place: placeSchema,
+  variant: variantSchema,
   estimatedDurationSeconds: z.number().nullable(),
   status: contentStatusSchema,
   thumbnailAssetId: uuidSchema.nullable(),

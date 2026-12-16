@@ -1,15 +1,17 @@
 import type { CoverCrop, ProgramRevisionSnapshot } from '@dmtx/schemas';
 import { boolean, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
-import { contentStatusEnum, difficultyEnum, placeEnum, primaryId, publishable, softDelete, timestamps } from './_shared';
+import { contentStatusEnum, difficultyEnum, primaryId, publishable, softDelete, timestamps, variantEnum } from './_shared';
 import { user } from './auth';
 import { mediaAssets } from './media';
 import { workouts } from './workouts';
 
 /**
- * A program: weeks of days (`programDays`, 1 to 7 per week). Each day is a
- * rest day or links a rutina of the portal (one written in the builder for
- * that day, `workouts.owner_program_id`, or any other). A home version
- * («Casa») is another program with `place = 'home'`.
+ * A program: one or more VARIANTS («Gym», «Casa»: `programVariants`), each
+ * weeks of days (`programDays`, 1 to 7 per week). Each day is a rest day or
+ * links a rutina of the portal (one written in the builder for that day,
+ * `workouts.owner_program_id`, or any other). The details here (name, covers,
+ * trailer, difficulty, status) are shared by the variants; the member picks a
+ * variant when they start the program.
  */
 export const programs = pgTable('programs', {
   id: primaryId(),
@@ -17,7 +19,6 @@ export const programs = pgTable('programs', {
   name: text().notNull(),
   description: text(),
   difficulty: difficultyEnum().notNull(),
-  place: placeEnum().notNull().default('gym'),
   thumbnailAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   /** The vertical (9:16) cover, optional: poster rows use it; without it, the horizontal one. */
   posterAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
@@ -39,14 +40,36 @@ export const programs = pgTable('programs', {
 });
 
 /**
- * A single day of a program (the LIVE structure; revisions snapshot it):
- * `position` is the absolute day index across the program, `week` its week.
+ * A variant of a program («Gym», «Casa»): its own weeks of days. One row per
+ * variant value and program; `position` is the order they are offered in.
+ */
+export const programVariants = pgTable(
+  'program_variants',
+  {
+    id: primaryId(),
+    programId: uuid()
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    variant: variantEnum().notNull(),
+    position: integer().notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('program_variants_program_variant').on(t.programId, t.variant)],
+);
+
+/**
+ * A single day of a program variant (the LIVE structure; revisions snapshot it):
+ * `position` is the absolute day index across the variant, `week` its week.
+ * `programId` repeats the variant's program, for the queries by program.
  */
 export const programDays = pgTable('program_days', {
   id: primaryId(),
   programId: uuid()
     .notNull()
     .references(() => programs.id, { onDelete: 'cascade' }),
+  variantId: uuid()
+    .notNull()
+    .references(() => programVariants.id, { onDelete: 'cascade' }),
   position: integer().notNull().default(0),
   // The week it belongs to (0-based). A week holds 1 to 7 days, rest days included; the member
   // does them in order, whenever they want (no dates).
@@ -57,7 +80,7 @@ export const programDays = pgTable('program_days', {
   ...timestamps,
 });
 
-/** A program's published versions: details and days as they were. An enrollment reads its days from here. */
+/** A program's published versions: details and each variant's days as they were. An enrollment reads its variant's days from here. */
 export const programRevisions = pgTable(
   'program_revisions',
   {

@@ -177,7 +177,7 @@ export const es = {
     day: 'Día',
     restDay: 'Descanso',
     newWeek: 'Nueva semana',
-    place: 'Lugar',
+    variant: 'Variante',
   },
   skills: {
     title: 'Skills',

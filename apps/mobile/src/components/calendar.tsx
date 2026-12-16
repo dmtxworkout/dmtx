@@ -13,6 +13,7 @@ import {
   logDay,
   nextDay,
   progressOf,
+  programTitle,
   restBefore,
   today,
   useRecentLogs,
@@ -128,7 +129,7 @@ export function DayCard({ day, program }: { day: ProgramDay; program: MyProgram 
       ) : null}
       <View className="absolute inset-x-0 bottom-0 gap-1 px-4 pb-3.5">
         <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-ink-2">
-          {dayLabel(program.days, day)} · {program.name}
+          {dayLabel(program.days, day)} · {programTitle(program)}
         </Text>
         <Text numberOfLines={2} className="font-extrabold text-[20px] leading-tight text-ink">
           {w.name}
@@ -177,7 +178,7 @@ export function NextSection({ program, title = 'Te toca' }: { program: MyProgram
         <View className="min-w-0 flex-1 gap-0.5">
           <View className="flex-row items-center gap-1">
             <Text numberOfLines={1} className="shrink font-bold text-[15px] text-ink">
-              {program.name}
+              {programTitle(program)}
             </Text>
             <ChevronRightIcon size={16} color={colors.ink3} />
           </View>
@@ -195,7 +196,7 @@ export function NextSection({ program, title = 'Te toca' }: { program: MyProgram
       {next ? (
         <DayCard day={next} program={program} />
       ) : (
-        <Note title="Programa terminado" body={`Ya completaste los días de ${program.name}.`} />
+        <Note title="Programa terminado" body={`Ya completaste los días de ${programTitle(program)}.`} />
       )}
     </View>
   );

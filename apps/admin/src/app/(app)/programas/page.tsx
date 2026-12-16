@@ -7,7 +7,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { formatDateEs } from '@/lib/utils';
-import { PLACE_LABEL } from '@dmtx/schemas';
+import { VARIANT_LABEL } from '@dmtx/schemas';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/page-header';
@@ -47,7 +47,7 @@ export default function ProgramasPage() {
       <ListBody>
         <div>
           <TableHead cols={COLS}>
-            <TableLabels labels={['Nombre', 'Lugar', 'Estado', 'Actualizado']} right={[3]} />
+            <TableLabels labels={['Nombre', 'Variantes', 'Estado', 'Actualizado']} right={[3]} />
           </TableHead>
 
           {isError ? (
@@ -63,7 +63,7 @@ export default function ProgramasPage() {
                   className={rowClass(COLS)}
                 >
                   <div className="min-w-0 truncate text-sm font-semibold">{p.name}</div>
-                  <span className="text-[13px] text-ink-2">{PLACE_LABEL[p.place]}</span>
+                  <span className="text-[13px] text-ink-2">{p.variants.map((v) => VARIANT_LABEL[v]).join(' · ')}</span>
                   {/* Versions in progress (not published) show beside the published state. */}
                   <span className="flex flex-wrap items-center gap-1.5">
                     <Badge tone={p.status}>{es.status[p.status]}</Badge>

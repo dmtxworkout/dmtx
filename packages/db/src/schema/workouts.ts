@@ -23,7 +23,7 @@ import {
   itemKindEnum,
   measurementTypeEnum,
   muscleRoleEnum,
-  placeEnum,
+  variantEnum,
   primaryId,
   publishable,
   softDelete,
@@ -58,7 +58,7 @@ const blockContent = {
  * A rutina: an ordered list of BLOCKS (`workoutBlocks`), each done and logged
  * as one session. Its caches (`format`, `estimatedDurationSeconds`,
  * `hasVideo`, `isGuided`, `fullBody`) are recomputed when its blocks change.
- * A home version («Casa») is another rutina with `place = 'home'`.
+ * A home version («Casa») is another rutina with `variant = 'home'`.
  */
 export const workouts = pgTable('workouts', {
   id: primaryId(),
@@ -73,7 +73,7 @@ export const workouts = pgTable('workouts', {
   // The first main block's format.
   format: workoutFormatEnum(),
   difficulty: difficultyEnum().notNull(),
-  place: placeEnum().notNull().default('gym'),
+  variant: variantEnum().notNull().default('gym'),
   estimatedDurationSeconds: integer(),
   thumbnailAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   /** The vertical (9:16) cover, optional: poster rows use it; without it, the horizontal one. */

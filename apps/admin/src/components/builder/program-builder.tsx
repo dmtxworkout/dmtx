@@ -1,6 +1,7 @@
 'use client';
 
-// The program builder: a flow on a dotted canvas — the program at the top, each
+// The program builder: a flow on a dotted canvas — the program at the top, a
+// switch between its variants («Gym», «Casa»: each has its own weeks), each
 // week with its days as branches, each day's blocks chained under it — and a
 // floating card where whatever is clicked is edited. Saving follows
 // use-versioning: the published version is never saved onto — «Guardar como
@@ -10,8 +11,8 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Catalog } from '@dmtx/core';
-import { PROGRAM_WEEK_MAX_DAYS } from '@dmtx/schemas';
-import type { ContentStatus, Difficulty, Draft, MovePreview, Program, ProgramDraft, ProgramRevisionSnapshot, RevisionDetail, SavedBlockListItem, WorkoutListItem } from '@dmtx/schemas';
+import { PROGRAM_WEEK_MAX_DAYS, VARIANT, VARIANT_LABEL } from '@dmtx/schemas';
+import type { ContentStatus, Difficulty, Draft, MovePreview, Program, ProgramDraft, ProgramRevisionSnapshot, RevisionDetail, SavedBlockListItem, Variant, WorkoutListItem } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { cn } from '@/lib/utils';
@@ -26,7 +27,7 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
-import { blockFromApi, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
+import { blockFromApi, copyVariant, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
 import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, WeekNode, fanPos } from './nodes';
 import { useUndoable } from './use-undoable';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
@@ -34,8 +35,8 @@ import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder
 import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, DashedButton, Field, GateLink, ICONS, Notice, NoticeAction, Panel, Row, SharedGate, TopBar, Wire, inputClass } from './ui';
-import { PlaceSeg, WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
+import { CanvasFrame, DashedButton, Field, GateLink, ICONS, Notice, NoticeAction, Panel, Row, Seg, SharedGate, TopBar, Wire, inputClass } from './ui';
+import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
 
 type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; b: string };
 
@@ -74,6 +75,13 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
   };
   // Nothing selected on open: the flow shows whole; the card opens on a click.
   const [sel, setSel] = useState<Sel | null>(null);
+  // The variant on the canvas (an index into state.variants); the others' weeks are kept in the state.
+  const [vi, setVi] = useState(0);
+  const active = state.variants[Math.min(vi, state.variants.length - 1)]!;
+  const weeks = active.weeks;
+  const several = state.variants.length > 1;
+  /** The variant's name before a day's label when the program has several («Casa · Semana 1 · Día 2»). */
+  const tagged = (label: string) => (several ? `${VARIANT_LABEL[active.variant]} · ${label}` : label);
   const [zoom, setZoom] = useState(0.7);
   const [picking, setPicking] = useState<null | { w: number; d: number }>(null);
   const [pickingSaved, setPickingSaved] = useState<null | { w: number; d: number }>(null);
@@ -173,6 +181,31 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
 
   // --- State helpers.
   const patch = (p: Partial<ProgramState>) => setState((s) => ({ ...s, ...p }));
+  /** A change to the weeks of the variant on the canvas. */
+  const setWeeks = (fn: (weeks: DayDraft[][]) => DayDraft[][]) => setState((s) => ({ ...s, variants: s.variants.map((v, i) => (i === Math.min(vi, s.variants.length - 1) ? { ...v, weeks: fn(v.weeks) } : v)) }));
+  const showVariant = (i: number) => {
+    if (i === vi) return;
+    select(null);
+    setPlacing(null);
+    setVi(i);
+  };
+  /** «Nueva variante»: a copy of the variant on the canvas for the other value, with copies of its rutinas, then shown. */
+  const addVariant = (variant: Variant) => {
+    if (state.variants.some((v) => v.variant === variant)) return;
+    const { variant: copy, workouts } = copyVariant(active, variant, state.workouts);
+    setState((s) => ({ ...s, variants: [...s.variants, copy], workouts: { ...s.workouts, ...workouts } }));
+    select(null);
+    setVi(state.variants.length);
+    toast(`Variante ${VARIANT_LABEL[variant]} creada a partir de ${VARIANT_LABEL[active.variant]}`);
+  };
+  const removeVariant = async (i: number) => {
+    const v = state.variants[i];
+    if (!v || state.variants.length < 2) return;
+    if (!(await confirm({ title: `Quitar la variante ${VARIANT_LABEL[v.variant]}`, message: 'Sus semanas desaparecen del programa al publicar; quien la siga pasa a la primera variante. Las rutinas que solo eran suyas se retiran.', confirmLabel: 'Quitar variante' }))) return;
+    setState((s) => ({ ...s, variants: s.variants.filter((_, k) => k !== i) }));
+    select(null);
+    setVi(0);
+  };
   const patchWorkout = (key: string, p: Partial<WorkoutDraft>) => setState((s) => ({ ...s, workouts: { ...s.workouts, [key]: { ...s.workouts[key]!, ...p } } }));
   const patchBlock = (wkey: string, bkey: string, p: Partial<BlockDraft>) =>
     setState((s) => {
@@ -187,32 +220,29 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
       }
       return { ...s, workouts };
     });
-  const patchDay = (w: number, d: number, p: Partial<DayDraft>) => setState((s) => ({ ...s, weeks: s.weeks.map((week, wi) => (wi === w ? week.map((day, di) => (di === d ? { ...day, ...p } : day)) : week)) }));
-  const dayOf = (w: number, d: number) => state.weeks[w]?.[d] ?? null;
+  const patchDay = (w: number, d: number, p: Partial<DayDraft>) => setWeeks((weeks) => weeks.map((week, wi) => (wi === w ? week.map((day, di) => (di === d ? { ...day, ...p } : day)) : week)));
+  const dayOf = (w: number, d: number) => weeks[w]?.[d] ?? null;
   const workoutOf = (day: DayDraft | null) => (day?.workoutKey ? state.workouts[day.workoutKey] ?? null : null);
 
   const addWeekAt = (at: number) => {
-    setState((s) => {
-      const weeks = [...s.weeks];
-      weeks.splice(at, 0, [{ key: newKey('day'), isRestDay: false, workoutKey: null }]);
-      return { ...s, weeks };
+    setWeeks((weeks) => {
+      const next = [...weeks];
+      next.splice(at, 0, [{ key: newKey('day'), isRestDay: false, workoutKey: null }]);
+      return next;
     });
     select({ k: 'day', w: at, d: 0 });
   };
   const addDay = (w: number) => {
-    const n = state.weeks[w]?.length ?? 0;
+    const n = weeks[w]?.length ?? 0;
     if (n >= PROGRAM_WEEK_MAX_DAYS) return;
-    setState((s) => ({ ...s, weeks: s.weeks.map((week, wi) => (wi === w ? [...week, { key: newKey('day'), isRestDay: false, workoutKey: null }] : week)) }));
+    setWeeks((weeks) => weeks.map((week, wi) => (wi === w ? [...week, { key: newKey('day'), isRestDay: false, workoutKey: null }] : week)));
     select({ k: 'day', w, d: n });
   };
   const removeDay = async (w: number, d: number) => {
     const day = dayOf(w, d);
     // Every delete asks (there is «Deshacer» too, but a click on the bin should never surprise).
     if (!(await confirm({ title: `Eliminar el día ${d + 1} de la semana ${w + 1}`, message: day?.workoutKey ? 'El día desaparece del programa. Su rutina sigue existiendo en Rutinas si está en el catálogo; si solo era de aquí, se retira al publicar.' : 'El día desaparece del programa.', confirmLabel: 'Eliminar día' }))) return;
-    setState((s) => {
-      const weeks = s.weeks.map((week, wi) => (wi === w ? week.filter((_, di) => di !== d) : week)).filter((week) => week.length);
-      return { ...s, weeks };
-    });
+    setWeeks((weeks) => weeks.map((week, wi) => (wi === w ? week.filter((_, di) => di !== d) : week)).filter((week) => week.length));
     // The card closes only if it showed that day (or a later one of the week, whose index just moved).
     if (sel && 'd' in sel && sel.w === w && sel.d >= d) select(null);
   };
@@ -228,14 +258,14 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
   }, [placing]);
   const placeCopy = (w: number, after: number | null) => {
     if (!placing) return;
-    const src = state.weeks[placing.w]?.[placing.d];
+    const src = weeks[placing.w]?.[placing.d];
     if (!src) return setPlacing(null);
-    if ((state.weeks[w]?.length ?? 0) >= PROGRAM_WEEK_MAX_DAYS) return toast(`La semana ${w + 1} ya tiene ${PROGRAM_WEEK_MAX_DAYS} días`, 'error');
-    const at = after === null ? state.weeks[w]!.length : after + 1;
-    setState((s) => {
-      const week = [...s.weeks[w]!];
+    if ((weeks[w]?.length ?? 0) >= PROGRAM_WEEK_MAX_DAYS) return toast(`La semana ${w + 1} ya tiene ${PROGRAM_WEEK_MAX_DAYS} días`, 'error');
+    const at = after === null ? weeks[w]!.length : after + 1;
+    setWeeks((weeks) => {
+      const week = [...weeks[w]!];
       week.splice(at, 0, { key: newKey('day'), isRestDay: src.isRestDay, workoutKey: src.workoutKey });
-      return { ...s, weeks: s.weeks.map((wk, wi) => (wi === w ? week : wk)) };
+      return weeks.map((wk, wi) => (wi === w ? week : wk));
     });
     setPlacing(null);
   };
@@ -247,39 +277,41 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
     patchWorkout(wkey, { blocks: [...blocks.slice(0, at + 1), copy, ...blocks.slice(at + 1)] });
   };
   const removeWeek = async (w: number) => {
-    const week = state.weeks[w]!;
+    const week = weeks[w]!;
     if (!(await confirm({ title: `Eliminar la semana ${w + 1}`, message: week.some((d) => d.workoutKey) ? `Sus ${week.length} días y sus rutinas desaparecen del programa.` : 'La semana desaparece del programa.', confirmLabel: 'Eliminar semana' }))) return;
-    setState((s) => ({ ...s, weeks: s.weeks.filter((_, wi) => wi !== w) }));
+    setWeeks((weeks) => weeks.filter((_, wi) => wi !== w));
     if (sel && 'w' in sel && sel.w >= w) select(null);
   };
   const duplicateWeek = (w: number) => {
-    setState((s) => {
-      const weeks = [...s.weeks];
-      weeks.splice(w + 1, 0, s.weeks[w]!.map((d) => ({ key: newKey('day'), isRestDay: d.isRestDay, workoutKey: d.workoutKey })));
-      return { ...s, weeks };
+    setWeeks((weeks) => {
+      const next = [...weeks];
+      next.splice(w + 1, 0, weeks[w]!.map((d) => ({ key: newKey('day'), isRestDay: d.isRestDay, workoutKey: d.workoutKey })));
+      return next;
     });
   };
   const moveDay = (w: number, from: number, to: number) => {
     if (from === to) return;
-    setState((s) => ({
-      ...s,
-      weeks: s.weeks.map((week, wi) => {
+    setWeeks((weeks) =>
+      weeks.map((week, wi) => {
         if (wi !== w) return week;
         const next = [...week];
         const [moved] = next.splice(from, 1);
         next.splice(to, 0, moved!);
         return next;
       }),
+    );
+  };
+  /** A day of the variant on the canvas gets a rutina (new in the state, or fetched), and the day points at it. */
+  const placeWorkout = (w: number, d: number, draft: WorkoutDraft) =>
+    setState((s) => ({
+      ...s,
+      workouts: { ...s.workouts, [draft.key]: draft },
+      variants: s.variants.map((v, i) => (i === Math.min(vi, s.variants.length - 1) ? { ...v, weeks: v.weeks.map((week, wi) => (wi === w ? week.map((day, di) => (di === d ? { ...day, isRestDay: false, workoutKey: draft.key } : day)) : week)) } : v)),
     }));
-  };
-  const newRutinaForDay = (w: number, d: number) => {
-    const draft = newWorkoutDraft(`${state.name} · ${dayLabel(w, d)}`, state.place, state.difficulty, state.status);
-    setState((s) => ({ ...s, workouts: { ...s.workouts, [draft.key]: draft }, weeks: s.weeks.map((week, wi) => (wi === w ? week.map((day, di) => (di === d ? { ...day, isRestDay: false, workoutKey: draft.key } : day)) : week)) }));
-  };
+  const newRutinaForDay = (w: number, d: number) => placeWorkout(w, d, newWorkoutDraft(`${state.name} · ${tagged(dayLabel(w, d))}`, active.variant, state.difficulty, state.status));
   const useExisting = async (w: number, d: number, picked: WorkoutListItem) => {
     const full = await api.workouts.get(picked.id);
-    const draft = workoutFromApi(full);
-    setState((s) => ({ ...s, workouts: { ...s.workouts, [draft.key]: draft }, weeks: s.weeks.map((week, wi) => (wi === w ? week.map((day, di) => (di === d ? { ...day, isRestDay: false, workoutKey: draft.key } : day)) : week)) }));
+    placeWorkout(w, d, workoutFromApi(full));
   };
   /** «Editar solo aquí»: a copy of the day's rutina for this day alone (same saved blocks, copies of its own blocks). */
   const editOnlyHere = (w: number, d: number, src: WorkoutDraft) => {
@@ -293,7 +325,7 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
       currentRevision: null,
       blocks: src.blocks.map((b) => ({ ...b, key: newKey('blk'), id: undefined, currentRevision: b.savedBlockId ? b.currentRevision : null })),
     };
-    setState((s) => ({ ...s, workouts: { ...s.workouts, [copy.key]: copy }, weeks: s.weeks.map((week, wi) => (wi === w ? week.map((day, di) => (di === d ? { ...day, workoutKey: copy.key } : day)) : week)) }));
+    placeWorkout(w, d, copy);
   };
   const addBlock = (wkey: string, section: BlockDraft['section'], w: number, d: number) => {
     const b = newBlockDraft(section);
@@ -336,27 +368,18 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
       toast(e instanceof Error ? e.message : es.app.error, 'error');
     }
   };
-  const duplicateAsHome = async () => {
-    const place = state.place === 'home' ? 'gym' : 'home';
-    try {
-      const copy = await api.programs.duplicate(program.id, { place });
-      qc.invalidateQueries({ queryKey: ['programs'] });
-      toast(`Copia creada como ${place === 'home' ? 'Casa' : 'Gym'}`);
-      router.push(`/programas/${copy.id}`);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : es.app.error, 'error');
-    }
-  };
+  // The variant values the program does not have yet («+ Casa»).
+  const missingVariants = VARIANT.filter((v) => !state.variants.some((x) => x.variant === v));
 
   // --- Facts for the nodes.
   const weekFacts = (w: number) => {
-    const week = state.weeks[w]!;
+    const week = weeks[w]!;
     const rut = week.filter((d) => !d.isRestDay && d.workoutKey).length;
     const rest = week.filter((d) => d.isRestDay).length;
     const total = week.reduce((s, d) => s + (d.workoutKey && !d.isRestDay ? workoutDuration(state.workouts[d.workoutKey]!, catalog) : 0), 0);
     return { rut, rest, total };
   };
-  const dayCount = state.weeks.reduce((s, w) => s + w.length, 0);
+  const dayCount = weeks.reduce((s, w) => s + w.length, 0);
 
   if (!ready) return <div className="flex flex-1 items-center justify-center text-[13px] text-muted">Cargando…</div>;
 
@@ -393,28 +416,49 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
             <Row label="Dificultad">
               <Dropdown value={state.difficulty} options={difficultyOptions} onChange={(difficulty: Difficulty) => patch({ difficulty })} aria-label="Dificultad" className="w-40" />
             </Row>
-            <Row label="Lugar">
-              <PlaceSeg value={state.place} onChange={(place) => patch({ place })} />
-            </Row>
             {program.enrolledCount > 0 && (
               <p className="text-[12px] text-ink-3">
                 {program.enrolledCount} {program.enrolledCount === 1 ? 'persona sigue' : 'personas siguen'} el programa{program.onOlderRevision > 0 ? `, ${program.onOlderRevision} en una versión anterior` : ''}.
               </p>
             )}
           </Panel>
-          <Button variant="outline" className="self-start" onClick={() => void duplicateAsHome()}>
-            {state.place === 'home' ? 'Duplicar como Gym' : 'Duplicar como Casa'}
-          </Button>
+          <Panel title="Variantes">
+            <p className="text-[12px] leading-relaxed text-ink-3">Cada variante tiene sus propias semanas y rutinas. En la app, quien empieza el programa elige una.</p>
+            <div className="flex flex-col gap-1">
+              {state.variants.map((v, i) => {
+                const days = v.weeks.reduce((n, w) => n + w.length, 0);
+                return (
+                  <div key={v.key} className={cn('flex items-center gap-2.5 rounded-lg px-2 py-1.5', i === vi && 'bg-line-4')}>
+                    <button type="button" onClick={() => showVariant(i)} className="flex min-w-0 flex-1 items-baseline gap-2 text-left">
+                      <span className="text-[13px] font-semibold text-ink">{VARIANT_LABEL[v.variant]}</span>
+                      <span className="truncate text-[12px] text-ink-3">{v.weeks.length} {v.weeks.length === 1 ? 'semana' : 'semanas'} · {days} {days === 1 ? 'día' : 'días'}</span>
+                    </button>
+                    {state.variants.length > 1 && (
+                      <button type="button" onClick={() => void removeVariant(i)} className="text-[12px] font-semibold text-accent-dark hover:underline">
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {missingVariants.map((v) => (
+              <Button key={v} variant="outline" className="self-start" onClick={() => addVariant(v)}>
+                + Nueva variante: {VARIANT_LABEL[v]}
+              </Button>
+            ))}
+            {missingVariants.length > 0 && <p className="text-[12px] text-ink-3">Se crea a partir de la variante {VARIANT_LABEL[active.variant]}: mismas semanas, copias de sus rutinas para adaptarlas.</p>}
+          </Panel>
         </>
       ),
     };
-  } else if (sel?.k === 'week' && state.weeks[sel.w]) {
+  } else if (sel?.k === 'week' && weeks[sel.w]) {
     const w = sel.w;
-    const week = state.weeks[w]!;
+    const week = weeks[w]!;
     const f = weekFacts(w);
     card = {
       icon: ICONS.week,
-      title: `Semana ${w + 1}`,
+      title: tagged(`Semana ${w + 1}`),
       help: 'Sus días, en orden',
       body: (
         <>
@@ -452,7 +496,7 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
     const { w, d } = sel;
     const day = dayOf(w, d)!;
     const wk = workoutOf(day);
-    const dl = dayLabel(w, d);
+    const dl = tagged(dayLabel(w, d));
     if (sel.k === 'block' && wk) {
       const b = wk.blocks.find((x) => x.key === sel.b);
       if (b) {
@@ -619,8 +663,25 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
           )
         }
       >
-        <HeadNode on={sel?.k === 'program'} onClick={() => select({ k: 'program' })} name={state.name} meta={`${es.difficulty[state.difficulty]} · ${state.weeks.length} semanas · ${dayCount} días`} cover={state.thumbnailAssetId} />
-        {state.weeks.map((week, w) => {
+        <HeadNode on={sel?.k === 'program'} onClick={() => select({ k: 'program' })} name={state.name} meta={`${es.difficulty[state.difficulty]} · ${weeks.length} semanas · ${dayCount} días`} cover={state.thumbnailAssetId} />
+        {/* The variants: the one on the canvas, the others a click away, and «+ Casa» to add the missing one. */}
+        {(several || missingVariants.length > 0) && (
+          <>
+            <Wire />
+            <div className="flex items-center gap-2">
+              <Seg
+                label="Variante"
+                value={active.key}
+                options={state.variants.map((v) => ({ value: v.key, label: VARIANT_LABEL[v.variant] }))}
+                onChange={(key) => showVariant(state.variants.findIndex((v) => v.key === key))}
+              />
+              {missingVariants.map((v) => (
+                <DashedButton key={v} label={`+ ${VARIANT_LABEL[v]}`} title={`Nueva variante ${VARIANT_LABEL[v]}, a partir de ${VARIANT_LABEL[active.variant]}`} onClick={() => addVariant(v)} className="h-9 px-3.5 text-[13px]" />
+              ))}
+            </div>
+          </>
+        )}
+        {weeks.map((week, w) => {
           const f = weekFacts(w);
           return (
             <div key={w} className="flex flex-col items-center">
@@ -655,7 +716,7 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
                         cover={wk?.thumbnailAssetId ?? null}
                         shared={!!wk && !!sharedWhere(wk, state, day.key)}
                         tools={[
-                          ...(wk?.id ? [{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStats({ workoutId: wk.id!, programDayId: day.id, title: wk.name || 'Rutina', help: `Semana ${w + 1} · Día ${d + 1}${day.id ? '' : ' (día sin publicar: se cuenta la rutina entera)'}` }) }] : []),
+                          ...(wk?.id ? [{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStats({ workoutId: wk.id!, programDayId: day.id, title: wk.name || 'Rutina', help: `${tagged(dayLabel(w, d))}${day.id ? '' : ' (día sin publicar: se cuenta la rutina entera)'}` }) }] : []),
                           { label: 'Copiar día a…', path: TOOL_PATHS.copy, onClick: () => setPlacing({ w, d }) },
                           { label: 'Eliminar día', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeDay(w, d) },
                         ]}
@@ -690,7 +751,7 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
           );
         })}
         <Wire />
-        <DashedButton label="+ Nueva semana" onClick={() => addWeekAt(state.weeks.length)} />
+        <DashedButton label="+ Nueva semana" onClick={() => addWeekAt(weeks.length)} />
       </CanvasFrame>
 
       <RutinaPicker open={!!picking} onClose={() => setPicking(null)} onPick={(wl) => picking && void useExisting(picking.w, picking.d, wl)} current={picking ? (workoutOf(dayOf(picking.w, picking.d))?.id ?? null) : null} programId={program.id} />
