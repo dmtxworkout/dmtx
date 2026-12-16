@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { cn } from '@/lib/utils';
 
 /**
  * A small panel anchored under an element, rendered at the document root so
@@ -20,6 +21,7 @@ export function Popover({
   children,
   width = 288,
   align = 'start',
+  bare = false,
 }: {
   anchor: RefObject<HTMLElement | null>;
   onClose: () => void;
@@ -28,6 +30,8 @@ export function Popover({
   width?: number | 'auto';
   /** Which edge lines up with the anchor's when it opens above or below: its left ('start') or its right ('end'). */
   align?: 'start' | 'end';
+  /** No padding of its own: the content reaches the frame (a plain menu). */
+  bare?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -77,7 +81,7 @@ export function Popover({
     <div
       ref={ref}
       style={{ position: 'fixed', top: pos?.top ?? 0, left: pos?.left ?? 0, visibility: pos ? 'visible' : 'hidden', width: width === 'auto' ? 'max-content' : width, maxWidth: 'calc(100vw - 16px)' }}
-      className="z-[80] rounded-xl border border-line-2 bg-surface p-2 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]"
+      className={cn('z-[80] overflow-hidden rounded-xl border border-line-2 bg-surface shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]', !bare && 'p-2')}
     >
       {children}
     </div>,

@@ -269,8 +269,8 @@ function SplitAction({ a }: { a: BarAction }) {
         </svg>
       </button>
       {open && (
-        <Popover anchor={ref} onClose={() => setOpen(false)} width="auto" align="end">
-          <div role="menu" className="flex flex-col p-1" style={{ minWidth: ref.current?.offsetWidth }}>
+        <Popover anchor={ref} onClose={() => setOpen(false)} width="auto" align="end" bare>
+          <div role="menu" className="flex flex-col" style={{ minWidth: ref.current?.offsetWidth }}>
             {a.menu!.map((it, i) => (
               <button
                 key={i}
@@ -282,7 +282,7 @@ function SplitAction({ a }: { a: BarAction }) {
                   it.onSelect();
                 }}
                 title={it.title}
-                className={cn('flex w-full items-center whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-[13px] font-semibold disabled:opacity-50', it.danger ? 'text-accent-dark hover:bg-red-50' : 'text-ink-2 hover:bg-surface-2')}
+                className={cn('flex w-full items-center whitespace-nowrap px-3 py-2 text-left text-[13px] font-semibold disabled:opacity-50', it.danger ? 'text-accent-dark hover:bg-red-50' : 'text-ink-2 hover:bg-surface-2')}
               >
                 {it.label}
               </button>
