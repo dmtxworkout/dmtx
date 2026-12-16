@@ -35,15 +35,7 @@ function Snapshot({ detail, catalog }: { detail: RevisionDetail; catalog: Catalo
   if (detail.kind === 'block' || detail.kind === 'saved_block') {
     const s = detail.snapshot as BlockRevisionSnapshot;
     if (!catalog) return <pre className="whitespace-pre-wrap font-mono text-[12px] text-ink-2">{s.sourceText}</pre>;
-    return (
-      <div className="flex flex-col gap-4">
-        <RutinaPreview model={previewFrom(parseRutina(s.sourceText ?? '', { catalog }), s.videoAssetId ? { assetId: s.videoAssetId, seconds: null } : null)} name={s.name ?? undefined} hideHeader />
-        <details className="text-[12px] text-ink-3">
-          <summary className="cursor-pointer font-semibold">Texto tal cual</summary>
-          <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-[#1e1e1e] p-3 font-mono text-[12px] text-[#d4d4d4]">{s.sourceText}</pre>
-        </details>
-      </div>
-    );
+    return <RutinaPreview model={previewFrom(parseRutina(s.sourceText ?? '', { catalog }), s.videoAssetId ? { assetId: s.videoAssetId, seconds: null } : null)} name={s.name ?? undefined} hideHeader />;
   }
   if (detail.kind === 'workout') {
     const s = detail.snapshot as WorkoutRevisionSnapshot;
