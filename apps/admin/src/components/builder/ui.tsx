@@ -3,6 +3,7 @@
 // The builder's small pieces: the floating card, its sections, the segmented
 // control, the connectors between nodes and the publish bar.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Popover } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import type { ActionItem } from '@/components/ui/actions-menu';
@@ -254,21 +255,6 @@ export interface BarAction {
 function SplitAction({ a }: { a: BarAction }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
   const outline = a.variant === 'outline';
   // One frame around both halves and a hairline between them; disabled, only the label fades.
   const half = outline ? 'text-ink hover:bg-ink hover:text-white disabled:text-muted' : 'text-white hover:bg-ink-2 disabled:text-white/50';
@@ -283,24 +269,26 @@ function SplitAction({ a }: { a: BarAction }) {
         </svg>
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 top-full z-30 mt-1.5 w-max min-w-full rounded-xl border border-line-2 bg-surface p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]">
-          {a.menu!.map((it, i) => (
-            <button
-              key={i}
-              type="button"
-              role="menuitem"
-              disabled={it.disabled}
-              onClick={() => {
-                setOpen(false);
-                it.onSelect();
-              }}
-              title={it.title}
-              className={cn('flex w-full items-center whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-[13px] font-semibold disabled:opacity-50', it.danger ? 'text-accent-dark hover:bg-red-50' : 'text-ink-2 hover:bg-surface-2')}
-            >
-              {it.label}
-            </button>
-          ))}
-        </div>
+        <Popover anchor={ref} onClose={() => setOpen(false)} width="auto" align="end">
+          <div role="menu" className="flex flex-col p-1" style={{ minWidth: ref.current?.offsetWidth }}>
+            {a.menu!.map((it, i) => (
+              <button
+                key={i}
+                type="button"
+                role="menuitem"
+                disabled={it.disabled}
+                onClick={() => {
+                  setOpen(false);
+                  it.onSelect();
+                }}
+                title={it.title}
+                className={cn('flex w-full items-center whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-[13px] font-semibold disabled:opacity-50', it.danger ? 'text-accent-dark hover:bg-red-50' : 'text-ink-2 hover:bg-surface-2')}
+              >
+                {it.label}
+              </button>
+            ))}
+          </div>
+        </Popover>
       )}
     </div>
   );
@@ -517,7 +505,7 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }:
     <div
       ref={frame}
       className={cn('relative min-h-0 flex-1 overflow-hidden select-none', dragging ? 'cursor-grabbing' : 'cursor-grab')}
-      style={{ backgroundColor: '#f3f1ed', backgroundImage: 'radial-gradient(#d9d4ca 1px, transparent 1px)', backgroundSize: '18px 18px', touchAction: 'none' }}
+      style={{ backgroundColor: '#f9f8f6', backgroundImage: 'radial-gradient(#e2ded6 1px, transparent 1px)', backgroundSize: '18px 18px', touchAction: 'none' }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

@@ -19,12 +19,15 @@ export function Popover({
   onClose,
   children,
   width = 288,
+  align = 'start',
 }: {
   anchor: RefObject<HTMLElement | null>;
   onClose: () => void;
   children: ReactNode;
   /** A fixed width, or 'auto' to fit the content (nudged back inside the viewport after it measures). */
   width?: number | 'auto';
+  /** Which edge lines up with the anchor's when it opens above or below: its left ('start') or its right ('end'). */
+  align?: 'start' | 'end';
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -48,13 +51,13 @@ export function Popover({
     let left: number;
     if (side === 'below' || side === 'above') {
       top = side === 'below' ? r.bottom + GAP : r.top - GAP - h;
-      left = clamp(r.left, vw - w);
+      left = clamp(align === 'end' ? r.right - w : r.left, vw - w);
     } else {
       left = side === 'right' ? r.right + GAP : r.left - GAP - w;
       top = clamp(r.top, vh - h);
     }
     setPos({ top: clamp(top, vh - h), left: clamp(left, vw - w) });
-  }, [anchor, width]);
+  }, [anchor, width, align]);
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node) && !anchor.current?.contains(e.target as Node))
