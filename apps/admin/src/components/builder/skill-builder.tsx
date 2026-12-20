@@ -5,12 +5,15 @@
 // revision when published. Saving follows use-versioning: a published skill is
 // never saved onto — its changes go to a new version, published apart.
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ContentStatus, Difficulty, Draft, MovePreview, RevisionDetail, SavedBlockListItem, Skill, SkillDraftInput, SkillRevisionSnapshot } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Dropdown } from '@/components/ui/dropdown';
 import { Switch } from '@/components/ui/switch';
 import { MediaField } from '@/components/media-field';
@@ -55,7 +58,7 @@ const skillInput = (s: SkillState, catalog: Parameters<typeof blockInput>[1]) =>
   levels: s.levels.map((l) => ({ id: l.id, name: l.name, description: l.description || null, blocks: l.workout.blocks.map((b) => blockInput(b, catalog)) })),
 });
 
-export function SkillBuilder({ skill, draft, revision = null }: { skill: Skill; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
+export function SkillBuilder({ skill, draft, revision = null, openSettings = false }: { skill: Skill; /** Opens on the skill's settings card (a skill just created). */ openSettings?: boolean; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
   const draftPayload = (draft?.payload as SkillDraftInput | undefined) ?? null;
   const revisionSnapshot = (revision?.snapshot as SkillRevisionSnapshot | undefined) ?? null;
   /** What the canvas shows at open: the draft, the published version asked for, or the live one. */
@@ -64,7 +67,7 @@ export function SkillBuilder({ skill, draft, revision = null }: { skill: Skill; 
   const qc = useQueryClient();
   const { catalog, exerciseMedia, ready, refetch } = useCatalog();
   const { state: s, setState: setS, reset, undo, redo, canUndo, canRedo } = useUndoable<SkillState>(initialState);
-  const [sel, setSel] = useState<Sel | null>(null);
+  const [sel, setSel] = useState<Sel | null>(openSettings ? { k: 'skill' } : null);
   const [zoom, setZoom] = useState(0.7);
   const [pickingSaved, setPickingSaved] = useState<number | null>(null);
   const [moveAsk, setMoveAsk] = useState<MovePreview | null>(null);
@@ -504,19 +507,66 @@ export function SkillBuilder({ skill, draft, revision = null }: { skill: Skill; 
 }
 
 /** «Nuevo skill»: a draft is created on the server and the builder opens on it. */
+/** The name offered to a new skill, so two of them tell apart: «Skill 20/12/2026 19:05». */
+const defaultSkillName = () => `Skill ${new Date().toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '')}`;
+
 export function NewSkill() {
   const router = useRouter();
-  const [failed, setFailed] = useState(false);
-  const create = useMutation({
-    mutationFn: () => api.skills.create({ name: 'Nuevo skill', status: 'draft', levels: [] }),
-    onSuccess: (sk) => router.replace(`/skills/${sk.id}`),
-    onError: () => setFailed(true),
-  });
-  const once = useRef(false);
-  useEffect(() => {
-    if (once.current) return;
-    once.current = true;
-    create.mutate();
-  }, [create]);
-  return <div className="flex flex-1 items-center justify-center text-[13px] text-muted">{failed ? es.app.error : 'Creando el skill…'}</div>;
+  const [name, setName] = useState(defaultSkillName);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    const trimmed = name.trim();
+    if (!trimmed) return setError('Escribe un nombre para el skill.');
+    setBusy(true);
+    setError(null);
+    api.skills
+      .create({ name: trimmed, status: 'draft', levels: [] })
+      .then((sk) => router.replace(`/skills/${sk.id}?nuevo`))
+      .catch(() => {
+        setError(es.app.error);
+        setBusy(false);
+      });
+  };
+
+  return (
+    <div className="flex flex-1 items-start justify-center px-6 py-16">
+      <Card className="w-full max-w-[440px]">
+        <CardContent className="px-6 py-6">
+          <form onSubmit={submit} noValidate className="flex flex-col gap-5">
+            <div className="flex flex-col gap-1">
+              <h1 className="text-[18px] font-bold tracking-tight text-ink">{es.skills.new}</h1>
+              <p className="text-[13px] text-ink-3">Puedes cambiar el nombre cuando quieras desde los ajustes del skill.</p>
+            </div>
+            <div>
+              <Label htmlFor="skill-name">Nombre</Label>
+              <Input
+                id="skill-name"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setError(null);
+                }}
+                maxLength={200}
+                autoFocus
+                onFocus={(e) => e.target.select()}
+              />
+            </div>
+            {error && <p className="text-[13px] text-red-600">{error}</p>}
+            <div className="flex items-center justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => router.push('/skills')} disabled={busy}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={busy} className="bg-ink hover:bg-ink-2 disabled:opacity-40">
+                {busy ? 'Creando…' : 'Crear skill'}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
+  );
 }

@@ -358,7 +358,7 @@ export function NewRutina() {
     const trimmed = name.trim();
     const variant = VARIANT.find((v) => chosen.has(v));
     if (!trimmed) return setError('Escribe un nombre para la rutina.');
-    if (!variant) return setError('Elige la variante: Gym o Casa.');
+    if (!variant) return setError('Elige una variante.');
     setBusy(true);
     setError(null);
     api.workouts

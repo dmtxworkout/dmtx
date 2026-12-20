@@ -34,7 +34,7 @@ export default function NuevoProgramaPage() {
     const trimmed = name.trim();
     const variants = VARIANT.filter((v) => chosen.has(v));
     if (!trimmed) return setError('Escribe un nombre para el programa.');
-    if (!variants.length) return setError('Elige al menos una variante: Gym, Casa o las dos.');
+    if (!variants.length) return setError('Elige al menos una variante.');
     setBusy(true);
     setError(null);
     api.programs
