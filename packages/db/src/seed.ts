@@ -72,8 +72,8 @@ async function truncate() {
       activity_events, activity_daily, activity_daily_users, content_likes,
       block_revisions, workout_revisions, program_revisions, skill_revisions,
       block_items, block_groups, workout_blocks, saved_blocks,
-      skill_levels, skills, program_days, programs, workouts, workout_muscles,
-      exercise_alternatives, exercise_muscles, exercise_equipment, exercises, muscles, equipment
+      skill_levels, skills, program_day_workouts, program_days, programs, workouts, workout_muscles, workout_variants,
+      exercise_alternatives, exercise_muscles, exercise_equipment, exercises, muscles, equipment, variants
     restart identity cascade
   `);
   await db.delete(t.user).where(inArray(t.user.email, Object.values(USERS).map((u) => u.email)));
