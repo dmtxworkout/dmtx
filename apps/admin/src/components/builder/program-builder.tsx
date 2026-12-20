@@ -764,7 +764,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         <DashedButton label="+ Nueva semana" onClick={() => addWeekAt(weeks.length)} />
       </CanvasFrame>
 
-      <RutinaPicker open={!!picking} onClose={() => setPicking(null)} onPick={(wl) => picking && void useExisting(picking.w, picking.d, wl)} current={picking ? (workoutOf(dayOf(picking.w, picking.d))?.id ?? null) : null} programId={program.id} />
+      <RutinaPicker open={!!picking} onClose={() => setPicking(null)} onPick={(wl) => picking && void useExisting(picking.w, picking.d, wl)} current={picking ? (workoutOf(dayOf(picking.w, picking.d))?.id ?? null) : null} />
       <SavedBlockPicker
         open={!!pickingSaved}
         onClose={() => setPickingSaved(null)}

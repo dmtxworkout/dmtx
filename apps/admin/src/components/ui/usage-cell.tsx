@@ -14,7 +14,7 @@ export interface UsageGroup {
  * «N usos ▾» in a table cell, with where the thing is used in a popover (like the library's): grouped by kind of
  * content, each row opening it. «—» when it is used nowhere. Its clicks never open the row.
  */
-export function UsageCell({ groups }: { groups: UsageGroup[] }) {
+export function UsageCell({ groups, align = 'start' }: { groups: UsageGroup[]; /** Which edge of the button the popover hangs from. */ align?: 'start' | 'end' }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const shown = groups.filter((g) => g.items.length);
@@ -38,7 +38,7 @@ export function UsageCell({ groups }: { groups: UsageGroup[] }) {
         </svg>
       </button>
       {open && (
-        <Popover anchor={ref} onClose={() => setOpen(false)} width={300}>
+        <Popover anchor={ref} onClose={() => setOpen(false)} width={300} align={align}>
           <div className="flex flex-col">
             {shown.map((g) => (
               <div key={g.title} className="py-1">
