@@ -706,6 +706,14 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
                 ]}
               />
               <Wire />
+              {/* «+ Nuevo día» at the end of the week; off once it has its 7 days. */}
+              <DashedButton
+                label="+ Nuevo día"
+                title={week.length < PROGRAM_WEEK_MAX_DAYS ? 'Agregar un día al final de la semana' : `Una semana tiene como mucho ${PROGRAM_WEEK_MAX_DAYS} días`}
+                disabled={week.length >= PROGRAM_WEEK_MAX_DAYS}
+                onClick={() => addDay(w)}
+              />
+              <Wire />
               {/* The week's wire splits into one branch per day (the fan is drawn by each column). */}
               <div className="flex items-start gap-6">
                 {week.map((day, d) => {

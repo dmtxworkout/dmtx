@@ -137,9 +137,9 @@ export function NoticeAction({ onClick, children }: { onClick: () => void; child
 }
 
 /** The dashed «+ Nueva semana» / «+ Nuevo nivel» button on the canvas. */
-export function DashedButton({ label, title, onClick, className }: { label: string; title?: string; onClick: () => void; className?: string }) {
+export function DashedButton({ label, title, onClick, className, disabled = false }: { label: string; title?: string; onClick: () => void; className?: string; disabled?: boolean }) {
   return (
-    <button type="button" title={title} onClick={onClick} className={cn('h-11 rounded-[14px] border-[1.5px] border-dashed border-faint-2 bg-white/60 px-4.5 text-[14px] text-ink-2 hover:border-ink-3', className)}>
+    <button type="button" title={title} onClick={onClick} disabled={disabled} className={cn('h-11 rounded-[14px] border-[1.5px] border-dashed border-faint-2 bg-white/60 px-4.5 text-[14px] text-ink-2 hover:border-ink-3 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-faint-2', className)}>
       {label}
     </button>
   );
