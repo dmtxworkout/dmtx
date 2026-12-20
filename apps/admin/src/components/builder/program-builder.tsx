@@ -310,7 +310,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     const full = await api.workouts.get(picked.id);
     placeWorkout(w, d, workoutFromApi(full), mode);
   };
-  /** «Desvincular y editar»: a copy of the day's rutina for this day alone (same saved blocks, copies of its own blocks). */
+  /** «Desvincular y editar independientemente»: a copy of the day's rutina for this day alone (same saved blocks, copies of its own blocks). */
   const editOnlyHere = (w: number, d: number, src: WorkoutDraft) => placeWorkout(w, d, copyWorkoutDraft(src));
   /** «Añadir alternativa a partir de esta»: a copy of the rutina shown, as another option of the day (for another variant). */
   const addAlternativeCopy = (w: number, d: number, src: WorkoutDraft) => placeWorkout(w, d, { ...copyWorkoutDraft(src), variantIds: [] }, 'add');
@@ -509,7 +509,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
             shared && !editAll ? (
               <SharedGate
                 primary={{ label: 'Editar globalmente', onClick: () => setEditAll(true) }}
-                secondary={{ label: 'Desvincular y editar', onClick: () => editOnlyHere(w, d, wk) }}
+                secondary={{ label: 'Desvincular y editar independientemente', onClick: () => editOnlyHere(w, d, wk) }}
                 explain="Es una sola rutina: editarla globalmente la cambia en todos los días y programas que la usan y, si está en el catálogo, también como rutina suelta, al publicar. «Desvincular» deja en este día una copia propia, con los mismos bloques guardados, y lo que edites ya no toca la original. Las sesiones ya hechas no cambian."
               >
                 <GateLink onClick={() => setPicking({ w, d, mode: 'replace' })}>Usar otra rutina</GateLink>
@@ -523,7 +523,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
               {shared && (
                 <Notice>
                   Edición global: también cambia en <strong className="font-semibold text-ink">{shared}</strong>.
-                  <NoticeAction onClick={() => editOnlyHere(w, d, wk)}>Desvincular y editar</NoticeAction>
+                  <NoticeAction onClick={() => editOnlyHere(w, d, wk)}>Desvincular y editar independientemente</NoticeAction>
                 </Notice>
               )}
               <Panel title="Alternativas del día">

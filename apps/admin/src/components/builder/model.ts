@@ -608,7 +608,7 @@ export function programFromRevision(p: Program, snap: ProgramRevisionSnapshot): 
 }
 
 /**
- * A copy of a rutina for this program alone («Desvincular y editar», an alternative
+ * A copy of a rutina for this program alone («Desvincular y editar independientemente», an alternative
  * for another variant): a new draft written here, the same saved blocks linked,
  * copies of its own blocks, no variants until the admin picks them.
  */
