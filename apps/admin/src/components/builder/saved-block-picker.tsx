@@ -5,13 +5,16 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { BlockSection, SavedBlockListItem } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
-import { cn } from '@/lib/utils';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Loader } from '@/components/ui/gorilla-loader';
+import { UsageCell } from '@/components/ui/usage-cell';
+import { TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
 import { SECTION_LABEL, fmtMinutes } from './model';
 
-/** Pick a saved block to link: the day's rutina then reads the block through the link. */
+const COLS = 'grid-cols-[minmax(0,1fr)_120px_80px_100px] items-center gap-3 px-3';
+
+/** Pick a saved block to link, from a table (name, section, length, «N usos»): the rutina then reads the block through the link. */
 export function SavedBlockPicker({ open, onClose, onPick, exclude = [] }: { open: boolean; onClose: () => void; onPick: (s: SavedBlockListItem) => void; exclude?: string[] }) {
   const [search, setSearch] = useState('');
   const [section, setSection] = useState<BlockSection | ''>('');
@@ -34,8 +37,10 @@ export function SavedBlockPicker({ open, onClose, onPick, exclude = [] }: { open
             <option value="cooldown">Estiramiento</option>
           </select>
         </div>
-        <p className="border-b border-line-3 bg-surface-2 px-5 py-2 text-[12px] leading-4 text-ink-3">La rutina lee el bloque tal cual: un cambio en el bloque guardado llega a todas las rutinas que lo usan. «Desvincular» hace una copia propia.</p>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5">
+          <TableHead cols={COLS} className="h-9">
+            <TableLabels labels={['Nombre', 'Sección', 'Duración', 'Usos']} />
+          </TableHead>
           {q.isLoading ? (
             <Loader className="h-40" />
           ) : q.isError ? (
@@ -44,22 +49,38 @@ export function SavedBlockPicker({ open, onClose, onPick, exclude = [] }: { open
             <div className="p-8 text-center text-sm text-muted">{search ? 'Ningún bloque con ese nombre.' : 'Aún no hay bloques guardados. Guarda uno desde un bloque de una rutina.'}</div>
           ) : (
             items.map((s) => (
-              <button
+              // A div, not a button: the «N usos» cell has its own button.
+              <div
                 key={s.id}
-                type="button"
+                role="button"
+                tabIndex={0}
                 onClick={() => {
                   onPick(s);
                   onClose();
                 }}
-                className={cn('flex w-full items-center gap-3 border-b border-line-2 px-5 py-2.5 text-left last:border-b-0 hover:bg-surface-2')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onPick(s);
+                    onClose();
+                  }
+                }}
+                className={rowClass(COLS)}
               >
-                <span className="min-w-0 flex-1">
-                  <span className="truncate text-[13.5px] font-semibold text-ink">{s.name}</span>
-                  <span className="mt-0.5 flex items-center gap-2 font-mono text-[11px] text-muted">
-                    {SECTION_LABEL[s.section]} · {fmtMinutes(s.durationSeconds)} · en {s.usedIn.workouts.length} {s.usedIn.workouts.length === 1 ? 'rutina' : 'rutinas'}
-                  </span>
-                </span>
-              </button>
+                <div className="min-w-0">
+                  <div className="truncate text-[13.5px] font-semibold text-ink">{s.name}</div>
+                  <div className="font-mono text-[11px] text-muted">{s.format ? s.format.toUpperCase() : s.hasVideo ? 'Video' : 'Secuencia'}</div>
+                </div>
+                <span className="text-[13px] text-ink-2">{SECTION_LABEL[s.section]}</span>
+                <span className="font-mono text-[12px] text-muted">{fmtMinutes(s.durationSeconds)}</span>
+                <UsageCell
+                  align="end"
+                  groups={[
+                    { title: 'Rutinas', items: s.usedIn.workouts.map((w) => ({ id: w.id, name: w.name, href: `/rutinas/${w.id}`, note: w.blockName ?? undefined })) },
+                    { title: 'Programas publicados', items: s.usedIn.programs.map((p) => ({ id: p.id, name: p.name, href: `/programas/${p.id}` })) },
+                  ]}
+                />
+              </div>
             ))
           )}
         </div>
