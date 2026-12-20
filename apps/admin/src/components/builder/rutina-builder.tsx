@@ -6,13 +6,14 @@
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { VARIANT, VARIANT_LABEL, type Draft, type RevisionDetail, type SavedBlockListItem, type Variant, type Workout, type WorkoutDraftInput, type WorkoutRevisionSnapshot } from '@dmtx/schemas';
+import { VARIANT, type Draft, type RevisionDetail, type SavedBlockListItem, type Variant, type Workout, type WorkoutDraftInput, type WorkoutRevisionSnapshot } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { VariantPicker } from '@/components/ui/variant-picker';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
@@ -26,7 +27,7 @@ import { STATS_ICON, StatsBody } from './stats-dialog';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, GateLink, ICONS, Notice, Seg, SharedGate, TopBar, Wire } from './ui';
+import { CanvasFrame, GateLink, ICONS, Notice, SharedGate, TopBar, Wire } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel } from './workout-panels';
 
 type Sel = { k: 'rutina' } | { k: 'block'; b: string };
@@ -346,14 +347,18 @@ const defaultRutinaName = () => `Rutina ${new Date().toLocaleString('es-ES', { d
 export function NewRutina() {
   const router = useRouter();
   const [name, setName] = useState(defaultRutinaName);
-  const [variant, setVariant] = useState<Variant>('gym');
+  // The variant, none ticked until the admin chooses.
+  const [chosen, setChosen] = useState<Set<Variant>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     const trimmed = name.trim();
-    if (!trimmed || busy) return;
+    const variant = VARIANT.find((v) => chosen.has(v));
+    if (!trimmed) return setError('Escribe un nombre para la rutina.');
+    if (!variant) return setError('Elige la variante: Gym o Casa.');
     setBusy(true);
     setError(null);
     api.workouts
@@ -369,25 +374,42 @@ export function NewRutina() {
     <div className="flex flex-1 items-start justify-center px-6 py-16">
       <Card className="w-full max-w-[440px]">
         <CardContent className="px-6 py-6">
-          <form onSubmit={submit} className="flex flex-col gap-5">
+          <form onSubmit={submit} noValidate className="flex flex-col gap-5">
             <div className="flex flex-col gap-1">
               <h1 className="text-[18px] font-bold tracking-tight text-ink">{es.workouts.new}</h1>
               <p className="text-[13px] text-ink-3">Puedes cambiar el nombre y la variante cuando quieras desde los detalles de la rutina.</p>
             </div>
             <div>
               <Label htmlFor="rutina-name">Nombre</Label>
-              <Input id="rutina-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoFocus onFocus={(e) => e.target.select()} />
+              <Input
+                id="rutina-name"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setError(null);
+                }}
+                maxLength={200}
+                autoFocus
+                onFocus={(e) => e.target.select()}
+              />
             </div>
             <div>
               <Label>Variante</Label>
-              <Seg label="Variante" value={variant} options={VARIANT.map((v) => ({ value: v, label: VARIANT_LABEL[v] }))} onChange={setVariant} />
+              <VariantPicker
+                value={chosen}
+                invalid={error !== null && chosen.size === 0}
+                onChange={(next) => {
+                  setChosen(next);
+                  setError(null);
+                }}
+              />
             </div>
             {error && <p className="text-[13px] text-red-600">{error}</p>}
             <div className="flex items-center justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => router.push('/rutinas')} disabled={busy}>
                 Cancelar
               </Button>
-              <Button type="submit" disabled={busy || !name.trim()} className="bg-ink hover:bg-ink-2 disabled:opacity-40">
+              <Button type="submit" disabled={busy} className="bg-ink hover:bg-ink-2 disabled:opacity-40">
                 {busy ? 'Creando…' : 'Crear rutina'}
               </Button>
             </div>
