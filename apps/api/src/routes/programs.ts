@@ -1,10 +1,10 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
-import { programDayWorkouts, programDays, programEnrollments, programRevisions, programs, variants, workoutLogs, workoutVariants, workouts } from '@dmtx/db';
+import { programDayWorkouts, programDays, programEnrollments, programRevisions, programs, workoutLogs, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import { createProgramSchema, paginated, paginationQuerySchema, PROGRAM_WEEK_MAX_DAYS, programListItemSchema, programSchema, slugify, updateProgramSchema } from '@dmtx/schemas';
-import type { ProgramDayInput, ProgramWorkoutInput, RevisionRef, VariantRef } from '@dmtx/schemas';
+import type { ProgramDayInput, ProgramWorkoutInput, RevisionRef } from '@dmtx/schemas';
 import { blockLabels, loadWorkouts, uniqueSlug, writeBlocksAndRefresh } from './workouts';
 import { missingVideosMessage } from '../lib/blocks';
 import { moveAllToLive, publishProgram, visibleEnrollment } from '../lib/revisions';
@@ -56,22 +56,6 @@ function base(p: ProgramRow, currentRevision: RevisionRef | null) {
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
   };
-}
-
-/** The variants the days' rutinas of each program carry, each once, in the taxonomy's order. */
-async function variantsOf(db: Database, programIds: string[]): Promise<Map<string, VariantRef[]>> {
-  const out = new Map<string, VariantRef[]>(programIds.map((id) => [id, []]));
-  if (!programIds.length) return out;
-  const rows = await db
-    .selectDistinct({ programId: programDays.programId, id: variants.id, slug: variants.slug, name: variants.name, position: variants.position })
-    .from(programDays)
-    .innerJoin(programDayWorkouts, eq(programDayWorkouts.dayId, programDays.id))
-    .innerJoin(workoutVariants, eq(workoutVariants.workoutId, programDayWorkouts.workoutId))
-    .innerJoin(variants, eq(variants.id, workoutVariants.variantId))
-    .where(inArray(programDays.programId, programIds))
-    .orderBy(variants.position, variants.name);
-  for (const r of rows) out.get(r.programId)?.push({ id: r.id, slug: r.slug, name: r.name });
-  return out;
 }
 
 /** The days in order with their weeks: by week (stable), weeks renumbered 0, 1, 2… */
@@ -288,8 +272,8 @@ programsRoute.openapi(
     const ids = rows.map((r) => r.id);
     const counts = ids.length ? await db.select({ programId: programDays.programId, value: count() }).from(programDays).where(inArray(programDays.programId, ids)).groupBy(programDays.programId) : [];
     const byP = new Map(counts.map((r) => [r.programId, r.value]));
-    const [refs, draftN, vars] = await Promise.all([programRevisionRefs(db, rows.map((p) => p.currentRevisionId)), draftCounts(db, 'program', ids), variantsOf(db, ids)]);
-    const data = rows.map((p) => ({ ...base(p, (p.currentRevisionId && refs.get(p.currentRevisionId)) || null), variants: vars.get(p.id) ?? [], dayCount: byP.get(p.id) ?? 0, draftCount: draftN.get(p.id) ?? 0 }));
+    const [refs, draftN] = await Promise.all([programRevisionRefs(db, rows.map((p) => p.currentRevisionId)), draftCounts(db, 'program', ids)]);
+    const data = rows.map((p) => ({ ...base(p, (p.currentRevisionId && refs.get(p.currentRevisionId)) || null), dayCount: byP.get(p.id) ?? 0, draftCount: draftN.get(p.id) ?? 0 }));
     return c.json({ data, total: totals?.value ?? 0, page, pageSize }, 200);
   },
 );

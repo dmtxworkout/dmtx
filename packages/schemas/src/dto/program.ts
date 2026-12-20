@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { contentStatusSchema, difficultySchema } from '../enums';
-import { variantRefSchema } from './taxonomy';
 import { coverCropSchema, slugSchema, uuidSchema, updateSchemaOf, draftRefSchema } from '../common';
 import { revisionRefSchema, workoutBlockInputSchema, workoutSchema } from './workout';
 
@@ -151,8 +150,6 @@ export const programSchema = z.object({
 export type Program = z.infer<typeof programSchema>;
 
 export const programListItemSchema = programSchema.omit({ days: true, workouts: true, drafts: true, enrolledCount: true, onOlderRevision: true }).extend({
-  /** The variants its days' rutinas carry, each once, in the taxonomy's order. */
-  variants: z.array(variantRefSchema),
   draftCount: z.number().int(),
   dayCount: z.number().int(),
 });

@@ -8,7 +8,6 @@ import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { formatDateEs } from '@/lib/utils';
 import { CONTENT_STATUS, type ContentStatus, type ProgramListItem } from '@dmtx/schemas';
-import { variantNames } from '@/components/ui/variant-picker';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -20,7 +19,7 @@ import { Loader } from '@/components/ui/gorilla-loader';
 import { SearchField } from '@/components/ui/search-field';
 import { ListBody, SelectionBar, TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
 
-const COLS = 'grid-cols-[34px_minmax(0,1fr)_140px_120px_150px] items-center gap-3.5 px-4';
+const COLS = 'grid-cols-[34px_minmax(0,1fr)_120px_150px] items-center gap-3.5 px-4';
 
 /** Runs an action on each program and tells which ones the API refused (with its reason). */
 async function eachProgram(rows: ProgramListItem[], ids: string[], run: (id: string) => Promise<unknown>): Promise<string[]> {
@@ -108,7 +107,7 @@ export default function ProgramasPage() {
                 allSelected={allSelected}
                 onSelectPage={() => setSelected(new Set(rows.map((p) => p.id)))}
                 onClear={() => setSelected(new Set())}
-                span={4}
+                span={3}
                 actions={
                   <>
                     <ActionsMenu
@@ -123,7 +122,7 @@ export default function ProgramasPage() {
                 }
               />
             ) : (
-              <TableLabels labels={['Nombre', 'Variantes', 'Estado', 'Actualizado']} right={[3]} />
+              <TableLabels labels={['Nombre', 'Estado', 'Actualizado']} right={[2]} />
             )}
           </TableHead>
 
@@ -136,7 +135,6 @@ export default function ProgramasPage() {
               <div key={p.id} onClick={() => router.push(`/programas/${p.id}`)} className={rowClass(COLS, { on: selected.has(p.id) })}>
                 <Checkbox checked={selected.has(p.id)} onChange={() => toggle(p.id)} label={`Seleccionar ${p.name}`} />
                 <div className="min-w-0 truncate text-sm font-semibold">{p.name}</div>
-                <span className="truncate text-[13px] text-ink-2">{variantNames(p.variants)}</span>
                 <span>
                   <Badge tone={p.status}>{es.status[p.status]}</Badge>
                 </span>
