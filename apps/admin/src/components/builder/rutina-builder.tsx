@@ -4,12 +4,15 @@
 // builder, for one rutina (no weeks). Saving follows use-versioning: a published
 // rutina is never saved onto — its changes go to a new version, published apart.
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { Draft, RevisionDetail, SavedBlockListItem, Workout, WorkoutDraftInput, WorkoutRevisionSnapshot } from '@dmtx/schemas';
+import { VARIANT, VARIANT_LABEL, type Draft, type RevisionDetail, type SavedBlockListItem, type Variant, type Workout, type WorkoutDraftInput, type WorkoutRevisionSnapshot } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
@@ -23,7 +26,7 @@ import { STATS_ICON, StatsBody } from './stats-dialog';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, GateLink, ICONS, Notice, SharedGate, TopBar, Wire } from './ui';
+import { CanvasFrame, GateLink, ICONS, Notice, Seg, SharedGate, TopBar, Wire } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel } from './workout-panels';
 
 type Sel = { k: 'rutina' } | { k: 'block'; b: string };
@@ -36,7 +39,7 @@ function insertBlock(blocks: BlockDraft[], b: BlockDraft): BlockDraft[] {
   return at < 0 ? [...blocks, b] : [...blocks.slice(0, at), b, ...blocks.slice(at)];
 }
 
-export function RutinaBuilder({ workout, draft, revision = null }: { workout: Workout; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
+export function RutinaBuilder({ workout, draft, revision = null, openSettings = false }: { workout: Workout; /** Open on the rutina's details (one just created: `?nueva`). */ openSettings?: boolean; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
   const draftPayload = (draft?.payload as WorkoutDraftInput | undefined) ?? null;
   const revisionSnapshot = (revision?.snapshot as WorkoutRevisionSnapshot | undefined) ?? null;
   /** What the canvas shows at open: the draft, the published version asked for, or the live one. */
@@ -45,7 +48,8 @@ export function RutinaBuilder({ workout, draft, revision = null }: { workout: Wo
   const qc = useQueryClient();
   const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
   const { state: w, setState: setW, reset, undo, redo, canUndo, canRedo } = useUndoable<WorkoutDraft>(initialState);
-  const [sel, setSel] = useState<Sel | null>(null);
+  // Nothing selected on open; a rutina just created opens on its details.
+  const [sel, setSel] = useState<Sel | null>(openSettings ? { k: 'rutina' } : null);
   const [zoom, setZoom] = useState(0.85);
   const [pickingSaved, setPickingSaved] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -331,19 +335,65 @@ export function RutinaBuilder({ workout, draft, revision = null }: { workout: Wo
 }
 
 /** «Nueva rutina»: a draft is created on the server and the builder opens on it. */
+/** The name offered to a new rutina, so two of them tell apart: «Rutina 20/12/2026 19:05». */
+const defaultRutinaName = () => `Rutina ${new Date().toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '')}`;
+
+/**
+ * «Nueva rutina»: the name, offered with the date and the time and free to
+ * change, its variant (Gym or Casa) and «Crear rutina». The draft is created
+ * on the server and the builder opens on its details.
+ */
 export function NewRutina() {
   const router = useRouter();
-  const [failed, setFailed] = useState(false);
-  const create = useMutation({
-    mutationFn: () => api.workouts.create({ name: 'Nueva rutina', difficulty: 'intermediate', status: 'draft', variant: 'gym', listed: true, blocks: [] }),
-    onSuccess: (w) => router.replace(`/rutinas/${w.id}`),
-    onError: () => setFailed(true),
-  });
-  const once = useRef(false);
-  useEffect(() => {
-    if (once.current) return;
-    once.current = true;
-    create.mutate();
-  }, [create]);
-  return <div className="flex flex-1 items-center justify-center text-[13px] text-muted">{failed ? es.app.error : 'Creando la rutina…'}</div>;
+  const [name, setName] = useState(defaultRutinaName);
+  const [variant, setVariant] = useState<Variant>('gym');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed || busy) return;
+    setBusy(true);
+    setError(null);
+    api.workouts
+      .create({ name: trimmed, difficulty: 'intermediate', status: 'draft', variant, listed: true, blocks: [] })
+      .then((w) => router.replace(`/rutinas/${w.id}?nueva`))
+      .catch(() => {
+        setError(es.app.error);
+        setBusy(false);
+      });
+  };
+
+  return (
+    <div className="flex flex-1 items-start justify-center px-6 py-16">
+      <Card className="w-full max-w-[440px]">
+        <CardContent className="px-6 py-6">
+          <form onSubmit={submit} className="flex flex-col gap-5">
+            <div className="flex flex-col gap-1">
+              <h1 className="text-[18px] font-bold tracking-tight text-ink">{es.workouts.new}</h1>
+              <p className="text-[13px] text-ink-3">Puedes cambiar el nombre y la variante cuando quieras desde los detalles de la rutina.</p>
+            </div>
+            <div>
+              <Label htmlFor="rutina-name">Nombre</Label>
+              <Input id="rutina-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoFocus onFocus={(e) => e.target.select()} />
+            </div>
+            <div>
+              <Label>Variante</Label>
+              <Seg label="Variante" value={variant} options={VARIANT.map((v) => ({ value: v, label: VARIANT_LABEL[v] }))} onChange={setVariant} />
+            </div>
+            {error && <p className="text-[13px] text-red-600">{error}</p>}
+            <div className="flex items-center justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => router.push('/rutinas')} disabled={busy}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={busy || !name.trim()} className="bg-ink hover:bg-ink-2 disabled:opacity-40">
+                {busy ? 'Creando…' : 'Crear rutina'}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
+  );
 }
