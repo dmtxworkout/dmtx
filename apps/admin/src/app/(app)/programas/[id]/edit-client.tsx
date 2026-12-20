@@ -32,5 +32,5 @@ export function EditPrograma({ id }: { id: string }) {
   if ((!isFetchedAfterMount && !isError) || (v && draft.isPending) || (r && revision.isPending)) return <Loader className="flex-1" />;
   if (isError || !data) return <div className="p-6 text-sm text-accent-dark">{es.app.error}</div>;
   // A version that no longer exists (deleted elsewhere): the live one shows.
-  return <ProgramBuilder key={`${data.id}:${draft.data?.id ?? revision.data?.id ?? 'live'}`} program={data} draft={draft.data ?? null} revision={revision.data ?? null} />;
+  return <ProgramBuilder key={`${data.id}:${draft.data?.id ?? revision.data?.id ?? 'live'}`} program={data} draft={draft.data ?? null} revision={revision.data ?? null} openSettings={params.has('nuevo')} />;
 }

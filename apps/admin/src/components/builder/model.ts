@@ -481,7 +481,9 @@ export function workoutInput(w: WorkoutDraft, catalog: Catalog) {
 }
 
 /** The days of a variant as the API takes them, in order with their weeks. */
-const daysInput = (v: VariantDraft) => v.weeks.flatMap((week, w) => week.map((d) => ({ id: d.id, week: w, isRestDay: d.isRestDay, workoutKey: d.isRestDay ? null : d.workoutKey })));
+const daysInput = (v: VariantDraft) =>
+  // Empty weeks exist only in the editor: the saved numbering skips them.
+  v.weeks.filter((week) => week.length).flatMap((week, w) => week.map((d) => ({ id: d.id, week: w, isRestDay: d.isRestDay, workoutKey: d.isRestDay ? null : d.workoutKey })));
 
 /** The publish payload of a program (also what a draft version holds). */
 export function programInput(s: ProgramState, catalog: Catalog): ProgramDraft {

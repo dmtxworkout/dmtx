@@ -53,7 +53,7 @@ function insertBlock(blocks: BlockDraft[], b: BlockDraft): BlockDraft[] {
   return at < 0 ? [...blocks, b] : [...blocks.slice(0, at), b, ...blocks.slice(at)];
 }
 
-export function ProgramBuilder({ program, draft, revision = null }: { program: Program; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
+export function ProgramBuilder({ program, draft, revision = null, openSettings = false }: { program: Program; /** Open on the program's settings (a program just created: `?nuevo`). */ openSettings?: boolean; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
   const draftPayload = (draft?.payload as ProgramDraft | undefined) ?? null;
   const revisionSnapshot = (revision?.snapshot as ProgramRevisionSnapshot | undefined) ?? null;
   /** What the canvas shows at open: the draft, the published version asked for, or the live one. */
@@ -73,8 +73,8 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
     setStats(null);
     setSel(s);
   };
-  // Nothing selected on open: the flow shows whole; the card opens on a click.
-  const [sel, setSel] = useState<Sel | null>(null);
+  // Nothing selected on open: the flow shows whole; the card opens on a click. A program just created opens on its settings.
+  const [sel, setSel] = useState<Sel | null>(openSettings ? { k: 'program' } : null);
   // The variant on the canvas (an index into state.variants); the others' weeks are kept in the state.
   const [vi, setVi] = useState(0);
   const active = state.variants[Math.min(vi, state.variants.length - 1)]!;
@@ -224,13 +224,15 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
   const dayOf = (w: number, d: number) => weeks[w]?.[d] ?? null;
   const workoutOf = (day: DayDraft | null) => (day?.workoutKey ? state.workouts[day.workoutKey] ?? null : null);
 
+  // A new week starts empty: the admin adds its days. An empty week lives only in the editor (weeks are
+  // the days' numbering), so one left empty is gone after a reload.
   const addWeekAt = (at: number) => {
     setWeeks((weeks) => {
       const next = [...weeks];
-      next.splice(at, 0, [{ key: newKey('day'), isRestDay: false, workoutKey: null }]);
+      next.splice(at, 0, []);
       return next;
     });
-    select({ k: 'day', w: at, d: 0 });
+    select({ k: 'week', w: at });
   };
   const addDay = (w: number) => {
     const n = weeks[w]?.length ?? 0;
@@ -242,7 +244,7 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
     const day = dayOf(w, d);
     // Every delete asks (there is «Deshacer» too, but a click on the bin should never surprise).
     if (!(await confirm({ title: `Eliminar el día ${d + 1} de la semana ${w + 1}`, message: day?.workoutKey ? 'El día desaparece del programa. Su rutina sigue existiendo en Rutinas si está en el catálogo; si solo era de aquí, se retira al publicar.' : 'El día desaparece del programa.', confirmLabel: 'Eliminar día' }))) return;
-    setWeeks((weeks) => weeks.map((week, wi) => (wi === w ? week.filter((_, di) => di !== d) : week)).filter((week) => week.length));
+    setWeeks((weeks) => weeks.map((week, wi) => (wi === w ? week.filter((_, di) => di !== d) : week)));
     // The card closes only if it showed that day (or a later one of the week, whose index just moved).
     if (sel && 'd' in sel && sel.w === w && sel.d >= d) select(null);
   };
