@@ -129,11 +129,6 @@ export default function ProgramaDetalle() {
             </Text>
           </View>
 
-          {/* Where it can be done («Gym · Casa»): what its days' rutinas carry. A day with several rutinas offers one per place. */}
-          {p.variants.length > 0 ? (
-            <Text className="font-mono-semibold text-[11px] uppercase tracking-wider text-ink-3">{p.variants.map((v) => v.name).join(' · ')}</Text>
-          ) : null}
-
           {/* What it asks */}
           <View className="flex-row gap-2.5">
             <Stat value={String(p.weeks)} label={p.weeks === 1 ? 'semana' : 'semanas'} />

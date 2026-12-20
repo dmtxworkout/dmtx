@@ -54,7 +54,7 @@ export interface ContentCard {
   slug: string;
   name: string;
   difficulty: Difficulty | null;
-  /** Its variants («Gym», «Casa»…): a rutina's own, a program's the ones its days' rutinas carry; skills have none. */
+  /** A rutina's variants («Gym», «Casa»…); programs and skills have none. */
   variants?: VariantRef[];
   /** The horizontal (16:9) cover. */
   thumbnailUrl: string | null;
@@ -391,8 +391,6 @@ export interface ProgramDetail {
   name: string;
   description: string | null;
   difficulty: Difficulty | null;
-  /** The variants its days' rutinas carry («Gym», «Casa»…), each once. */
-  variants: VariantRef[];
   durationDays: number;
   weeks: number;
   /** The member has no subscription: they can look, not follow it. */

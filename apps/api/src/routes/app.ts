@@ -145,15 +145,13 @@ function workoutCard(w: WorkoutRow, covers: Covers, variants: VariantRef[]) {
   };
 }
 
-function programCard(p: ProgramRow, covers: Covers, variants: VariantRef[], dayCount: number, weeks: number) {
+function programCard(p: ProgramRow, covers: Covers, dayCount: number, weeks: number) {
   return {
     id: p.id,
     kind: 'program' as const,
     slug: p.slug,
     name: p.name,
     difficulty: p.difficulty,
-    /** The variants its days' rutinas carry («Gym», «Casa»…), each once. */
-    variants,
     durationDays: dayCount,
     weeks,
     ...covers,
@@ -717,22 +715,6 @@ async function ownersOf(
   return out;
 }
 
-/** The variants the days' rutinas of each program carry, each once, in the taxonomy's order. */
-async function programVariantRefs(db: Database, programIds: string[]): Promise<Map<string, VariantRef[]>> {
-  const out = new Map<string, VariantRef[]>(programIds.map((id) => [id, []]));
-  if (!programIds.length) return out;
-  const rows = await db
-    .selectDistinct({ programId: programDays.programId, id: variantsTable.id, slug: variantsTable.slug, name: variantsTable.name, position: variantsTable.position })
-    .from(programDays)
-    .innerJoin(programDayWorkouts, eq(programDayWorkouts.dayId, programDays.id))
-    .innerJoin(workoutVariants, eq(workoutVariants.workoutId, programDayWorkouts.workoutId))
-    .innerJoin(variantsTable, eq(variantsTable.id, workoutVariants.variantId))
-    .where(inArray(programDays.programId, programIds))
-    .orderBy(variantsTable.position, variantsTable.name);
-  for (const r of rows) out.get(r.programId)?.push({ id: r.id, slug: r.slug, name: r.name });
-  return out;
-}
-
 /** Load published content of the requested types as display cards. */
 async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
   const wantWorkouts = f.types.includes('workout');
@@ -823,9 +805,8 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
   const levelCountBy = new Map(levelCounts.map((r) => [r.skillId, Number(r.n)]));
   const passedBy = skillIds.length && f.userId ? await levelsPassed(db, f.userId, skillIds) : new Map<string, number>();
 
-  // Each program's variants (what its rutinas carry), days and weeks (what the card says).
+  // Each program's days and weeks (what the card says).
   const programIds = pRows.map((p) => p.id);
-  const variantsBy = await programVariantRefs(db, programIds);
   const dayCounts = programIds.length
     ? await db
         .select({ programId: programDays.programId, value: count(), weeks: sql<number>`max(${programDays.week}) + 1`.mapWith(Number) })
@@ -849,7 +830,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
       ...(wTags.get(w.id) ?? { muscles: [], equipment: [] }),
       partOf: owners.get(w.id) ?? null,
     })),
-    programs: inRank(pRows, rank?.program).map((p) => programCard(p, coversOf(media, p), variantsBy.get(p.id) ?? [], dayCountBy.get(p.id) ?? 0, weekCountBy.get(p.id) ?? 0)),
+    programs: inRank(pRows, rank?.program).map((p) => programCard(p, coversOf(media, p), dayCountBy.get(p.id) ?? 0, weekCountBy.get(p.id) ?? 0)),
     skills: inRank(sRows, rank?.skill).map((s) => skillCard(s, coversOf(media, s), levelCountBy.get(s.id) ?? 0, (passedBy.get(s.id) ?? 0) + 1)),
   };
 }
@@ -1713,7 +1694,6 @@ appRoute.get('/programs/:id', async (c) => {
   const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, p.posterAssetId, p.trailerAssetId, ...(await dayCoverIds(db, days, access))]);
   const progress = running ? await dayProgressOf(db, userId, running.startDate, days) : undefined;
   const facts = programFacts(days);
-  const variants = (await programVariantRefs(db, [p.id])).get(p.id) ?? [];
 
   return c.json({
     id: p.id,
@@ -1721,8 +1701,6 @@ appRoute.get('/programs/:id', async (c) => {
     name: p.name,
     description: p.description,
     difficulty: p.difficulty,
-    /** The variants its rutinas carry («Gym», «Casa»…), each once: what the days offer. */
-    variants,
     durationDays: facts.durationDays,
     weeks: facts.weeks,
     thumbnailUrl: cover(media, p.thumbnailAssetId, p.thumbnailCrop),
