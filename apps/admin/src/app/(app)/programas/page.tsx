@@ -19,7 +19,7 @@ import { Loader } from '@/components/ui/gorilla-loader';
 import { SearchField } from '@/components/ui/search-field';
 import { ListBody, SelectionBar, TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
 
-const COLS = 'grid-cols-[34px_minmax(0,1fr)_80px_260px_150px] items-center gap-3.5 px-4';
+const COLS = 'grid-cols-[34px_minmax(0,1fr)_80px_120px_150px] items-center gap-3.5 px-4';
 
 /** Runs an action on each program and tells which ones the API refused (with its reason). */
 async function eachProgram(rows: ProgramListItem[], ids: string[], run: (id: string) => Promise<unknown>): Promise<string[]> {
@@ -136,14 +136,8 @@ export default function ProgramasPage() {
                 <Checkbox checked={selected.has(p.id)} onChange={() => toggle(p.id)} label={`Seleccionar ${p.name}`} />
                 <div className="min-w-0 truncate text-sm font-semibold">{p.name}</div>
                 <span className="text-[13px] text-ink-2">{p.variants.map((v) => VARIANT_LABEL[v]).join(' · ')}</span>
-                {/* Versions in progress (not published) show beside the published state. */}
-                <span className="flex flex-wrap items-center gap-1.5">
+                <span>
                   <Badge tone={p.status}>{es.status[p.status]}</Badge>
-                  {p.draftCount > 0 && (
-                    <Badge tone="draft" title="Versiones en curso, sin publicar">
-                      {p.draftCount === 1 ? '1 versión en curso' : `${p.draftCount} versiones en curso`}
-                    </Badge>
-                  )}
                 </span>
                 <span className="text-right font-mono text-[12px] text-muted">{formatDateEs(p.updatedAt)}</span>
               </div>

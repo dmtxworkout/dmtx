@@ -13,6 +13,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ActionsMenu } from '@/components/ui/actions-menu';
+import { confirm as confirmDialog } from '@/components/ui/confirm';
 import { SearchField } from '@/components/ui/search-field';
 import { ListBody, SelectionBar, TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -87,6 +88,31 @@ export function WorkoutList({
     onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
   });
 
+  // Deleted one by one: the API refuses a rutina a program's day or a skill's level uses, and says where.
+  const bulkRemove = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const results = await Promise.allSettled(ids.map((id) => api.workouts.remove(id)));
+      return results.flatMap((r, i) => (r.status === 'rejected' ? [`${items.find((w) => w.id === ids[i])?.name ?? 'Rutina'}: ${r.reason instanceof Error ? r.reason.message : es.app.error}`] : []));
+    },
+    onSuccess: (failed, ids) => {
+      qc.invalidateQueries({ queryKey: ['workouts'] });
+      setSelected(new Set());
+      if (failed.length) toast(failed.join(' · '), 'error');
+      else toast(ids.length === 1 ? 'Rutina eliminada' : `${ids.length} rutinas eliminadas`);
+    },
+  });
+  const busy = bulkStatusMut.isPending || bulkRemove.isPending;
+  const removeSelected = async () => {
+    const ids = [...selected];
+    const names = items.filter((w) => ids.includes(w.id)).map((w) => w.name);
+    const ok = await confirmDialog({
+      title: ids.length === 1 ? `Eliminar «${names[0]}»` : `Eliminar ${ids.length} rutinas`,
+      message: `${ids.length === 1 ? 'La rutina desaparece' : `${names.join(', ')} desaparecen`} del portal y de la app. Una rutina que use un programa o un skill no se elimina: el aviso dice dónde está.`,
+      confirmLabel: ids.length === 1 ? 'Eliminar rutina' : `Eliminar ${ids.length} rutinas`,
+    });
+    if (ok) bulkRemove.mutate(ids);
+  };
+
   const items = data?.data ?? [];
   const allSelected = items.length > 0 && items.every((w) => selected.has(w.id));
   const someSelected = items.some((w) => selected.has(w.id));
@@ -142,11 +168,16 @@ export function WorkoutList({
                   onClear={() => setSelected(new Set())}
                   span={8}
                   actions={
-                    <ActionsMenu
-                      label={bulkStatusMut.isPending ? es.app.saving : 'Cambiar estado'}
-                      size="sm"
-                      items={CONTENT_STATUS.map((st) => ({ label: es.status[st], disabled: bulkStatusMut.isPending, onSelect: () => bulkStatusMut.mutate({ ids: [...selected], status: st }) }))}
-                    />
+                    <>
+                      <ActionsMenu
+                        label={bulkStatusMut.isPending ? es.app.saving : 'Cambiar estado'}
+                        size="sm"
+                        items={CONTENT_STATUS.map((st) => ({ label: es.status[st], disabled: busy, onSelect: () => bulkStatusMut.mutate({ ids: [...selected], status: st }) }))}
+                      />
+                      <Button variant="outline" size="sm" disabled={busy} onClick={() => void removeSelected()} className="border-accent-dark/30 text-accent-dark hover:bg-red-50">
+                        {bulkRemove.isPending ? 'Eliminando…' : 'Eliminar'}
+                      </Button>
+                    </>
                   }
                 />
               ) : (
