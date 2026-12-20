@@ -641,6 +641,31 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
     <div className="flex min-h-0 flex-1 flex-col">
       <TopBar
         crumbs={[{ label: 'Programas', href: '/programas' }, { label: `${state.name || 'Programa'}${versionSuffix}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
+        status={
+          // The variants as tabs next to the name: the one on the canvas, the others a click away, and «+ Casa» to add the missing one.
+          (several || missingVariants.length > 0) && (
+            <div className="ml-3 flex items-center gap-1.5">
+              <Seg
+                label="Variante"
+                size="sm"
+                value={active.key}
+                options={state.variants.map((v) => ({ value: v.key, label: VARIANT_LABEL[v.variant] }))}
+                onChange={(key) => showVariant(state.variants.findIndex((v) => v.key === key))}
+              />
+              {missingVariants.map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  title={`Nueva variante ${VARIANT_LABEL[v]}, a partir de ${VARIANT_LABEL[active.variant]}`}
+                  onClick={() => addVariant(v)}
+                  className="h-7 rounded-lg border border-dashed border-line-2 px-3 text-[13px] text-ink-3 transition-colors hover:border-ink-3 hover:text-ink"
+                >
+                  + {VARIANT_LABEL[v]}
+                </button>
+              ))}
+            </div>
+          )
+        }
         actions={bar}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} onSettings={() => select({ k: 'program' })} />}
       />
@@ -664,23 +689,6 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
         }
       >
         <HeadNode on={sel?.k === 'program'} onClick={() => select({ k: 'program' })} name={state.name} meta={`${es.difficulty[state.difficulty]} · ${weeks.length} semanas · ${dayCount} días`} cover={state.thumbnailAssetId} />
-        {/* The variants: the one on the canvas, the others a click away, and «+ Casa» to add the missing one. */}
-        {(several || missingVariants.length > 0) && (
-          <>
-            <Wire />
-            <div className="flex items-center gap-2">
-              <Seg
-                label="Variante"
-                value={active.key}
-                options={state.variants.map((v) => ({ value: v.key, label: VARIANT_LABEL[v.variant] }))}
-                onChange={(key) => showVariant(state.variants.findIndex((v) => v.key === key))}
-              />
-              {missingVariants.map((v) => (
-                <DashedButton key={v} label={`+ ${VARIANT_LABEL[v]}`} title={`Nueva variante ${VARIANT_LABEL[v]}, a partir de ${VARIANT_LABEL[active.variant]}`} onClick={() => addVariant(v)} className="h-9 px-3.5 text-[13px]" />
-              ))}
-            </div>
-          </>
-        )}
         {weeks.map((week, w) => {
           const f = weekFacts(w);
           return (
