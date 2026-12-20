@@ -84,7 +84,6 @@ export const TOOL_PATHS = {
   copy: 'M8 8h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1zM16 8V5a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h4',
   trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
   stats: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
-  plus: 'M12 5v14M5 12h14',
 };
 
 /** The node with its toolbar: the tools float above its right edge while the pointer is on it or it is selected. */

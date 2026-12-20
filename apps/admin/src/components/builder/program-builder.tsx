@@ -700,7 +700,6 @@ export function ProgramBuilder({ program, draft, revision = null }: { program: P
                 counts={`${week.length} días · ${f.rut} rutinas · ${f.rest} descansos`}
                 total={fmtMinutes(f.total)}
                 tools={[
-                  ...(week.length < PROGRAM_WEEK_MAX_DAYS ? [{ label: 'Agregar día', path: TOOL_PATHS.plus, onClick: () => addDay(w) }] : []),
                   { label: 'Duplicar semana', path: TOOL_PATHS.copy, onClick: () => duplicateWeek(w) },
                   { label: 'Eliminar semana', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeWeek(w) },
                 ]}

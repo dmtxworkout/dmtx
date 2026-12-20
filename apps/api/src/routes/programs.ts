@@ -13,6 +13,16 @@ import { retireOrphanedProgramWorkouts } from '../lib/workout-usage';
 import { createApp } from '../lib/openapi';
 import { requireAdmin } from '../middleware/auth';
 
+/** A program slug nobody else has: the base slug, else base-2, base-3, … */
+async function uniqueProgramSlug(db: Database, wanted: string): Promise<string> {
+  const taken = new Set((await db.select({ slug: programs.slug }).from(programs).where(ilike(programs.slug, `${wanted}%`))).map((r) => r.slug));
+  if (!taken.has(wanted)) return wanted;
+  for (let n = 2; ; n += 1) {
+    const candidate = `${wanted}-${n}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
 const errorSchema = z.object({ error: z.string() });
 const idParam = z.object({ id: z.uuid() });
 
@@ -376,7 +386,7 @@ programsRoute.openapi(
     const [row] = await db
       .insert(programs)
       .values({
-        slug: input.slug ?? slugify(input.name),
+        slug: await uniqueProgramSlug(db, input.slug ?? slugify(input.name)),
         name: input.name,
         description: input.description ?? null,
         difficulty: input.difficulty,
