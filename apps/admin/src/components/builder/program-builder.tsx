@@ -17,6 +17,7 @@ import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { VariantPicker } from '@/components/ui/variant-picker';
 import { Dialog } from '@/components/ui/dialog';
 import { Dropdown } from '@/components/ui/dropdown';
 import { Switch } from '@/components/ui/switch';
@@ -425,31 +426,23 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
             )}
           </Panel>
           <Panel title="Variantes">
-            <p className="text-[12px] leading-relaxed text-ink-3">Cada variante tiene sus propias semanas y rutinas. En la app, quien empieza el programa elige una.</p>
-            <div className="flex flex-col gap-1">
-              {state.variants.map((v, i) => {
+            <VariantPicker
+              multiple
+              keepOne
+              value={new Set(state.variants.map((v) => v.variant))}
+              meta={Object.fromEntries(state.variants.map((v) => {
                 const days = v.weeks.reduce((n, w) => n + w.length, 0);
-                return (
-                  <div key={v.key} className={cn('flex items-center gap-2.5 rounded-lg px-2 py-1.5', i === vi && 'bg-line-4')}>
-                    <button type="button" onClick={() => showVariant(i)} className="flex min-w-0 flex-1 items-baseline gap-2 text-left">
-                      <span className="text-[13px] font-semibold text-ink">{VARIANT_LABEL[v.variant]}</span>
-                      <span className="truncate text-[12px] text-ink-3">{v.weeks.length} {v.weeks.length === 1 ? 'semana' : 'semanas'} · {days} {days === 1 ? 'día' : 'días'}</span>
-                    </button>
-                    {state.variants.length > 1 && (
-                      <button type="button" onClick={() => void removeVariant(i)} className="text-[12px] font-semibold text-accent-dark hover:underline">
-                        Quitar
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-            {missingVariants.map((v) => (
-              <Button key={v} variant="outline" className="self-start" onClick={() => addVariant(v)}>
-                + Nueva variante: {VARIANT_LABEL[v]}
-              </Button>
-            ))}
-            {missingVariants.length > 0 && <p className="text-[12px] text-ink-3">Se crea a partir de la variante {VARIANT_LABEL[active.variant]}: mismas semanas, copias de sus rutinas para adaptarlas.</p>}
+                return [v.variant, `${v.weeks.length} ${v.weeks.length === 1 ? 'semana' : 'semanas'} · ${days} ${days === 1 ? 'día' : 'días'}`];
+              }))}
+              onChange={(next) => {
+                // Ticking creates the variant from the one on the canvas; unticking removes it (asks first).
+                const added = VARIANT.find((v) => next.has(v) && !state.variants.some((x) => x.variant === v));
+                if (added) return addVariant(added);
+                const gone = state.variants.findIndex((x) => !next.has(x.variant));
+                if (gone >= 0) void removeVariant(gone);
+              }}
+            />
+            <p className="text-[12px] leading-relaxed text-ink-3">Cada variante tiene sus propias semanas y rutinas; en la app, quien empieza el programa elige una. Una nueva se crea con las semanas de la que está en pantalla y copias de sus rutinas.</p>
           </Panel>
         </>
       ),
