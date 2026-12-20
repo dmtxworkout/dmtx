@@ -42,7 +42,9 @@ const DIFFICULTY_LABEL: Record<string, string> = { beginner: 'Principiante', int
 
 // --- Publishing ------------------------------------------------------------------
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** JSON with object keys in a fixed order: what comes back from a jsonb column has its keys reordered, so a plain stringify would never match a fresh object. */
+const canonical = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
+const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
 
 async function nextNumber(db: Database, table: typeof blockRevisions | typeof workoutRevisions | typeof programRevisions | typeof skillRevisions, where: SQL): Promise<number> {
   const [row] = await db.select({ n: sql<number>`coalesce(max(${table.number}), 0)` }).from(table).where(where);
