@@ -1,17 +1,20 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, asc, countDistinct, eq, inArray, isNull, max } from 'drizzle-orm';
-import { equipment, exerciseEquipment, exerciseMuscles, exercises, muscles } from '@dmtx/db';
+import { equipment, exerciseEquipment, exerciseMuscles, exercises, muscles, variants, workoutVariants, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import {
   BODY_PART_ZONE,
   createEquipmentSchema,
   createMuscleSchema,
+  createVariantSchema,
   equipmentSchema,
   muscleSchema,
   slugify,
   taxonomySchema,
   updateEquipmentSchema,
   updateMuscleSchema,
+  updateVariantSchema,
+  variantSchema,
 } from '@dmtx/schemas';
 import { syncWorkoutMuscles, workoutsWorking } from '../lib/workout-muscles';
 import { createApp } from '../lib/openapi';
@@ -23,9 +26,9 @@ const idParam = z.object({ id: z.uuid() });
 export const taxonomyRoute = createApp();
 taxonomyRoute.use('*', requireAdmin);
 
-/** How many live exercises each muscle / equipment is tagged with. */
+/** How many live exercises each muscle / equipment is tagged with, and how many live rutinas each variant. */
 async function usage(db: Database) {
-  const [byMuscle, byEquipment] = await Promise.all([
+  const [byMuscle, byEquipment, byVariant] = await Promise.all([
     db
       .select({ id: exerciseMuscles.muscleId, n: countDistinct(exerciseMuscles.exerciseId) })
       .from(exerciseMuscles)
@@ -36,10 +39,16 @@ async function usage(db: Database) {
       .from(exerciseEquipment)
       .innerJoin(exercises, and(eq(exercises.id, exerciseEquipment.exerciseId), isNull(exercises.deletedAt)))
       .groupBy(exerciseEquipment.equipmentId),
+    db
+      .select({ id: workoutVariants.variantId, n: countDistinct(workoutVariants.workoutId) })
+      .from(workoutVariants)
+      .innerJoin(workouts, and(eq(workouts.id, workoutVariants.workoutId), isNull(workouts.deletedAt)))
+      .groupBy(workoutVariants.variantId),
   ]);
   return {
     muscle: new Map(byMuscle.map((r) => [r.id, Number(r.n)])),
     equipment: new Map(byEquipment.map((r) => [r.id, Number(r.n)])),
+    variant: new Map(byVariant.map((r) => [r.id, Number(r.n)])),
   };
 }
 
@@ -57,9 +66,10 @@ async function cleanAliases(db: Database, aliases: string[], ownId?: string) {
 }
 
 async function loadAll(db: Database) {
-  const [ms, eq_, use] = await Promise.all([
+  const [ms, eq_, vs, use] = await Promise.all([
     db.select().from(muscles).orderBy(asc(muscles.position), asc(muscles.name)),
     db.select().from(equipment).orderBy(asc(equipment.position), asc(equipment.name)),
+    db.select().from(variants).orderBy(asc(variants.position), asc(variants.name)),
     usage(db),
   ]);
   return {
@@ -80,8 +90,11 @@ async function loadAll(db: Database) {
       position: e.position,
       exerciseCount: use.equipment.get(e.id) ?? 0,
     })),
+    variants: vs.map((v) => variantJson(v, use.variant.get(v.id) ?? 0)),
   };
 }
+
+const variantJson = (v: typeof variants.$inferSelect, workoutCount: number) => ({ id: v.id, slug: v.slug, name: v.name, position: v.position, workoutCount });
 
 /** A slug that no row of the table holds yet: "pecho", "pecho-2", … */
 async function freeSlug(
@@ -279,6 +292,81 @@ taxonomyRoute.openapi(
     const { id } = c.req.valid('param');
     await db.delete(exerciseEquipment).where(eq(exerciseEquipment.equipmentId, id));
     const [row] = await db.delete(equipment).where(eq(equipment.id, id)).returning({ id: equipment.id });
+    if (!row) return c.json({ error: 'No encontrado' }, 404);
+    return c.body(null, 204);
+  },
+);
+
+// --- Variants ----------------------------------------------------------------
+taxonomyRoute.openapi(
+  createRoute({
+    method: 'post',
+    path: '/variants',
+    tags: ['taxonomy'],
+    request: { body: { content: { 'application/json': { schema: createVariantSchema } } } },
+    responses: {
+      201: { description: 'Variante creada', content: { 'application/json': { schema: variantSchema } } },
+    },
+  }),
+  async (c) => {
+    const db = c.get('db');
+    const input = c.req.valid('json');
+    const slug = await freeSlug(async (x) => (await db.select({ id: variants.id }).from(variants).where(eq(variants.slug, x))).length > 0, input.name);
+    const [agg] = await db.select({ pos: max(variants.position) }).from(variants);
+    const [row] = await db
+      .insert(variants)
+      .values({ slug, name: input.name.trim(), position: (agg?.pos ?? 0) + 1 })
+      .returning();
+    if (!row) throw new Error('No se pudo crear la variante');
+    return c.json(variantJson(row, 0), 201);
+  },
+);
+
+taxonomyRoute.openapi(
+  createRoute({
+    method: 'patch',
+    path: '/variants/{id}',
+    tags: ['taxonomy'],
+    request: { params: idParam, body: { content: { 'application/json': { schema: updateVariantSchema } } } },
+    responses: {
+      200: { description: 'Variante', content: { 'application/json': { schema: variantSchema } } },
+      404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
+    },
+  }),
+  async (c) => {
+    const db = c.get('db');
+    const { id } = c.req.valid('param');
+    const input = c.req.valid('json');
+    const [row] = await db
+      .update(variants)
+      .set({
+        ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+        ...(input.position !== undefined ? { position: input.position } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(variants.id, id))
+      .returning();
+    if (!row) return c.json({ error: 'No encontrado' }, 404);
+    const use = await usage(db);
+    return c.json(variantJson(row, use.variant.get(row.id) ?? 0), 200);
+  },
+);
+
+taxonomyRoute.openapi(
+  createRoute({
+    method: 'delete',
+    path: '/variants/{id}',
+    tags: ['taxonomy'],
+    request: { params: idParam },
+    responses: {
+      204: { description: 'Variante eliminada (y quitada de las rutinas que la llevaban)' },
+      404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
+    },
+  }),
+  async (c) => {
+    const db = c.get('db');
+    const { id } = c.req.valid('param');
+    const [row] = await db.delete(variants).where(eq(variants.id, id)).returning({ id: variants.id });
     if (!row) return c.json({ error: 'No encontrado' }, 404);
     return c.body(null, 204);
   },

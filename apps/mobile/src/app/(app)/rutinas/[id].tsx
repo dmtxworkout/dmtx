@@ -4,7 +4,6 @@ import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import { VARIANT_LABEL } from '@dmtx/schemas';
 import { Button, Loading, Fade, Rail, Thumb } from '../../../components/ui';
 import { Markdown } from '../../../components/markdown';
 import { BodyMap } from '../../../components/body-map';
@@ -189,7 +188,7 @@ export default function RutinaDetalle() {
     { k: 'Formato', v: w.isGuided ? formatLabel(w.format) || 'Guiada' : 'Video' },
     { k: 'Duración', v: w.estimatedDurationSeconds ? mmss(w.estimatedDurationSeconds) : '—' },
     { k: 'Nivel', v: difficultyLabel(w.difficulty, true) || '—' },
-    ...(w.variant ? [{ k: 'Lugar', v: VARIANT_LABEL[w.variant] }] : []),
+    ...(w.variants?.length ? [{ k: 'Lugar', v: w.variants.map((v) => v.name).join(' · ') }] : []),
   ];
 
   // The blocks of the rutina: each main block is done, and logged, on its own.

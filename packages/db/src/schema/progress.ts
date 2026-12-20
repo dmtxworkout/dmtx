@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-import { activityKindEnum, measurementTypeEnum, primaryId, timestamps, trainingModeEnum, variantEnum, workoutFormatEnum } from './_shared';
+import { activityKindEnum, measurementTypeEnum, primaryId, timestamps, trainingModeEnum, workoutFormatEnum } from './_shared';
 import { user } from './auth';
 import { blockItems, blockRevisions, workoutBlocks, workoutRevisions, workouts } from './workouts';
 import { exercises } from './exercises';
@@ -104,15 +104,12 @@ export const skillProgress = pgTable(
 );
 
 /**
- * A member following a program, on ONE revision of it and ONE of its variants
- * («Gym» / «Casa»: its days come from that variant in the revision's snapshot):
- * `startDate` is when they started and `startPosition` the day they started
- * at; they do the days in order, whenever they want. A member may follow
- * several programs at once, one revision each; «Dejar este programa» ends only
- * that one (`endedAt`). A day is done when the member logged every block of its
- * rutina from it since the start. The variant is kept by value, so it survives
- * the admin removing and re-adding it; a variant gone from the revision reads
- * as the first one.
+ * A member following a program, on ONE revision of it (its days come from the
+ * revision's snapshot): `startDate` is when they started and `startPosition`
+ * the day they started at; they do the days in order, whenever they want. A
+ * member may follow several programs at once, one revision each; «Dejar este
+ * programa» ends only that one (`endedAt`). A day is done when the member
+ * logged every block of one of its rutinas from it since the start.
  */
 export const programEnrollments = pgTable(
   'program_enrollments',
@@ -127,7 +124,6 @@ export const programEnrollments = pgTable(
     programRevisionId: uuid()
       .notNull()
       .references(() => programRevisions.id, { onDelete: 'cascade' }),
-    variant: variantEnum().notNull().default('gym'),
     startDate: date().notNull(),
     startPosition: integer().notNull().default(0),
     endedAt: timestamp({ withTimezone: true }),

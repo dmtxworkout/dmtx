@@ -176,16 +176,6 @@ export const TEXT_SECTION = ['main', 'goal'] as const;
 export const textSectionSchema = enumOf(TEXT_SECTION);
 export type TextSection = z.infer<typeof textSectionSchema>;
 
-// A VARIANT of a rutina or a program: how it is done («Gym», with the gym's
-// equipment; «Casa», at home). A program holds one or more variants, each with
-// its own weeks of days (`program_variants`); the member picks one when they
-// start it. A rutina belongs to one variant (its own, informative and a catalog
-// filter); a home version of a catalog rutina is another rutina with `variant = 'home'`.
-export const VARIANT = ['gym', 'home'] as const;
-export const variantSchema = enumOf(VARIANT);
-export type Variant = z.infer<typeof variantSchema>;
-export const VARIANT_LABEL: Record<Variant, string> = { gym: 'Gym', home: 'Casa' };
-
 // --- Media -------------------------------------------------------------------
 export const MEDIA_KIND = ['video', 'image'] as const;
 export const mediaKindSchema = enumOf(MEDIA_KIND);

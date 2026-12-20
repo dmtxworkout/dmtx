@@ -6,7 +6,7 @@
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { VARIANT, type Draft, type RevisionDetail, type SavedBlockListItem, type Variant, type Workout, type WorkoutDraftInput, type WorkoutRevisionSnapshot } from '@dmtx/schemas';
+import { type Draft, type RevisionDetail, type SavedBlockListItem, type Workout, type WorkoutDraftInput, type WorkoutRevisionSnapshot } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { Button } from '@/components/ui/button';
@@ -180,12 +180,12 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
       toast(e instanceof Error ? e.message : es.app.error, 'error');
     }
   };
+  /** «Duplicar»: a copy with the same variants (the admin changes them on the copy), the same saved blocks, copies of its own blocks. */
   const duplicate = async () => {
-    const variant = w.variant === 'home' ? 'gym' : 'home';
     try {
-      const copy = await api.workouts.duplicate(workout.id, { variant });
+      const copy = await api.workouts.duplicate(workout.id, { variantIds: w.variantIds, name: `${w.name} (copia)` });
       qc.invalidateQueries({ queryKey: ['workouts'] });
-      toast(`Copia creada como ${variant === 'home' ? 'Casa' : 'Gym'}`);
+      toast('Copia creada');
       router.push(`/rutinas/${copy.id}`);
     } catch (e) {
       toast(e instanceof Error ? e.message : es.app.error, 'error');
@@ -240,9 +240,9 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
           <SharedGate
             where={<>Usada en {used.join(' y ')}.</>}
             primary={{ label: 'Editar en todos', onClick: () => setEditAll(true) }}
-            explain="Lo que edites cambia en cada programa y skill que la usa, al publicar. Para una variante, duplícala. Las sesiones ya hechas no cambian."
+            explain="Lo que edites cambia en cada programa y skill que la usa, al publicar. Para otra versión (otra variante), duplícala. Las sesiones ya hechas no cambian."
           >
-            <GateLink onClick={() => void duplicate()}>{w.variant === 'home' ? 'Duplicar como Gym' : 'Duplicar como Casa'}</GateLink>
+            <GateLink onClick={() => void duplicate()}>Duplicar rutina</GateLink>
           </SharedGate>
         ) : (
         <>
@@ -253,7 +253,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
           <WorkoutMusclesPanel w={w} onChange={patch} catalog={catalog} exerciseMuscles={exerciseMuscles} />
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => void duplicate()}>
-              {w.variant === 'home' ? 'Duplicar como Gym' : 'Duplicar como Casa'}
+              Duplicar rutina
             </Button>
             <Button variant="outline" className="text-accent-dark" onClick={() => void remove()}>
               Eliminar rutina
@@ -341,14 +341,14 @@ const defaultRutinaName = () => `Rutina ${new Date().toLocaleString('es-ES', { d
 
 /**
  * «Nueva rutina»: the name, offered with the date and the time and free to
- * change, its variant (Gym or Casa) and «Crear rutina». The draft is created
- * on the server and the builder opens on its details.
+ * change, its variants (Gym, Casa…: any, or none yet) and «Crear rutina». The
+ * draft is created on the server and the builder opens on its details.
  */
 export function NewRutina() {
   const router = useRouter();
   const [name, setName] = useState(defaultRutinaName);
-  // The variant, none ticked until the admin chooses.
-  const [chosen, setChosen] = useState<Set<Variant>>(new Set());
+  // Its variants, none ticked to start; a rutina may have none.
+  const [variantIds, setVariantIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -356,13 +356,11 @@ export function NewRutina() {
     e.preventDefault();
     if (busy) return;
     const trimmed = name.trim();
-    const variant = VARIANT.find((v) => chosen.has(v));
     if (!trimmed) return setError('Escribe un nombre para la rutina.');
-    if (!variant) return setError('Elige una variante.');
     setBusy(true);
     setError(null);
     api.workouts
-      .create({ name: trimmed, difficulty: 'intermediate', status: 'draft', variant, listed: true, blocks: [] })
+      .create({ name: trimmed, difficulty: 'intermediate', status: 'draft', variantIds, listed: true, blocks: [] })
       .then((w) => router.replace(`/rutinas/${w.id}?nueva`))
       .catch(() => {
         setError(es.app.error);
@@ -377,7 +375,7 @@ export function NewRutina() {
           <form onSubmit={submit} noValidate className="flex flex-col gap-5">
             <div className="flex flex-col gap-1">
               <h1 className="text-[18px] font-bold tracking-tight text-ink">{es.workouts.new}</h1>
-              <p className="text-[13px] text-ink-3">Puedes cambiar el nombre y la variante cuando quieras desde los detalles de la rutina.</p>
+              <p className="text-[13px] text-ink-3">Puedes cambiar el nombre y las variantes cuando quieras desde los detalles de la rutina.</p>
             </div>
             <div>
               <Label htmlFor="rutina-name">Nombre</Label>
@@ -394,15 +392,8 @@ export function NewRutina() {
               />
             </div>
             <div>
-              <Label>Variante</Label>
-              <VariantPicker
-                value={chosen}
-                invalid={error !== null && chosen.size === 0}
-                onChange={(next) => {
-                  setChosen(next);
-                  setError(null);
-                }}
-              />
+              <Label>Variantes</Label>
+              <VariantPicker value={variantIds} onChange={setVariantIds} />
             </div>
             {error && <p className="text-[13px] text-red-600">{error}</p>}
             <div className="flex items-center justify-end gap-2">

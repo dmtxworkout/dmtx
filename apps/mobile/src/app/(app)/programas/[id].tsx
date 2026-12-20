@@ -6,13 +6,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trailer } from '../../../components/trailer';
 import { useStickyHeader } from '../../../components/sticky-header';
-import { Button, Loading, Segmented, Thumb } from '../../../components/ui';
+import { Button, Loading, Thumb } from '../../../components/ui';
 import { Markdown } from '../../../components/markdown';
 import { LikeButton } from '../../../components/like-button';
 import { CollectionDownloadButton } from '../../../components/collection-download-button';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
-import { dayLabel, isoDay, nextDay, today, useMyPrograms, weekStartPosition, weeksOf } from '../../../lib/program';
+import { dayLabel, dayWorkouts, isoDay, nextDay, today, useMyPrograms, variantsLabel, weekStartPosition, weeksOf } from '../../../lib/program';
 import { WheelPicker } from '../../../components/wheel-picker';
 import { BottomSheet, type BottomSheetHandle } from '../../../components/bottom-sheet';
 import { es } from '../../../i18n';
@@ -27,8 +27,7 @@ import {
 import { useAccess } from '../../../lib/access';
 import { useSubscribe } from '../../../lib/subscribe';
 import { useColors } from '../../../theme';
-import type { MovePreview, ProgramDetail, ProgramVariantDetail, Range } from '../../../lib/types';
-import type { Variant } from '@dmtx/schemas';
+import type { MovePreview, ProgramDay, ProgramDetail, Range, WorkoutSummary } from '../../../lib/types';
 
 const rangeLabel = (r: Range | null) =>
   r ? (r.min === r.max ? `${r.min}` : `${r.min}–${r.max}`) : '—';
@@ -59,12 +58,7 @@ export default function ProgramaDetalle() {
   const offline = q.isError && !!data;
   const onPhone = (workoutId: string) => downloads.some((d) => d.id === workoutId && d.status === 'done');
   const [offlineNotice, setOfflineNotice] = useState(false);
-  // The variant on the screen («Gym» / «Casa»): the one followed, else the one picked here (the first to start with).
-  const [picked, setPicked] = useState<Variant | null>(null);
-  const variantKey = data?.enrollment?.variant ?? picked ?? data?.variant ?? null;
-  const shown: ProgramVariantDetail | null = data ? (data.variants.find((v) => v.variant === variantKey) ?? data.variants[0] ?? null) : null;
-  const days = shown?.days ?? data?.days ?? [];
-  const [switchTo, setSwitchTo] = useState<Variant | null>(null);
+  const days = data?.days ?? [];
   // The bar pinned to the top: back, download and like from the start; the name once the title scrolls away.
   const actions = data ? (
     <>
@@ -72,7 +66,7 @@ export default function ProgramaDetalle() {
         <CollectionDownloadButton
           name={data.name}
           owner={{ key, name: data.name, thumbnailUrl: data.thumbnailUrl }}
-          workouts={days.map((d) => d.workout)}
+          workouts={days.flatMap((d) => dayWorkouts(d))}
           variant="round"
         />
       )}
@@ -97,8 +91,6 @@ export default function ProgramaDetalle() {
     qc.invalidateQueries({ queryKey: ['program', id] });
   };
   const leave = useMutation({ mutationFn: () => api.leaveProgram(id), onSuccess: refreshMine });
-  // Following it: a switch to the other variant goes through the API (the days done stay done).
-  const switchVariant = useMutation({ mutationFn: (v: Variant) => api.setProgramVariant(id, v), onSuccess: refreshMine });
   // A newer version of the program: what moving to it would do, and «Cambiarme».
   const outdated = !!data?.enrollment?.outdated;
   const preview = useQuery<MovePreview>({ queryKey: ['program-move', id], queryFn: () => api.programMovePreview(id), enabled: outdated });
@@ -137,20 +129,16 @@ export default function ProgramaDetalle() {
             </Text>
           </View>
 
-          {/* Its variants («Gym», «Casa»), when it has more than one: the member picks one before starting, or switches while following. */}
-          {p.variants.length > 1 ? (
-            <Segmented
-              value={shown?.variant ?? p.variants[0]!.variant}
-              options={p.variants.map((v) => ({ value: v.variant, label: v.name }))}
-              onChange={(v) => (p.enrollment ? (v !== p.enrollment.variant ? setSwitchTo(v) : undefined) : setPicked(v))}
-            />
+          {/* Where it can be done («Gym · Casa»): what its days' rutinas carry. A day with several rutinas offers one per place. */}
+          {p.variants.length > 0 ? (
+            <Text className="font-mono-semibold text-[11px] uppercase tracking-wider text-ink-3">{p.variants.map((v) => v.name).join(' · ')}</Text>
           ) : null}
 
           {/* What it asks */}
           <View className="flex-row gap-2.5">
-            <Stat value={String(shown?.weeks ?? p.weeks)} label={(shown?.weeks ?? p.weeks) === 1 ? 'semana' : 'semanas'} />
-            <Stat value={rangeLabel(shown?.workoutsPerWeek ?? p.workoutsPerWeek)} label="rutinas por semana" />
-            <Stat value={rangeLabel(shown?.minutesPerWorkout ?? p.minutesPerWorkout)} label="min por rutina" />
+            <Stat value={String(p.weeks)} label={p.weeks === 1 ? 'semana' : 'semanas'} />
+            <Stat value={rangeLabel(p.workoutsPerWeek)} label="rutinas por semana" />
+            <Stat value={rangeLabel(p.minutesPerWorkout)} label="min por rutina" />
           </View>
 
           {p.description ? <Markdown text={p.description} /> : null}
@@ -175,12 +163,55 @@ export default function ProgramaDetalle() {
                   Semana {wk.week}
                 </Text>
                 {wk.days.map((d, i) => {
-                  const w = d.workout;
+                  const alts = d.isRestDay ? [] : dayWorkouts(d);
                   const isNext = next?.id === d.id;
                   const done = doneIds.has(d.id);
+                  // A day with alternatives (one per place): a row each, the same day; training any of them marks the day.
+                  const row = (w: WorkoutSummary, alt: number) => (
+                    <Pressable
+                      key={w.id}
+                      // The day travels with the rutina: training from it marks this day done (the same rutina may be on several).
+                      // Without network, a rutina that is not on the phone only explains itself.
+                      onPress={() =>
+                        offline && !onPhone(w.id)
+                          ? setOfflineNotice(true)
+                          : router.push({
+                              pathname: '/(app)/rutinas/[id]',
+                              params: { id: w.id, day: d.id },
+                            })
+                      }
+                      className={`flex-row items-center gap-3 py-2.5 ${offline && !onPhone(w.id) ? 'opacity-40' : ''}`}
+                    >
+                      <Thumb uri={w.thumbnailUrl} className="h-14 w-14" radius={28} />
+                      <View className="min-w-0 flex-1 gap-0.5">
+                        <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-accent">
+                          Día {i + 1}
+                          {alts.length > 1 ? ` · ${variantsLabel(w) === w.name ? `Opción ${alt + 1}` : variantsLabel(w)}` : ''}
+                          {isNext ? ' · Te toca' : ''}
+                        </Text>
+                        <Text numberOfLines={2} className="font-semibold text-[15px] text-ink">
+                          {w.name}
+                        </Text>
+                        {w.meta || progressOfDay.get(d.id)?.blocksDone ? (
+                          <Text className="font-mono text-[11px] text-ink-3">
+                            {[
+                              w.meta,
+                              !done && progressOfDay.get(d.id)?.blocksDone && progressOfDay.get(d.id)?.workout?.id === w.id ? `${progressOfDay.get(d.id)!.blocksDone} de ${progressOfDay.get(d.id)!.blocks} bloques` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </Text>
+                        ) : null}
+                      </View>
+                      {done ? <CheckIcon size={16} color={colors.success} /> : null}
+                      {/* On the phone already. */}
+                      {onPhone(w.id) ? <DownloadCircleIcon size={16} color={colors.accent} filled /> : null}
+                      <ChevronRightIcon size={18} color={colors.ink4} />
+                    </Pressable>
+                  );
                   return (
                     <View key={d.id}>
-                      {d.isRestDay || !w ? (
+                      {d.isRestDay || !alts.length ? (
                         <View className="flex-row items-center gap-3 py-2.5">
                           <View className="h-14 w-14 items-center justify-center rounded-full bg-surface">
                             <Text className="font-mono text-[10px] text-ink-4">—</Text>
@@ -193,44 +224,7 @@ export default function ProgramaDetalle() {
                           </View>
                         </View>
                       ) : (
-                        <Pressable
-                          // The day travels with the rutina: training from it marks this day done (the same rutina may be on several).
-                          // Without network, a rutina that is not on the phone only explains itself.
-                          onPress={() =>
-                            offline && !onPhone(w.id)
-                              ? setOfflineNotice(true)
-                              : router.push({
-                                  pathname: '/(app)/rutinas/[id]',
-                                  params: { id: w.id, day: d.id },
-                                })
-                          }
-                          className={`flex-row items-center gap-3 py-2.5 ${offline && !onPhone(w.id) ? 'opacity-40' : ''}`}
-                        >
-                          <Thumb uri={w.thumbnailUrl} className="h-14 w-14" radius={28} />
-                          <View className="min-w-0 flex-1 gap-0.5">
-                            <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-accent">
-                              Día {i + 1}
-                              {isNext ? ' · Te toca' : ''}
-                            </Text>
-                            <Text numberOfLines={2} className="font-semibold text-[15px] text-ink">
-                              {w.name}
-                            </Text>
-                            {w.meta || progressOfDay.get(d.id)?.blocksDone ? (
-                              <Text className="font-mono text-[11px] text-ink-3">
-                                {[
-                                  w.meta,
-                                  !done && progressOfDay.get(d.id)?.blocksDone ? `${progressOfDay.get(d.id)!.blocksDone} de ${progressOfDay.get(d.id)!.blocks} bloques` : '',
-                                ]
-                                  .filter(Boolean)
-                                  .join(' · ')}
-                              </Text>
-                            ) : null}
-                          </View>
-                          {done ? <CheckIcon size={16} color={colors.success} /> : null}
-                          {/* On the phone already. */}
-                          {onPhone(w.id) ? <DownloadCircleIcon size={16} color={colors.accent} filled /> : null}
-                          <ChevronRightIcon size={18} color={colors.ink4} />
-                        </Pressable>
+                        alts.map((w, alt) => row(w, alt))
                       )}
                     </View>
                   );
@@ -290,17 +284,7 @@ export default function ProgramaDetalle() {
         )}
       </View>
 
-      {starting ? <StartSheet program={p} variant={shown} onClose={() => setStarting(false)} /> : null}
-      <ConfirmDialog
-        visible={!!switchTo}
-        title={switchTo ? `Cambiar a ${p.variants.find((v) => v.variant === switchTo)?.name ?? ''}` : ''}
-        message="Sigues el programa con las rutinas de esa variante. Lo que ya hiciste se mantiene."
-        actions={[
-          { label: 'Cancelar', style: 'cancel' },
-          { label: 'Cambiar', onPress: () => switchTo && switchVariant.mutate(switchTo) },
-        ]}
-        onClose={() => setSwitchTo(null)}
-      />
+      {starting ? <StartSheet program={p} onClose={() => setStarting(false)} /> : null}
       <ConfirmDialog
         visible={offlineNotice}
         title="Sin conexión"
@@ -327,10 +311,10 @@ function Stat({ value, label }: { value: string; label: string }) {
  * they want. When the program allows it, they pick the week to start from (its
  * first day). `startDate` is today: the API only counts sessions from then on.
  */
-function StartSheet({ program: p, variant, onClose }: { program: ProgramDetail; /** The variant picked on the screen (null: the program's first). */ variant: ProgramVariantDetail | null; onClose: () => void }) {
+function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: () => void }) {
   const router = useRouter();
   const qc = useQueryClient();
-  const days = variant?.days ?? p.days;
+  const days: ProgramDay[] = p.days;
   const weeks = weeksOf(days).map((w) => w.week);
   const [week, setWeek] = useState(weeks[0] ?? 1);
   // «Cambiar» opens the week wheel in this one's place; «Listo» comes back.
@@ -343,7 +327,6 @@ function StartSheet({ program: p, variant, onClose }: { program: ProgramDetail; 
       api.startProgram(p.id, {
         startDate: isoDay(today()),
         startPosition: pickWeek ? weekStartPosition(days, week) : 0,
-        variant: variant?.variant,
       }),
     onSuccess: async () => {
       await Promise.all([
@@ -381,7 +364,7 @@ function StartSheet({ program: p, variant, onClose }: { program: ProgramDetail; 
               <View className="gap-1.5">
                 <Text className="font-extrabold text-[22px] text-ink">Empezar programa</Text>
                 <Text className="font-sans text-[13px] leading-5 text-ink-3">
-                  {variant && p.variants.length > 1 ? `Versión ${variant.name}. ` : ''}Haz los días en orden, cuando quieras. Siempre verás cuál te toca.
+                  Haz los días en orden, cuando quieras. Siempre verás cuál te toca.
                 </Text>
               </View>
               {pickWeek ? (

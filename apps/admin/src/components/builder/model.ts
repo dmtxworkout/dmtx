@@ -3,7 +3,6 @@
 // admin edits as text. What the API gets is built from here with the exercise
 // catalog (the text parsed into groups) — see `toWorkoutInput`.
 import { api } from '@/lib/api';
-import { VARIANT_LABEL } from '@dmtx/schemas';
 import {
   type Catalog,
   blockCaches,
@@ -22,7 +21,6 @@ import type {
   ContentStatus,
   CoverCrop,
   Difficulty,
-  Variant,
   Program,
   ProgramDraft,
   ProgramRevisionSnapshot,
@@ -79,7 +77,8 @@ export interface WorkoutDraft {
   listed: boolean;
   status: ContentStatus;
   difficulty: Difficulty;
-  variant: Variant;
+  /** Its variants' ids («Gym», «Casa»…), any number. */
+  variantIds: string[];
   featured: boolean;
   extraMuscleIds: string[];
   blocks: BlockDraft[];
@@ -89,19 +88,12 @@ export interface WorkoutDraft {
   currentRevision: RevisionRef | null;
 }
 
+/** A day: a rest day, empty, or one or more rutinas (alternatives the member picks between, told apart by their variants). */
 export interface DayDraft {
   key: string;
   id?: string;
   isRestDay: boolean;
-  workoutKey: string | null;
-}
-
-/** A variant of the program («Gym», «Casa») as the builder holds it: its weeks of days. */
-export interface VariantDraft {
-  key: string;
-  id?: string;
-  variant: Variant;
-  weeks: DayDraft[][];
+  workoutKeys: string[];
 }
 
 export interface ProgramState {
@@ -116,8 +108,8 @@ export interface ProgramState {
   thumbnailCrop: CoverCrop | null;
   posterCrop: CoverCrop | null;
   trailerAssetId: string | null;
-  /** Its variants in order (at least one), each with its weeks; the rutinas below are shared by key. */
-  variants: VariantDraft[];
+  /** Its weeks of days; the rutinas below are shared by key (a rutina may sit on several days). */
+  weeks: DayDraft[][];
   workouts: Record<string, WorkoutDraft>;
 }
 
@@ -171,7 +163,7 @@ export function blockFromApi(b: WorkoutBlock): BlockDraft {
  */
 export function workoutFromApi(w: Workout | ProgramWorkout, draft: WorkoutDraftInput | null = null): WorkoutDraft {
   const saved = workoutFromSaved(w);
-  return draft ? workoutFromInput({ key: w.id, id: w.id, ...draft }, saved, { status: saved.status, difficulty: saved.difficulty, variant: saved.variant }) : saved;
+  return draft ? workoutFromInput({ key: w.id, id: w.id, ...draft }, saved, { status: saved.status, difficulty: saved.difficulty }) : saved;
 }
 
 /** A rutina as a published version had it: its details and block order, each block's content as it is today (a block since removed is left out). */
@@ -179,7 +171,7 @@ export function workoutFromRevision(w: Workout, snap: WorkoutRevisionSnapshot): 
   const saved = workoutFromSaved(w);
   const byId = new Map(saved.blocks.filter((b) => b.id).map((b) => [b.id!, b]));
   const blocks = snap.blocks.map((b) => (b.workoutBlockId ? byId.get(b.workoutBlockId) : undefined)).filter((b): b is BlockDraft => !!b);
-  return { ...saved, name: snap.name, description: snap.description ?? '', difficulty: snap.difficulty, variant: snap.variant, thumbnailAssetId: snap.thumbnailAssetId, posterAssetId: snap.posterAssetId, thumbnailCrop: snap.thumbnailCrop, posterCrop: snap.posterCrop, blocks: blocks.map((b, i) => ({ ...b, section: snap.blocks[i]!.section, name: snap.blocks[i]!.name ?? b.name })) };
+  return { ...saved, name: snap.name, description: snap.description ?? '', difficulty: snap.difficulty, variantIds: snap.variantIds, thumbnailAssetId: snap.thumbnailAssetId, posterAssetId: snap.posterAssetId, thumbnailCrop: snap.thumbnailCrop, posterCrop: snap.posterCrop, blocks: blocks.map((b, i) => ({ ...b, section: snap.blocks[i]!.section, name: snap.blocks[i]!.name ?? b.name })) };
 }
 
 /** Blocks as the draft kept them, with what the draft does not carry (a saved block's name and usage, a video's length) read from the saved copy. */
@@ -205,10 +197,10 @@ export function blocksFromInput(blocks: WorkoutBlockInput[], base: BlockDraft[])
   });
 }
 
-type WorkoutInputLike = Omit<WorkoutDraftInput, 'blocks' | 'status' | 'difficulty' | 'variant'> & { key: string; id?: string; blocks: WorkoutBlockInput[]; status?: ContentStatus; difficulty?: Difficulty; variant?: Variant };
+type WorkoutInputLike = Omit<WorkoutDraftInput, 'blocks' | 'status' | 'difficulty'> & { key: string; id?: string; blocks: WorkoutBlockInput[]; status?: ContentStatus; difficulty?: Difficulty };
 
 /** A rutina rebuilt from what the draft kept (a program's draft, or the rutina's own). */
-export function workoutFromInput(w: WorkoutInputLike, base: WorkoutDraft | undefined, fallback: { status: ContentStatus; difficulty: Difficulty; variant: Variant }): WorkoutDraft {
+export function workoutFromInput(w: WorkoutInputLike, base: WorkoutDraft | undefined, fallback: { status: ContentStatus; difficulty: Difficulty }): WorkoutDraft {
   return {
     key: w.key,
     id: w.id,
@@ -221,7 +213,7 @@ export function workoutFromInput(w: WorkoutInputLike, base: WorkoutDraft | undef
     listed: w.listed ?? base?.listed ?? false,
     status: w.status ?? base?.status ?? fallback.status,
     difficulty: w.difficulty ?? base?.difficulty ?? fallback.difficulty,
-    variant: w.variant ?? base?.variant ?? fallback.variant,
+    variantIds: w.variantIds ?? base?.variantIds ?? [],
     featured: w.featured ?? base?.featured ?? false,
     extraMuscleIds: w.extraMuscleIds ?? base?.extraMuscleIds ?? [],
     blocks: blocksFromInput(w.blocks, base?.blocks ?? []),
@@ -244,7 +236,7 @@ function workoutFromSaved(w: Workout | ProgramWorkout): WorkoutDraft {
     listed: w.listed,
     status: w.status,
     difficulty: w.difficulty,
-    variant: w.variant,
+    variantIds: w.variants.map((v) => v.id),
     featured: w.featured,
     extraMuscleIds: w.muscles.filter((m) => m.manual).map((m) => m.muscleId),
     blocks: w.blocks.map(blockFromApi),
@@ -254,7 +246,7 @@ function workoutFromSaved(w: Workout | ProgramWorkout): WorkoutDraft {
   };
 }
 
-export function newWorkoutDraft(name: string, variant: Variant, difficulty: Difficulty, status: ContentStatus): WorkoutDraft {
+export function newWorkoutDraft(name: string, difficulty: Difficulty, status: ContentStatus): WorkoutDraft {
   return {
     key: newKey('new'),
     name,
@@ -266,7 +258,7 @@ export function newWorkoutDraft(name: string, variant: Variant, difficulty: Diff
     listed: false,
     status,
     difficulty,
-    variant,
+    variantIds: [],
     featured: false,
     extraMuscleIds: [],
     blocks: [],
@@ -310,20 +302,14 @@ export function linkedBlockDraft(saved: { id: string; name: string; section: Blo
  * published copy of each rutina when it exists.
  */
 /** Days (saved or from a draft) grouped into weeks, in order. */
-export function weeksOf(days: { id?: string; week: number; isRestDay: boolean; workoutKey?: string | null; workoutId?: string | null }[]): DayDraft[][] {
+export function weeksOf(days: { id?: string; week: number; isRestDay: boolean; workoutKeys?: string[]; workoutIds?: string[] }[]): DayDraft[][] {
   const weeks: DayDraft[][] = [];
   for (const d of days) {
     const w = d.week;
     while (weeks.length <= w) weeks.push([]);
-    weeks[w]!.push({ key: d.id ?? newKey('day'), id: d.id, isRestDay: d.isRestDay, workoutKey: d.isRestDay ? null : (d.workoutKey ?? d.workoutId ?? null) });
+    weeks[w]!.push({ key: d.id ?? newKey('day'), id: d.id, isRestDay: d.isRestDay, workoutKeys: d.isRestDay ? [] : [...(d.workoutKeys ?? d.workoutIds ?? [])] });
   }
   return weeks.filter((w) => w.length);
-}
-
-/** A program's variants as the builder holds them, from what is saved or from a draft; a program always has one. */
-function variantsOf(variants: { id?: string; variant: Variant; days: { id?: string; week: number; isRestDay: boolean; workoutKey?: string | null; workoutId?: string | null }[] }[]): VariantDraft[] {
-  const out = variants.map((v) => ({ key: v.id ?? newKey('var'), id: v.id, variant: v.variant, weeks: weeksOf(v.days) }));
-  return out.length ? out : [{ key: newKey('var'), variant: 'gym', weeks: [] }];
 }
 
 export function programFromApi(p: Program, d: ProgramDraft | null = null): ProgramState {
@@ -341,14 +327,12 @@ export function programFromApi(p: Program, d: ProgramDraft | null = null): Progr
       thumbnailCrop: p.thumbnailCrop,
       posterCrop: p.posterCrop,
       trailerAssetId: p.trailerAssetId,
-      variants: variantsOf(p.variants),
+      weeks: weeksOf(p.days),
       workouts: published,
     };
   }
   const workouts: Record<string, WorkoutDraft> = { ...published };
-  // A rutina's own variant, else the one of the days it sits on.
-  const variantOfKey = (key: string) => d.variants.find((v) => v.days.some((x) => x.workoutKey === key))?.variant ?? 'gym';
-  for (const w of d.workouts) workouts[w.key] = workoutFromInput(w, w.id ? published[w.id] : undefined, { status: d.status, difficulty: d.difficulty, variant: variantOfKey(w.key) });
+  for (const w of d.workouts) workouts[w.key] = workoutFromInput(w, w.id ? published[w.id] : undefined, { status: d.status, difficulty: d.difficulty });
   return {
     name: d.name,
     description: d.description ?? '',
@@ -361,7 +345,7 @@ export function programFromApi(p: Program, d: ProgramDraft | null = null): Progr
     thumbnailCrop: d.thumbnailCrop ?? null,
     posterCrop: d.posterCrop ?? null,
     trailerAssetId: d.trailerAssetId ?? null,
-    variants: variantsOf(d.variants),
+    weeks: weeksOf(d.days),
     workouts,
   };
 }
@@ -384,7 +368,7 @@ export function skillFromApi(s: Skill, d: SkillDraftInput | null = null): SkillS
     trailerAssetId: d.trailerAssetId ?? null,
     levels: d.levels.map((l) => {
       const base = l.id ? byId.get(l.id) : undefined;
-      const workout = base?.workout ?? newWorkoutDraft(`${d.name} · ${l.name}`, 'gym', d.difficulty ?? 'beginner', d.status);
+      const workout = base?.workout ?? newWorkoutDraft(`${d.name} · ${l.name}`, d.difficulty ?? 'beginner', d.status);
       return {
         key: base?.key ?? newKey('lvl'),
         id: l.id,
@@ -425,7 +409,7 @@ function skillFromSaved(s: Skill): SkillState {
         listed: false,
         status: s.status,
         difficulty: s.difficulty ?? 'beginner',
-        variant: 'gym',
+        variantIds: [],
         featured: false,
         extraMuscleIds: [],
         blocks: l.blocks.map(blockFromApi),
@@ -468,7 +452,7 @@ export function workoutInput(w: WorkoutDraft, catalog: Catalog) {
     description: w.description || null,
     difficulty: w.difficulty,
     status: w.status,
-    variant: w.variant,
+    variantIds: w.variantIds,
     thumbnailAssetId: w.thumbnailAssetId,
     posterAssetId: w.posterAssetId,
     thumbnailCrop: w.thumbnailCrop,
@@ -480,15 +464,15 @@ export function workoutInput(w: WorkoutDraft, catalog: Catalog) {
   };
 }
 
-/** The days of a variant as the API takes them, in order with their weeks. */
-const daysInput = (v: VariantDraft) =>
+/** The days as the API takes them, in order with their weeks. */
+const daysInput = (weeks: DayDraft[][]) =>
   // Empty weeks exist only in the editor: the saved numbering skips them.
-  v.weeks.filter((week) => week.length).flatMap((week, w) => week.map((d) => ({ id: d.id, week: w, isRestDay: d.isRestDay, workoutKey: d.isRestDay ? null : d.workoutKey })));
+  weeks.filter((week) => week.length).flatMap((week, w) => week.map((d) => ({ id: d.id, week: w, isRestDay: d.isRestDay, workoutKeys: d.isRestDay ? [] : d.workoutKeys })));
 
 /** The publish payload of a program (also what a draft version holds). */
 export function programInput(s: ProgramState, catalog: Catalog): ProgramDraft {
-  const variants = s.variants.map((v) => ({ id: v.id, variant: v.variant, days: daysInput(v) }));
-  const linked = new Set(variants.flatMap((v) => v.days.map((d) => d.workoutKey)).filter((k): k is string => !!k));
+  const days = daysInput(s.weeks);
+  const linked = new Set(days.flatMap((d) => d.workoutKeys));
   return {
     name: s.name,
     description: s.description || null,
@@ -515,13 +499,16 @@ export function programInput(s: ProgramState, catalog: Catalog): ProgramDraft {
         listed: w.listed,
         status: w.listed ? w.status : undefined,
         difficulty: w.listed ? w.difficulty : undefined,
-        variant: w.variant,
+        variantIds: w.variantIds,
         extraMuscleIds: w.extraMuscleIds,
         blocks: w.blocks.map((b) => blockInput(b, catalog)),
       })),
-    variants,
+    days,
   };
 }
+
+/** The structure of a program (its days and what their rutinas link), apart from its settings: what makes a new version. */
+export const programStructureJson = (d: ProgramDraft) => JSON.stringify({ days: d.days, workouts: d.workouts });
 
 // --- What the nodes show -----------------------------------------------------------
 
@@ -571,18 +558,15 @@ export const mainTextOf = (w: WorkoutDraft) =>
     .map((b) => b.text)
     .join('\n');
 
-/** Whether a rutina (as a program's day) is also somewhere else: other programs' days, skills, or more days here (in any variant). */
+/** Whether a rutina (as a program's day) is also somewhere else: other programs' days, skills, or more days here. */
 export function sharedWhere(w: WorkoutDraft, state: ProgramState | null, dayKey: string | null): string | null {
   const here: string[] = [];
   if (state) {
-    const several = state.variants.length > 1;
-    for (const v of state.variants) {
-      v.weeks.forEach((week, wi) =>
-        week.forEach((d, di) => {
-          if (d.workoutKey === w.key && d.key !== dayKey) here.push(`${several ? `${VARIANT_LABEL[v.variant]} · ` : ''}Semana ${wi + 1} · Día ${di + 1}`);
-        }),
-      );
-    }
+    state.weeks.forEach((week, wi) =>
+      week.forEach((d, di) => {
+        if (d.workoutKeys.includes(w.key) && d.key !== dayKey) here.push(`Semana ${wi + 1} · Día ${di + 1}`);
+      }),
+    );
   }
   const elsewhere = [...w.usedIn.programs.map((p) => p.name), ...w.usedIn.skills.map((s) => `el skill ${s.name}`)];
   const all = [...here, ...elsewhere];
@@ -611,53 +595,33 @@ export async function hydrateLinkedBlocks(blocks: BlockDraft[]): Promise<Map<str
   return out;
 }
 
-/** A program as a published version had it: its details and each variant's days (a day whose rutina is gone reads as empty). */
+/** A program as a published version had it: its days with their rutinas (a rutina since deleted is left out). The settings are live: the ones of today. */
 export function programFromRevision(p: Program, snap: ProgramRevisionSnapshot): ProgramState {
   const live = programFromApi(p, null);
-  const variants: VariantDraft[] = [...snap.variants]
-    .sort((a, b) => a.position - b.position)
-    .map((v) => {
-      const weeks: DayDraft[][] = [];
-      for (const d of [...v.days].sort((a, b) => a.position - b.position)) {
-        while (weeks.length <= d.week) weeks.push([]);
-        weeks[d.week]!.push({ key: d.dayId, id: d.dayId, isRestDay: d.isRestDay, workoutKey: d.isRestDay ? null : d.workoutId && live.workouts[d.workoutId] ? d.workoutId : null });
-      }
-      // The live row's id when the variant still exists (so saving keeps it), else none.
-      return { key: v.variantId, id: live.variants.find((x) => x.variant === v.variant)?.id, variant: v.variant, weeks: weeks.filter((w) => w.length) };
-    });
-  return { ...live, name: snap.name, description: snap.description ?? '', difficulty: snap.difficulty, startAnyDay: snap.startAnyDay, thumbnailAssetId: snap.thumbnailAssetId, posterAssetId: snap.posterAssetId, trailerAssetId: snap.trailerAssetId, thumbnailCrop: snap.thumbnailCrop, posterCrop: snap.posterCrop, variants: variants.length ? variants : live.variants };
+  const weeks: DayDraft[][] = [];
+  for (const d of [...snap.days].sort((a, b) => a.position - b.position)) {
+    while (weeks.length <= d.week) weeks.push([]);
+    weeks[d.week]!.push({ key: d.dayId, id: d.dayId, isRestDay: d.isRestDay, workoutKeys: d.isRestDay ? [] : d.workoutIds.filter((id) => !!live.workouts[id]) });
+  }
+  return { ...live, weeks: weeks.filter((w) => w.length) };
 }
 
 /**
- * «Nueva variante»: a copy of a variant's weeks for another variant value, with
- * copies of its rutinas (new drafts of this program, named after the variant,
- * the same saved blocks linked, copies of their own blocks) so each variant is
- * edited on its own. Returns the new variant and the rutinas it needs.
+ * A copy of a rutina for this program alone («Editar solo aquí», an alternative
+ * for another variant): a new draft written here, the same saved blocks linked,
+ * copies of its own blocks, no variants until the admin picks them.
  */
-export function copyVariant(src: VariantDraft, variant: Variant, workouts: Record<string, WorkoutDraft>): { variant: VariantDraft; workouts: Record<string, WorkoutDraft> } {
-  const copies: Record<string, WorkoutDraft> = {};
-  const keyOf = new Map<string, string>();
-  for (const key of new Set(src.weeks.flat().map((d) => d.workoutKey).filter((k): k is string => !!k))) {
-    const w = workouts[key];
-    if (!w) continue;
-    const copy: WorkoutDraft = {
-      ...w,
-      key: newKey('new'),
-      id: undefined,
-      name: `${w.name} · ${VARIANT_LABEL[variant]}`,
-      variant,
-      listed: false,
-      createdHere: true,
-      usedIn: { programs: [], skills: [] },
-      currentRevision: null,
-      blocks: w.blocks.map((b) => ({ ...b, key: newKey('blk'), id: undefined, currentRevision: b.savedBlockId ? b.currentRevision : null, editingSaved: false })),
-    };
-    copies[copy.key] = copy;
-    keyOf.set(key, copy.key);
-  }
+export function copyWorkoutDraft(src: WorkoutDraft, name = src.name): WorkoutDraft {
   return {
-    variant: { key: newKey('var'), variant, weeks: src.weeks.map((week) => week.map((d) => ({ key: newKey('day'), isRestDay: d.isRestDay, workoutKey: d.workoutKey ? (keyOf.get(d.workoutKey) ?? null) : null }))) },
-    workouts: copies,
+    ...src,
+    key: newKey('new'),
+    id: undefined,
+    name,
+    listed: false,
+    createdHere: true,
+    usedIn: { programs: [], skills: [] },
+    currentRevision: null,
+    blocks: src.blocks.map((b) => ({ ...b, key: newKey('blk'), id: undefined, currentRevision: b.savedBlockId ? b.currentRevision : null, editingSaved: false })),
   };
 }
 

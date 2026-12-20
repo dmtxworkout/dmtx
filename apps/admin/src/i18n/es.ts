@@ -34,6 +34,7 @@ export const es = {
     skills: 'Skills',
     muscles: 'Músculos',
     equipment: 'Equipos',
+    variants: 'Variantes',
     media: 'Biblioteca',
     users: 'Usuarios',
     plan: 'Plan y precio',

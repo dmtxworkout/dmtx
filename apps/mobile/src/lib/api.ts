@@ -78,7 +78,7 @@ export const api = {
     guided?: boolean;
     /** Levels (beginner, intermediate, advanced); none is any. */
     levels?: string[];
-    /** Where it is done (gym / home); none is anywhere. */
+    /** A variant's id (where or how it is done); none is anywhere. */
     variant?: string;
   }) => {
     const p = new URLSearchParams();
@@ -97,11 +97,8 @@ export const api = {
   },
   workout: (id: string) => req<WorkoutDetail>(`/app/workouts/${id}`),
   program: (id: string) => req<ProgramDetail>(`/app/programs/${id}`),
-  startProgram: (id: string, body: { startDate: string; startPosition: number; variant?: string }) =>
+  startProgram: (id: string, body: { startDate: string; startPosition: number }) =>
     req<{ ok: true }>(`/app/programs/${id}/start`, { method: 'POST', body: JSON.stringify(body) }),
-  /** Switch the variant followed («Gym» ↔ «Casa»); the days done stay done. */
-  setProgramVariant: (id: string, variant: string) =>
-    req<{ ok: true }>(`/app/programs/${id}/variant`, { method: 'POST', body: JSON.stringify({ variant }) }),
   leaveProgram: (id: string) => req<{ ok: true }>(`/app/programs/${id}/leave`, { method: 'POST' }),
   /** The programs the member follows, each on its revision. */
   myPrograms: () => req<{ programs: MyProgram[] }>('/app/my-programs'),

@@ -5,6 +5,7 @@ import {
   blockRevisions,
   exercises,
   mediaAssets,
+  programDayWorkouts,
   programDays,
   programs,
   savedBlocks,
@@ -348,10 +349,11 @@ export async function savedBlockUsage(db: Database, savedBlockIds: string[]): Pr
   const workoutIds = [...new Set(links.map((l) => l.workoutId))];
   const inPrograms = workoutIds.length
     ? await db
-        .selectDistinct({ workoutId: programDays.workoutId, programId: programs.id, programName: programs.name })
-        .from(programDays)
+        .selectDistinct({ workoutId: programDayWorkouts.workoutId, programId: programs.id, programName: programs.name })
+        .from(programDayWorkouts)
+        .innerJoin(programDays, eq(programDays.id, programDayWorkouts.dayId))
         .innerJoin(programs, eq(programs.id, programDays.programId))
-        .where(and(inArray(programDays.workoutId, workoutIds), eq(programs.status, 'published'), isNull(programs.deletedAt)))
+        .where(and(inArray(programDayWorkouts.workoutId, workoutIds), eq(programs.status, 'published'), isNull(programs.deletedAt)))
     : [];
   for (const l of links) {
     const u = out.get(l.savedBlockId!)!;

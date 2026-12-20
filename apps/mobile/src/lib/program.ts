@@ -3,8 +3,8 @@ import { api } from './api';
 import { useAccess } from './access';
 import type { MyProgram, ProgramDay, SessionLog } from './types';
 
-/** A followed program's name, with its variant when the program has several («Fuerza base · Casa»). */
-export const programTitle = (p: Pick<MyProgram, 'name' | 'variantName'>) => (p.variantName ? `${p.name} · ${p.variantName}` : p.name);
+/** A followed program's name. */
+export const programTitle = (p: Pick<MyProgram, 'name'>) => p.name;
 
 // Calendar days are the member's local days, written YYYY-MM-DD.
 
@@ -60,6 +60,12 @@ export function relativeDay(d: Date): string {
 
 /** A day with a rutina to train (not a rest day). */
 const trains = (d: ProgramDay) => Boolean(d.workout) && !d.isRestDay;
+
+/** A day's rutinas: several when it has alternatives («Gym» / «Casa»); the one to show first comes first. */
+export const dayWorkouts = (d: ProgramDay) => (d.workouts?.length ? d.workouts : d.workout ? [d.workout] : []);
+
+/** «Gym · Casa»: a rutina's variants, to tell a day's alternatives apart (its name when it has none). */
+export const variantsLabel = (w: { name: string; variants?: { name: string }[] }) => w.variants?.map((v) => v.name).join(' · ') || w.name;
 
 /**
  * The day to do next: the first rutina from the start day on not done yet.

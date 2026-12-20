@@ -23,7 +23,6 @@ import {
   itemKindEnum,
   measurementTypeEnum,
   muscleRoleEnum,
-  variantEnum,
   primaryId,
   publishable,
   softDelete,
@@ -33,7 +32,7 @@ import {
 import { user } from './auth';
 import { mediaAssets } from './media';
 import { exercises } from './exercises';
-import { muscles } from './taxonomy';
+import { muscles, variants } from './taxonomy';
 import { skills } from './skills';
 import { programs } from './programs';
 
@@ -58,7 +57,7 @@ const blockContent = {
  * A rutina: an ordered list of BLOCKS (`workoutBlocks`), each done and logged
  * as one session. Its caches (`format`, `estimatedDurationSeconds`,
  * `hasVideo`, `isGuided`, `fullBody`) are recomputed when its blocks change.
- * A home version («Casa») is another rutina with `variant = 'home'`.
+ * Its variants («Gym», «Casa»…) are tags in `workoutVariants`.
  */
 export const workouts = pgTable('workouts', {
   id: primaryId(),
@@ -73,7 +72,6 @@ export const workouts = pgTable('workouts', {
   // The first main block's format.
   format: workoutFormatEnum(),
   difficulty: difficultyEnum().notNull(),
-  variant: variantEnum().notNull().default('gym'),
   estimatedDurationSeconds: integer(),
   thumbnailAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   /** The vertical (9:16) cover, optional: poster rows use it; without it, the horizontal one. */
@@ -281,4 +279,18 @@ export const workoutMuscles = pgTable(
     manual: boolean().notNull().default(false),
   },
   (t) => [primaryKey({ columns: [t.workoutId, t.muscleId] }), index('workout_muscles_muscle_idx').on(t.muscleId, t.workoutId)],
+);
+
+/** The variants a rutina carries («Gym», «Casa»…), any number; the catalog filters by them. */
+export const workoutVariants = pgTable(
+  'workout_variants',
+  {
+    workoutId: uuid()
+      .notNull()
+      .references(() => workouts.id, { onDelete: 'cascade' }),
+    variantId: uuid()
+      .notNull()
+      .references(() => variants.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.workoutId, t.variantId] }), index('workout_variants_variant_idx').on(t.variantId, t.workoutId)],
 );

@@ -1,15 +1,16 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
-import { programs, savedBlocks, workoutBlocks, workoutLogs, workoutRevisions, workouts } from '@dmtx/db';
+import { programs, savedBlocks, workoutBlocks, workoutLogs, workoutRevisions, workoutVariants, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
-import { createWorkoutSchema, duplicateWorkoutSchema, paginated, paginationQuerySchema, variantSchema, slugify, updateWorkoutSchema, workoutListItemSchema, workoutSchema, workoutStatsSchema } from '@dmtx/schemas';
-import type { RevisionRef, WorkoutBlockInput } from '@dmtx/schemas';
+import { createWorkoutSchema, duplicateWorkoutSchema, paginated, paginationQuerySchema, slugify, updateWorkoutSchema, workoutListItemSchema, workoutSchema, workoutStatsSchema } from '@dmtx/schemas';
+import type { RevisionRef, VariantRef, WorkoutBlockInput } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
 import { blocksOfWorkouts, groupsByOwner, missingVideosMessage, refreshWorkoutCaches, replaceGroups, serializeWorkoutBlocks, syncWorkoutBlocks } from '../lib/blocks';
 import { publishSavedBlock, publishWorkout, visibleLog } from '../lib/revisions';
 import { musclesOfWorkout, syncSavedBlockTags, syncWorkoutMuscles } from '../lib/workout-muscles';
 import { workoutUsage } from '../lib/workout-usage';
+import { syncWorkoutVariants, variantsOfWorkouts } from '../lib/variants';
 import { requireAdmin } from '../middleware/auth';
 import { deleteDraft, draftRefsByOwner } from '../lib/drafts';
 
@@ -35,7 +36,7 @@ export async function workoutRevisionRefs(db: Database, ids: (string | null)[]):
   return new Map(rows.map((r) => [r.id, { id: r.id, number: r.number, publishedAt: r.publishedAt.toISOString() }]));
 }
 
-export function workoutBase(w: WorkoutRow, createdInProgram: { id: string; name: string } | null, currentRevision: RevisionRef | null) {
+export function workoutBase(w: WorkoutRow, createdInProgram: { id: string; name: string } | null, currentRevision: RevisionRef | null, variants: VariantRef[] = []) {
   return {
     id: w.id,
     slug: w.slug,
@@ -46,7 +47,7 @@ export function workoutBase(w: WorkoutRow, createdInProgram: { id: string; name:
     fullBody: w.fullBody,
     format: w.format,
     difficulty: w.difficulty,
-    variant: w.variant,
+    variants,
     estimatedDurationSeconds: w.estimatedDurationSeconds,
     status: w.status,
     thumbnailAssetId: w.thumbnailAssetId,
@@ -66,11 +67,11 @@ export function workoutBase(w: WorkoutRow, createdInProgram: { id: string; name:
 export async function loadWorkouts(db: Database, rows: WorkoutRow[], exceptProgramId?: string) {
   if (!rows.length) return [];
   const ids = rows.map((w) => w.id);
-  const [written, usage, refs, blocks, drafts] = await Promise.all([programsWritingThese(db, rows), workoutUsage(db, ids, exceptProgramId), workoutRevisionRefs(db, rows.map((w) => w.currentRevisionId)), blocksOfWorkouts(db, ids), draftRefsByOwner(db, 'workout', ids)]);
+  const [written, usage, refs, blocks, drafts, vars] = await Promise.all([programsWritingThese(db, rows), workoutUsage(db, ids, exceptProgramId), workoutRevisionRefs(db, rows.map((w) => w.currentRevisionId)), blocksOfWorkouts(db, ids), draftRefsByOwner(db, 'workout', ids), variantsOfWorkouts(db, ids)]);
   const out = [];
   for (const w of rows) {
     out.push({
-      ...workoutBase(w, written.get(w.id) ?? null, (w.currentRevisionId && refs.get(w.currentRevisionId)) || null),
+      ...workoutBase(w, written.get(w.id) ?? null, (w.currentRevisionId && refs.get(w.currentRevisionId)) || null, vars.get(w.id)),
       muscles: await musclesOfWorkout(db, w.id),
       usedIn: usage.get(w.id) ?? { programs: [], skills: [] },
       drafts: drafts.get(w.id) ?? [],
@@ -110,19 +111,18 @@ export async function writeBlocksAndRefresh(db: Database, workoutId: string, blo
 }
 
 /**
- * A copy of a rutina with another variant («Duplicar como Casa»): the same
+ * A copy of a rutina for other variants («Duplicar para Casa»): the same
  * saved-block links, copies of its own blocks, no revisions yet (a draft).
  */
-export async function duplicateWorkout(db: Database, w: WorkoutRow, input: { variant: WorkoutRow['variant']; name?: string; ownerProgramId?: string | null }): Promise<WorkoutRow> {
+export async function duplicateWorkout(db: Database, w: WorkoutRow, input: { variantIds: string[]; name?: string; ownerProgramId?: string | null }): Promise<WorkoutRow> {
   const name = input.name ?? w.name;
   const [row] = await db
     .insert(workouts)
     .values({
-      slug: await uniqueSlug(db, slugify(`${name} ${input.variant === 'home' ? 'casa' : 'gym'}`)),
+      slug: await uniqueSlug(db, slugify(name)),
       name,
       description: w.description,
       difficulty: w.difficulty,
-      variant: input.variant,
       status: 'draft',
       thumbnailAssetId: w.thumbnailAssetId,
       posterAssetId: w.posterAssetId,
@@ -155,6 +155,7 @@ export async function duplicateWorkout(db: Database, w: WorkoutRow, input: { var
       .returning({ id: workoutBlocks.id });
     if (!b.savedBlockId) await replaceGroups(db, { workoutBlockId: nb!.id }, groups.get(b.id) ?? []);
   }
+  await syncWorkoutVariants(db, row!.id, input.variantIds);
   await refreshWorkoutCaches(db, [row!.id]);
   const manual = (await musclesOfWorkout(db, w.id)).filter((m) => m.manual).map((m) => m.muscleId);
   await syncWorkoutMuscles(db, [row!.id], manual);
@@ -170,7 +171,7 @@ workoutsRoute.openapi(
     method: 'get',
     path: '/',
     tags: ['workouts'],
-    request: { query: paginationQuerySchema.extend({ variant: variantSchema.optional(), listed: z.enum(['true', 'false']).optional() }) },
+    request: { query: paginationQuerySchema.extend({ variant: z.uuid().optional(), listed: z.enum(['true', 'false']).optional() }) },
     responses: {
       200: { description: 'Lista de rutinas', content: { 'application/json': { schema: paginated(workoutListItemSchema) } } },
     },
@@ -183,17 +184,17 @@ workoutsRoute.openapi(
       // A skill level's rutina is edited from its skill, not here. A program's days' rutinas are rutinas like any other.
       isNull(workouts.ownerSkillId),
       search ? ilike(workouts.name, `%${search}%`) : undefined,
-      variant ? eq(workouts.variant, variant) : undefined,
+      variant ? sql`exists (select 1 from ${workoutVariants} wv where wv.workout_id = ${workouts.id} and wv.variant_id = ${variant})` : undefined,
       listed ? eq(workouts.listed, listed === 'true') : undefined,
     );
     const [rows, [totals]] = await Promise.all([
       db.select().from(workouts).where(where).orderBy(desc(workouts.createdAt)).limit(pageSize).offset((page - 1) * pageSize),
       db.select({ value: count() }).from(workouts).where(where),
     ]);
-    const [written, usage, refs] = await Promise.all([programsWritingThese(db, rows), workoutUsage(db, rows.map((w) => w.id)), workoutRevisionRefs(db, rows.map((w) => w.currentRevisionId))]);
+    const [written, usage, refs, vars] = await Promise.all([programsWritingThese(db, rows), workoutUsage(db, rows.map((w) => w.id)), workoutRevisionRefs(db, rows.map((w) => w.currentRevisionId)), variantsOfWorkouts(db, rows.map((w) => w.id))]);
     return c.json(
       {
-        data: rows.map((w) => ({ ...workoutBase(w, written.get(w.id) ?? null, (w.currentRevisionId && refs.get(w.currentRevisionId)) || null), usedIn: usage.get(w.id) ?? { programs: [], skills: [] } })),
+        data: rows.map((w) => ({ ...workoutBase(w, written.get(w.id) ?? null, (w.currentRevisionId && refs.get(w.currentRevisionId)) || null, vars.get(w.id)), usedIn: usage.get(w.id) ?? { programs: [], skills: [] } })),
         total: totals?.value ?? 0,
         page,
         pageSize,
@@ -248,7 +249,6 @@ workoutsRoute.openapi(
         name: input.name,
         description: input.description ?? null,
         difficulty: input.difficulty,
-        variant: input.variant,
         status: input.status,
         thumbnailAssetId: input.thumbnailAssetId ?? null,
         posterAssetId: input.posterAssetId ?? null,
@@ -259,6 +259,7 @@ workoutsRoute.openapi(
       })
       .returning();
     if (!row) throw new Error('No se pudo crear la rutina');
+    if (input.variantIds?.length) await syncWorkoutVariants(db, row.id, input.variantIds);
     await writeBlocksAndRefresh(db, row.id, input.blocks, input.extraMuscleIds ?? [], input.status, c.get('user')?.id ?? null);
     const [fresh] = await db.select().from(workouts).where(eq(workouts.id, row.id)).limit(1);
     return c.json(await loadWorkout(db, fresh ?? row), 201);
@@ -297,7 +298,6 @@ workoutsRoute.openapi(
     if (input.slug !== undefined) set.slug = input.slug;
     if (input.description !== undefined) set.description = input.description ?? null;
     if (input.difficulty !== undefined) set.difficulty = input.difficulty;
-    if (input.variant !== undefined) set.variant = input.variant;
     if (input.status !== undefined) set.status = input.status;
     if (input.thumbnailAssetId !== undefined) set.thumbnailAssetId = input.thumbnailAssetId ?? null;
     if (input.posterAssetId !== undefined) set.posterAssetId = input.posterAssetId ?? null;
@@ -308,6 +308,7 @@ workoutsRoute.openapi(
     if (input.listed !== undefined) set.listed = input.listed;
     const [row] = await db.update(workouts).set(set).where(eq(workouts.id, id)).returning();
     if (!row) return c.json({ error: 'No encontrado' }, 404);
+    if (input.variantIds !== undefined) await syncWorkoutVariants(db, id, input.variantIds);
     await writeBlocksAndRefresh(db, id, input.blocks, input.extraMuscleIds, status, c.get('user')?.id ?? null);
     // Saved from a version in progress: it is spent.
     if (input.draftId) await deleteDraft(db, 'workout', id, input.draftId);
@@ -365,7 +366,7 @@ workoutsRoute.openapi(
   },
 );
 
-// «Duplicar como Casa»: a copy with the other variant, the same saved blocks and copies of its own blocks.
+// «Duplicar para otra variante»: a copy with those variants, the same saved blocks and copies of its own blocks.
 workoutsRoute.openapi(
   createRoute({
     method: 'post',
@@ -383,7 +384,7 @@ workoutsRoute.openapi(
     const input = c.req.valid('json');
     const [row] = await db.select().from(workouts).where(and(eq(workouts.id, id), isNull(workouts.deletedAt))).limit(1);
     if (!row) return c.json({ error: 'No encontrado' }, 404);
-    const copy = await duplicateWorkout(db, row, { variant: input.variant, name: input.name });
+    const copy = await duplicateWorkout(db, row, { variantIds: input.variantIds, name: input.name });
     return c.json(await loadWorkout(db, copy), 201);
   },
 );

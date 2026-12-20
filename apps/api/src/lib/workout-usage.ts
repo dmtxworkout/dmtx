@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { programDays, programs, skillLevels, skills, workouts } from '@dmtx/db';
+import { programDayWorkouts, programDays, programs, skillLevels, skills, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import type { WorkoutUsage } from '@dmtx/schemas';
 
@@ -14,10 +14,11 @@ export async function workoutUsage(db: Database, workoutIds: string[], exceptPro
   if (!workoutIds.length) return out;
   const [days, levels] = await Promise.all([
     db
-      .select({ workoutId: programDays.workoutId, position: programDays.position, programId: programs.id, programName: programs.name })
-      .from(programDays)
+      .select({ workoutId: programDayWorkouts.workoutId, position: programDays.position, programId: programs.id, programName: programs.name })
+      .from(programDayWorkouts)
+      .innerJoin(programDays, eq(programDays.id, programDayWorkouts.dayId))
       .innerJoin(programs, eq(programs.id, programDays.programId))
-      .where(and(inArray(programDays.workoutId, workoutIds), isNull(programs.deletedAt)))
+      .where(and(inArray(programDayWorkouts.workoutId, workoutIds), isNull(programs.deletedAt)))
       .orderBy(programDays.position),
     db
       .select({ workoutId: skillLevels.workoutId, skillId: skills.id, skillName: skills.name })
@@ -53,10 +54,11 @@ export async function retireOrphanedProgramWorkouts(db: Database, programId: str
   if (!written.length) return;
   const ids = written.map((w) => w.id);
   const linked = await db
-    .selectDistinct({ id: programDays.workoutId })
-    .from(programDays)
+    .selectDistinct({ id: programDayWorkouts.workoutId })
+    .from(programDayWorkouts)
+    .innerJoin(programDays, eq(programDays.id, programDayWorkouts.dayId))
     .innerJoin(programs, eq(programs.id, programDays.programId))
-    .where(and(inArray(programDays.workoutId, ids), isNull(programs.deletedAt)));
+    .where(and(inArray(programDayWorkouts.workoutId, ids), isNull(programs.deletedAt)));
   const inSkills = await db.selectDistinct({ id: skillLevels.workoutId }).from(skillLevels).where(inArray(skillLevels.workoutId, ids));
   const keep = new Set([...linked.map((l) => l.id), ...inSkills.map((l) => l.id)]);
   const gone = ids.filter((id) => !keep.has(id));

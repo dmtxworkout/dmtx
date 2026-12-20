@@ -1,8 +1,8 @@
 'use client';
 
-// The Equipos page: one flat list of tags in a table with search, an add row,
-// inline rename, and bulk select → delete. Deleting a tag simply takes it off
-// the exercises that carried it.
+// The Equipos and Variantes pages: one flat list of tags in a table with search,
+// an add row, inline rename, and bulk select → delete. Deleting a tag simply
+// takes it off the exercises (or rutinas) that carried it.
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -16,7 +16,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/toast';
 import { Loader } from '@/components/ui/gorilla-loader';
 
-type Row = { id: string; name: string; exerciseCount: number };
+type Row = { id: string; name: string; /** What carries it: exercises, or rutinas. */ count: number };
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -26,6 +26,10 @@ interface Kind {
   plural: string;
   title: string;
   empty: string;
+  /** What the count column counts («ejercicio» / «rutina»). */
+  countNoun: [string, string];
+  countLabel: string;
+  placeholder: string;
   rows: (t: Awaited<ReturnType<typeof api.taxonomy.get>>) => Row[];
   create: (name: string) => Promise<unknown>;
   rename: (id: string, name: string) => Promise<unknown>;
@@ -37,10 +41,27 @@ export const EQUIPMENT: Kind = {
   plural: 'equipos',
   title: 'Equipos',
   empty: 'Aún no hay equipo. Empieza por Peso corporal, Mancuernas, Barra…',
-  rows: (t) => t.equipment,
+  countNoun: ['ejercicio', 'ejercicios'],
+  countLabel: 'Ejercicios',
+  placeholder: '+ Equipo (Enter para agregar)',
+  rows: (t) => t.equipment.map((e) => ({ id: e.id, name: e.name, count: e.exerciseCount })),
   create: (name) => api.taxonomy.createEquipment({ name }),
   rename: (id, name) => api.taxonomy.updateEquipment(id, { name }),
   remove: (id) => api.taxonomy.removeEquipment(id),
+};
+
+export const VARIANTS: Kind = {
+  singular: 'variante',
+  plural: 'variantes',
+  title: 'Variantes',
+  empty: 'Aún no hay variantes. Empieza por Gym y Casa: dónde o cómo se hace una rutina.',
+  countNoun: ['rutina', 'rutinas'],
+  countLabel: 'Rutinas',
+  placeholder: '+ Variante (Enter para agregar)',
+  rows: (t) => t.variants.map((v) => ({ id: v.id, name: v.name, count: v.workoutCount })),
+  create: (name) => api.taxonomy.createVariant({ name }),
+  rename: (id, name) => api.taxonomy.updateVariant(id, { name }),
+  remove: (id) => api.taxonomy.removeVariant(id),
 };
 
 const COLS = 'grid-cols-[36px_minmax(0,1fr)_140px] items-center gap-3.5 px-4';
@@ -67,7 +88,7 @@ export function TagTable({ kind }: { kind: Kind }) {
   const pageIds = rows.map((r) => r.id);
   const allSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
   const chosen = all.filter((r) => selected.has(r.id));
-  const affected = chosen.reduce((n, r) => n + r.exerciseCount, 0);
+  const affected = chosen.reduce((n, r) => n + r.count, 0);
 
   const add = async () => {
     const name = draft.trim();
@@ -113,6 +134,7 @@ export function TagTable({ kind }: { kind: Kind }) {
       setConfirm(false);
       refresh();
       qc.invalidateQueries({ queryKey: ['exercises'] });
+      qc.invalidateQueries({ queryKey: ['workouts'] });
       toast(n === 1 ? `1 ${kind.singular} eliminado` : `${n} ${kind.plural} eliminados`);
     },
     onError: (e) => {
@@ -155,7 +177,7 @@ export function TagTable({ kind }: { kind: Kind }) {
                 }
               />
             ) : (
-              <TableLabels labels={['Nombre', 'Ejercicios']} right={[1]} />
+              <TableLabels labels={['Nombre', kind.countLabel]} right={[1]} />
             )}
           </TableHead>
 
@@ -165,8 +187,8 @@ export function TagTable({ kind }: { kind: Kind }) {
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => onKey(e, () => void add())}
-                placeholder="+ Equipo (Enter para agregar)"
-                aria-label="Nuevo equipo"
+                placeholder={kind.placeholder}
+                aria-label={`Nuevo ${kind.singular}`}
                 className="col-span-2 h-[30px] min-w-0 rounded-[7px] border border-dashed border-line-2 bg-surface-3 px-2.5 text-[13px] text-ink placeholder:text-muted-2 focus:border-accent focus:outline-none"
               />
             <span />
@@ -238,7 +260,7 @@ export function TagTable({ kind }: { kind: Kind }) {
                     </button>
                   )}
                   <span className="text-right font-mono text-[12px] text-muted">
-                    {r.exerciseCount} {r.exerciseCount === 1 ? 'ejercicio' : 'ejercicios'}
+                    {r.count} {r.count === 1 ? kind.countNoun[0] : kind.countNoun[1]}
                   </span>
                 </div>
               );
@@ -263,8 +285,8 @@ export function TagTable({ kind }: { kind: Kind }) {
             )}
             ?{' '}
             {affected > 0
-              ? `Se quitará de los ejercicios que lo ${chosen.length === 1 ? 'usan' : 'usan'} (${affected} ${affected === 1 ? 'etiqueta' : 'etiquetas'} en total). Los ejercicios siguen igual, solo sin esta etiqueta.`
-              : 'Ningún ejercicio lo usa.'}
+              ? `Se quitará de ${kind.countNoun[1] === 'rutinas' ? 'las rutinas' : 'los ejercicios'} que lo usan (${affected} ${affected === 1 ? 'etiqueta' : 'etiquetas'} en total). Siguen igual, solo sin esta etiqueta.`
+              : `${kind.countNoun[1] === 'rutinas' ? 'Ninguna rutina' : 'Ningún ejercicio'} lo usa.`}
           </p>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setConfirm(false)}>

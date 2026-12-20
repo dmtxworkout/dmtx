@@ -1,15 +1,18 @@
 import type {
   CreateEquipmentInput,
   CreateMuscleInput,
+  CreateVariantInput,
   Equipment,
   Muscle,
   Taxonomy,
   UpdateEquipmentInput,
   UpdateMuscleInput,
+  UpdateVariantInput,
+  Variant,
 } from '@dmtx/schemas';
 import type { Http } from './http';
 
-/** Muscles and equipment, with how many exercises use each. */
+/** Muscles and equipment (with how many exercises use each) and variants (with how many rutinas carry each). */
 export function taxonomyApi(http: Http) {
   const json = (body: unknown) => ({ body: JSON.stringify(body) });
   return {
@@ -33,6 +36,15 @@ export function taxonomyApi(http: Http) {
     },
     removeEquipment(id: string): Promise<void> {
       return http.request(`/api/taxonomy/equipment/${id}`, { method: 'DELETE' });
+    },
+    createVariant(input: CreateVariantInput): Promise<Variant> {
+      return http.request('/api/taxonomy/variants', { method: 'POST', ...json(input) });
+    },
+    updateVariant(id: string, input: UpdateVariantInput): Promise<Variant> {
+      return http.request(`/api/taxonomy/variants/${id}`, { method: 'PATCH', ...json(input) });
+    },
+    removeVariant(id: string): Promise<void> {
+      return http.request(`/api/taxonomy/variants/${id}`, { method: 'DELETE' });
     },
   };
 }

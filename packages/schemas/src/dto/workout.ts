@@ -8,7 +8,6 @@ import {
   itemKindSchema,
   measurementTypeSchema,
   muscleRoleSchema,
-  variantSchema,
   workoutFormatSchema,
 } from '../enums';
 import { formatConfigSchema } from '../format-config';
@@ -16,6 +15,7 @@ import { rutinaGoalSchema } from './skill-goal';
 import { loadPrescriptionSchema } from '../load';
 import { tempoSchema } from '../tempo';
 import { coverCropSchema, slugSchema, updateSchemaOf, uuidSchema, draftRefSchema } from '../common';
+import { variantRefSchema } from './taxonomy';
 
 // --- The structure inside a block: groups and items ---------------------------
 
@@ -101,8 +101,8 @@ export const createWorkoutSchema = z.object({
   description: z.string().max(5000).nullish(),
   difficulty: difficultySchema,
   status: contentStatusSchema.default('draft'),
-  /** Where it is done («Gym» / «Casa»); a home version is another rutina. */
-  variant: variantSchema.default('gym'),
+  /** Its variants («Gym», «Casa»…: where or how it is done), any number; omitted on update keeps them. */
+  variantIds: z.array(uuidSchema).max(20).optional(),
   thumbnailAssetId: uuidSchema.nullish(),
   /** The vertical (9:16) cover; optional. `thumbnailAssetId` is the horizontal (16:9) one. */
   posterAssetId: uuidSchema.nullish(),
@@ -130,9 +130,9 @@ export type UpdateWorkoutInput = z.infer<typeof updateWorkoutSchema>;
 export const workoutDraftSchema = createWorkoutSchema;
 export type WorkoutDraftInput = z.infer<typeof workoutDraftSchema>;
 
-/** «Duplicar como Casa»: a copy of the rutina with the other variant, the same saved-block links and copies of its own blocks. */
+/** «Duplicar para otra variante»: a copy of the rutina with those variants, the same saved-block links and copies of its own blocks. */
 export const duplicateWorkoutSchema = z.object({
-  variant: variantSchema,
+  variantIds: z.array(uuidSchema).max(20),
   name: z.string().min(1).max(200).optional(),
 });
 export type DuplicateWorkoutInput = z.infer<typeof duplicateWorkoutSchema>;
@@ -212,7 +212,8 @@ export const workoutSchema = z.object({
   /** The first main block's format. */
   format: workoutFormatSchema.nullable(),
   difficulty: difficultySchema,
-  variant: variantSchema,
+  /** Its variants, in the taxonomy's order. */
+  variants: z.array(variantRefSchema),
   estimatedDurationSeconds: z.number().nullable(),
   status: contentStatusSchema,
   thumbnailAssetId: uuidSchema.nullable(),

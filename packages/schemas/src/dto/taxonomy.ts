@@ -31,9 +31,29 @@ export const equipmentSchema = z.object({
 });
 export type Equipment = z.infer<typeof equipmentSchema>;
 
+/**
+ * A VARIANT: how or where a rutina is done («Gym», «Casa», «Hotel»…), a tag
+ * an admin creates and a rutina carries (several at once). The catalog filters
+ * by it; a program day with several rutinas labels each by its variants so the
+ * member picks the one for where they are.
+ */
+export const variantSchema = z.object({
+  id: uuidSchema,
+  slug: z.string(),
+  name: z.string(),
+  position: z.number().int(),
+  /** Live rutinas tagged with it. */
+  workoutCount: z.number().int(),
+});
+export type Variant = z.infer<typeof variantSchema>;
+/** A variant as other things name it. */
+export const variantRefSchema = variantSchema.pick({ id: true, slug: true, name: true });
+export type VariantRef = z.infer<typeof variantRefSchema>;
+
 export const taxonomySchema = z.object({
   muscles: z.array(muscleSchema),
   equipment: z.array(equipmentSchema),
+  variants: z.array(variantSchema),
 });
 export type Taxonomy = z.infer<typeof taxonomySchema>;
 
@@ -60,3 +80,11 @@ export const updateEquipmentSchema = z.object({
   position: z.number().int().optional(),
 });
 export type UpdateEquipmentInput = z.infer<typeof updateEquipmentSchema>;
+
+export const createVariantSchema = z.object({ name: z.string().min(1).max(100) });
+export type CreateVariantInput = z.infer<typeof createVariantSchema>;
+export const updateVariantSchema = z.object({
+  name: z.string().min(1).max(100).optional(),
+  position: z.number().int().optional(),
+});
+export type UpdateVariantInput = z.infer<typeof updateVariantSchema>;

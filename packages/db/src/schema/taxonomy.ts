@@ -24,3 +24,17 @@ export const equipment = pgTable('equipment', {
   position: integer().notNull().default(0),
   ...timestamps,
 });
+
+/**
+ * A variant tag: how or where a rutina is done («Gym», «Casa», «Hotel»…),
+ * created by an admin. A rutina carries any number (`workoutVariants`); the
+ * catalog filters by it, and a program day with several rutinas labels each
+ * by its variants so the member picks the one for where they are.
+ */
+export const variants = pgTable('variants', {
+  id: primaryId(),
+  slug: text().notNull().unique(),
+  name: text().notNull(),
+  position: integer().notNull().default(0),
+  ...timestamps,
+});

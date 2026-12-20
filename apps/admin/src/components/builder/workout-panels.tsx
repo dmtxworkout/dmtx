@@ -1,27 +1,23 @@
 'use client';
 
 // The floating card's panels for a rutina (a program's day, the rutina page):
-// Detalles, Multimedia, «En la app» (listed → status, difficulty), Variante,
+// Detalles, Multimedia, «En la app» (listed → status, difficulty), Variantes,
 // Duración, Músculos and Zonas. Shared by the program builder and the rutina page.
 import type { Catalog } from '@dmtx/core';
-import { CONTENT_STATUS, DIFFICULTY, VARIANT, VARIANT_LABEL } from '@dmtx/schemas';
-import type { ContentStatus, Difficulty, Variant } from '@dmtx/schemas';
+import { CONTENT_STATUS, DIFFICULTY } from '@dmtx/schemas';
+import type { ContentStatus, Difficulty } from '@dmtx/schemas';
 import { es } from '@/i18n/es';
 import { Dropdown } from '@/components/ui/dropdown';
 import { Switch } from '@/components/ui/switch';
 import { MediaField } from '@/components/media-field';
 import { RichTextField } from '@/components/rich-text';
 import { WorkoutMuscles, WorkoutZones } from '@/components/workout-muscles';
-import { Field, Panel, Row, Seg, inputClass } from './ui';
+import { VariantPicker } from '@/components/ui/variant-picker';
+import { Field, Panel, Row, inputClass } from './ui';
 import { fmtMinutes, mainTextOf, workoutDuration, type WorkoutDraft } from './model';
 
 export const statusOptions = CONTENT_STATUS.map((s) => ({ value: s, label: es.status[s] }));
 export const difficultyOptions = DIFFICULTY.map((d) => ({ value: d, label: es.difficulty[d] }));
-export const variantOptions = VARIANT.map((p) => ({ value: p, label: VARIANT_LABEL[p] }));
-
-export function VariantSeg({ value, onChange }: { value: Variant; onChange: (p: Variant) => void }) {
-  return <Seg label="Variante" value={value} options={variantOptions} onChange={onChange} />;
-}
 
 export function WorkoutDetailsPanel({ w, onChange, idPrefix = 'w' }: { w: WorkoutDraft; onChange: (patch: Partial<WorkoutDraft>) => void; idPrefix?: string }) {
   return (
@@ -47,7 +43,7 @@ export function WorkoutMediaPanel({ w, onChange }: { w: WorkoutDraft; onChange: 
 
 /**
  * «En la app»: whether the rutina also stands on its own in the catalog (then
- * its status and difficulty are its own), its variant, and its length.
+ * its status and difficulty are its own), its variants, and its length.
  */
 export function WorkoutAppPanel({ w, onChange, catalog, inProgram }: { w: WorkoutDraft; onChange: (patch: Partial<WorkoutDraft>) => void; catalog: Catalog; inProgram: boolean }) {
   return (
@@ -81,8 +77,8 @@ export function WorkoutAppPanel({ w, onChange, catalog, inProgram }: { w: Workou
           </Row>
         </>
       )}
-      <Row label="Variante" hint="Gym o Casa: lo que dice la ficha y filtra el catálogo.">
-        <VariantSeg value={w.variant} onChange={(variant) => onChange({ variant })} />
+      <Row label="Variantes" hint="Dónde o cómo se hace (Gym, Casa…): filtra el catálogo y distingue las alternativas de un día de programa.">
+        <VariantPicker size="sm" value={w.variantIds} onChange={(variantIds) => onChange({ variantIds })} />
       </Row>
       <Row label="Duración estimada">
         <span className="font-mono text-[13px] text-ink-2">{fmtMinutes(workoutDuration(w, catalog))}</span>

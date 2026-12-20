@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { blockSectionSchema, difficultySchema, variantSchema, type Variant } from '../enums';
+import { blockSectionSchema, difficultySchema } from '../enums';
 import { coverCropSchema, uuidSchema } from '../common';
 import { skillGoalSchema } from './skill-goal';
 
@@ -25,7 +25,8 @@ export const workoutRevisionSnapshotSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
   difficulty: difficultySchema,
-  variant: variantSchema,
+  /** Its variants' ids as they were. */
+  variantIds: z.array(uuidSchema),
   thumbnailAssetId: uuidSchema.nullable(),
   posterAssetId: uuidSchema.nullable(),
   thumbnailCrop: coverCropSchema.nullable(),
@@ -42,47 +43,26 @@ export const workoutRevisionSnapshotSchema = z.object({
 });
 export type WorkoutRevisionSnapshot = z.infer<typeof workoutRevisionSnapshotSchema>;
 
-/** A day as a program revision keeps it. */
+/** A day as a program revision keeps it: its place in the calendar and its rutinas. */
 export const programRevisionDaySchema = z.object({
   dayId: uuidSchema,
   week: z.number().int(),
   position: z.number().int(),
   isRestDay: z.boolean(),
-  workoutId: uuidSchema.nullable(),
+  workoutIds: z.array(uuidSchema),
 });
 export type ProgramRevisionDay = z.infer<typeof programRevisionDaySchema>;
 
 /**
- * A program revision: its details and each variant's days (the live days are
- * `program_days`; a member reads their variant's days from their enrollment's
- * revision).
+ * A program revision: its STRUCTURE only — the days, each with its rutinas.
+ * The program's details (name, covers, difficulty…) are live and never
+ * versioned; a revision is created only when this changes. A member reads
+ * the days from their enrollment's revision.
  */
 export const programRevisionSnapshotSchema = z.object({
-  name: z.string(),
-  description: z.string().nullable(),
-  difficulty: difficultySchema,
-  startAnyDay: z.boolean(),
-  thumbnailAssetId: uuidSchema.nullable(),
-  posterAssetId: uuidSchema.nullable(),
-  trailerAssetId: uuidSchema.nullable(),
-  thumbnailCrop: coverCropSchema.nullable(),
-  posterCrop: coverCropSchema.nullable(),
-  variants: z.array(
-    z.object({
-      variantId: uuidSchema,
-      variant: variantSchema,
-      position: z.number().int(),
-      days: z.array(programRevisionDaySchema),
-    }),
-  ),
+  days: z.array(programRevisionDaySchema),
 });
 export type ProgramRevisionSnapshot = z.infer<typeof programRevisionSnapshotSchema>;
-
-/** The days of one variant in a program revision: the one asked for, else the first (a variant since removed reads as the first). */
-export function revisionVariantDays(snapshot: ProgramRevisionSnapshot, variant: Variant | null | undefined): ProgramRevisionDay[] {
-  const v = (variant && snapshot.variants.find((x) => x.variant === variant)) || snapshot.variants[0];
-  return v?.days ?? [];
-}
 
 /** A skill revision: its details and its levels with their goals. */
 export const skillRevisionSnapshotSchema = z.object({

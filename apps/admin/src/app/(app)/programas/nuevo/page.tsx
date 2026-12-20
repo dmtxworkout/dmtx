@@ -8,23 +8,18 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { VariantPicker } from '@/components/ui/variant-picker';
-import { VARIANT, type Variant } from '@dmtx/schemas';
 
 /** The name offered to a new program, so two of them tell apart: «Programa 20/12/2026 19:05». */
 const defaultName = () => `Programa ${new Date().toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '')}`;
 
 /**
  * «Nuevo programa»: the name, offered with the date and the time and free to
- * change, where it is for (Gym, Casa or both) and «Crear programa». The draft
- * is created on the server with those variants and no weeks yet (the admin
- * adds them), and the builder opens on its settings.
+ * change, and «Crear programa». The draft is created on the server with no
+ * weeks yet (the admin adds them), and the builder opens on its settings.
  */
 export default function NuevoProgramaPage() {
   const router = useRouter();
   const [name, setName] = useState(defaultName);
-  // The variants it starts with: one or both, none ticked until the admin chooses.
-  const [chosen, setChosen] = useState<Set<Variant>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,13 +27,11 @@ export default function NuevoProgramaPage() {
     e.preventDefault();
     if (busy) return;
     const trimmed = name.trim();
-    const variants = VARIANT.filter((v) => chosen.has(v));
     if (!trimmed) return setError('Escribe un nombre para el programa.');
-    if (!variants.length) return setError('Elige al menos una variante.');
     setBusy(true);
     setError(null);
     api.programs
-      .create({ name: trimmed, difficulty: 'intermediate', status: 'draft', workouts: [], variants: variants.map((variant) => ({ variant, days: [] })) })
+      .create({ name: trimmed, difficulty: 'intermediate', status: 'draft', workouts: [], days: [] })
       .then((p) => router.replace(`/programas/${p.id}?nuevo`))
       .catch(() => {
         setError(es.app.error);
@@ -67,18 +60,6 @@ export default function NuevoProgramaPage() {
                 maxLength={200}
                 autoFocus
                 onFocus={(e) => e.target.select()}
-              />
-            </div>
-            <div>
-              <Label>Variantes</Label>
-              <VariantPicker
-                multiple
-                value={chosen}
-                invalid={error !== null && chosen.size === 0}
-                onChange={(next) => {
-                  setChosen(next);
-                  setError(null);
-                }}
               />
             </div>
             {error && <p className="text-[13px] text-red-600">{error}</p>}

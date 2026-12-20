@@ -32,7 +32,6 @@ import type {
   BlockSection,
   BodyPart,
   Difficulty,
-  Variant,
   ProgramRevisionSnapshot,
   RutinaGoal,
   SkillGoal,
@@ -141,6 +140,8 @@ const MUSCLES: { name: string; bodyPart: BodyPart; aliases?: string[] }[] = [
 ];
 
 const EQUIPMENT = ['Barra', 'Mancuernas', 'Kettlebell', 'Banda elástica', 'Banco', 'Barra de dominadas', 'Cajón', 'Balón medicinal', 'Paralelas', 'Peso corporal'];
+/** Where or how a rutina is done: the two every rutina had so far, plus one more to show they are free. */
+const VARIANTS = ['Gym', 'Casa', 'Hotel'];
 
 async function seedTaxonomy() {
   const muscles = new Map<string, string>();
@@ -156,7 +157,12 @@ async function seedTaxonomy() {
     const [row] = await db.insert(t.equipment).values({ slug: slugify(name), name, position: i }).returning({ id: t.equipment.id });
     equipment.set(name, row!.id);
   }
-  return { muscles, equipment };
+  const variants = new Map<string, string>();
+  for (const [i, name] of VARIANTS.entries()) {
+    const [row] = await db.insert(t.variants).values({ slug: slugify(name), name, position: i }).returning({ id: t.variants.id });
+    variants.set(name, row!.id);
+  }
+  return { muscles, equipment, variants };
 }
 
 // --- 3. Exercises -----------------------------------------------------------------
@@ -217,6 +223,8 @@ interface Content {
   musclesOf: Map<string, string[]>;
   equipmentOf: Map<string, string[]>;
   zoneOf: Map<string, (typeof t.muscles.$inferSelect)['zone']>;
+  /** The variants by name («Gym», «Casa», «Hotel»). */
+  variants: Map<string, string>;
 }
 
 async function seedExercises(tax: Awaited<ReturnType<typeof seedTaxonomy>>): Promise<Content> {
@@ -245,7 +253,7 @@ async function seedExercises(tax: Awaited<ReturnType<typeof seedTaxonomy>>): Pro
     equipmentOf.set(id, eids);
   }
   const zoneOf = new Map((await db.select({ id: t.muscles.id, zone: t.muscles.zone }).from(t.muscles)).map((m) => [m.id, m.zone]));
-  return { catalog: new Catalog(list), musclesOf, equipmentOf, zoneOf };
+  return { catalog: new Catalog(list), musclesOf, equipmentOf, zoneOf, variants: tax.variants };
 }
 
 // --- 4. Blocks: text → groups and caches -------------------------------------------
@@ -341,7 +349,8 @@ type BlockSpec = { section: BlockSection; name?: string | null; text: string } |
 interface WorkoutSpec {
   name: string;
   description?: string;
-  variant?: Variant;
+  /** Its variants' ids (none: a rutina done anywhere). */
+  variants?: string[];
   difficulty?: Difficulty;
   listed?: boolean;
   status?: 'draft' | 'published';
@@ -484,7 +493,7 @@ async function publishWorkout(workoutId: string, by: string, at: Date): Promise<
     name: w!.name,
     description: w!.description,
     difficulty: w!.difficulty,
-    variant: w!.variant,
+    variantIds: (await db.select({ id: t.workoutVariants.variantId }).from(t.workoutVariants).where(eq(t.workoutVariants.workoutId, workoutId))).map((r) => r.id).sort(),
     thumbnailAssetId: w!.thumbnailAssetId,
     posterAssetId: w!.posterAssetId,
     thumbnailCrop: w!.thumbnailCrop ?? null,
@@ -517,7 +526,6 @@ async function createWorkout(content: Content, admin: string, spec: WorkoutSpec)
       name: spec.name,
       description: spec.description ?? null,
       difficulty: spec.difficulty ?? 'intermediate',
-      variant: spec.variant ?? 'gym',
       listed: spec.listed ?? false,
       ownerProgramId: spec.ownerProgramId ?? null,
       ownerSkillId: spec.ownerSkillId ?? null,
@@ -527,6 +535,7 @@ async function createWorkout(content: Content, admin: string, spec: WorkoutSpec)
     })
     .returning({ id: t.workouts.id });
   const id = row!.id;
+  if (spec.variants?.length) await db.insert(t.workoutVariants).values(spec.variants.map((variantId) => ({ workoutId: id, variantId })));
   for (const [i, b] of spec.blocks.entries()) {
     const [blk] = await db
       .insert(t.workoutBlocks)
@@ -585,44 +594,27 @@ async function rewriteBlock(content: Content, admin: string, workout: SeededWork
 
 // --- 7. Programs ------------------------------------------------------------------
 
-type DaySpec = 'rest' | SeededWorkout;
+/** A day: a rest, one rutina, or several (alternatives the member picks between, one per variant). */
+type DaySpec = 'rest' | SeededWorkout | SeededWorkout[];
 
 interface SeededProgram {
   id: string;
   name: string;
   revisionId: string;
-  /** Every variant's days, in order (each day says its variant). */
-  days: { id: string; variant: Variant; position: number; week: number; isRestDay: boolean; workoutId: string | null }[];
+  /** Its days in order, each with its rutinas. */
+  days: { id: string; position: number; week: number; isRestDay: boolean; workoutIds: string[] }[];
 }
 
 async function programDaysOf(programId: string) {
-  const [variants, days] = await Promise.all([
-    db.select().from(t.programVariants).where(eq(t.programVariants.programId, programId)).orderBy(t.programVariants.position),
-    db.select().from(t.programDays).where(eq(t.programDays.programId, programId)).orderBy(t.programDays.position),
-  ]);
-  return { variants, days };
+  const days = await db.select().from(t.programDays).where(eq(t.programDays.programId, programId)).orderBy(t.programDays.position);
+  const links = days.length ? await db.select().from(t.programDayWorkouts).where(inArray(t.programDayWorkouts.dayId, days.map((d) => d.id))).orderBy(t.programDayWorkouts.position) : [];
+  return days.map((d) => ({ id: d.id, position: d.position, week: d.week, isRestDay: d.isRestDay, workoutIds: links.filter((l) => l.dayId === d.id).map((l) => l.workoutId) }));
 }
 
+/** The structure only (the settings are live): the days with their rutinas. */
 async function programSnapshot(programId: string): Promise<ProgramRevisionSnapshot> {
-  const [p] = await db.select().from(t.programs).where(eq(t.programs.id, programId));
-  const { variants, days } = await programDaysOf(programId);
-  return {
-    name: p!.name,
-    description: p!.description,
-    difficulty: p!.difficulty,
-    startAnyDay: p!.startAnyDay,
-    thumbnailAssetId: p!.thumbnailAssetId,
-    posterAssetId: p!.posterAssetId,
-    trailerAssetId: p!.trailerAssetId,
-    thumbnailCrop: p!.thumbnailCrop ?? null,
-    posterCrop: p!.posterCrop ?? null,
-    variants: variants.map((v, i) => ({
-      variantId: v.id,
-      variant: v.variant,
-      position: i,
-      days: days.filter((d) => d.variantId === v.id).map((d) => ({ dayId: d.id, week: d.week, position: d.position, isRestDay: d.isRestDay, workoutId: d.workoutId })),
-    })),
-  };
+  const days = await programDaysOf(programId);
+  return { days: days.map((d) => ({ dayId: d.id, week: d.week, position: d.position, isRestDay: d.isRestDay, workoutIds: d.workoutIds })) };
 }
 
 async function publishProgram(programId: string, by: string, at: Date): Promise<SeededProgram> {
@@ -645,9 +637,7 @@ async function publishProgram(programId: string, by: string, at: Date): Promise<
       .set({ currentRevisionId: revisionId, status: 'published', publishedAt: p!.publishedAt ?? at, updatedAt: at })
       .where(eq(t.programs.id, programId));
   }
-  const { variants, days } = await programDaysOf(programId);
-  const variantOf = new Map(variants.map((v) => [v.id, v.variant]));
-  return { id: programId, name: p!.name, revisionId: revisionId!, days: days.map((d) => ({ id: d.id, variant: variantOf.get(d.variantId)!, position: d.position, week: d.week, isRestDay: d.isRestDay, workoutId: d.workoutId })) };
+  return { id: programId, name: p!.name, revisionId: revisionId!, days: await programDaysOf(programId) };
 }
 
 // --- 8. Skills --------------------------------------------------------------------
@@ -870,7 +860,7 @@ Postura del niño 1 min
     .values({
       slug: 'fuerza-base',
       name: 'Fuerza base',
-      description: 'Cuatro semanas para ganar fuerza con barra, mancuernas y tu peso corporal. En casa, dos semanas con mancuernas, una banda y tu peso corporal.',
+      description: 'Cuatro semanas para ganar fuerza con barra, mancuernas y tu peso corporal. Las dos primeras semanas tienen cada día su alternativa en casa, con mancuernas, una banda y tu peso corporal.',
       difficulty: 'intermediate',
       status: 'published',
       createdAt: T0,
@@ -878,16 +868,11 @@ Postura del niño 1 min
     })
     .returning({ id: t.programs.id });
   const fuerzaId = fuerzaRow!.id;
-  const [gymVariant, homeVariant] = await db
-    .insert(t.programVariants)
-    .values([
-      { programId: fuerzaId, variant: 'gym', position: 0, createdAt: T0, updatedAt: T0 },
-      { programId: fuerzaId, variant: 'home', position: 1, createdAt: T0, updatedAt: T0 },
-    ])
-    .returning({ id: t.programVariants.id });
+  const GYM = content.variants.get('Gym')!;
+  const CASA = content.variants.get('Casa')!;
 
-  const gym = (name: string, blocks: BlockSpec[], description?: string): WorkoutSpec => ({ name, description, variant: 'gym', difficulty: 'intermediate', ownerProgramId: fuerzaId, blocks, at: T0 });
-  const home = (name: string, blocks: BlockSpec[], description?: string): WorkoutSpec => ({ name, description, variant: 'home', difficulty: 'intermediate', ownerProgramId: fuerzaId, blocks, at: T0 });
+  const gym = (name: string, blocks: BlockSpec[], description?: string): WorkoutSpec => ({ name, description, variants: [GYM], difficulty: 'intermediate', ownerProgramId: fuerzaId, blocks, at: T0 });
+  const home = (name: string, blocks: BlockSpec[], description?: string): WorkoutSpec => ({ name, description, variants: [CASA], difficulty: 'intermediate', ownerProgramId: fuerzaId, blocks, at: T0 });
 
   // Every format at least once across the Gym rutinas: Fuerza, AMRAP, EMOM, For time, Tabata, Circuito.
   let empujeA = await createWorkout(
@@ -1013,7 +998,7 @@ Objetivo
     ),
   );
 
-  // Casa siblings («Duplicar como Casa»): the same saved blocks, other main blocks.
+  // Casa alternatives of the same days: the same saved blocks, other main blocks.
   const empujeCasa = await createWorkout(
     content,
     admin,
@@ -1121,7 +1106,7 @@ Objetivo
   const cardio = await createWorkout(content, admin, {
     name: 'Cardio express',
     description: 'Veinte minutos para subir el pulso sin material.',
-    variant: 'gym',
+    variants: [GYM, CASA, content.variants.get('Hotel')!],
     difficulty: 'beginner',
     listed: true,
     at: T0,
@@ -1145,7 +1130,7 @@ Objetivo
   await createWorkout(content, admin, {
     name: 'Core en casa',
     description: 'Abdomen y lumbar en diez minutos.',
-    variant: 'home',
+    variants: [CASA],
     difficulty: 'beginner',
     listed: true,
     at: T0,
@@ -1174,25 +1159,23 @@ Objetivo
     ],
   });
 
-  // «Fuerza base» v1. Gym: four weeks, 4–7 days each, one of five days. Casa: two weeks.
-  const fillVariant = async (variantId: string, weeks: DaySpec[][]) => {
+  // «Fuerza base» v1: four weeks, 4–7 days each. In the first two, each training day offers the Gym rutina and its Casa alternative.
+  const fillDays = async (weeks: DaySpec[][]) => {
     let position = 0;
     for (const [week, days] of weeks.entries()) {
       for (const d of days) {
-        await db.insert(t.programDays).values({ programId: fuerzaId, variantId, position, week, isRestDay: d === 'rest', workoutId: d === 'rest' ? null : d.id });
+        const [row] = await db.insert(t.programDays).values({ programId: fuerzaId, position, week, isRestDay: d === 'rest' }).returning({ id: t.programDays.id });
+        const alts = d === 'rest' ? [] : Array.isArray(d) ? d : [d];
+        if (alts.length) await db.insert(t.programDayWorkouts).values(alts.map((w, i) => ({ dayId: row!.id, workoutId: w.id, position: i })));
         position += 1;
       }
     }
   };
-  await fillVariant(gymVariant!.id, [
-    [empujeA, tironA, 'rest', piernasA, 'rest', fullBodyA, 'rest'],
-    [empujeA, tironA, 'rest', piernasA, fullBodyA],
+  await fillDays([
+    [[empujeA, empujeCasa], [tironA, tironCasa], 'rest', [piernasA, piernasCasa], 'rest', [fullBodyA, fullBodyCasa], 'rest'],
+    [[empujeA, empujeCasa], [tironA, tironCasa], 'rest', [piernasA, piernasCasa], [fullBodyA, fullBodyCasa]],
     [empujeA, tironA, 'rest', piernasA, 'rest', fullBodyA, 'rest'],
     [empujeA, 'rest', tironA, 'rest', piernasA, fullBodyA],
-  ]);
-  await fillVariant(homeVariant!.id, [
-    [empujeCasa, tironCasa, 'rest', piernasCasa, fullBodyCasa, 'rest', 'rest'],
-    [empujeCasa, tironCasa, 'rest', piernasCasa, fullBodyCasa],
   ]);
   const fuerzaV1 = await publishProgram(fuerzaId, admin, T0);
 
@@ -1286,18 +1269,18 @@ Objetivo
   const anaStart = daysAgo(10);
   const [anaFuerza] = await db
     .insert(t.programEnrollments)
-    .values({ userId: ana, programId: fuerzaId, programRevisionId: fuerzaV1.revisionId, variant: 'gym', startDate: isoDay(anaStart), startPosition: 0, createdAt: anaStart, updatedAt: anaStart })
+    .values({ userId: ana, programId: fuerzaId, programRevisionId: fuerzaV1.revisionId, startDate: isoDay(anaStart), startPosition: 0, createdAt: anaStart, updatedAt: anaStart })
     .returning({ id: t.programEnrollments.id });
   void anaFuerza;
-  /** Day `n` (1-based) of a week of a variant of a program. */
-  const day = (p: SeededProgram, variant: Variant, week: number, n: number) => p.days.filter((d) => d.variant === variant && d.week === week)[n - 1]!;
+  /** Day `n` (1-based) of a week of a program. */
+  const day = (p: SeededProgram, week: number, n: number) => p.days.filter((d) => d.week === week)[n - 1]!;
   // Week 1, day 1: Empuje A, the three blocks (warm-up, Fuerza on its first revision, Metcon).
-  await logSession(content, { userId: ana, workout: empujeA, block: blockOf(empujeA, null, 'warmup'), programDayId: day(fuerzaV1, 'gym', 0, 1).id, at: daysAgo(10, 18), minutes: 6, marks: [] });
+  await logSession(content, { userId: ana, workout: empujeA, block: blockOf(empujeA, null, 'warmup'), programDayId: day(fuerzaV1, 0, 1).id, at: daysAgo(10, 18), minutes: 6, marks: [] });
   await logSession(content, {
     userId: ana,
     workout: empujeA,
     block: blockOf(empujeA, 'Fuerza'),
-    programDayId: day(fuerzaV1, 'gym', 0, 1).id,
+    programDayId: day(fuerzaV1, 0, 1).id,
     at: daysAgo(10, 18.2),
     minutes: 28,
     notes: 'El press militar costó en la última serie.',
@@ -1311,7 +1294,7 @@ Objetivo
     userId: ana,
     workout: empujeA,
     block: blockOf(empujeA, 'Metcon'),
-    programDayId: day(fuerzaV1, 'gym', 0, 1).id,
+    programDayId: day(fuerzaV1, 0, 1).id,
     at: daysAgo(10, 18.7),
     minutes: 12,
     rounds: 6,
@@ -1326,7 +1309,7 @@ Objetivo
     userId: ana,
     workout: tironA,
     block: blockOf(tironA, 'Fuerza'),
-    programDayId: day(fuerzaV1, 'gym', 0, 2).id,
+    programDayId: day(fuerzaV1, 0, 2).id,
     at: daysAgo(9, 18),
     minutes: 30,
     marks: [...[1, 2, 3, 4, 5].map((set) => ({ exercise: 'Peso muerto', set, reps: 3, kg: 100 })), ...[1, 2, 3, 4].map((set) => ({ exercise: 'Remo con barra', set, reps: 8, kg: 50 }))],
@@ -1335,7 +1318,7 @@ Objetivo
     userId: ana,
     workout: tironA,
     block: blockOf(tironA, 'Accesorio'),
-    programDayId: day(fuerzaV1, 'gym', 0, 2).id,
+    programDayId: day(fuerzaV1, 0, 2).id,
     at: daysAgo(9, 18.6),
     minutes: 10,
     marks: [...[1, 3, 5, 7, 9].map((round) => ({ exercise: 'Dominadas', round, reps: 5 })), ...[2, 4, 6, 8, 10].map((round) => ({ exercise: 'Remo invertido', round, reps: 10 }))],
@@ -1345,7 +1328,7 @@ Objetivo
     userId: ana,
     workout: piernasA,
     block: blockOf(piernasA, 'Fuerza'),
-    programDayId: day(fuerzaV1, 'gym', 0, 4).id,
+    programDayId: day(fuerzaV1, 0, 4).id,
     at: daysAgo(7, 18),
     minutes: 32,
     marks: [...[1, 2, 3, 4, 5].map((set) => ({ exercise: 'Sentadilla trasera', set, reps: 5, kg: 80 })), ...[1, 2, 3].map((set) => ({ exercise: 'Zancadas', set, reps: 10, kg: 16 }))],
@@ -1354,7 +1337,7 @@ Objetivo
     userId: ana,
     workout: piernasA,
     block: blockOf(piernasA, 'Metcon'),
-    programDayId: day(fuerzaV1, 'gym', 0, 4).id,
+    programDayId: day(fuerzaV1, 0, 4).id,
     at: daysAgo(7, 18.6),
     minutes: 13,
     rounds: 3,
@@ -1369,7 +1352,7 @@ Objetivo
     userId: ana,
     workout: fullBodyA,
     block: blockOf(fullBodyA, null),
-    programDayId: day(fuerzaV1, 'gym', 0, 6).id,
+    programDayId: day(fuerzaV1, 0, 6).id,
     at: daysAgo(5, 18),
     minutes: 22,
     rounds: 4,
@@ -1400,21 +1383,23 @@ Objetivo
     T1,
   );
 
-  // «Fuerza base» v2 (six days ago, now in the trash): the Casa week-1 extra rest goes.
+  // «Fuerza base» v2 (six days ago, now in the trash): week 1's last rest goes.
   {
-    const w1 = fuerzaV1.days.filter((d) => d.variant === 'home' && d.week === 0);
+    const w1 = fuerzaV1.days.filter((d) => d.week === 0);
     await db.delete(t.programDays).where(eq(t.programDays.id, w1[w1.length - 1]!.id));
   }
   const fuerzaV2 = await publishProgram(fuerzaId, admin, daysAgo(6, 12));
-  // «Fuerza base» v3: in Gym week 1 the rest moves before Piernas A → after it, and week 4's last day becomes «Cardio express».
+  // «Fuerza base» v3: in week 1 the rest moves before Piernas A → after it, and week 4's last day becomes «Cardio express».
   {
-    const w1 = fuerzaV1.days.filter((d) => d.variant === 'gym' && d.week === 0);
+    const w1 = fuerzaV1.days.filter((d) => d.week === 0);
     const rest = w1[2]!;
     const piernas = w1[3]!;
     await db.update(t.programDays).set({ position: piernas.position }).where(eq(t.programDays.id, rest.id));
     await db.update(t.programDays).set({ position: rest.position }).where(eq(t.programDays.id, piernas.id));
-    const w4 = fuerzaV1.days.filter((d) => d.variant === 'gym' && d.week === 3);
-    await db.update(t.programDays).set({ workoutId: cardio.id }).where(eq(t.programDays.id, w4[w4.length - 1]!.id));
+    const w4 = fuerzaV1.days.filter((d) => d.week === 3);
+    const last = w4[w4.length - 1]!;
+    await db.delete(t.programDayWorkouts).where(eq(t.programDayWorkouts.dayId, last.id));
+    await db.insert(t.programDayWorkouts).values({ dayId: last.id, workoutId: cardio.id, position: 0 });
   }
   const fuerzaV3 = await publishProgram(fuerzaId, admin, T1);
   // v2 went to the trash five days ago (nobody was on it).
@@ -1446,34 +1431,34 @@ Objetivo
     userId: ana,
     workout: empujeA,
     block: blockOf(empujeA, 'Fuerza'),
-    programDayId: day(fuerzaV1, 'gym', 1, 1).id,
+    programDayId: day(fuerzaV1, 1, 1).id,
     at: daysAgo(3, 18),
     minutes: 29,
     marks: [...[1, 2, 3, 4, 5].map((set) => ({ exercise: 'Press de banca', set, reps: 5, kg: 62.5 })), ...[1, 2, 3, 4].map((set) => ({ exercise: 'Press militar', set, reps: 8, kg: 40 }))],
   });
-  // Carla follows the Casa variant of «Fuerza base» (on its live revision).
+  // Carla follows «Fuerza base» (on its live revision) doing the Casa alternatives.
   const carla = users.carla;
   const carlaCasaStart = daysAgo(3);
-  await db.insert(t.programEnrollments).values({ userId: carla, programId: fuerzaId, programRevisionId: fuerzaV3.revisionId, variant: 'home', startDate: isoDay(carlaCasaStart), startPosition: 0, createdAt: carlaCasaStart, updatedAt: carlaCasaStart });
+  await db.insert(t.programEnrollments).values({ userId: carla, programId: fuerzaId, programRevisionId: fuerzaV3.revisionId, startDate: isoDay(carlaCasaStart), startPosition: 0, createdAt: carlaCasaStart, updatedAt: carlaCasaStart });
   await logSession(content, {
     userId: carla,
     workout: empujeCasa,
     block: blockOf(empujeCasa, 'Fuerza'),
-    programDayId: day(fuerzaV3, 'home', 0, 1).id,
+    programDayId: day(fuerzaV3, 0, 1).id,
     at: daysAgo(2, 8),
     minutes: 24,
     marks: [...[1, 2, 3, 4, 5].map((set) => ({ exercise: 'Flexiones', set, reps: 10 })), ...[1, 2, 3, 4].map((set) => ({ exercise: 'Press de hombros con mancuernas', set, reps: 10, kg: 8 }))],
   });
 
-  // Bruno follows «Fuerza base» (Gym) on v3.
+  // Bruno follows «Fuerza base» on v3, in the gym.
   const bruno = users.bruno;
   const brunoStart = daysAgo(3);
-  await db.insert(t.programEnrollments).values({ userId: bruno, programId: fuerzaId, programRevisionId: fuerzaV3.revisionId, variant: 'gym', startDate: isoDay(brunoStart), startPosition: 0, createdAt: brunoStart, updatedAt: brunoStart });
+  await db.insert(t.programEnrollments).values({ userId: bruno, programId: fuerzaId, programRevisionId: fuerzaV3.revisionId, startDate: isoDay(brunoStart), startPosition: 0, createdAt: brunoStart, updatedAt: brunoStart });
   await logSession(content, {
     userId: bruno,
     workout: empujeA,
     block: blockOf(empujeA, 'Fuerza'),
-    programDayId: day(fuerzaV3, 'gym', 0, 1).id,
+    programDayId: day(fuerzaV3, 0, 1).id,
     at: daysAgo(3, 7),
     minutes: 30,
     marks: [...[1, 2, 3, 4, 5].map((set) => ({ exercise: 'Press de banca', set, reps: 5, kg: 70 })), ...[1, 2, 3, 4].map((set) => ({ exercise: 'Press militar', set, reps: 8, kg: 45 }))],
@@ -1482,7 +1467,7 @@ Objetivo
     userId: bruno,
     workout: tironA,
     block: blockOf(tironA, 'Fuerza'),
-    programDayId: day(fuerzaV3, 'gym', 0, 2).id,
+    programDayId: day(fuerzaV3, 0, 2).id,
     at: daysAgo(2, 7),
     minutes: 31,
     marks: [...[1, 2, 3, 4, 5].map((set) => ({ exercise: 'Peso muerto', set, reps: 3, kg: 120 }))],

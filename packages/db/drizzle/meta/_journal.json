@@ -36,6 +36,13 @@
       "when": 1797440675635,
       "tag": "0004_program_variants",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797807453860,
+      "tag": "0005_variants_taxonomy",
+      "breakpoints": true
     }
   ]
 }

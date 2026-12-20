@@ -1,10 +1,10 @@
 import { and, desc, eq, inArray, isNotNull, isNull, lt, sql, type SQL } from 'drizzle-orm';
 import {
   blockRevisions,
+  programDayWorkouts,
   programDays,
   programEnrollments,
   programRevisions,
-  programVariants,
   programs,
   savedBlocks,
   skillLevels,
@@ -15,10 +15,10 @@ import {
   workoutBlocks,
   workoutLogs,
   workoutRevisions,
+  workoutVariants,
   workouts,
 } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
-import { VARIANT_LABEL, revisionVariantDays } from '@dmtx/schemas';
 import type {
   MovePreview,
   ProgramRevisionDay,
@@ -85,11 +85,12 @@ export async function publishWorkout(db: Database, workoutId: string, by: string
     await db.update(workoutBlocks).set({ currentRevisionId: rev!.id }).where(eq(workoutBlocks.id, b.id));
     created = true;
   }
+  const variantIds = (await db.select({ id: workoutVariants.variantId }).from(workoutVariants).where(eq(workoutVariants.workoutId, workoutId))).map((r) => r.id).sort();
   const snapshot: WorkoutRevisionSnapshot = {
     name: w.name,
     description: w.description,
     difficulty: w.difficulty,
-    variant: w.variant,
+    variantIds,
     thumbnailAssetId: w.thumbnailAssetId,
     posterAssetId: w.posterAssetId,
     thumbnailCrop: w.thumbnailCrop ?? null,
@@ -130,33 +131,18 @@ export async function publishSavedBlock(db: Database, savedBlockId: string, by: 
   return { created: true };
 }
 
+/** The structure of a program as a revision keeps it: its days with their rutinas (the details are live, never versioned). */
 export async function programSnapshot(db: Database, programId: string): Promise<ProgramRevisionSnapshot | null> {
-  const [p] = await db.select().from(programs).where(eq(programs.id, programId)).limit(1);
+  const [p] = await db.select({ id: programs.id }).from(programs).where(eq(programs.id, programId)).limit(1);
   if (!p) return null;
-  const [variants, days] = await Promise.all([
-    db.select().from(programVariants).where(eq(programVariants.programId, programId)).orderBy(programVariants.position, programVariants.createdAt),
-    db.select().from(programDays).where(eq(programDays.programId, programId)).orderBy(programDays.position),
-  ]);
+  const days = await db.select().from(programDays).where(eq(programDays.programId, programId)).orderBy(programDays.position);
+  const links = days.length ? await db.select().from(programDayWorkouts).where(inArray(programDayWorkouts.dayId, days.map((d) => d.id))).orderBy(programDayWorkouts.position) : [];
   return {
-    name: p.name,
-    description: p.description,
-    difficulty: p.difficulty,
-    startAnyDay: p.startAnyDay,
-    thumbnailAssetId: p.thumbnailAssetId,
-    posterAssetId: p.posterAssetId,
-    trailerAssetId: p.trailerAssetId,
-    thumbnailCrop: p.thumbnailCrop ?? null,
-    posterCrop: p.posterCrop ?? null,
-    variants: variants.map((v, i) => ({
-      variantId: v.id,
-      variant: v.variant,
-      position: i,
-      days: days.filter((d) => d.variantId === v.id).map((d) => ({ dayId: d.id, week: d.week, position: d.position, isRestDay: d.isRestDay, workoutId: d.workoutId })),
-    })),
+    days: days.map((d) => ({ dayId: d.id, week: d.week, position: d.position, isRestDay: d.isRestDay, workoutIds: links.filter((l) => l.dayId === d.id).map((l) => l.workoutId) })),
   };
 }
 
-/** Publish a program: a revision when its details, variants or days changed. Returns the live revision id. */
+/** Publish a program: a revision only when its structure (days, their rutinas) changed. Returns the live revision id. */
 export async function publishProgram(db: Database, programId: string, by: string | null): Promise<{ revisionId: string; created: boolean } | null> {
   const [p] = await db.select().from(programs).where(eq(programs.id, programId)).limit(1);
   const snapshot = await programSnapshot(db, programId);
@@ -207,9 +193,8 @@ export async function publishSkill(db: Database, skillId: string, by: string | n
 
 // --- Visibility: what the trash hides ----------------------------------------------
 
-/** Whether a program revision's snapshot (any of its variants) holds the day. */
-const snapshotHasDay = (snapshot: SQL, dayId: SQL): SQL =>
-  sql`exists (select 1 from jsonb_array_elements(${snapshot}->'variants') v where v->'days' @> jsonb_build_array(jsonb_build_object('dayId', ${dayId})))`;
+/** Whether a program revision's snapshot holds the day. */
+const snapshotHasDay = (snapshot: SQL, dayId: SQL): SQL => sql`${snapshot}->'days' @> jsonb_build_array(jsonb_build_object('dayId', ${dayId}))`;
 
 /**
  * A session shows unless it was done on a revision in the trash: its block's or
@@ -274,7 +259,7 @@ function workoutSummary(prev: WorkoutRevisionSnapshot | undefined, cur: WorkoutR
   const out: string[] = [];
   if (prev.name !== cur.name) out.push(`nombre: «${prev.name}» → «${cur.name}»`);
   if (prev.difficulty !== cur.difficulty) out.push(`dificultad: ${DIFFICULTY_LABEL[prev.difficulty]} → ${DIFFICULTY_LABEL[cur.difficulty]}`);
-  if (prev.variant !== cur.variant) out.push(`variante: ${VARIANT_LABEL[prev.variant]} → ${VARIANT_LABEL[cur.variant]}`);
+  if (!same([...prev.variantIds].sort(), [...cur.variantIds].sort())) out.push('variantes cambiadas');
   if (prev.description !== cur.description) out.push('descripción cambiada');
   if (prev.thumbnailAssetId !== cur.thumbnailAssetId || prev.posterAssetId !== cur.posterAssetId) out.push('portadas cambiadas');
   const name = (b: WorkoutRevisionSnapshot['blocks'][number]) => b.name ?? (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'bloque sin nombre');
@@ -297,36 +282,22 @@ function workoutSummary(prev: WorkoutRevisionSnapshot | undefined, cur: WorkoutR
 async function programSummary(db: Database, prev: ProgramRevisionSnapshot | undefined, cur: ProgramRevisionSnapshot): Promise<string[]> {
   if (!prev) return ['Primera versión'];
   const out: string[] = [];
-  if (prev.name !== cur.name) out.push(`nombre: «${prev.name}» → «${cur.name}»`);
-  if (prev.difficulty !== cur.difficulty) out.push(`dificultad: ${DIFFICULTY_LABEL[prev.difficulty]} → ${DIFFICULTY_LABEL[cur.difficulty]}`);
-  if (prev.startAnyDay !== cur.startAnyDay) out.push(cur.startAnyDay ? 'se puede empezar cualquier día' : 'se empieza por el día 1');
-  if (prev.description !== cur.description) out.push('descripción cambiada');
-  const allDays = [...prev.variants, ...cur.variants].flatMap((v) => v.days);
-  const workoutIds = [...new Set(allDays.map((d) => d.workoutId).filter((x): x is string => !!x))];
+  const workoutIds = [...new Set([...prev.days, ...cur.days].flatMap((d) => d.workoutIds))];
   const names = new Map(workoutIds.length ? (await db.select({ id: workouts.id, name: workouts.name }).from(workouts).where(inArray(workouts.id, workoutIds))).map((w) => [w.id, w.name]) : []);
-  const what = (d: ProgramRevisionDay) => (d.isRestDay ? 'Descanso' : d.workoutId ? (names.get(d.workoutId) ?? 'rutina') : 'vacío');
-  // Variants added or removed; then each variant's days, named by the variant when there are several.
-  for (const v of cur.variants) if (!prev.variants.some((x) => x.variant === v.variant)) out.push(`se agregó la variante ${VARIANT_LABEL[v.variant]}`);
-  for (const v of prev.variants) if (!cur.variants.some((x) => x.variant === v.variant)) out.push(`se quitó la variante ${VARIANT_LABEL[v.variant]}`);
-  const several = cur.variants.length > 1 || prev.variants.length > 1;
-  for (const v of cur.variants) {
-    const pv = prev.variants.find((x) => x.variant === v.variant);
-    if (!pv) continue;
-    const tag = (label: string) => (several ? `${VARIANT_LABEL[v.variant]} · ${label}` : label);
-    const prevIds = new Set(pv.days.map((d) => d.dayId));
-    const curIds = new Set(v.days.map((d) => d.dayId));
-    for (const d of v.days) if (!prevIds.has(d.dayId)) out.push(`se agregó ${tag(dayLabel(v.days, d))} (${what(d)})`);
-    for (const d of pv.days) if (!curIds.has(d.dayId)) out.push(`se quitó ${tag(dayLabel(pv.days, d))} (${what(d)})`);
-    for (const d of v.days) {
-      const p = pv.days.find((x) => x.dayId === d.dayId);
-      if (!p) continue;
-      if (p.workoutId !== d.workoutId || p.isRestDay !== d.isRestDay) out.push(`${tag(dayLabel(v.days, d))}: ${what(p)} → ${what(d)}`);
-      else if (dayLabel(pv.days, p) !== dayLabel(v.days, d)) out.push(`${tag(dayLabel(pv.days, p))} → ${dayLabel(v.days, d)}`);
-    }
-    const prevWeeks = Math.max(0, ...pv.days.map((d) => d.week + 1));
-    const curWeeks = Math.max(0, ...v.days.map((d) => d.week + 1));
-    if (prevWeeks !== curWeeks) out.push(tag(`${prevWeeks} → ${curWeeks} semanas`));
+  const what = (d: ProgramRevisionDay) => (d.isRestDay ? 'Descanso' : d.workoutIds.length ? d.workoutIds.map((id) => names.get(id) ?? 'rutina').join(' / ') : 'vacío');
+  const prevIds = new Set(prev.days.map((d) => d.dayId));
+  const curIds = new Set(cur.days.map((d) => d.dayId));
+  for (const d of cur.days) if (!prevIds.has(d.dayId)) out.push(`se agregó ${dayLabel(cur.days, d)} (${what(d)})`);
+  for (const d of prev.days) if (!curIds.has(d.dayId)) out.push(`se quitó ${dayLabel(prev.days, d)} (${what(d)})`);
+  for (const d of cur.days) {
+    const p = prev.days.find((x) => x.dayId === d.dayId);
+    if (!p) continue;
+    if (!same(p.workoutIds, d.workoutIds) || p.isRestDay !== d.isRestDay) out.push(`${dayLabel(cur.days, d)}: ${what(p)} → ${what(d)}`);
+    else if (dayLabel(prev.days, p) !== dayLabel(cur.days, d)) out.push(`${dayLabel(prev.days, p)} → ${dayLabel(cur.days, d)}`);
   }
+  const prevWeeks = Math.max(0, ...prev.days.map((d) => d.week + 1));
+  const curWeeks = Math.max(0, ...cur.days.map((d) => d.week + 1));
+  if (prevWeeks !== curWeeks) out.push(`${prevWeeks} → ${curWeeks} semanas`);
   return out.length ? out.slice(0, 6) : ['Sin cambios visibles'];
 }
 
@@ -519,17 +490,15 @@ async function doneDays(db: Database, userId: string, startDate: string, dayIds:
 type EnrollmentRow = typeof programEnrollments.$inferSelect;
 
 /**
- * Where a member on `from` would land on `to`, on their variant: `same` when
- * their next day still exists, `advance` when it was removed but a later day
- * exists, `finish` when nothing is left. Returns the new start position too
- * (the start day's place in the new revision, or 0). A variant gone from the
- * new revision reads as its first one: nothing of theirs is there, so they
- * advance into it or finish.
+ * Where a member on `from` would land on `to`: `same` when their next day still
+ * exists, `advance` when it was removed but a later day exists, `finish` when
+ * nothing is left. Returns the new start position too (the start day's place
+ * in the new revision, or 0).
  */
 async function placeOnRevision(db: Database, e: EnrollmentRow, from: ProgramRevisionSnapshot, to: ProgramRevisionSnapshot): Promise<{ outcome: 'same' | 'advance' | 'finish'; startPosition: number }> {
-  const trains = (d: ProgramRevisionDay) => !d.isRestDay && !!d.workoutId;
-  const fromDays = revisionVariantDays(from, e.variant);
-  const toDays = revisionVariantDays(to, e.variant);
+  const trains = (d: ProgramRevisionDay) => !d.isRestDay && d.workoutIds.length > 0;
+  const fromDays = from.days;
+  const toDays = to.days;
   const done = await doneDays(db, e.userId, e.startDate, fromDays.map((d) => d.dayId));
   const remaining = fromDays.filter((d) => d.position >= e.startPosition && trains(d) && !done.has(d.dayId));
   const toIds = new Set(toDays.map((d) => d.dayId));
@@ -693,7 +662,7 @@ export async function purgeRevisions(db: Database): Promise<{ blocks: number; wo
   }
   const ps = await db.select().from(programRevisions).where(old(programRevisions));
   for (const r of ps) {
-    const dayIds = r.snapshot.variants.flatMap((v) => v.days.map((d) => d.dayId));
+    const dayIds = r.snapshot.days.map((d) => d.dayId);
     const members = await db.select({ userId: programEnrollments.userId }).from(programEnrollments).where(eq(programEnrollments.programRevisionId, r.id));
     if (members.length && dayIds.length) {
       await db

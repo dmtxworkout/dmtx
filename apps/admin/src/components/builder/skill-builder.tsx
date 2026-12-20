@@ -165,7 +165,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   const patchBlock = (l: number, bkey: string, p: Partial<BlockDraft>) => patchBlocks(l, (blocks) => blocks.map((b) => (b.key === bkey ? { ...b, ...p } : b)));
   const addLevel = (at: number) => {
     const n = s.levels.length + 1;
-    const level: LevelDraft = { key: newKey('lvl'), name: `Nivel ${n}`, description: '', workout: newWorkoutDraft(`${s.name} · Nivel ${n}`, 'gym', s.difficulty ?? 'beginner', s.status) };
+    const level: LevelDraft = { key: newKey('lvl'), name: `Nivel ${n}`, description: '', workout: newWorkoutDraft(`${s.name} · Nivel ${n}`, s.difficulty ?? 'beginner', s.status) };
     setS((x) => {
       const levels = [...x.levels];
       levels.splice(at, 0, level);

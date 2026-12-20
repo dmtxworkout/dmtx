@@ -51,7 +51,7 @@ export default function Explorar() {
   const [equipment, setEquipment] = useState<string | null>(null);
   const [video, setVideo] = useState(false);
   const [guided, setGuided] = useState(false);
-  // Where it is done (Gym / Casa): rutinas and programs; null is anywhere.
+  // Where it is done (a variant's id: Gym, Casa…): rutinas and programs; null is anywhere.
   const [variant, setVariant] = useState<string | null>(null);
   const showTags = types.length === 0 || types.includes('workout');
   const filters = useQuery({ queryKey: ['browse-filters'], queryFn: api.filters });
@@ -170,7 +170,7 @@ export default function Explorar() {
       {/* Where to train: a chip per variant, by the search (the filters sheet has it too). */}
       {variants.length > 1 ? (
         <View className="flex-row gap-2 px-5 pb-3">
-          {[{ variant: null as string | null, name: 'Todo' }, ...variants.map((p) => ({ variant: p.variant as string | null, name: p.name }))].map((p) => {
+          {[{ variant: null as string | null, name: 'Todo' }, ...variants.map((p) => ({ variant: p.id as string | null, name: p.name }))].map((p) => {
             const on = variant === p.variant;
             return (
               <Pressable

@@ -1,5 +1,5 @@
 import { and, count, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
-import { activityEvents, profiles, programDays, programs, skillLevels, skillProgress, skills, workoutLogs } from '@dmtx/db';
+import { activityEvents, profiles, programDayWorkouts, programDays, programs, skillLevels, skillProgress, skills, workoutLogs } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 
 const unique = <T,>(xs: (T | null | undefined)[]) => [...new Set(xs.filter((x): x is T => x != null))];
@@ -68,28 +68,31 @@ export async function loadUserActivity(db: Database, userId: string) {
 
   // Programs: those with a session on one of their days.
   const programHits = doneIds.length
-    ? await db.selectDistinct({ id: programDays.programId }).from(programDays).where(inArray(programDays.workoutId, doneIds))
+    ? await db.selectDistinct({ id: programDays.programId }).from(programDayWorkouts).innerJoin(programDays, eq(programDays.id, programDayWorkouts.dayId)).where(inArray(programDayWorkouts.workoutId, doneIds))
     : [];
   const programIds = programHits.map((p) => p.id);
   const [programRows, dayRows] = programIds.length
     ? await Promise.all([
         db.select({ id: programs.id, name: programs.name }).from(programs).where(inArray(programs.id, programIds)),
         db
-          .select({ programId: programDays.programId, workoutId: programDays.workoutId })
-          .from(programDays)
-          .where(and(inArray(programDays.programId, programIds), eq(programDays.isRestDay, false), isNotNull(programDays.workoutId))),
+          .select({ programId: programDays.programId, dayId: programDays.id, workoutId: programDayWorkouts.workoutId })
+          .from(programDayWorkouts)
+          .innerJoin(programDays, eq(programDays.id, programDayWorkouts.dayId))
+          .where(and(inArray(programDays.programId, programIds), eq(programDays.isRestDay, false))),
       ])
     : [[], []];
   const programList = programRows
     .map((p) => {
-      const days = dayRows.filter((d) => d.programId === p.id).map((d) => d.workoutId!);
-      const { sessions, lastAt } = sessionsOf(days);
+      // A day with alternatives counts once: done when any of its rutinas was.
+      const mine = dayRows.filter((d) => d.programId === p.id);
+      const dayIds = [...new Set(mine.map((d) => d.dayId))];
+      const { sessions, lastAt } = sessionsOf(mine.map((d) => d.workoutId));
       return {
         id: p.id,
         name: p.name,
         sessions,
-        daysDone: days.filter((id) => membersOf.has(id)).length,
-        daysTotal: days.length,
+        daysDone: dayIds.filter((id) => mine.some((d) => d.dayId === id && membersOf.has(d.workoutId))).length,
+        daysTotal: dayIds.length,
         lastAt: iso(lastAt!),
       };
     })

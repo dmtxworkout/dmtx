@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Fade, Thumb } from './ui';
@@ -8,6 +9,7 @@ import {
   addDays,
   dayInWeek,
   dayLabel,
+  dayWorkouts,
   daysBetween,
   isoDay,
   logDay,
@@ -17,6 +19,7 @@ import {
   restBefore,
   today,
   useRecentLogs,
+  variantsLabel,
   weekdayLetter,
   weeksOf,
 } from '../lib/program';
@@ -105,13 +108,33 @@ export function WeekProgress({ program, week, next }: { program: MyProgram; week
   );
 }
 
-/** A program day's rutina as a big 16:9 card: opens the rutina. */
+/**
+ * A program day's rutina as a big 16:9 card: opens the rutina. A day with
+ * alternatives (one per place, «Gym» / «Casa») shows them as pills under the
+ * card; the member picks where they are.
+ */
 export function DayCard({ day, program }: { day: ProgramDay; program: MyProgram }) {
   const colors = useColors();
   const router = useRouter();
-  const w = day.workout!;
+  const alts = dayWorkouts(day);
+  const [pick, setPick] = useState(0);
+  const w = alts[Math.min(pick, alts.length - 1)] ?? day.workout!;
+  const open = () => router.push({ pathname: '/(app)/rutinas/[id]', params: { id: w.id, day: day.id } });
   return (
-    <Pressable onPress={() => router.push({ pathname: '/(app)/rutinas/[id]', params: { id: w.id, day: day.id } })} className="relative aspect-video w-full overflow-hidden rounded-2xl bg-surface">
+    <View className="gap-2.5">
+    {alts.length > 1 ? (
+      <View className="flex-row gap-2">
+        {alts.map((a, i) => {
+          const on = i === Math.min(pick, alts.length - 1);
+          return (
+            <Pressable key={a.id} onPress={() => setPick(i)} accessibilityRole="button" accessibilityState={{ selected: on }} className={`h-8 justify-center rounded-full px-3.5 ${on ? 'bg-ink' : 'bg-surface-2'}`}>
+              <Text className={`font-semibold text-[12px] ${on ? 'text-bg' : 'text-ink'}`}>{variantsLabel(a) === a.name ? `Opción ${i + 1}` : variantsLabel(a)}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    ) : null}
+    <Pressable onPress={open} className="relative aspect-video w-full overflow-hidden rounded-2xl bg-surface">
       <Thumb uri={w.thumbnailUrl} className="absolute inset-0 h-full w-full" radius={0} />
       <Fade className="absolute inset-x-0 bottom-0 h-3/4" />
       {day.done ? (
@@ -137,6 +160,7 @@ export function DayCard({ day, program }: { day: ProgramDay; program: MyProgram 
         {w.meta ? <Text className="font-mono text-[11px] text-ink-2">{w.meta}</Text> : null}
       </View>
     </Pressable>
+    </View>
   );
 }
 

@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { VARIANT_LABEL, type WorkoutListItem, type WorkoutUsage } from '@dmtx/schemas';
+import type { WorkoutListItem, WorkoutUsage } from '@dmtx/schemas';
+import { variantNames } from '@/components/ui/variant-picker';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { Dialog } from '@/components/ui/dialog';
@@ -58,7 +59,7 @@ export function RutinaPicker({
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5">
           <TableHead cols={COLS} className="h-9">
-            <TableLabels labels={['', 'Nombre', 'Variante', 'Estado', 'Usos']} />
+            <TableLabels labels={['', 'Nombre', 'Variantes', 'Estado', 'Usos']} />
           </TableHead>
           {q.isLoading ? (
             <Loader className="h-40" />
@@ -95,7 +96,7 @@ export function RutinaPicker({
                   <span className="truncate text-[13.5px] font-semibold text-ink">{w.name}</span>
                   {w.id === current && <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-accent-dark">este día</span>}
                 </span>
-                <span className="text-[13px] text-ink-2">{VARIANT_LABEL[w.variant]}</span>
+                <span className="truncate text-[13px] text-ink-2">{variantNames(w.variants)}</span>
                 <span>
                   <Badge tone={w.status}>{es.status[w.status]}</Badge>
                 </span>

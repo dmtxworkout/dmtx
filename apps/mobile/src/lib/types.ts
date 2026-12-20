@@ -2,7 +2,14 @@
  * Response shapes from the consumer API (`/api/app/*`). Hand-written to mirror
  * apps/api/src/routes/app.ts (these endpoints aren't in the OpenAPI client).
  */
-import type { ActivityLevel, BodyFigure, BodyPart, Difficulty, Gender, LoadPrescription, Variant, SkillGoal, Tempo, WorkoutFormat } from '@dmtx/schemas';
+import type { ActivityLevel, BodyFigure, BodyPart, Difficulty, Gender, LoadPrescription, SkillGoal, Tempo, WorkoutFormat } from '@dmtx/schemas';
+
+/** A variant: where or how a rutina is done («Gym», «Casa», …), as the admin named it. */
+export interface VariantRef {
+  id: string;
+  slug: string;
+  name: string;
+}
 
 export type ContentKind = 'workout' | 'program' | 'skill';
 
@@ -47,8 +54,8 @@ export interface ContentCard {
   slug: string;
   name: string;
   difficulty: Difficulty | null;
-  /** Where it is done («Gym» / «Casa»); skills have none. */
-  variant?: Variant | null;
+  /** Its variants («Gym», «Casa»…): a rutina's own, a program's the ones its days' rutinas carry; skills have none. */
+  variants?: VariantRef[];
   /** The horizontal (16:9) cover. */
   thumbnailUrl: string | null;
   /** The vertical (9:16) cover, when the admin added one. */
@@ -157,7 +164,7 @@ export interface BrowseFilters {
   zones: { zone: string; name: string; muscles: { slug: string; name: string }[] }[];
   fullBody: boolean;
   equipment: { slug: string; name: string }[];
-  variants: { variant: Variant; name: string }[];
+  variants: VariantRef[];
 }
 
 export interface WorkoutSummary {
@@ -169,7 +176,8 @@ export interface WorkoutSummary {
   isGuided: boolean;
   format: WorkoutFormat | null;
   difficulty: Difficulty | null;
-  variant?: Variant;
+  /** Its variants: a day with several rutinas tells them apart by these. */
+  variants?: VariantRef[];
   durationSeconds: number | null;
   thumbnailUrl: string | null;
   meta: string;
@@ -299,7 +307,7 @@ export interface WorkoutDetail {
   /** The first main block's format. */
   format: WorkoutFormat | null;
   difficulty: Difficulty | null;
-  variant?: Variant;
+  variants?: VariantRef[];
   estimatedDurationSeconds: number | null;
   thumbnailUrl: string | null;
   /** The vertical (9:16) cover, when there is one: the screen's top shows it cut square. */
@@ -353,8 +361,10 @@ export interface ProgramDay {
   /** 1-based week of the program the day belongs to (a week has 1–7 days, rest days included). */
   week: number;
   isRestDay: boolean;
-  /** The day's rutina; null on a rest day. */
+  /** The day's rutina (the first, or the one the member started); null on a rest day. */
   workout: WorkoutSummary | null;
+  /** All the day's rutinas: several when the day has alternatives (one per place, «Gym», «Casa»…) the member picks between. */
+  workouts?: WorkoutSummary[];
   /** Only in «my programs»: every main block of its rutina was logged since the start; `blocksDone` of `blocks` meanwhile. */
   done?: boolean;
   blocks?: number;
@@ -371,21 +381,8 @@ export interface Enrollment {
   id: string;
   startDate: string;
   startPosition: number;
-  /** The variant the member follows («Gym» / «Casa»). */
-  variant: Variant;
   revisionId: string;
   outdated: boolean;
-}
-
-/** A variant of a program («Gym», «Casa»): its own weeks of days and what they ask. */
-export interface ProgramVariantDetail {
-  variant: Variant;
-  name: string;
-  durationDays: number;
-  weeks: number;
-  workoutsPerWeek: Range | null;
-  minutesPerWorkout: Range | null;
-  days: ProgramDay[];
 }
 
 export interface ProgramDetail {
@@ -394,10 +391,8 @@ export interface ProgramDetail {
   name: string;
   description: string | null;
   difficulty: Difficulty | null;
-  /** The variant the top-level days are: the member's, else the first. */
-  variant: Variant | null;
-  /** Its variants in order (one or more); the member picks one when starting. */
-  variants: ProgramVariantDetail[];
+  /** The variants its days' rutinas carry («Gym», «Casa»…), each once. */
+  variants: VariantRef[];
   durationDays: number;
   weeks: number;
   /** The member has no subscription: they can look, not follow it. */
@@ -441,9 +436,6 @@ export interface MovePreview {
 export interface MyProgram {
   id: string;
   name: string;
-  /** The variant followed, and its name when the program has several (to say «Fuerza base · Casa»). */
-  variant: Variant;
-  variantName: string | null;
   thumbnailUrl: string | null;
   weeks: number;
   startDate: string;

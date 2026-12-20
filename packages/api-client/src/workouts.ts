@@ -2,7 +2,6 @@ import type {
   CreateWorkoutInput,
   DuplicateWorkoutInput,
   PaginationQuery,
-  Variant,
   UpdateWorkoutInput,
   Workout,
   WorkoutListItem,
@@ -13,7 +12,8 @@ import type { Paginated } from './exercises';
 
 export function workoutsApi(http: Http) {
   return {
-    list(query?: Partial<PaginationQuery> & { variant?: Variant; listed?: boolean }): Promise<Paginated<WorkoutListItem>> {
+    /** `variant` is a variant's id: only the rutinas carrying it. */
+    list(query?: Partial<PaginationQuery> & { variant?: string; listed?: boolean }): Promise<Paginated<WorkoutListItem>> {
       const extra: string[] = [];
       if (query?.variant) extra.push(`variant=${query.variant}`);
       if (query?.listed !== undefined) extra.push(`listed=${query.listed}`);
@@ -36,7 +36,7 @@ export function workoutsApi(http: Http) {
     stats(id: string, query?: { programDayId?: string }): Promise<WorkoutStats> {
       return http.request(`/api/workouts/${id}/stats${query?.programDayId ? `?programDayId=${query.programDayId}` : ''}`);
     },
-    /** «Duplicar como Casa»: a copy with the other variant, the same saved blocks, copies of its own blocks. */
+    /** «Duplicar»: a copy with those variants, the same saved blocks, copies of its own blocks. */
     duplicate(id: string, input: DuplicateWorkoutInput): Promise<Workout> {
       return http.request(`/api/workouts/${id}/duplicate`, { method: 'POST', body: JSON.stringify(input) });
     },

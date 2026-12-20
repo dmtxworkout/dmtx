@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { contentStatusSchema, difficultySchema, variantSchema } from '../enums';
+import { contentStatusSchema, difficultySchema } from '../enums';
+import { variantRefSchema } from './taxonomy';
 import { coverCropSchema, slugSchema, uuidSchema, updateSchemaOf, draftRefSchema } from '../common';
 import { revisionRefSchema, workoutBlockInputSchema, workoutSchema } from './workout';
 
@@ -27,7 +28,8 @@ export const programWorkoutInputSchema = z.object({
   /** A listed rutina keeps its own status and difficulty. */
   status: contentStatusSchema.optional(),
   difficulty: difficultySchema.optional(),
-  variant: variantSchema.optional(),
+  /** Its variants; omitted keeps the current ones (a new rutina starts with none). */
+  variantIds: z.array(uuidSchema).max(20).optional(),
   /** Muscles added by hand; omitted keeps the current ones. */
   extraMuscleIds: z.array(uuidSchema).optional(),
   blocks: z.array(workoutBlockInputSchema).default([]),
@@ -39,8 +41,10 @@ export const PROGRAM_WEEK_MAX_DAYS = 7;
 
 /**
  * A day as the admin saves it, in order (`position` = index in the array). A
- * program is weeks of 1 to 7 days, rest days included; each day is a rest day
- * or links one of the request's rutinas by key (null: an empty day).
+ * program is weeks of 1 to 7 days, rest days included; each day is a rest day,
+ * empty, or links ONE OR MORE of the request's rutinas by key — alternatives
+ * for the same day (one for the gym, one for home…), told apart in the app by
+ * their variants; the member does one of them.
  */
 export const programDayInputSchema = z.object({
   /** Present for a day that already exists; missing days are deleted. */
@@ -48,22 +52,10 @@ export const programDayInputSchema = z.object({
   /** Its week (0-based). */
   week: z.number().int().min(0).max(199).default(0),
   isRestDay: z.boolean().default(false),
-  workoutKey: z.string().max(60).nullish(),
+  /** The day's rutinas, in the order offered; empty on a rest day or an empty day. */
+  workoutKeys: z.array(z.string().max(60)).max(10).default([]),
 });
 export type ProgramDayInput = z.infer<typeof programDayInputSchema>;
-
-/**
- * A variant of the program as the admin saves it («Gym», «Casa»), with its
- * days in order. One per variant value; the order of the array is the order
- * they are offered in. Present with an `id` when it already exists; a variant
- * missing from the request is deleted with its days.
- */
-export const programVariantInputSchema = z.object({
-  id: uuidSchema.optional(),
-  variant: variantSchema,
-  days: z.array(programDayInputSchema).default([]),
-});
-export type ProgramVariantInput = z.infer<typeof programVariantInputSchema>;
 
 export const createProgramSchema = z.object({
   name: z.string().min(1).max(200),
@@ -83,13 +75,10 @@ export const createProgramSchema = z.object({
   trailerAssetId: uuidSchema.nullish(),
   /** Whether a member may start it from any day instead of day 1. */
   startAnyDay: z.boolean().optional(),
-  /** The rutinas any variant's days link (shared across variants by key). */
+  /** The rutinas its days link (by key). */
   workouts: z.array(programWorkoutInputSchema).default([]),
-  /** Its variants, each with its days; at least one, no two of the same value. */
-  variants: z
-    .array(programVariantInputSchema)
-    .min(1, 'Un programa tiene al menos una variante')
-    .refine((vs) => new Set(vs.map((v) => v.variant)).size === vs.length, 'Cada variante va una sola vez'),
+  /** Its days in order. */
+  days: z.array(programDayInputSchema).default([]),
 });
 export type CreateProgramInput = z.infer<typeof createProgramSchema>;
 
@@ -119,19 +108,10 @@ export const programDaySchema = z.object({
   /** Its week, 0-based. */
   week: z.number().int(),
   isRestDay: z.boolean(),
-  /** The linked rutina (one of `workouts`); null on a rest day or an empty day. */
-  workoutId: uuidSchema.nullable(),
+  /** The linked rutinas (among `workouts`), in order; empty on a rest day or an empty day. */
+  workoutIds: z.array(uuidSchema),
 });
 export type ProgramDay = z.infer<typeof programDaySchema>;
-
-/** A variant of the program with its days in order. */
-export const programVariantSchema = z.object({
-  id: uuidSchema,
-  variant: variantSchema,
-  position: z.number().int(),
-  days: z.array(programDaySchema),
-});
-export type ProgramVariant = z.infer<typeof programVariantSchema>;
 
 /** A rutina the program's days link, whole (its blocks with their content), plus whether it was written here. */
 export const programWorkoutSchema = workoutSchema.extend({
@@ -157,9 +137,9 @@ export const programSchema = z.object({
   currentRevision: revisionRefSchema.nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
-  /** Its variants in order, each with its days. */
-  variants: z.array(programVariantSchema),
-  /** The rutinas the variants' days link, whole. */
+  /** Its days in order. */
+  days: z.array(programDaySchema),
+  /** The rutinas the days link, whole. */
   workouts: z.array(programWorkoutSchema),
   /** Unpublished work the editor left (autosaved); null when what is published is the latest. */
   /** The versions in progress (see dto/draft.ts), newest first. */
@@ -170,13 +150,10 @@ export const programSchema = z.object({
 });
 export type Program = z.infer<typeof programSchema>;
 
-export const programListItemSchema = programSchema
-  .omit({ variants: true, workouts: true, drafts: true, enrolledCount: true, onOlderRevision: true })
-  .extend({
-    /** Its variants' values, in order. */
-    variants: z.array(variantSchema),
-    draftCount: z.number().int(),
-    /** The days of its first variant. */
-    dayCount: z.number().int(),
-  });
+export const programListItemSchema = programSchema.omit({ days: true, workouts: true, drafts: true, enrolledCount: true, onOlderRevision: true }).extend({
+  /** The variants its days' rutinas carry, each once, in the taxonomy's order. */
+  variants: z.array(variantRefSchema),
+  draftCount: z.number().int(),
+  dayCount: z.number().int(),
+});
 export type ProgramListItem = z.infer<typeof programListItemSchema>;

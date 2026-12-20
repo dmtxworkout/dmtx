@@ -152,6 +152,7 @@ export function useVersioning<P extends DraftPayload>({
 export function versionActions({
   mode,
   unsaved,
+  settingsOnly = false,
   busy,
   saving,
   draft,
@@ -162,6 +163,8 @@ export function versionActions({
 }: {
   mode: VersionMode;
   unsaved: boolean;
+  /** On the live version: only the settings changed (nothing that makes a new version), so «Guardar» writes them live through `onSaveLive`. */
+  settingsOnly?: boolean;
   /** A save or publish of the builder's own in flight. */
   busy: boolean;
   saving: boolean;
@@ -178,6 +181,9 @@ export function versionActions({
     return [{ label: 'Guardar', onClick: onSaveLive, variant: 'outline', disabled: off || !unsaved, title: unsaved ? undefined : 'Nada que guardar', busy, busyLabel: 'Guardando…' }, publish];
   }
   if (mode === 'live') {
+    if (settingsOnly && unsaved) {
+      return [{ label: 'Guardar', onClick: onSaveLive, variant: 'outline', disabled: off, title: 'Solo cambian los ajustes: se publican tal cual, sin una versión nueva', busy, busyLabel: 'Guardando…', menu: [asNew] }];
+    }
     return [
       {
         label: 'Guardar',
