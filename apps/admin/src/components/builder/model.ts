@@ -568,7 +568,8 @@ export function sharedWhere(w: WorkoutDraft, state: ProgramState | null, dayKey:
       }),
     );
   }
-  const elsewhere = [...w.usedIn.programs.map((p) => p.name), ...w.usedIn.skills.map((s) => `el skill ${s.name}`)];
+  // Listed in the catalog, it is also a rutina on its own in the app: editing it changes that too.
+  const elsewhere = [...(w.listed ? ['el catálogo'] : []), ...w.usedIn.programs.map((p) => p.name), ...w.usedIn.skills.map((s) => `el skill ${s.name}`)];
   const all = [...here, ...elsewhere];
   if (!all.length) return null;
   return all.length <= 2 ? all.join(' y ') : `${all.slice(0, 2).join(', ')} y ${all.length - 2} más`;

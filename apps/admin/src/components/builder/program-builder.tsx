@@ -508,9 +508,9 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           body:
             shared && !editAll ? (
               <SharedGate
-                primary={{ label: 'Editar en todos los días', onClick: () => setEditAll(true) }}
+                primary={{ label: 'Editar en todos lados', onClick: () => setEditAll(true) }}
                 secondary={{ label: 'Editar solo aquí', onClick: () => editOnlyHere(w, d, wk) }}
-                explain="Editarla cambia todos los días y programas que la usan, al publicar. «Editar solo aquí» hace una copia propia de este día, con los mismos bloques guardados. Las sesiones ya hechas no cambian."
+                explain="Es una sola rutina: editarla la cambia en todos los días y programas que la usan y, si está en el catálogo, también como rutina suelta, al publicar. «Editar solo aquí» hace una copia propia de este día, con los mismos bloques guardados. Las sesiones ya hechas no cambian."
               >
                 <GateLink onClick={() => setPicking({ w, d, mode: 'replace' })}>Usar otra rutina</GateLink>
                 <GateLink onClick={() => patchDay(w, d, { isRestDay: true, workoutKeys: [] })}>Marcar como descanso</GateLink>
@@ -522,7 +522,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
             <>
               {shared && (
                 <Notice>
-                  Editando en todos los días: también en <strong className="font-semibold text-ink">{shared}</strong>.
+                  Editando en todos lados: también en <strong className="font-semibold text-ink">{shared}</strong>.
                   <NoticeAction onClick={() => editOnlyHere(w, d, wk)}>Editar solo aquí</NoticeAction>
                 </Notice>
               )}
