@@ -17,7 +17,6 @@ import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { VariantPicker } from '@/components/ui/variant-picker';
 import { Dialog } from '@/components/ui/dialog';
 import { Dropdown } from '@/components/ui/dropdown';
 import { Switch } from '@/components/ui/switch';
@@ -425,25 +424,6 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
               </p>
             )}
           </Panel>
-          <Panel title="Variantes">
-            <VariantPicker
-              multiple
-              keepOne
-              value={new Set(state.variants.map((v) => v.variant))}
-              meta={Object.fromEntries(state.variants.map((v) => {
-                const days = v.weeks.reduce((n, w) => n + w.length, 0);
-                return [v.variant, `${v.weeks.length} ${v.weeks.length === 1 ? 'semana' : 'semanas'} · ${days} ${days === 1 ? 'día' : 'días'}`];
-              }))}
-              onChange={(next) => {
-                // Ticking creates the variant from the one on the canvas; unticking removes it (asks first).
-                const added = VARIANT.find((v) => next.has(v) && !state.variants.some((x) => x.variant === v));
-                if (added) return addVariant(added);
-                const gone = state.variants.findIndex((x) => !next.has(x.variant));
-                if (gone >= 0) void removeVariant(gone);
-              }}
-            />
-            <p className="text-[12px] leading-relaxed text-ink-3">Cada variante tiene sus propias semanas y rutinas; en la app, quien empieza el programa elige una. Una nueva se crea con las semanas de la que está en pantalla y copias de sus rutinas.</p>
-          </Panel>
         </>
       ),
     };
@@ -637,7 +617,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
       <TopBar
         crumbs={[{ label: 'Programas', href: '/programas' }, { label: `${state.name || 'Programa'}${versionSuffix}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
         status={
-          // The variants as tabs next to the name: the one on the canvas, the others a click away, and «+ Casa» to add the missing one.
+          // The variants as tabs next to the name: the one on the canvas, the others a click away, a bin to drop the one shown (when there are two) and «+ Casa» to add the missing one.
           (several || missingVariants.length > 0) && (
             <div className="ml-3 flex items-center gap-1.5">
               <Seg
@@ -647,6 +627,19 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                 options={state.variants.map((v) => ({ value: v.key, label: VARIANT_LABEL[v.variant] }))}
                 onChange={(key) => showVariant(state.variants.findIndex((v) => v.key === key))}
               />
+              {several && (
+                <button
+                  type="button"
+                  title={`Quitar la variante ${VARIANT_LABEL[active.variant]}`}
+                  aria-label={`Quitar la variante ${VARIANT_LABEL[active.variant]}`}
+                  onClick={() => void removeVariant(vi)}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-surface-2 hover:text-accent-dark"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                    <path d={TOOL_PATHS.trash} />
+                  </svg>
+                </button>
+              )}
               {missingVariants.map((v) => (
                 <button
                   key={v}
