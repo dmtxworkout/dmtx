@@ -68,7 +68,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const [versionsOpen, setVersionsOpen] = useState(false);
   // «Estadísticas» of a day's rutina: shown in the card in the editor's place until a node is clicked.
   const [stats, setStats] = useState<StatsTarget | null>(null);
-  // A shared rutina's day opens on a gate; «Editar en todos los días» lets the editor through until another node is clicked.
+  // A shared rutina's day opens on a gate; «Editar globalmente» lets the editor through until another node is clicked.
   const [editAll, setEditAll] = useState(false);
   const select = (s: Sel | null) => {
     setEditAll(false);

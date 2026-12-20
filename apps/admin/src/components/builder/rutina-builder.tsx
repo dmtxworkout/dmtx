@@ -56,7 +56,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
   const [versionsOpen, setVersionsOpen] = useState(false);
   // «Estadísticas»: shown in the card in the editor's place until a node is clicked.
   const [statsOpen, setStatsOpen] = useState(false);
-  // A rutina used elsewhere opens on a gate; «Editar en todos» lets the editor through until another node is clicked.
+  // A rutina used elsewhere opens on a gate; «Editar globalmente» lets the editor through until another node is clicked.
   const [editAll, setEditAll] = useState(false);
   const select = (s: Sel | null) => {
     setEditAll(false);
@@ -239,7 +239,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
         used.length > 0 && !editAll ? (
           <SharedGate
             where={<>Usada en {used.join(' y ')}.</>}
-            primary={{ label: 'Editar en todos', onClick: () => setEditAll(true) }}
+            primary={{ label: 'Editar globalmente', onClick: () => setEditAll(true) }}
             explain="Lo que edites cambia en cada programa y skill que la usa, al publicar. Para otra versión (otra variante), duplícala. Las sesiones ya hechas no cambian."
           >
             <GateLink onClick={() => void duplicate()}>Duplicar rutina</GateLink>

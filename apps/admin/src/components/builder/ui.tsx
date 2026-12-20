@@ -79,7 +79,7 @@ export const Wire = ({ h = GAP, dashed = false }: { h?: number; dashed?: boolean
 
 /**
  * The gate a shared thing opens on (like YouSendIt's universal content): what
- * else uses it, a primary «Editar en todos», an optional way to edit only here,
+ * else uses it, a primary «Editar globalmente», an optional way to edit only here,
  * a line that explains both, and quiet links under it.
  */
 export function SharedGate({ name, where, primary, secondary, explain, children }: { /** Only when it differs from the card's title (a saved block's own name). */ name?: string; where?: ReactNode; primary: { label: string; onClick: () => void }; secondary?: { label: string; onClick: () => void }; explain: string; children?: ReactNode }) {
