@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CONTENT_STATUS } from '@dmtx/schemas';
-import type { ContentStatus, WorkoutListItem, WorkoutUsage } from '@dmtx/schemas';
+import type { ContentStatus, WorkoutListItem } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { formatDateEs } from '@/lib/utils';
@@ -18,7 +18,7 @@ import { SearchField } from '@/components/ui/search-field';
 import { ListBody, SelectionBar, TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
 import { Checkbox } from '@/components/ui/checkbox';
 import { MediaThumb } from '@/components/media-thumb';
-import { UsageCell, type UsageGroup } from '@/components/ui/usage-cell';
+import { UsageCell, workoutUsageGroups } from '@/components/ui/usage-cell';
 import { Loader } from '@/components/ui/gorilla-loader';
 import { Pager } from '@/components/ui/pager';
 import { toast } from '@/components/ui/toast';
@@ -26,11 +26,6 @@ import { toast } from '@/components/ui/toast';
 const COLS = 'grid-cols-[34px_58px_minmax(0,2fr)_110px_120px_130px_34px] items-center gap-3 px-4';
 
 /** Where a rutina is used: the programs and the skills that link it. */
-const usageGroups = (u: WorkoutUsage): UsageGroup[] => [
-  { title: 'Programas', items: u.programs.map((p) => ({ id: p.id, name: p.name, href: `/programas/${p.id}` })) },
-  { title: 'Skills', items: u.skills.map((sk) => ({ id: sk.id, name: sk.name, href: `/skills/${sk.id}` })) },
-];
-
 /** The rutinas list. */
 export function WorkoutList({
   basePath,
@@ -156,7 +151,7 @@ export function WorkoutList({
                   allSelected={allSelected}
                   onSelectPage={() => setSelected(new Set(items.map((w) => w.id)))}
                   onClear={() => setSelected(new Set())}
-                  span={8}
+                  span={6}
                   actions={
                     <>
                       <ActionsMenu
@@ -203,7 +198,7 @@ export function WorkoutList({
                   <span>
                     <Badge tone={w.status}>{es.status[w.status]}</Badge>
                   </span>
-                  <UsageCell groups={usageGroups(w.usedIn)} />
+                  <UsageCell groups={workoutUsageGroups(w.usedIn)} />
                   <span className="font-mono text-[12px] text-muted">{formatDateEs(w.updatedAt)}</span>
                   <button
                     type="button"

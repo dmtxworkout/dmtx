@@ -18,6 +18,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useVariants } from '@/components/ui/variant-picker';
+import { UsageCell, workoutUsageGroups } from '@/components/ui/usage-cell';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
@@ -436,12 +437,9 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
         actions={bar}
         right={
           <>
-            {workout.createdInProgram && (
-              <button type="button" onClick={() => router.push(`/programas/${workout.createdInProgram!.id}`)} className="text-[13px] text-ink-3 hover:text-ink">
-                Escrita en el programa «{workout.createdInProgram.name}»
-              </button>
-            )}
-            <BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} onSettings={() => select({ k: 'rutina' })} />
+            {/* Where the rutina is used («N usos ▾»: the programs and skills that link it), like the list's cell; nothing when it is used nowhere. */}
+            <UsageCell groups={workoutUsageGroups(workout.usedIn)} align="end" empty={null} />
+            <BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} onStats={() => setStatsOpen(true)} onSettings={() => select({ k: 'rutina' })} />
           </>
         }
       />

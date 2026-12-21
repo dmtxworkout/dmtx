@@ -2,13 +2,13 @@
 
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { WorkoutListItem, WorkoutUsage } from '@dmtx/schemas';
+import type { WorkoutListItem } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { MediaThumb } from '@/components/media-thumb';
-import { UsageCell, type UsageGroup } from '@/components/ui/usage-cell';
+import { UsageCell, workoutUsageGroups } from '@/components/ui/usage-cell';
 import { TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Loader } from '@/components/ui/gorilla-loader';
@@ -16,11 +16,6 @@ import { Loader } from '@/components/ui/gorilla-loader';
 const COLS = 'grid-cols-[58px_minmax(0,1fr)_100px_110px] items-center gap-3 px-3';
 
 /** Where a rutina is used: the programs and the skills that link it. */
-const usageGroups = (u: WorkoutUsage): UsageGroup[] => [
-  { title: 'Programas', items: u.programs.map((p) => ({ id: p.id, name: p.name, href: `/programas/${p.id}` })) },
-  { title: 'Skills', items: u.skills.map((sk) => ({ id: sk.id, name: sk.name, href: `/skills/${sk.id}` })) },
-];
-
 /**
  * Pick a rutina for a program's day: any rutina of the portal (the catalog's
  * and the ones written in programs), searched by name, as a table (name, «N usos»
@@ -95,7 +90,7 @@ export function RutinaPicker({
                   <span className="truncate text-[13.5px] font-semibold text-ink">{w.name}</span>
                   {w.id === current && <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-accent-dark">este día</span>}
                 </span>
-                <UsageCell groups={usageGroups(w.usedIn)} align="end" />
+                <UsageCell groups={workoutUsageGroups(w.usedIn)} align="end" />
                 <span>
                   <Badge tone={w.status}>{es.status[w.status]}</Badge>
                 </span>

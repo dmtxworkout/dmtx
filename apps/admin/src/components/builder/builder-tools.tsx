@@ -5,18 +5,20 @@
 import type { Catalog } from '@dmtx/core';
 import type { DraftRef, RevisionKind } from '@dmtx/schemas';
 import { RevisionHistory, type VersionSource, type VersionTarget } from './revision-history';
+import { STATS_ICON } from './stats-dialog';
 import { FloatingCard, HEADER_BUTTON, IconButton, type CardCrumb } from './ui';
 import { Tooltip } from '@/components/ui/icon-button';
 import { ActionsMenu, type ActionItem } from '@/components/ui/actions-menu';
 import { cn } from '@/lib/utils';
 import { useEffect, useState, type ReactNode } from 'react';
 
-export function BuilderTools({ undo, redo, canUndo, canRedo, onVersions, onSettings }: { undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean; onVersions: () => void; /** Opens the entity's own card (its settings). */ onSettings?: () => void }) {
+export function BuilderTools({ undo, redo, canUndo, canRedo, onVersions, onStats, onSettings }: { undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean; onVersions: () => void; /** «Estadísticas» of the entity, between Versiones and Ajustes (the rutina page; a program's or skill's stats are per day or level, on their nodes). */ onStats?: () => void; /** Opens the entity's own card (its settings). */ onSettings?: () => void }) {
   return (
     <span className="mr-1 flex items-center gap-0.5">
       <IconButton label="Deshacer (⌘Z)" onClick={undo} disabled={!canUndo} path="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
       <IconButton label="Rehacer (⇧⌘Z)" onClick={redo} disabled={!canRedo} path="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
       <IconButton label="Versiones" onClick={onVersions} path="M12 8v4l2.5 2.5M3.5 12a8.5 8.5 0 1 0 2.5-6M3 3v4h4" />
+      {onStats && <IconButton label="Estadísticas" onClick={onStats} path={STATS_ICON} />}
       {onSettings && <IconButton label="Ajustes" onClick={onSettings} path="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />}
     </span>
   );

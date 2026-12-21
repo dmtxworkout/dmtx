@@ -1,25 +1,32 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Popover } from '@/components/ui/popover';
+import type { WorkoutUsage } from '@dmtx/schemas';
 
 export interface UsageGroup {
   title: string;
   items: { id: string; name: string; href: string; note?: string }[];
 }
 
+/** Where a rutina is used, as the cell's groups: the programs and the skills that link it. */
+export const workoutUsageGroups = (u: WorkoutUsage): UsageGroup[] => [
+  { title: 'Programas', items: u.programs.map((p) => ({ id: p.id, name: p.name, href: `/programas/${p.id}` })) },
+  { title: 'Skills', items: u.skills.map((sk) => ({ id: sk.id, name: sk.name, href: `/skills/${sk.id}` })) },
+];
+
 /**
  * «N usos ▾» in a table cell, with where the thing is used in a popover (like the library's): grouped by kind of
  * content, each row opening it. «—» when it is used nowhere. Its clicks never open the row.
  */
-export function UsageCell({ groups, align = 'start' }: { groups: UsageGroup[]; /** Which edge of the button the popover hangs from. */ align?: 'start' | 'end' }) {
+export function UsageCell({ groups, align = 'start', empty = <span className="text-faint-2">—</span> }: { groups: UsageGroup[]; /** Which edge of the button the popover hangs from. */ align?: 'start' | 'end'; /** What shows when it is used nowhere («—» in a table; nothing in a top bar). */ empty?: ReactNode }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const shown = groups.filter((g) => g.items.length);
   const n = shown.reduce((sum, g) => sum + g.items.length, 0);
-  if (!n) return <span className="text-faint-2">—</span>;
+  if (!n) return empty;
   return (
     <span onClick={(e) => e.stopPropagation()}>
       <button
