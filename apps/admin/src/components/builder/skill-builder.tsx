@@ -472,7 +472,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                   <Wire />
                   {k > 0 && (
                     <>
-                      <PlusDot size={18} label="Insertar un bloque aquí" onClick={() => addBlockAfter(l, all[k - 1]!.key)} />
+                      <DashedButton label="+ Nuevo bloque" title="Insertar un bloque aquí" onClick={() => addBlockAfter(l, all[k - 1]!.key)} />
                       <Wire />
                     </>
                   )}

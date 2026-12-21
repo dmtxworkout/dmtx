@@ -38,7 +38,7 @@ import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder
 import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, DashedButton, Field, ICONS, Notice, NoticeAction, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
+import { CanvasFrame, DashedButton, Field, ICONS, Notice, NoticeAction, Panel, Row, TopBar, Wire, inputClass } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
 
 type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; b: string };
@@ -786,9 +786,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                           {/* Between two blocks, a «+» to slot one in there. */}
                           {k > 0 && (
                             <>
-                              <PlusDot
-                                size={18}
-                                label="Insertar un bloque aquí"
+                              <DashedButton label="+ Nuevo bloque" title="Insertar un bloque aquí"
                                 onClick={() => {
                                   if (several) showAlternative(day, i);
                                   addBlockAfter(a.key, all[k - 1]!.key, w, d);
@@ -830,8 +828,8 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                         onClick={() => (placing ? placeCopy(w, d) : openAlt(0))}
                         target={!!placing}
                         kind={kind}
-                        name={wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Vacío'}
-                        meta={wk ? (!several && !wk.blocks.length ? 'Sin bloques' : '') : day.isRestDay ? '' : 'Elige qué va'}
+                        name={wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Día vacío'}
+                        meta={wk && !several && !wk.blocks.length ? 'Sin bloques' : ''}
                         variants={several ? [] : variantNamesOf(wk)}
                         cover={wk?.thumbnailAssetId ?? null}
                         shared={!!wk && !!sharedWhere(wk, state, day.key)}

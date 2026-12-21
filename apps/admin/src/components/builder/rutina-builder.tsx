@@ -27,7 +27,7 @@ import { STATS_ICON, StatsBody } from './stats-dialog';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, GateLink, ICONS, Notice, PlusDot, SharedGate, TopBar, Wire } from './ui';
+import { CanvasFrame, DashedButton, GateLink, ICONS, Notice, SharedGate, TopBar, Wire } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel } from './workout-panels';
 
 type Sel = { k: 'rutina' } | { k: 'block'; b: string };
@@ -324,7 +324,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
               <Wire />
               {k > 0 && (
                 <>
-                  <PlusDot size={18} label="Insertar un bloque aquí" onClick={() => addBlockAfter(all[k - 1]!.key)} />
+                  <DashedButton label="+ Nuevo bloque" title="Insertar un bloque aquí" onClick={() => addBlockAfter(all[k - 1]!.key)} />
                   <Wire />
                 </>
               )}

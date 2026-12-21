@@ -2,12 +2,11 @@
 
 // The nodes on the canvas: the program (or rutina, or skill) at the top, the
 // weeks, the days (one branch each) and the blocks hanging under a day.
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Catalog } from '@dmtx/core';
 import type { BlockSection } from '@dmtx/schemas';
 import { cn } from '@/lib/utils';
 import { MediaThumb } from '@/components/media-thumb';
-import { Popover } from '@/components/ui/popover';
 import { VideoPoster, previewLines } from '@/components/rutina-preview';
 import { DashedButton, GAP, Wire, ring } from './ui';
 import { viewOfBlock, type BlockDraft } from './model';
@@ -140,8 +139,7 @@ export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, t
   const frame = cn('flex w-full flex-col rounded-2xl text-ink', kind === 'rest' ? 'bg-surface-2' : 'bg-surface', target ? targetRing : kind === 'empty' && !on ? 'border-[1.5px] border-dashed border-[#e3a58f]' : ring(on));
   return (
     <NodeShell on={on} width={DAY_W} tools={tools}>
-      {/* The same height whatever the day holds (a rest day as tall as a rutina with its chips), so a week's row lines up. */}
-      <button type="button" onClick={onClick} className={cn(frame, 'min-h-[118px] items-start gap-1 p-2.5 text-left')}>
+      <button type="button" onClick={onClick} className={cn(frame, 'items-start gap-1 p-2.5 text-left')}>
         {kind === 'rutina' && (
           <span className={cn('relative block h-14 w-full overflow-hidden rounded-lg', cover ? 'bg-[#6b655a]' : 'bg-surface-2')}>
             {cover ? (
@@ -162,6 +160,14 @@ export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, t
             )}
           </span>
         )}
+        {/* An empty day: the same placeholder area as the others, a dashed box with a plus, so it lines up and reads as «put something here». */}
+        {kind === 'empty' && (
+          <span className="flex h-14 w-full items-center justify-center rounded-lg border border-dashed border-[#e3a58f] bg-[#fdf6f2]">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#c9704f" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </span>
+        )}
         {kind === 'rest' && (
           <span className="flex h-14 w-full items-center justify-center rounded-lg bg-line-3">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#77746c" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -170,9 +176,12 @@ export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, t
           </span>
         )}
         {label && <span className="font-mono text-[10px] uppercase tracking-wider text-muted">{label}</span>}
-        <span className={cn('truncate text-[13px] leading-tight', kind === 'rutina' ? 'w-full font-bold text-ink' : kind === 'rest' ? 'font-medium text-ink-3' : 'font-bold text-accent-dark')}>{name}</span>
+        {/* The name and, for a rutina, its variants on the same line: every day node stays the same height. */}
+        <span className="flex w-full items-center justify-between gap-2">
+          <span className={cn('min-w-0 truncate text-[13px] leading-tight', kind === 'rutina' ? 'font-bold text-ink' : kind === 'rest' ? 'font-medium text-ink-3' : 'font-bold text-accent-dark')}>{name}</span>
+          {kind === 'rutina' && <VariantChips names={variants} className="shrink-0 flex-nowrap" />}
+        </span>
         {meta && <span className="text-[11px] text-ink-3">{meta}</span>}
-        {kind === 'rutina' && <VariantChips names={variants} className="mt-0.5" />}
       </button>
     </NodeShell>
   );
@@ -224,6 +233,31 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
 }
 
 /** The «+» under a day's blocks: Calentamiento / Bloque / Estiramiento / Bloque guardado…. */
+/**
+ * A small menu under a canvas button, drawn INSIDE the flow (not in a portal)
+ * so it scales with the zoom like everything around it. Closes on a click
+ * outside or Escape.
+ */
+function CanvasMenu({ anchor, onClose, children }: { anchor: React.RefObject<HTMLElement | null>; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      if (!anchor.current?.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [anchor, onClose]);
+  return (
+    <div data-no-pan role="menu" className="absolute left-1/2 top-full z-30 mt-1.5 -translate-x-1/2 rounded-xl border border-line-2 bg-surface p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]">
+      {children}
+    </div>
+  );
+}
+
 export function AddBlockMenu({ onAdd, hasWarmup, hasCooldown }: { onAdd: (section: BlockSection) => void; hasWarmup: boolean; hasCooldown: boolean }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
@@ -242,16 +276,16 @@ export function AddBlockMenu({ onAdd, hasWarmup, hasCooldown }: { onAdd: (sectio
     </button>
   );
   return (
-    <div ref={anchor} className="flex flex-col items-center">
-      <DashedButton label="+ Nuevo bloque" title="Agregar un bloque" onClick={() => setOpen(true)} />
+    <div ref={anchor} className="relative flex flex-col items-center">
+      <DashedButton label="+ Nuevo bloque" title="Agregar un bloque" onClick={() => setOpen((o) => !o)} />
       {open && (
-        <Popover anchor={anchor} onClose={() => setOpen(false)} width="auto">
-          <div className="flex min-w-[150px] flex-col p-1">
+        <CanvasMenu anchor={anchor} onClose={() => setOpen(false)}>
+          <div className="flex min-w-[150px] flex-col">
             {item('Calentamiento', () => onAdd('warmup'), hasWarmup, SECTION_TONE.warmup.swatch)}
             {item('Bloque', () => onAdd('main'), false, SECTION_TONE.main.swatch)}
             {item('Estiramiento', () => onAdd('cooldown'), hasCooldown, SECTION_TONE.cooldown.swatch)}
           </div>
-        </Popover>
+        </CanvasMenu>
       )}
     </div>
   );
@@ -273,11 +307,11 @@ export function NewVariantMenu({ options, onPick, onCreate }: { options: { id: s
     setName('');
   };
   return (
-    <div ref={anchor} className="flex flex-col items-center">
-      <DashedButton label="+ Nueva variante" title="Otra versión de este día para otro lugar (Casa, Hotel…)" onClick={() => setOpen(true)} />
+    <div ref={anchor} className="relative flex flex-col items-center">
+      <DashedButton label="+ Nueva variante" title="Otra versión de este día para otro lugar (Casa, Hotel…)" onClick={() => (open ? close() : setOpen(true))} />
       {open && (
-        <Popover anchor={anchor} onClose={close} width="auto">
-          <div className="flex min-w-[180px] flex-col p-1">
+        <CanvasMenu anchor={anchor} onClose={close}>
+          <div className="flex min-w-[170px] flex-col">
             {options.map((v) => (
               <button
                 key={v.id}
@@ -314,7 +348,7 @@ export function NewVariantMenu({ options, onPick, onCreate }: { options: { id: s
               </button>
             )}
           </div>
-        </Popover>
+        </CanvasMenu>
       )}
     </div>
   );
