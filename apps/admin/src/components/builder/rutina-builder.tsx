@@ -19,7 +19,7 @@ import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, workoutFromApi, workoutFromRevision, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
-import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, NewVariantMenu, Pill, TOOL_PATHS } from './nodes';
+import { BlockChain, DAY_W, DayBranch, DayNode, NewVariantMenu, Pill, TOOL_PATHS } from './nodes';
 import Link from 'next/link';
 import { applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
@@ -28,7 +28,7 @@ import { STATS_ICON, StatsBody } from './stats-dialog';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, DashedButton, GateLink, ICONS, Notice, Panel, SharedGate, TopBar, Wire } from './ui';
+import { CanvasFrame, GateLink, ICONS, Notice, Panel, SharedGate, TopBar } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel } from './workout-panels';
 import { stampedName } from '@/lib/utils';
 
@@ -338,8 +338,6 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
   // The name in the top bar carries the version on the canvas: the draft's name, or the live one's number.
   const versionSuffix = draft ? ` – ${draft.name}` : revision ? ` – v${revision.number}` : workout.currentRevision ? ` – v${workout.currentRevision.number}` : '';
 
-  const hasCooldown = w.blocks.some((b) => b.section === 'cooldown');
-  const addMenu = <AddBlockMenu onAdd={addBlock} hasWarmup={w.blocks.some((b) => b.section === 'warmup')} hasCooldown={hasCooldown} />;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
@@ -368,39 +366,18 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
             cover={w.thumbnailAssetId}
             tools={[{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStatsOpen(true) }]}
           />
-          {orderBlocks(w.blocks).map((b, k, all) => (
-            <div key={b.key} className="flex flex-col items-center">
-              <Wire />
-              {/* Between two blocks, a «+» to slot one in there; before the stretch, the menu itself (nothing goes after a stretch). */}
-              {b.section === 'cooldown' ? (
-                <>
-                  {addMenu}
-                  <Wire />
-                </>
-              ) : k > 0 ? (
-                <>
-                  <DashedButton label="Nuevo bloque" title="Insertar un bloque aquí" onClick={() => addBlockAfter(all[k - 1]!.key)} />
-                  <Wire />
-                </>
-              ) : null}
-              <BlockNode
-                block={b}
-                catalog={catalog}
-                on={sel?.k === 'block' && sel.b === b.key}
-                onClick={() => select({ k: 'block', b: b.key })}
-                tools={[
-                  ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(b.key) }] : []),
-                  { label: 'Eliminar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(b.key) },
-                ]}
-              />
-            </div>
-          ))}
-          {!hasCooldown && (
-            <>
-              <Wire />
-              {addMenu}
-            </>
-          )}
+          <BlockChain
+            blocks={w.blocks}
+            catalog={catalog}
+            isOn={(b) => sel?.k === 'block' && sel.b === b.key}
+            onOpen={(b) => select({ k: 'block', b: b.key })}
+            tools={(b) => [
+              ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(b.key) }] : []),
+              { label: 'Eliminar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(b.key) },
+            ]}
+            onAdd={addBlock}
+            onInsertAfter={addBlockAfter}
+          />
           {!w.blocks.length && (
             <p style={{ width: DAY_W }} className="mt-3 text-center text-[12px] leading-snug text-ink-3">
               Agrega un bloque: cada uno se hace y se registra aparte.

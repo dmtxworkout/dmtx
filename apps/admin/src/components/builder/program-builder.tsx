@@ -32,7 +32,7 @@ import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
 import { previewLines } from '@/components/rutina-preview';
 import { blockFromApi, copyWorkoutDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, viewOfBlock, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
-import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, SECTION_TONE, TOOL_PATHS, WeekNode, fanPos } from './nodes';
+import { BlockChain, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, SECTION_TONE, TOOL_PATHS, WeekNode, fanPos } from './nodes';
 import { useUndoable } from './use-undoable';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec, HISTORY_ITEM } from './builder-tools';
@@ -815,66 +815,31 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                     openAlt(i);
                     setOpenAlt(day.key);
                   };
-  /** A version's blocks chained under it, and the «+» to add one (`wired`: a wire before the first block; a version branch draws its own). */
-                  const blocksOf = (a: WorkoutDraft, i: number, wired: boolean) => {
-                    const hasCooldown = a.blocks.some((b) => b.section === 'cooldown');
-                    // Nothing goes after the stretch: with one, the full «Nuevo bloque» menu sits right before it instead of at the end.
-                    const addMenu = (
-                      <AddBlockMenu
-                        onAdd={(section) => {
-                          if (several) showAlternative(day, i);
-                          addBlock(a.key, section, w, d);
-                        }}
-                        hasWarmup={a.blocks.some((b) => b.section === 'warmup')}
-                        hasCooldown={hasCooldown}
-                      />
-                    );
-                    return (
-                    <>
-                      {orderBlocks(a.blocks).map((b, k, all) => (
-                        <div key={b.key} className="flex flex-col items-center">
-                          {(wired || k > 0 || b.section === 'cooldown') && <Wire />}
-                          {/* Between two blocks, a «+» to slot one in there; before the stretch, the menu itself. */}
-                          {b.section === 'cooldown' ? (
-                            <>
-                              {addMenu}
-                              <Wire />
-                            </>
-                          ) : k > 0 ? (
-                            <>
-                              <DashedButton label="Nuevo bloque" title="Insertar un bloque aquí"
-                                onClick={() => {
-                                  if (several) showAlternative(day, i);
-                                  addBlockAfter(a.key, all[k - 1]!.key, w, d);
-                                }}
-                              />
-                              <Wire />
-                            </>
-                          ) : null}
-                          <BlockNode
-                            block={b}
-                            catalog={catalog}
-                            on={sel?.k === 'block' && sel.b === b.key && sel.w === w && sel.d === d}
-                            onClick={() => {
-                              if (several) showAlternative(day, i);
-                              select({ k: 'block', w, d, b: b.key });
-                            }}
-                            tools={[
-                              ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(a.key, b.key) }] : []),
-                              { label: 'Eliminar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(a.key, b.key) },
-                            ]}
-                          />
-                        </div>
-                      ))}
-                      {!hasCooldown && (
-                        <>
-                          {(wired || a.blocks.length > 0) && <Wire />}
-                          {addMenu}
-                        </>
-                      )}
-                    </>
-                    );
-                  };
+                  /** A version's blocks chained under it (`wired`: a wire before the first slot; a version branch draws its own). */
+                  const blocksOf = (a: WorkoutDraft, i: number, wired: boolean) => (
+                    <BlockChain
+                      blocks={a.blocks}
+                      catalog={catalog}
+                      wired={wired}
+                      isOn={(b) => sel?.k === 'block' && sel.b === b.key && sel.w === w && sel.d === d}
+                      onOpen={(b) => {
+                        if (several) showAlternative(day, i);
+                        select({ k: 'block', w, d, b: b.key });
+                      }}
+                      tools={(b) => [
+                        ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(a.key, b.key) }] : []),
+                        { label: 'Eliminar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(a.key, b.key) },
+                      ]}
+                      onAdd={(section) => {
+                        if (several) showAlternative(day, i);
+                        addBlock(a.key, section, w, d);
+                      }}
+                      onInsertAfter={(key) => {
+                        if (several) showAlternative(day, i);
+                        addBlockAfter(a.key, key, w, d);
+                      }}
+                    />
+                  );
                   return (
                     <DayBranch key={day.key} fan={fanPos(d, week.length)} join pill={<Pill>Día {d + 1}</Pill>}>
                       <DayNode

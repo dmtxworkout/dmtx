@@ -23,7 +23,7 @@ import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, skillFromRevision, type BlockDraft, type LevelDraft, type SkillState } from './model';
-import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, fanPos } from './nodes';
+import { BlockChain, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, fanPos } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
 import type { VersionSource } from './revision-history';
@@ -469,39 +469,18 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                   { label: 'Eliminar nivel', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeLevel(l) },
                 ]}
               />
-              {orderBlocks(lv.workout.blocks).map((b, k, all) => (
-                <div key={b.key} className="flex flex-col items-center">
-                  <Wire />
-                  {/* Between two blocks, a «+» to slot one in there; before the stretch, the menu itself (nothing goes after a stretch). */}
-                  {b.section === 'cooldown' ? (
-                    <>
-                      <AddBlockMenu onAdd={(section) => addBlock(l, section)} hasWarmup={lv.workout.blocks.some((x) => x.section === 'warmup')} hasCooldown />
-                      <Wire />
-                    </>
-                  ) : k > 0 ? (
-                    <>
-                      <DashedButton label="Nuevo bloque" title="Insertar un bloque aquí" onClick={() => addBlockAfter(l, all[k - 1]!.key)} />
-                      <Wire />
-                    </>
-                  ) : null}
-                  <BlockNode
-                    block={b}
-                    catalog={catalog}
-                    on={sel?.k === 'block' && sel.l === l && sel.b === b.key}
-                    onClick={() => select({ k: 'block', l, b: b.key })}
-                    tools={[
-                      ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(l, b.key) }] : []),
-                      { label: 'Eliminar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(l, b.key) },
-                    ]}
-                  />
-                </div>
-              ))}
-              {!lv.workout.blocks.some((b) => b.section === 'cooldown') && (
-                <>
-                  <Wire />
-                  <AddBlockMenu onAdd={(section) => addBlock(l, section)} hasWarmup={lv.workout.blocks.some((b) => b.section === 'warmup')} hasCooldown={false} />
-                </>
-              )}
+              <BlockChain
+                blocks={lv.workout.blocks}
+                catalog={catalog}
+                isOn={(b) => sel?.k === 'block' && sel.l === l && sel.b === b.key}
+                onOpen={(b) => select({ k: 'block', l, b: b.key })}
+                tools={(b) => [
+                  ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(l, b.key) }] : []),
+                  { label: 'Eliminar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(l, b.key) },
+                ]}
+                onAdd={(section) => addBlock(l, section)}
+                onInsertAfter={(key) => addBlockAfter(l, key)}
+              />
             </DayBranch>
           ))}
           <DayBranch

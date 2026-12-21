@@ -280,36 +280,39 @@ function CanvasMenu({ anchor, onClose, children, align = 'center' }: { anchor: R
   );
 }
 
-export function AddBlockMenu({ onAdd, hasWarmup, hasCooldown }: { onAdd: (section: BlockSection) => void; hasWarmup: boolean; hasCooldown: boolean }) {
-  const [open, setOpen] = useState(false);
-  const anchor = useRef<HTMLDivElement>(null);
-  const item = (label: string, fn: () => void, disabled: boolean, tone: string) => (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={() => {
-        setOpen(false);
-        fn();
-      }}
-      className="flex w-full items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left text-[13px] font-semibold text-ink hover:bg-line-4 disabled:opacity-40"
-    >
-      <span aria-hidden className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: tone }} />
-      {label}
-    </button>
-  );
+/**
+ * A rutina's blocks chained on the canvas, in three fixed slots so every button
+ * sits where its block will appear: the warm-up at the top (the node, or a
+ * dashed «Calentamiento» to add it), the work blocks in the middle («Nuevo
+ * bloque» between two and after the last one), and the stretch at the bottom
+ * (the node, or a dashed «Estiramiento»); nothing goes after the stretch.
+ */
+export function BlockChain({ blocks, catalog, wired = true, isOn, onOpen, tools, onAdd, onInsertAfter }: { blocks: BlockDraft[]; catalog: Catalog; /** A wire before the first slot (a version branch draws its own). */ wired?: boolean; isOn: (b: BlockDraft) => boolean; onOpen: (b: BlockDraft) => void; tools: (b: BlockDraft) => NodeTool[]; onAdd: (section: BlockSection) => void; /** A work block right after that one. */ onInsertAfter: (afterKey: string) => void }) {
+  const warm = blocks.find((b) => b.section === 'warmup');
+  const cool = blocks.find((b) => b.section === 'cooldown');
+  const mains = blocks.filter((b) => b.section === 'main');
+  const node = (b: BlockDraft) => <BlockNode block={b} catalog={catalog} on={isOn(b)} onClick={() => onOpen(b)} tools={tools(b)} />;
   return (
-    <div ref={anchor} className="relative flex flex-col items-center">
-      <DashedButton label="Nuevo bloque" title="Agregar un bloque" onClick={() => setOpen((o) => !o)} />
-      {open && (
-        <CanvasMenu anchor={anchor} onClose={() => setOpen(false)}>
-          <div className="flex flex-col">
-            {item('Calentamiento', () => onAdd('warmup'), hasWarmup, SECTION_TONE.warmup.swatch)}
-            {item('Bloque', () => onAdd('main'), false, SECTION_TONE.main.swatch)}
-            {item('Estiramiento', () => onAdd('cooldown'), hasCooldown, SECTION_TONE.cooldown.swatch)}
-          </div>
-        </CanvasMenu>
-      )}
-    </div>
+    <>
+      {wired && <Wire />}
+      {warm ? node(warm) : <DashedButton label="Calentamiento" title="Agregar el calentamiento" onClick={() => onAdd('warmup')} />}
+      {mains.map((b, k) => (
+        <div key={b.key} className="flex flex-col items-center">
+          <Wire />
+          {k > 0 && (
+            <>
+              <DashedButton label="Nuevo bloque" title="Insertar un bloque de trabajo aquí" onClick={() => onInsertAfter(mains[k - 1]!.key)} />
+              <Wire />
+            </>
+          )}
+          {node(b)}
+        </div>
+      ))}
+      <Wire />
+      <DashedButton label="Nuevo bloque" title="Agregar un bloque de trabajo" onClick={() => onAdd('main')} />
+      <Wire />
+      {cool ? node(cool) : <DashedButton label="Estiramiento" title="Agregar el estiramiento" onClick={() => onAdd('cooldown')} />}
+    </>
   );
 }
 
