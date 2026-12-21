@@ -16,6 +16,7 @@ import {
   toBlockInput,
   type ParsedRutina,
 } from '@dmtx/core';
+import { stampedName } from '@/lib/utils';
 import type {
   BlockSection,
   ContentStatus,
@@ -368,7 +369,7 @@ export function skillFromApi(s: Skill, d: SkillDraftInput | null = null): SkillS
     trailerAssetId: d.trailerAssetId ?? null,
     levels: d.levels.map((l) => {
       const base = l.id ? byId.get(l.id) : undefined;
-      const workout = base?.workout ?? newWorkoutDraft(`${d.name} · ${l.name}`, d.difficulty ?? 'beginner', d.status);
+      const workout = base?.workout ?? newWorkoutDraft(stampedName('Rutina'), d.difficulty ?? 'beginner', d.status);
       return {
         key: base?.key ?? newKey('lvl'),
         id: l.id,
