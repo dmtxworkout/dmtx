@@ -400,7 +400,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   };
   const removeBlock = async (wkey: string, bkey: string) => {
     const b = state.workouts[wkey]!.blocks.find((x) => x.key === bkey);
-    if (!(await confirm({ title: 'Quitar este bloque', message: b?.savedBlockId ? 'El bloque guardado deja de estar en esta rutina; sigue existiendo en Bloques guardados.' : 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Quitar' }))) return;
+    if (!(await confirm({ title: 'Eliminar este bloque', message: b?.savedBlockId ? 'El bloque guardado deja de estar en esta rutina; sigue existiendo en Bloques guardados.' : 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Eliminar' }))) return;
     patchWorkout(wkey, { blocks: state.workouts[wkey]!.blocks.filter((x) => x.key !== bkey) });
     if (sel?.k === 'block' && sel.b === bkey) select(null);
   };
@@ -843,7 +843,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                             }}
                             tools={[
                               ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(a.key, b.key) }] : []),
-                              { label: 'Quitar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(a.key, b.key) },
+                              { label: 'Eliminar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(a.key, b.key) },
                             ]}
                           />
                         </div>

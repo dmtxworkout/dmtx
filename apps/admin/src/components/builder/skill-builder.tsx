@@ -252,7 +252,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   };
   const removeBlock = async (l: number, bkey: string) => {
     const b = s.levels[l]!.workout.blocks.find((x) => x.key === bkey);
-    if (!(await confirm({ title: 'Quitar este bloque', message: b?.savedBlockId ? 'El bloque guardado deja de estar en este nivel; sigue existiendo en Bloques guardados.' : 'El bloque desaparece del nivel.', confirmLabel: 'Quitar' }))) return;
+    if (!(await confirm({ title: 'Eliminar este bloque', message: b?.savedBlockId ? 'El bloque guardado deja de estar en este nivel; sigue existiendo en Bloques guardados.' : 'El bloque desaparece del nivel.', confirmLabel: 'Eliminar' }))) return;
     patchBlocks(l, (blocks) => blocks.filter((x) => x.key !== bkey));
     if (sel?.k === 'block' && sel.b === bkey) select(null);
   };
@@ -485,7 +485,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                     onClick={() => select({ k: 'block', l, b: b.key })}
                     tools={[
                       ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(l, b.key) }] : []),
-                      { label: 'Quitar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(l, b.key) },
+                      { label: 'Eliminar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(l, b.key) },
                     ]}
                   />
                 </div>

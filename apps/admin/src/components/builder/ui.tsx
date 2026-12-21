@@ -113,7 +113,7 @@ export function SharedGate({ name, where, primary, secondary, explain, children 
     </div>
   );
 }
-/** A quiet link under a gate («Quitar este bloque de la rutina»). */
+/** A quiet link under a gate («Eliminar este bloque de la rutina»). */
 export function GateLink({ onClick, danger = false, children }: { onClick: () => void; danger?: boolean; children: ReactNode }) {
   return (
     <button type="button" onClick={onClick} className={cn('text-[13px] font-medium underline-offset-2 hover:underline', danger ? 'text-accent-dark' : 'text-ink-2')}>

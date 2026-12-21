@@ -4,7 +4,7 @@
 // text editor (one block at a time) or the block's class video, the live
 // preview and the saved-block notices («Editar en todas», «Desvincular»). Its
 // secondary actions («Usar un bloque guardado…», «Guardar como bloque guardado»,
-// «Quitar este bloque») go in the card's «···» menu: `blockMenu` builds them,
+// «Eliminar bloque») go in the card's «···» menu: `blockMenu` builds them,
 // `SaveBlockDialog` asks the saved block's name.
 import { useMemo, useState } from 'react';
 import type { Catalog } from '@dmtx/core';
@@ -61,7 +61,7 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
       >
         {onRemove && (
           <GateLink danger onClick={onRemove}>
-            Quitar este bloque de la rutina
+            Eliminar este bloque de la rutina
           </GateLink>
         )}
       </SharedGate>
@@ -151,7 +151,7 @@ export function blockMenu(block: BlockDraft, on: { unlink?: () => void; pickSave
   if (linked && block.editingSaved && on.unlink) items.push({ label: 'Desvincular', onSelect: on.unlink });
   if (!linked && on.pickSaved && empty) items.push({ label: 'Usar un bloque guardado…', onSelect: on.pickSaved });
   if (!linked && on.saveAs) items.push({ label: 'Guardar como bloque guardado', onSelect: on.saveAs });
-  items.push({ label: 'Quitar este bloque', danger: true, onSelect: on.remove });
+  items.push({ label: 'Eliminar bloque', danger: true, onSelect: on.remove });
   return items;
 }
 
