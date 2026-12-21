@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { Popover } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { ActionsMenu, type ActionItem } from '@/components/ui/actions-menu';
+import type { ActionItem } from '@/components/ui/actions-menu';
 import { Tooltip } from '@/components/ui/icon-button';
 
 /** A rounded white section inside the floating card. */
@@ -203,61 +203,24 @@ export interface CardCrumb {
 }
 
 function CardCrumbs({ items }: { items: CardCrumb[] }) {
-  // When the trail does not fit, its first levels fold into a «…» menu, one more each pass, until the
-  // ones left read whole. The last level is never folded and gives way last: the ones before it are cut first.
-  const ref = useRef<HTMLSpanElement>(null);
-  const [folded, setFolded] = useState(0);
-  const names = items.map((c) => (typeof c.label === 'string' ? c.label : '?')).join('\u0000');
-  useLayoutEffect(() => {
-    setFolded(0);
-  }, [names]);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => {
-      const cut = [...el.querySelectorAll<HTMLElement>('[data-crumb]')].some((c) => c.scrollWidth > c.clientWidth + 1);
-      if (cut) setFolded((n) => (n < items.length - 2 ? n + 1 : n));
-    };
-    measure();
-    const ro = new ResizeObserver(() => setFolded(0));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [items.length, folded, names]);
-  const hidden = items.slice(0, folded);
-  const shown = items.slice(folded);
-  const sep = (
-    <span aria-hidden className="shrink-0 font-normal text-ink-4">
-      /
-    </span>
-  );
+  // The earlier levels always read whole; only the last one (where we are) is cut to what is left.
   return (
-    <span ref={ref} className="flex min-w-0 items-center gap-1.5 text-[14px] font-semibold text-ink">
-      {hidden.length > 0 && (
-        <>
-          <ActionsMenu
-            label={<span aria-hidden>…</span>}
-            ariaLabel={`Niveles anteriores: ${hidden.map((c) => (typeof c.label === 'string' ? c.label : '')).join(', ')}`}
-            chevron={false}
-            size="sm"
-            align="left"
-            items={hidden.map((c) => ({ label: c.label, onSelect: c.onClick ?? (() => {}), disabled: !c.onClick }))}
-            menuClassName="w-max min-w-[11rem] max-w-[24rem]"
-            className="h-6 shrink-0 rounded-md border-0 bg-transparent px-1 text-[14px] font-medium text-ink-3 shadow-none hover:bg-line-4 hover:text-ink"
-          />
-          {sep}
-        </>
-      )}
-      {shown.map((c, k) => {
-        const last = k === shown.length - 1;
+    <span className="flex min-w-0 items-center gap-1.5 text-[14px] font-semibold text-ink">
+      {items.map((c, i) => {
+        const last = i === items.length - 1;
         return (
-          <span key={folded + k} className={cn('flex min-w-0 items-center gap-1.5', last && 'shrink-[0.01]')}>
-            {k > 0 && sep}
+          <span key={i} className={cn('flex items-center gap-1.5', last ? 'min-w-0' : 'shrink-0')}>
+            {i > 0 && (
+              <span aria-hidden className="shrink-0 font-normal text-ink-4">
+                /
+              </span>
+            )}
             {!last && c.onClick ? (
-              <button type="button" data-crumb onClick={c.onClick} className="min-w-0 truncate font-medium text-ink-3 hover:text-ink hover:underline">
+              <button type="button" onClick={c.onClick} className="font-medium text-ink-3 hover:text-ink hover:underline">
                 {c.label}
               </button>
             ) : (
-              <span data-crumb className={cn('min-w-0 truncate', !last && 'font-medium text-ink-3')}>
+              <span className={cn(last ? 'min-w-0 truncate' : 'font-medium text-ink-3')} title={last && typeof c.label === 'string' ? c.label : undefined}>
                 {c.label}
               </span>
             )}
