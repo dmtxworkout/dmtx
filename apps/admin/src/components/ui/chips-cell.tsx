@@ -41,10 +41,11 @@ export function ChipsCell({ names, max = 2 }: { names: string[]; max?: number })
             +{rest.length}
           </button>
           {open && (
-            <Popover anchor={ref} onClose={() => setOpen(false)} width="auto">
-              <div className="flex min-w-[8rem] max-w-[16rem] flex-col py-1" onMouseEnter={show} onMouseLeave={hide}>
+            <Popover anchor={ref} onClose={() => setOpen(false)} width="auto" bare>
+              {/* Compact, like a tooltip: the names in a tight column, as wide as the longest. */}
+              <div className="flex max-w-[14rem] flex-col px-2.5 py-1.5" onMouseEnter={show} onMouseLeave={hide}>
                 {rest.map((n) => (
-                  <span key={n} className="truncate px-2 py-1.5 text-[13px] font-medium text-ink">
+                  <span key={n} className="truncate py-0.5 text-[12px] font-medium leading-4 text-ink">
                     {n}
                   </span>
                 ))}

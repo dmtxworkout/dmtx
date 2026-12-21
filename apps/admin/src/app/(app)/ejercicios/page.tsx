@@ -24,7 +24,7 @@ import { MediaThumb } from '@/components/media-thumb';
 import { EquipmentPicker, MusclePicker, useTaxonomy } from '@/components/tag-pickers';
 import { Loader } from '@/components/ui/gorilla-loader';
 
-const COLS = 'grid-cols-[36px_74px_minmax(0,1.6fr)_minmax(0,1.4fr)_120px_104px_150px] items-center gap-3.5 px-4';
+const COLS = 'grid-cols-[36px_74px_minmax(0,1.3fr)_minmax(0,1.7fr)_minmax(0,1fr)_110px_96px_140px] items-center gap-3.5 px-4';
 
 type Archived = 'false' | 'true' | 'all';
 /** A bulk dialog: which tags to add or remove, or the delete confirmation. */
@@ -49,6 +49,7 @@ export default function ExercisesPage() {
   const rows = useMemo(() => data?.data ?? [], [data]);
   const { data: taxonomy, isLoading: taxonomyLoading } = useTaxonomy();
   const muscleName = (id: string) => taxonomy?.muscles.find((m) => m.id === id)?.name ?? '';
+  const equipmentName = (id: string) => taxonomy?.equipment.find((q) => q.id === id)?.name ?? '';
 
   const pageIds = rows.map((r) => r.id);
   const allSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
@@ -159,7 +160,7 @@ export default function ExercisesPage() {
                 allSelected={allSelected}
                 onSelectPage={() => setSelected(new Set(pageIds))}
                 onClear={clear}
-                span={6}
+                span={7}
                 actions={
                   <>
                     <Button type="button" variant="outline" size="sm" onClick={() => openBulk('add_muscles')} disabled={run.isPending}>
@@ -193,7 +194,7 @@ export default function ExercisesPage() {
                 }
               />
             ) : (
-              <TableLabels labels={['', 'Nombre', 'Músculos', 'Dificultad', '', 'Actualizado']} right={[5]} />
+              <TableLabels labels={['', 'Nombre', 'Músculos', 'Equipo', 'Dificultad', '', 'Actualizado']} right={[6]} />
             )}
           </TableHead>
 
@@ -231,8 +232,9 @@ export default function ExercisesPage() {
                     <div className="truncate text-sm font-semibold">{e.name}</div>
                     {e.description && <div className="truncate font-mono text-[11px] text-muted">{e.description}</div>}
                   </div>
-                  {/* Its muscles as chips: two, and «+N» with the rest on hover. */}
+                  {/* Its muscles and its equipment as chips: two, and «+N» with the rest on hover. */}
                   <ChipsCell names={e.muscleIds.map(muscleName).filter(Boolean)} />
+                  <ChipsCell names={e.equipmentIds.map(equipmentName).filter(Boolean)} />
                   <span className="text-[13px] text-ink-2">{es.difficulty[e.difficulty]}</span>
                   <span>{e.archivedAt && <Badge tone="archived">Archivado</Badge>}</span>
                   <span className="text-right font-mono text-[12px] text-muted">{formatDateEs(e.updatedAt)}</span>
