@@ -300,6 +300,18 @@ export function moveBlock(blocks: BlockDraft[], key: string, dir: -1 | 1): Block
   return [...ordered.filter((b) => b.section === 'warmup'), ...mains, ...ordered.filter((b) => b.section === 'cooldown')];
 }
 
+/** A work block dropped on another's place (drag and drop in the variant's block list): it takes that position among the work blocks. */
+export function moveBlockTo(blocks: BlockDraft[], key: string, toKey: string): BlockDraft[] {
+  const ordered = orderBlocks(blocks);
+  const mains = ordered.filter((b) => b.section === 'main');
+  const i = mains.findIndex((b) => b.key === key);
+  const j = mains.findIndex((b) => b.key === toKey);
+  if (i < 0 || j < 0 || i === j) return blocks;
+  const [m] = mains.splice(i, 1);
+  mains.splice(j, 0, m!);
+  return [...ordered.filter((b) => b.section === 'warmup'), ...mains, ...ordered.filter((b) => b.section === 'cooldown')];
+}
+
 /** A copy of a block for the same rutina: its own content copied; a linked block keeps its link. */
 export function copyBlockDraft(b: BlockDraft): BlockDraft {
   return { ...b, key: newKey('blk'), id: undefined, currentRevision: null, editingSaved: false };

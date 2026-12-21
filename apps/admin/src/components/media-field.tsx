@@ -360,10 +360,13 @@ export function MediaField({
             dragging ? 'border-accent bg-accent-tint/40' : 'border-line-2 bg-surface hover:bg-surface-2',
           )}
         >
-          <span className="flex h-10 w-[72px] flex-none items-center justify-center rounded-md bg-surface-2 text-[16px] leading-none text-muted">+</span>
+          {/* The «+» sits in a frame of the image's shape: a wide one for 16:9, a narrow upright one for 9:16, so the rows tell apart at a glance. */}
+          <span className="flex h-10 w-[72px] flex-none items-center justify-center rounded-md bg-surface-2">
+            <span className={cn('flex items-center justify-center rounded-[3px] text-[14px] leading-none text-ink-3', aspect === '9:16' ? 'h-8 w-[18px] bg-line-2' : aspect === '16:9' ? 'h-[30px] w-[54px] bg-line-2' : 'h-8 w-8')}>+</span>
+          </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13px] font-semibold text-ink">{dragging ? 'Suelta el archivo aquí' : `Agregar ${kind === 'image' ? 'imagen' : 'video'}`}</span>
-            <span className="block truncate text-[11.5px] text-muted">{help ?? 'o arrastra un archivo aquí'}</span>
+            <span className="block truncate text-[13px] font-semibold text-ink">{dragging ? 'Suelta el archivo aquí' : aspect ? `${label} · ${aspect}` : label}</span>
+            <span className="block truncate text-[11.5px] text-muted">{help ?? `Agregar ${kind === 'image' ? 'imagen' : 'video'}, o arrastra un archivo aquí`}</span>
           </span>
         </button>
         {error && <p className="mt-1 px-2 text-xs text-accent-dark">{error}</p>}

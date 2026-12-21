@@ -31,7 +31,7 @@ import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
 import { blockFromApi, copyWorkoutDraft, fmtMinutes, insertBlock, insertBlockAfter, linkedBlockDraft, listNames, moveBlock, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
-import { BlockChain, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, TOOL_PATHS, VariantNames, VariantPill, WeekNode, fanPos } from './nodes';
+import { BlockChain, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, TOOL_PATHS, VariantPill, WeekNode, fanPos } from './nodes';
 import { VariantRow, VariantScreenBody } from './variant-screen';
 import { VariantDialog } from './variant-dialog';
 import { useUndoable } from './use-undoable';
@@ -72,9 +72,8 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const variantList = useVariants();
   /** The variants of a rutina as a short label («Gym · Casa»), to tell a day's alternatives apart. */
   const variantNamesOf = (wk: WorkoutDraft | null) => (wk?.variantIds ?? []).map((id) => variantList.find((v) => v.id === id)?.name).filter((n): n is string => !!n);
-  /** The variants as a sentence, for a title or a confirm; on screen they are chips (`VariantNames`, `VariantPill`). */
+  /** The variants as a sentence («Gym y Casa»), for titles, crumbs, confirms and the Variantes rows; only the canvas pills draw them as chips (`VariantPill`). */
   const variantsLabel = (wk: WorkoutDraft | null, fallback: string) => listNames(variantNamesOf(wk)) || fallback;
-  const chips = (wk: WorkoutDraft | null, size: 'sm' | 'md' = 'md') => <VariantNames names={variantNamesOf(wk)} size={size} />;
   // Which of a day's alternatives is on the canvas (by the day's key; the first by default).
   const [shownAlt, setShownAlt] = useState<Record<string, number>>({});
   const [zoom, setZoom] = useState(0.7);
@@ -450,7 +449,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           </Panel>
           <Panel title="Multimedia">
             <MediaField kind="video" variant="bar" label="Tráiler" value={state.trailerAssetId} onChange={(trailerAssetId) => patch({ trailerAssetId })} help={es.fields.trailerHint} />
-            <MediaField kind="image" variant="bar" label="Horizontal" aspect="16:9" value={state.thumbnailAssetId} onChange={(id) => patch({ thumbnailAssetId: id, thumbnailCrop: id ? state.thumbnailCrop : null })} crop={state.thumbnailCrop} onCropChange={(thumbnailCrop) => patch({ thumbnailCrop })} help={es.fields.thumbnailWide} />
+            <MediaField kind="image" variant="bar" label="Horizontal" aspect="16:9" value={state.thumbnailAssetId} onChange={(id) => patch({ thumbnailAssetId: id, thumbnailCrop: id ? state.thumbnailCrop : null })} crop={state.thumbnailCrop} onCropChange={(thumbnailCrop) => patch({ thumbnailCrop })} />
             <MediaField kind="image" variant="bar" label="Vertical" aspect="9:16" value={state.posterAssetId} onChange={(id) => patch({ posterAssetId: id, posterCrop: id ? state.posterCrop : null })} crop={state.posterCrop} onCropChange={(posterCrop) => patch({ posterCrop })} help={es.fields.thumbnailTallHint} />
           </Panel>
           <Panel title="Estado">
@@ -536,7 +535,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
             ...(wk.variantIds.length
               ? [
                   {
-                    label: chips(wk, 'sm'),
+                    label: variantsLabel(wk, 'Sin variante'),
                     onClick: () => {
                       toDay();
                       setOpenAlt(day.key);
@@ -578,7 +577,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
               {alts.map((a, i) => (
                 <VariantRow
                   key={a.key}
-                  label={chips(a)}
+                  label={variantsLabel(a, 'Sin variante')}
                   blocks={a.blocks}
                   catalog={catalog}
                   onOpen={() => {
@@ -612,7 +611,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           screen:
             openAlt === day.key
               ? {
-                  crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${ld.name || 'Rutina'}`, onClick: () => setOpenAlt(null) }, { label: chips(wk, 'sm') }],
+                  crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${ld.name || 'Rutina'}`, onClick: () => setOpenAlt(null) }, { label: variantsLabel(wk, 'Sin variante') }],
                   onBack: () => setOpenAlt(null),
                   menu: [
                     { label: 'Duplicar variante', onSelect: () => setDuplicating({ w, d }) },

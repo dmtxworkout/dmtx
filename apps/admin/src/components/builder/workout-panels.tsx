@@ -34,7 +34,7 @@ export function WorkoutDetailsPanel({ w, onChange, idPrefix = 'w' }: { w: Workou
 export function WorkoutMediaPanel({ w, onChange }: { w: WorkoutDraft; onChange: (patch: Partial<WorkoutDraft>) => void }) {
   return (
     <Panel title="Multimedia">
-      <MediaField kind="image" variant="bar" label="Horizontal" aspect="16:9" value={w.thumbnailAssetId} onChange={(id) => onChange({ thumbnailAssetId: id, thumbnailCrop: id ? w.thumbnailCrop : null })} crop={w.thumbnailCrop} onCropChange={(thumbnailCrop) => onChange({ thumbnailCrop })} help={es.fields.thumbnailWide} />
+      <MediaField kind="image" variant="bar" label="Horizontal" aspect="16:9" value={w.thumbnailAssetId} onChange={(id) => onChange({ thumbnailAssetId: id, thumbnailCrop: id ? w.thumbnailCrop : null })} crop={w.thumbnailCrop} onCropChange={(thumbnailCrop) => onChange({ thumbnailCrop })} />
       <MediaField kind="image" variant="bar" label="Vertical" aspect="9:16" value={w.posterAssetId} onChange={(id) => onChange({ posterAssetId: id, posterCrop: id ? w.posterCrop : null })} crop={w.posterCrop} onCropChange={(posterCrop) => onChange({ posterCrop })} help={es.fields.thumbnailTallHint} />
     </Panel>
   );

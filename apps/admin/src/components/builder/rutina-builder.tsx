@@ -24,7 +24,7 @@ import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, copyWorkoutDraft, hydrateLinkedBlocks, insertBlock, insertBlockAfter, isOrphanLinked, linkedBlockDraft, listNames, moveBlock, newBlockDraft, workoutFromApi, workoutFromInput, workoutFromRevision, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
-import { BlockChain, DAY_W, DayBranch, DayNode, NewVariantMenu, TOOL_PATHS, VariantNames, VariantPill, fanPos } from './nodes';
+import { BlockChain, DAY_W, DayBranch, DayNode, NewVariantMenu, TOOL_PATHS, VariantPill, fanPos } from './nodes';
 import { VariantRow, VariantScreenBody } from './variant-screen';
 import { VariantDialog } from './variant-dialog';
 import { applySavedEdits } from './program-builder';
@@ -259,9 +259,8 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
 
   const variantList = useVariants();
   const variantNamesOf = (ids: string[]) => ids.map((id) => variantList.find((v) => v.id === id)?.name).filter((n): n is string => !!n);
-  /** The variants as a sentence, for a title; on screen they are chips (`VariantNames`, `VariantPill`). */
+  /** The variants as a sentence («Gym y Casa»), for titles, crumbs and the Variantes rows; only the canvas pills draw them as chips (`VariantPill`). */
   const variantsLabel = (ids: string[], fallback: string) => listNames(variantNamesOf(ids)) || fallback;
-  const chips = (ids: string[], size: 'sm' | 'md' = 'md') => <VariantNames names={variantNamesOf(ids)} size={size} />;
   /**
    * «Nueva variante» / «Duplicar variante»: another rutina of the family for that
    * variant, at once and here — a copy of `from` (this rutina unless told otherwise:
@@ -317,7 +316,7 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
       {family && (
         <div className="flex flex-col gap-1.5">
           {visible.map((m) => (
-            <VariantRow key={m.key} label={chips(m.variantIds)} blocks={m.blocks} catalog={catalog} onOpen={() => openVariant(m.key)} action={m.key === w.key ? undefined : m.id ? { label: 'Archivar', onClick: () => void archiveMember(m.key) } : { label: 'Quitar', onClick: () => dropMember(m.key) }} />
+            <VariantRow key={m.key} label={variantsLabel(m.variantIds, 'Sin variante')} blocks={m.blocks} catalog={catalog} onOpen={() => openVariant(m.key)} action={m.key === w.key ? undefined : m.id ? { label: 'Archivar', onClick: () => void archiveMember(m.key) } : { label: 'Quitar', onClick: () => dropMember(m.key) }} />
           ))}
         </div>
       )}
@@ -347,7 +346,7 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
         icon: ICONS.block,
         title,
         // Where we are: the rutina › the variant the block belongs to (when the family has any) › this block.
-        crumbs: [{ label: w.name || 'Rutina', onClick: () => select({ k: 'rutina' }) }, ...(family ? [{ label: chips(bm.variantIds, 'sm'), onClick: () => openVariant(bm.key) }] : []), { label: title }],
+        crumbs: [{ label: w.name || 'Rutina', onClick: () => select({ k: 'rutina' }) }, ...(family ? [{ label: variantsLabel(bm.variantIds, 'Sin variante'), onClick: () => openVariant(bm.key) }] : []), { label: title }],
         body: (
           <BlockEditor
             key={b.key}
@@ -385,7 +384,7 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
       // A member of the family on the second screen: its blocks, length and muscles, with «Duplicar variante».
       screen: vm
         ? {
-            crumbs: [{ label: w.name || 'Rutina', onClick: () => setOpenAlt(null) }, { label: chips(vm.variantIds, 'sm') }],
+            crumbs: [{ label: w.name || 'Rutina', onClick: () => setOpenAlt(null) }, { label: variantsLabel(vm.variantIds, 'Sin variante') }],
             onBack: () => setOpenAlt(null),
             // «Archivar» as on the program's day: a sibling's status becomes Archivado; one added and not saved yet just goes; this rutina itself is archived from its Estado.
             menu: [

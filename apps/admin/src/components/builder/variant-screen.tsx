@@ -5,12 +5,13 @@
 // editor), its length and the muscles it works; and the «Variantes» rows that
 // open it. The variant dialog («Nueva variante», «Duplicar variante») is in
 // variant-dialog.tsx.
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Catalog } from '@dmtx/core';
 import { previewLines } from '@/components/rutina-preview';
 import { SECTION_TONE } from './nodes';
 import { Panel, Row } from './ui';
-import { fmtMinutes, viewOfBlock, workoutDuration, type BlockDraft, type WorkoutDraft } from './model';
+import { cn } from '@/lib/utils';
+import { fmtMinutes, moveBlockTo, viewOfBlock, workoutDuration, type BlockDraft, type WorkoutDraft } from './model';
 import { WorkoutMusclesPanel } from './workout-panels';
 
 const CHEVRON = (
@@ -21,6 +22,13 @@ const CHEVRON = (
 
 /** The variant's screen: Bloques first, then its length, then the muscles it works. */
 export function VariantScreenBody({ w, catalog, exerciseMuscles, onPatch, onOpenBlock, muscles = true }: { w: WorkoutDraft; catalog: Catalog; exerciseMuscles: Map<string, string[]>; onPatch: (p: Partial<WorkoutDraft>) => void; onOpenBlock: (b: BlockDraft) => void; /** Off for a skill's level: its rutina keeps no muscles of its own. */ muscles?: boolean }) {
+  // Drag and drop among the work blocks (the warm-up stays first and the stretch last): the one in hand and the one under it.
+  const [drag, setDrag] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const end = () => {
+    setDrag(null);
+    setOver(null);
+  };
   return (
     <>
       <Panel title="Bloques">
@@ -31,15 +39,50 @@ export function VariantScreenBody({ w, catalog, exerciseMuscles, onPatch, onOpen
             {w.blocks.map((b) => {
               const view = viewOfBlock(b, catalog);
               const summary = previewLines(view.parsed, 3).lines.map((l) => `${l.reps} ${l.name}`.trim()).join(' · ');
+              const movable = b.section === 'main' && w.blocks.filter((x) => x.section === 'main').length > 1;
               return (
-                <button key={b.key} type="button" onClick={() => onOpenBlock(b)} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-line-4">
-                  <span className="h-8 w-1 shrink-0 self-stretch rounded-full" style={{ backgroundColor: SECTION_TONE[b.section].swatch }} aria-hidden="true" />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-[13px] font-semibold text-ink">{view.title}</span>
-                    {summary && <span className="truncate text-[12px] text-ink-3">{summary}</span>}
+                <div
+                  key={b.key}
+                  draggable={movable}
+                  onDragStart={(e) => {
+                    if (!movable) return e.preventDefault();
+                    e.dataTransfer.effectAllowed = 'move';
+                    setDrag(b.key);
+                  }}
+                  onDragOver={(e) => {
+                    if (!drag || !movable || drag === b.key) return;
+                    e.preventDefault();
+                    setOver(b.key);
+                  }}
+                  onDragLeave={() => over === b.key && setOver(null)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (drag && movable && drag !== b.key) onPatch({ blocks: moveBlockTo(w.blocks, drag, b.key) });
+                    end();
+                  }}
+                  onDragEnd={end}
+                  className={cn('group/row flex items-center rounded-lg transition-colors', drag === b.key && 'opacity-40', over === b.key && 'bg-accent-tint/50')}
+                >
+                  {/* The grip shows on the rows that move (the work blocks); a click anywhere else opens the block. */}
+                  <span className={cn('flex w-4 shrink-0 cursor-grab items-center justify-center text-faint-2 opacity-0 transition-opacity active:cursor-grabbing', movable && 'group-hover/row:opacity-100')} title={movable ? 'Arrastra para reordenar' : undefined} aria-hidden="true">
+                    <svg width="8" height="14" viewBox="0 0 10 14" fill="currentColor">
+                      <circle cx="3" cy="3" r="1.2" />
+                      <circle cx="7" cy="3" r="1.2" />
+                      <circle cx="3" cy="7" r="1.2" />
+                      <circle cx="7" cy="7" r="1.2" />
+                      <circle cx="3" cy="11" r="1.2" />
+                      <circle cx="7" cy="11" r="1.2" />
+                    </svg>
                   </span>
-                  {CHEVRON}
-                </button>
+                  <button type="button" onClick={() => onOpenBlock(b)} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1.5 pl-1 pr-2 text-left hover:bg-line-4">
+                    <span className="h-8 w-1 shrink-0 self-stretch rounded-full" style={{ backgroundColor: SECTION_TONE[b.section].swatch }} aria-hidden="true" />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-[13px] font-semibold text-ink">{view.title}</span>
+                      {summary && <span className="truncate text-[12px] text-ink-3">{summary}</span>}
+                    </span>
+                    {CHEVRON}
+                  </button>
+                </div>
               );
             })}
           </div>
