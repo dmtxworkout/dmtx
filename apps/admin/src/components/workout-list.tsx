@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CONTENT_STATUS } from '@dmtx/schemas';
-import { variantNames } from '@/components/ui/variant-picker';
 import type { ContentStatus, WorkoutListItem, WorkoutUsage } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
@@ -24,17 +23,7 @@ import { Loader } from '@/components/ui/gorilla-loader';
 import { Pager } from '@/components/ui/pager';
 import { toast } from '@/components/ui/toast';
 
-const FORMAT_LABEL: Record<string, string> = {
-  amrap: 'AMRAP',
-  emom: 'EMOM',
-  tabata: 'Tabata',
-  strength: 'Fuerza',
-  chipper: 'Chipper',
-  for_time: 'Por tiempo',
-  circuit: 'Circuito',
-};
-
-const COLS = 'grid-cols-[34px_58px_minmax(0,2fr)_110px_70px_110px_120px_130px_34px] items-center gap-3 px-4';
+const COLS = 'grid-cols-[34px_58px_minmax(0,2fr)_110px_120px_130px_34px] items-center gap-3 px-4';
 
 /** Where a rutina is used: the programs and the skills that link it. */
 const usageGroups = (u: WorkoutUsage): UsageGroup[] => [
@@ -182,7 +171,7 @@ export function WorkoutList({
                   }
                 />
               ) : (
-                <TableLabels labels={['', 'Nombre', 'Formato', 'Variantes', 'Estado', 'Usos', 'Actualizado', '']} />
+                <TableLabels labels={['', 'Nombre', 'Estado', 'Usos', 'Actualizado', '']} />
               )}
             </TableHead>
             <div>
@@ -216,8 +205,6 @@ export function WorkoutList({
                       </span>
                     )}
                   </span>
-                  <span className="text-[13px] text-ink-2">{w.isGuided && w.format ? (FORMAT_LABEL[w.format] ?? w.format) : w.hasVideo ? 'Video' : '—'}</span>
-                  <span className="truncate text-[13px] text-ink-2">{variantNames(w.variants)}</span>
                   <span>
                     <Badge tone={w.status}>{es.status[w.status]}</Badge>
                   </span>
