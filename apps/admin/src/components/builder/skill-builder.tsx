@@ -472,12 +472,18 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
               {orderBlocks(lv.workout.blocks).map((b, k, all) => (
                 <div key={b.key} className="flex flex-col items-center">
                   <Wire />
-                  {k > 0 && (
+                  {/* Between two blocks, a «+» to slot one in there; before the stretch, the menu itself (nothing goes after a stretch). */}
+                  {b.section === 'cooldown' ? (
+                    <>
+                      <AddBlockMenu onAdd={(section) => addBlock(l, section)} hasWarmup={lv.workout.blocks.some((x) => x.section === 'warmup')} hasCooldown />
+                      <Wire />
+                    </>
+                  ) : k > 0 ? (
                     <>
                       <DashedButton label="+ Nuevo bloque" title="Insertar un bloque aquí" onClick={() => addBlockAfter(l, all[k - 1]!.key)} />
                       <Wire />
                     </>
-                  )}
+                  ) : null}
                   <BlockNode
                     block={b}
                     catalog={catalog}
@@ -490,8 +496,12 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                   />
                 </div>
               ))}
-              <Wire />
-              <AddBlockMenu onAdd={(section) => addBlock(l, section)} hasWarmup={lv.workout.blocks.some((b) => b.section === 'warmup')} hasCooldown={lv.workout.blocks.some((b) => b.section === 'cooldown')} />
+              {!lv.workout.blocks.some((b) => b.section === 'cooldown') && (
+                <>
+                  <Wire />
+                  <AddBlockMenu onAdd={(section) => addBlock(l, section)} hasWarmup={lv.workout.blocks.some((b) => b.section === 'warmup')} hasCooldown={false} />
+                </>
+              )}
             </DayBranch>
           ))}
           <DayBranch

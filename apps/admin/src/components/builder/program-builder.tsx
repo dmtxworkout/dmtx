@@ -816,13 +816,31 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                     setOpenAlt(day.key);
                   };
   /** A version's blocks chained under it, and the «+» to add one (`wired`: a wire before the first block; a version branch draws its own). */
-                  const blocksOf = (a: WorkoutDraft, i: number, wired: boolean) => (
+                  const blocksOf = (a: WorkoutDraft, i: number, wired: boolean) => {
+                    const hasCooldown = a.blocks.some((b) => b.section === 'cooldown');
+                    // Nothing goes after the stretch: with one, the full «+ Nuevo bloque» menu sits right before it instead of at the end.
+                    const addMenu = (
+                      <AddBlockMenu
+                        onAdd={(section) => {
+                          if (several) showAlternative(day, i);
+                          addBlock(a.key, section, w, d);
+                        }}
+                        hasWarmup={a.blocks.some((b) => b.section === 'warmup')}
+                        hasCooldown={hasCooldown}
+                      />
+                    );
+                    return (
                     <>
                       {orderBlocks(a.blocks).map((b, k, all) => (
                         <div key={b.key} className="flex flex-col items-center">
-                          {(wired || k > 0) && <Wire />}
-                          {/* Between two blocks, a «+» to slot one in there. */}
-                          {k > 0 && (
+                          {(wired || k > 0 || b.section === 'cooldown') && <Wire />}
+                          {/* Between two blocks, a «+» to slot one in there; before the stretch, the menu itself. */}
+                          {b.section === 'cooldown' ? (
+                            <>
+                              {addMenu}
+                              <Wire />
+                            </>
+                          ) : k > 0 ? (
                             <>
                               <DashedButton label="+ Nuevo bloque" title="Insertar un bloque aquí"
                                 onClick={() => {
@@ -832,7 +850,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                               />
                               <Wire />
                             </>
-                          )}
+                          ) : null}
                           <BlockNode
                             block={b}
                             catalog={catalog}
@@ -848,17 +866,15 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                           />
                         </div>
                       ))}
-                      {(wired || a.blocks.length > 0) && <Wire />}
-                      <AddBlockMenu
-                        onAdd={(section) => {
-                          if (several) showAlternative(day, i);
-                          addBlock(a.key, section, w, d);
-                        }}
-                        hasWarmup={a.blocks.some((b) => b.section === 'warmup')}
-                        hasCooldown={a.blocks.some((b) => b.section === 'cooldown')}
-                      />
+                      {!hasCooldown && (
+                        <>
+                          {(wired || a.blocks.length > 0) && <Wire />}
+                          {addMenu}
+                        </>
+                      )}
                     </>
-                  );
+                    );
+                  };
                   return (
                     <DayBranch key={day.key} fan={fanPos(d, week.length)} join pill={<Pill>Día {d + 1}</Pill>}>
                       <DayNode

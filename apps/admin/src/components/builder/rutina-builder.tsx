@@ -338,6 +338,8 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
   // The name in the top bar carries the version on the canvas: the draft's name, or the live one's number.
   const versionSuffix = draft ? ` – ${draft.name}` : revision ? ` – v${revision.number}` : workout.currentRevision ? ` – v${workout.currentRevision.number}` : '';
 
+  const hasCooldown = w.blocks.some((b) => b.section === 'cooldown');
+  const addMenu = <AddBlockMenu onAdd={addBlock} hasWarmup={w.blocks.some((b) => b.section === 'warmup')} hasCooldown={hasCooldown} />;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
@@ -369,12 +371,18 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
           {orderBlocks(w.blocks).map((b, k, all) => (
             <div key={b.key} className="flex flex-col items-center">
               <Wire />
-              {k > 0 && (
+              {/* Between two blocks, a «+» to slot one in there; before the stretch, the menu itself (nothing goes after a stretch). */}
+              {b.section === 'cooldown' ? (
+                <>
+                  {addMenu}
+                  <Wire />
+                </>
+              ) : k > 0 ? (
                 <>
                   <DashedButton label="+ Nuevo bloque" title="Insertar un bloque aquí" onClick={() => addBlockAfter(all[k - 1]!.key)} />
                   <Wire />
                 </>
-              )}
+              ) : null}
               <BlockNode
                 block={b}
                 catalog={catalog}
@@ -387,8 +395,12 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
               />
             </div>
           ))}
-          <Wire />
-          <AddBlockMenu onAdd={addBlock} hasWarmup={w.blocks.some((b) => b.section === 'warmup')} hasCooldown={w.blocks.some((b) => b.section === 'cooldown')} />
+          {!hasCooldown && (
+            <>
+              <Wire />
+              {addMenu}
+            </>
+          )}
           {!w.blocks.length && (
             <p style={{ width: DAY_W }} className="mt-3 text-center text-[12px] leading-snug text-ink-3">
               Agrega un bloque: cada uno se hace y se registra aparte.
