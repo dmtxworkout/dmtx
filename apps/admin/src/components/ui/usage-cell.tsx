@@ -38,14 +38,15 @@ export function UsageCell({ groups, align = 'start' }: { groups: UsageGroup[]; /
         </svg>
       </button>
       {open && (
-        <Popover anchor={ref} onClose={() => setOpen(false)} width={300} align={align}>
-          <div className="flex flex-col">
+        <Popover anchor={ref} onClose={() => setOpen(false)} width="auto" align={align}>
+          {/* As wide as its longest row, within reason: a name is cut before the popover gets wide. */}
+          <div className="flex min-w-[11rem] max-w-[20rem] flex-col">
             {shown.map((g) => (
               <div key={g.title} className="py-1">
                 <div className="px-2 pb-1 pt-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-2">{g.title}</div>
                 {g.items.map((it) => (
                   <Link key={it.id} href={it.href} className="flex items-center justify-between gap-3 rounded-md px-2 py-1.5 text-[13px] text-ink hover:bg-surface-2">
-                    <span className="truncate font-medium">{it.name}</span>
+                    <span className="truncate whitespace-nowrap font-medium">{it.name}</span>
                     {it.note && <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-muted">{it.note}</span>}
                   </Link>
                 ))}
