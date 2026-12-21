@@ -529,7 +529,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     if (!card) {
       if (wk) {
         const shared = sharedWhere(wk, state, day.key);
-        // The day's alternatives: about the day, not the rutina, so it shows before the shared-rutina gate too.
+        // The day's alternatives (the rutina's versions for other places): behind the shared-rutina gate, like the rest of the rutina.
         const altPanel = (
           <Panel title="Alternativas del día">
             <p className="text-[12px] leading-relaxed text-ink-3">Un día puede tener una rutina por lugar (Gym, Casa…): el miembro elige la suya al llegar.</p>
@@ -595,7 +595,6 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           body:
             shared && !editAll ? (
               <>
-                {altPanel}
                 <SharedGate
                 primary={{ label: 'Editar globalmente', onClick: () => setEditAll(true) }}
                 secondary={{ label: 'Desvincular y editar independientemente', onClick: () => editOnlyHere(w, d, wk) }}
