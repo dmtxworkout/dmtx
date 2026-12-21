@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { MediaThumb } from '@/components/media-thumb';
 import { Popover } from '@/components/ui/popover';
 import { VideoPoster, previewLines } from '@/components/rutina-preview';
-import { GAP, PlusDot, Wire, ring } from './ui';
+import { DashedButton, GAP, Wire, ring } from './ui';
 import { viewOfBlock, type BlockDraft } from './model';
 
 export const DAY_W = 280;
@@ -224,10 +224,10 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
 }
 
 /** The «+» under a day's blocks: Calentamiento / Bloque / Estiramiento / Bloque guardado…. */
-export function AddBlockMenu({ onAdd, onPickSaved, hasWarmup, hasCooldown, size = 26 }: { onAdd: (section: BlockSection) => void; onPickSaved: () => void; hasWarmup: boolean; hasCooldown: boolean; size?: number }) {
+export function AddBlockMenu({ onAdd, hasWarmup, hasCooldown }: { onAdd: (section: BlockSection) => void; hasWarmup: boolean; hasCooldown: boolean }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
-  const item = (label: string, hint: string, fn: () => void, disabled = false, tone?: string) => (
+  const item = (label: string, fn: () => void, disabled: boolean, tone: string) => (
     <button
       type="button"
       disabled={disabled}
@@ -235,26 +235,84 @@ export function AddBlockMenu({ onAdd, onPickSaved, hasWarmup, hasCooldown, size 
         setOpen(false);
         fn();
       }}
-      className="flex w-full flex-col items-start whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left hover:bg-line-4 disabled:opacity-40"
+      className="flex w-full items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left text-[13px] font-semibold text-ink hover:bg-line-4 disabled:opacity-40"
     >
-      <span className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-        {tone && <span aria-hidden className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: tone }} />}
-        {label}
-      </span>
-      <span className="text-[11px] text-ink-3">{hint}</span>
+      <span aria-hidden className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: tone }} />
+      {label}
     </button>
   );
   return (
     <div ref={anchor} className="flex flex-col items-center">
-      <PlusDot size={size} label="Agregar un bloque" onClick={() => setOpen(true)} />
+      <DashedButton label="+ Nuevo bloque" title="Agregar un bloque" onClick={() => setOpen(true)} />
       {open && (
         <Popover anchor={anchor} onClose={() => setOpen(false)} width="auto">
-          <div className="flex flex-col p-1">
-            {item('Calentamiento', 'Al principio del día', () => onAdd('warmup'), hasWarmup, SECTION_TONE.warmup.swatch)}
-            {item('Bloque', 'Fuerza, Metcon…', () => onAdd('main'), false, SECTION_TONE.main.swatch)}
-            {item('Estiramiento', 'Al final del día', () => onAdd('cooldown'), hasCooldown, SECTION_TONE.cooldown.swatch)}
-            <div className="my-1 h-px bg-line-3" />
-            {item('Bloque guardado…', 'Compartido con otras rutinas', onPickSaved)}
+          <div className="flex min-w-[150px] flex-col p-1">
+            {item('Calentamiento', () => onAdd('warmup'), hasWarmup, SECTION_TONE.warmup.swatch)}
+            {item('Bloque', () => onAdd('main'), false, SECTION_TONE.main.swatch)}
+            {item('Estiramiento', () => onAdd('cooldown'), hasCooldown, SECTION_TONE.cooldown.swatch)}
+          </div>
+        </Popover>
+      )}
+    </div>
+  );
+}
+
+/**
+ * «+ Nueva variante» under a day's rutina: a dashed button that opens the
+ * variants the day does not have yet («Casa», «Hotel»…) and «Nueva variante…»
+ * (a name, created on the spot). Picking one adds that version at once.
+ */
+export function NewVariantMenu({ options, onPick, onCreate }: { options: { id: string; name: string }[]; onPick: (id: string) => void; onCreate: (name: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState('');
+  const anchor = useRef<HTMLDivElement>(null);
+  const close = () => {
+    setOpen(false);
+    setNaming(false);
+    setName('');
+  };
+  return (
+    <div ref={anchor} className="flex flex-col items-center">
+      <DashedButton label="+ Nueva variante" title="Otra versión de este día para otro lugar (Casa, Hotel…)" onClick={() => setOpen(true)} />
+      {open && (
+        <Popover anchor={anchor} onClose={close} width="auto">
+          <div className="flex min-w-[180px] flex-col p-1">
+            {options.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => {
+                  close();
+                  onPick(v.id);
+                }}
+                className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left text-[13px] font-semibold text-ink hover:bg-line-4"
+              >
+                {v.name}
+              </button>
+            ))}
+            {options.length > 0 && <div className="my-1 h-px bg-line-3" />}
+            {naming ? (
+              <form
+                className="flex items-center gap-1.5 px-1.5 py-1"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const n = name.trim();
+                  if (!n) return;
+                  close();
+                  onCreate(n);
+                }}
+              >
+                <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Hotel, Parque…" aria-label="Nombre de la variante" className="h-7 w-32 rounded-md border border-line-2 bg-surface px-2 text-[13px] focus:border-accent focus:outline-none" />
+                <button type="submit" disabled={!name.trim()} className="h-7 rounded-md bg-ink px-2.5 text-[12px] font-semibold text-white disabled:opacity-40">
+                  Crear
+                </button>
+              </form>
+            ) : (
+              <button type="button" onClick={() => setNaming(true)} className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink-2 hover:bg-line-4">
+                Nueva variante…
+              </button>
+            )}
           </div>
         </Popover>
       )}

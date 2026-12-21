@@ -31,13 +31,15 @@ export interface BlockEditorProps {
   onUnlink?: () => void;
   /** For an own block: «Guardar como bloque guardado». */
   onSaveAsBlock?: (name: string) => void;
+  /** For an own block still empty: «Usar un bloque guardado» (it becomes a link to one). */
+  onPickSaved?: () => void;
   /** The exercise catalog changed (one was created from the editor). */
   onCatalogChanged?: () => void;
   /** The name is edited elsewhere (a saved block's page). */
   hideName?: boolean;
 }
 
-export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exerciseMedia, goalsKind = 'rutina', isLastLevel = false, onRemove, onUnlink, onSaveAsBlock, onCatalogChanged, hideName = false }: BlockEditorProps) {
+export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exerciseMedia, goalsKind = 'rutina', isLastLevel = false, onRemove, onUnlink, onSaveAsBlock, onPickSaved, onCatalogChanged, hideName = false }: BlockEditorProps) {
   const [tab, setTab] = useState<'text' | 'video' | 'goal'>(block.mode === 'video' && !block.text.trim() ? 'video' : 'text');
   const [creating, setCreating] = useState<string | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
@@ -127,6 +129,12 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
       )}
 
       <div className="flex flex-wrap gap-2">
+        {/* A block just added, nothing in it yet: it may link a saved block instead of being written. */}
+        {!linked && onPickSaved && !block.text.trim() && !block.videoAssetId && !block.goals.length && (
+          <Button variant="outline" onClick={onPickSaved}>
+            Usar un bloque guardado…
+          </Button>
+        )}
         {!linked && onSaveAsBlock && (
           <Button variant="outline" onClick={() => setNaming(block.name ?? '')}>
             Guardar como bloque guardado

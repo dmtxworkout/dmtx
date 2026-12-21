@@ -31,14 +31,14 @@ import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
 import { blockFromApi, copyWorkoutDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
-import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, WeekNode, fanPos } from './nodes';
+import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, TOOL_PATHS, WeekNode, fanPos } from './nodes';
 import { useUndoable } from './use-undoable';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
 import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, DashedButton, Field, GateLink, ICONS, Notice, NoticeAction, Panel, Row, SharedGate, TopBar, Wire, inputClass } from './ui';
+import { CanvasFrame, DashedButton, Field, ICONS, Notice, NoticeAction, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
 
 type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; b: string };
@@ -56,6 +56,13 @@ function insertBlock(blocks: BlockDraft[], b: BlockDraft): BlockDraft[] {
   return at < 0 ? [...blocks, b] : [...blocks.slice(0, at), b, ...blocks.slice(at)];
 }
 
+/** A new main block right after `afterKey`, in the order the day plays the blocks (so «+» between two blocks puts it there). */
+function insertBlockAfter(blocks: BlockDraft[], afterKey: string, b: BlockDraft): BlockDraft[] {
+  const ordered = orderBlocks(blocks);
+  const at = ordered.findIndex((x) => x.key === afterKey) + 1;
+  return [...ordered.slice(0, at), b, ...ordered.slice(at)];
+}
+
 export function ProgramBuilder({ program, draft, revision = null, openSettings = false }: { program: Program; /** Open on the program's settings (a program just created: `?nuevo`). */ openSettings?: boolean; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
   const draftPayload = (draft?.payload as ProgramDraft | undefined) ?? null;
   const revisionSnapshot = (revision?.snapshot as ProgramRevisionSnapshot | undefined) ?? null;
@@ -68,11 +75,8 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const [versionsOpen, setVersionsOpen] = useState(false);
   // «Estadísticas» of a day's rutina: shown in the card in the editor's place until a node is clicked.
   const [stats, setStats] = useState<StatsTarget | null>(null);
-  // A shared rutina's day opens on a gate; «Editar globalmente» lets the editor through until another node is clicked.
-  const [editAll, setEditAll] = useState(false);
   const select = (s: Sel | null) => {
     setAltForm(null);
-    setEditAll(false);
     setVersionsOpen(false);
     setStats(null);
     setSel(s);
@@ -91,7 +95,8 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const [picking, setPicking] = useState<null | { w: number; d: number; mode: 'replace' | 'add'; variantId?: string }>(null);
   // «Añadir alternativa» on a day: first the variant it is for (one that exists, or a new one), then where the rutina comes from.
   const [altForm, setAltForm] = useState<null | { w: number; d: number; variant: string; newName: string }>(null);
-  const [pickingSaved, setPickingSaved] = useState<null | { w: number; d: number }>(null);
+  // «Usar un bloque guardado» on an empty block: that block becomes a link to the one picked.
+  const [pickingSaved, setPickingSaved] = useState<null | { w: number; d: number; blockKey: string }>(null);
   const [moveAsk, setMoveAsk] = useState<null | { preview: MovePreview; onlyOnce: boolean }>(null);
 
   // What is live and what the open draft holds, to know when there is something to save; see use-versioning.
@@ -342,6 +347,22 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   };
   /** «Desvincular y editar independientemente»: a copy of the day's rutina for this day alone (same saved blocks, copies of its own blocks). */
   const editOnlyHere = (w: number, d: number, src: WorkoutDraft) => placeWorkout(w, d, copyWorkoutDraft(src));
+  /** «+ Nueva variante» on the canvas: a version for that variant at once — a copy of the day's rutina (edit it, or «Usar otra rutina» from its card). */
+  const addVersion = (w: number, d: number, variantId: string) => {
+    const src = workoutsOf(dayOf(w, d) ?? { key: '', isRestDay: false, workoutKeys: [] })[0];
+    if (!src) return;
+    placeWorkout(w, d, { ...copyWorkoutDraft(src), variantIds: [variantId] }, 'add');
+    select({ k: 'day', w, d });
+  };
+  const addVersionForNew = async (w: number, d: number, name: string) => {
+    try {
+      const created = await api.taxonomy.createVariant({ name });
+      qc.invalidateQueries({ queryKey: ['taxonomy'] });
+      addVersion(w, d, created.id);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : es.app.error, 'error');
+    }
+  };
   /** Take the alternative shown off the day (the rutina stays if it is elsewhere; written only here, it is retired at publish). */
   const removeAlternative = (w: number, d: number, which?: number) => {
     const day = dayOf(w, d);
@@ -359,10 +380,15 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     patchWorkout(wkey, { blocks: insertBlock(state.workouts[wkey]!.blocks, b) });
     select({ k: 'block', w, d, b: b.key });
   };
-  const addSavedBlock = (wkey: string, s: SavedBlockListItem, w: number, d: number) => {
-    const b = linkedBlockDraft({ ...s, usedIn: s.usedIn.workouts.length + 1 });
-    patchWorkout(wkey, { blocks: insertBlock(state.workouts[wkey]!.blocks, b) });
+  /** «+» between two blocks: a new main block there. */
+  const addBlockAfter = (wkey: string, afterKey: string, w: number, d: number) => {
+    const b = newBlockDraft('main');
+    patchWorkout(wkey, { blocks: insertBlockAfter(state.workouts[wkey]!.blocks, afterKey, b) });
     select({ k: 'block', w, d, b: b.key });
+  };
+  const linkSavedBlock = (wkey: string, bkey: string, s: SavedBlockListItem) => {
+    const b = linkedBlockDraft({ ...s, usedIn: s.usedIn.workouts.length + 1 });
+    patchWorkout(wkey, { blocks: state.workouts[wkey]!.blocks.map((x) => (x.key === bkey ? { ...b, key: bkey, section: x.section } : x)) });
   };
   const removeBlock = async (wkey: string, bkey: string) => {
     const b = state.workouts[wkey]!.blocks.find((x) => x.key === bkey);
@@ -518,6 +544,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                 onRemove={() => void removeBlock(wk.key, b.key)}
                 onUnlink={b.savedBlockId ? () => unlinkBlock(wk.key, b.key) : undefined}
                 onSaveAsBlock={!b.savedBlockId ? (name) => void saveAsBlock(wk.key, b.key, name) : undefined}
+                onPickSaved={!b.savedBlockId ? () => setPickingSaved({ w, d, blockKey: b.key }) : undefined}
                 onCatalogChanged={() => void refetch()}
               />
             </>
@@ -592,23 +619,9 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           icon: ICONS.day,
           title: wk.name || 'Rutina',
           help: dl,
-          body:
-            shared && !editAll ? (
-              <>
-                <SharedGate
-                primary={{ label: 'Editar globalmente', onClick: () => setEditAll(true) }}
-                secondary={{ label: 'Desvincular y editar independientemente', onClick: () => editOnlyHere(w, d, wk) }}
-                explain="Es una sola rutina: editarla globalmente la cambia en todos los días y programas que la usan y, si está en el catálogo, también como rutina suelta, al publicar. «Desvincular» deja en este día una copia propia, con los mismos bloques guardados, y lo que edites ya no toca la original. Las sesiones ya hechas no cambian."
-              >
-                <GateLink onClick={() => setPicking({ w, d, mode: 'replace' })}>Usar otra rutina</GateLink>
-                <GateLink onClick={() => patchDay(w, d, { isRestDay: true, workoutKeys: [] })}>Marcar como descanso</GateLink>
-                <GateLink danger onClick={() => void removeDay(w, d)}>
-                  Eliminar día
-                </GateLink>
-              </SharedGate>
-              </>
-            ) : (
+          body: (
             <>
+              {/* A rutina used elsewhere is edited globally by default: what changes here changes there too; «Desvincular» makes this day its own copy. */}
               {shared && (
                 <Notice>
                   Edición global: también cambia en <strong className="font-semibold text-ink">{shared}</strong>.
@@ -767,9 +780,23 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   /** A version's blocks chained under it, and the «+» to add one (`wired`: a wire before the first block; a version branch draws its own). */
                   const blocksOf = (a: WorkoutDraft, i: number, wired: boolean) => (
                     <>
-                      {orderBlocks(a.blocks).map((b, k) => (
+                      {orderBlocks(a.blocks).map((b, k, all) => (
                         <div key={b.key} className="flex flex-col items-center">
                           {(wired || k > 0) && <Wire />}
+                          {/* Between two blocks, a «+» to slot one in there. */}
+                          {k > 0 && (
+                            <>
+                              <PlusDot
+                                size={18}
+                                label="Insertar un bloque aquí"
+                                onClick={() => {
+                                  if (several) showAlternative(day, i);
+                                  addBlockAfter(a.key, all[k - 1]!.key, w, d);
+                                }}
+                              />
+                              <Wire />
+                            </>
+                          )}
                           <BlockNode
                             block={b}
                             catalog={catalog}
@@ -790,10 +817,6 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                         onAdd={(section) => {
                           if (several) showAlternative(day, i);
                           addBlock(a.key, section, w, d);
-                        }}
-                        onPickSaved={() => {
-                          if (several) showAlternative(day, i);
-                          setPickingSaved({ w, d });
                         }}
                         hasWarmup={a.blocks.some((b) => b.section === 'warmup')}
                         hasCooldown={a.blocks.some((b) => b.section === 'cooldown')}
@@ -822,13 +845,10 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                       {wk && (
                         <>
                           <Wire />
-                          <DashedButton
-                            label="+ Nueva variante"
-                            title="Otra versión de este día para otro lugar (Casa, Hotel…)"
-                            onClick={() => {
-                              openAlt(0);
-                              setAltForm({ w, d, variant: '', newName: '' });
-                            }}
+                          <NewVariantMenu
+                            options={variantList.filter((v) => !alts.some((a) => a.variantIds.includes(v.id)))}
+                            onPick={(id) => addVersion(w, d, id)}
+                            onCreate={(name) => void addVersionForNew(w, d, name)}
                           />
                         </>
                       )}
@@ -843,6 +863,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                                 <DayBranch
                                   key={a.key}
                                   fan={fanPos(i, alts.length)}
+                                  join
                                   pill={
                                     <button type="button" onClick={() => openAlt(i)} title={a.name || 'Sin nombre'} className={cn('rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors', active ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink-2 hover:border-ink-3')}>
                                     {variantsLabel(a, `Versión ${i + 1}`)}
@@ -874,7 +895,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         onPick={(s) => {
           if (!pickingSaved) return;
           const wk = workoutOf(dayOf(pickingSaved.w, pickingSaved.d));
-          if (wk) addSavedBlock(wk.key, s, pickingSaved.w, pickingSaved.d);
+          if (wk) linkSavedBlock(wk.key, pickingSaved.blockKey, s);
         }}
         exclude={pickingSaved ? (workoutOf(dayOf(pickingSaved.w, pickingSaved.d))?.blocks.map((b) => b.savedBlockId).filter((x): x is string => !!x) ?? []) : []}
       />

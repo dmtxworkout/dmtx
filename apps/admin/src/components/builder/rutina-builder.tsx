@@ -27,7 +27,7 @@ import { STATS_ICON, StatsBody } from './stats-dialog';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, GateLink, ICONS, Notice, SharedGate, TopBar, Wire } from './ui';
+import { CanvasFrame, GateLink, ICONS, Notice, PlusDot, SharedGate, TopBar, Wire } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel } from './workout-panels';
 
 type Sel = { k: 'rutina' } | { k: 'block'; b: string };
@@ -38,6 +38,13 @@ function insertBlock(blocks: BlockDraft[], b: BlockDraft): BlockDraft[] {
   if (b.section === 'cooldown') return [...blocks, b];
   const at = blocks.findIndex((x) => x.section === 'cooldown');
   return at < 0 ? [...blocks, b] : [...blocks.slice(0, at), b, ...blocks.slice(at)];
+}
+
+/** A new main block right after `afterKey`, in the order the day plays the blocks (so «+» between two blocks puts it there). */
+function insertBlockAfter(blocks: BlockDraft[], afterKey: string, b: BlockDraft): BlockDraft[] {
+  const ordered = orderBlocks(blocks);
+  const at = ordered.findIndex((x) => x.key === afterKey) + 1;
+  return [...ordered.slice(0, at), b, ...ordered.slice(at)];
 }
 
 export function RutinaBuilder({ workout, draft, revision = null, openSettings = false }: { workout: Workout; /** Open on the rutina's details (one just created: `?nueva`). */ openSettings?: boolean; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
@@ -52,7 +59,8 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
   // Nothing selected on open; a rutina just created opens on its details.
   const [sel, setSel] = useState<Sel | null>(openSettings ? { k: 'rutina' } : null);
   const [zoom, setZoom] = useState(0.85);
-  const [pickingSaved, setPickingSaved] = useState(false);
+  // «Usar un bloque guardado» on an empty block (its key): that block becomes a link to the one picked.
+  const [pickingSaved, setPickingSaved] = useState<string | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
   // «Estadísticas»: shown in the card in the editor's place until a node is clicked.
   const [statsOpen, setStatsOpen] = useState(false);
@@ -141,10 +149,14 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
     patch({ blocks: insertBlock(w.blocks, b) });
     select({ k: 'block', b: b.key });
   };
-  const addSaved = (s: SavedBlockListItem) => {
-    const b = linkedBlockDraft({ ...s, usedIn: s.usedIn.workouts.length + 1 });
-    patch({ blocks: insertBlock(w.blocks, b) });
+  const addBlockAfter = (afterKey: string) => {
+    const b = newBlockDraft('main');
+    patch({ blocks: insertBlockAfter(w.blocks, afterKey, b) });
     select({ k: 'block', b: b.key });
+  };
+  const linkSaved = (bkey: string, s: SavedBlockListItem) => {
+    const b = linkedBlockDraft({ ...s, usedIn: s.usedIn.workouts.length + 1 });
+    patch({ blocks: w.blocks.map((x) => (x.key === bkey ? { ...b, key: bkey, section: x.section } : x)) });
   };
   const duplicateBlock = (bkey: string) => {
     const at = w.blocks.findIndex((b) => b.key === bkey);
@@ -222,6 +234,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
             onRemove={() => void removeBlock(b.key)}
             onUnlink={b.savedBlockId ? () => unlink(b.key) : undefined}
             onSaveAsBlock={!b.savedBlockId ? (name) => void saveAs(b.key, name) : undefined}
+            onPickSaved={!b.savedBlockId ? () => setPickingSaved(b.key) : undefined}
             onCatalogChanged={() => void refetch()}
           />
         ),
@@ -306,9 +319,15 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
             cover={w.thumbnailAssetId}
             tools={[{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStatsOpen(true) }]}
           />
-          {orderBlocks(w.blocks).map((b) => (
+          {orderBlocks(w.blocks).map((b, k, all) => (
             <div key={b.key} className="flex flex-col items-center">
               <Wire />
+              {k > 0 && (
+                <>
+                  <PlusDot size={18} label="Insertar un bloque aquí" onClick={() => addBlockAfter(all[k - 1]!.key)} />
+                  <Wire />
+                </>
+              )}
               <BlockNode
                 block={b}
                 catalog={catalog}
@@ -322,7 +341,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
             </div>
           ))}
           <Wire />
-          <AddBlockMenu onAdd={addBlock} onPickSaved={() => setPickingSaved(true)} hasWarmup={w.blocks.some((b) => b.section === 'warmup')} hasCooldown={w.blocks.some((b) => b.section === 'cooldown')} size={32} />
+          <AddBlockMenu onAdd={addBlock} hasWarmup={w.blocks.some((b) => b.section === 'warmup')} hasCooldown={w.blocks.some((b) => b.section === 'cooldown')} />
           {!w.blocks.length && (
             <p style={{ width: DAY_W }} className="mt-3 text-center text-[12px] leading-snug text-ink-3">
               Agrega un bloque: cada uno se hace y se registra aparte.
@@ -330,7 +349,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
           )}
         </DayBranch>
       </CanvasFrame>
-      <SavedBlockPicker open={pickingSaved} onClose={() => setPickingSaved(false)} onPick={addSaved} exclude={w.blocks.map((b) => b.savedBlockId).filter((x): x is string => !!x)} />
+      <SavedBlockPicker open={pickingSaved !== null} onClose={() => setPickingSaved(null)} onPick={(s) => pickingSaved && linkSaved(pickingSaved, s)} exclude={w.blocks.map((b) => b.savedBlockId).filter((x): x is string => !!x)} />
     </div>
   );
 }

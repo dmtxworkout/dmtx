@@ -44,6 +44,13 @@ function insertBlock(blocks: BlockDraft[], b: BlockDraft): BlockDraft[] {
   return at < 0 ? [...blocks, b] : [...blocks.slice(0, at), b, ...blocks.slice(at)];
 }
 
+/** A new main block right after `afterKey`, in the order the day plays the blocks (so «+» between two blocks puts it there). */
+function insertBlockAfter(blocks: BlockDraft[], afterKey: string, b: BlockDraft): BlockDraft[] {
+  const ordered = orderBlocks(blocks);
+  const at = ordered.findIndex((x) => x.key === afterKey) + 1;
+  return [...ordered.slice(0, at), b, ...ordered.slice(at)];
+}
+
 const skillInput = (s: SkillState, catalog: Parameters<typeof blockInput>[1]) => ({
   name: s.name,
   description: s.description || null,
@@ -69,7 +76,8 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   const { state: s, setState: setS, reset, undo, redo, canUndo, canRedo } = useUndoable<SkillState>(initialState);
   const [sel, setSel] = useState<Sel | null>(openSettings ? { k: 'skill' } : null);
   const [zoom, setZoom] = useState(0.7);
-  const [pickingSaved, setPickingSaved] = useState<number | null>(null);
+  // «Usar un bloque guardado» on an empty block of a level: that block becomes a link to the one picked.
+  const [pickingSaved, setPickingSaved] = useState<{ l: number; blockKey: string } | null>(null);
   const [moveAsk, setMoveAsk] = useState<MovePreview | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
   // «Estadísticas» of a level: shown in the card in the editor's place until a node is clicked.
@@ -223,10 +231,14 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     patchBlocks(l, (blocks) => insertBlock(blocks, b));
     select({ k: 'block', l, b: b.key });
   };
-  const addSaved = (l: number, sb: SavedBlockListItem) => {
-    const b = linkedBlockDraft({ ...sb, usedIn: sb.usedIn.workouts.length + 1 });
-    patchBlocks(l, (blocks) => insertBlock(blocks, b));
+  const addBlockAfter = (l: number, afterKey: string) => {
+    const b = newBlockDraft('main');
+    patchBlocks(l, (blocks) => insertBlockAfter(blocks, afterKey, b));
     select({ k: 'block', l, b: b.key });
+  };
+  const linkSaved = (l: number, bkey: string, sb: SavedBlockListItem) => {
+    const b = linkedBlockDraft({ ...sb, usedIn: sb.usedIn.workouts.length + 1 });
+    patchBlocks(l, (blocks) => blocks.map((x) => (x.key === bkey ? { ...b, key: bkey, section: x.section } : x)));
   };
   const duplicateBlock = (l: number, bkey: string) => {
     const blocks = s.levels[l]!.workout.blocks;
@@ -341,6 +353,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
               onRemove={() => void removeBlock(l, b.key)}
               onUnlink={b.savedBlockId ? () => unlink(l, b.key) : undefined}
               onSaveAsBlock={!b.savedBlockId ? (name) => void saveAs(l, b.key, name) : undefined}
+              onPickSaved={!b.savedBlockId ? () => setPickingSaved({ l, blockKey: b.key }) : undefined}
               onCatalogChanged={() => void refetch()}
             />
           ),
@@ -454,9 +467,15 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                   { label: 'Eliminar nivel', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeLevel(l) },
                 ]}
               />
-              {orderBlocks(lv.workout.blocks).map((b) => (
+              {orderBlocks(lv.workout.blocks).map((b, k, all) => (
                 <div key={b.key} className="flex flex-col items-center">
                   <Wire />
+                  {k > 0 && (
+                    <>
+                      <PlusDot size={18} label="Insertar un bloque aquí" onClick={() => addBlockAfter(l, all[k - 1]!.key)} />
+                      <Wire />
+                    </>
+                  )}
                   <BlockNode
                     block={b}
                     catalog={catalog}
@@ -470,7 +489,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                 </div>
               ))}
               <Wire />
-              <AddBlockMenu onAdd={(section) => addBlock(l, section)} onPickSaved={() => setPickingSaved(l)} hasWarmup={lv.workout.blocks.some((b) => b.section === 'warmup')} hasCooldown={lv.workout.blocks.some((b) => b.section === 'cooldown')} />
+              <AddBlockMenu onAdd={(section) => addBlock(l, section)} hasWarmup={lv.workout.blocks.some((b) => b.section === 'warmup')} hasCooldown={lv.workout.blocks.some((b) => b.section === 'cooldown')} />
             </DayBranch>
           ))}
           <DayBranch
@@ -487,7 +506,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
           </DayBranch>
         </div>
       </CanvasFrame>
-      <SavedBlockPicker open={pickingSaved !== null} onClose={() => setPickingSaved(null)} onPick={(sb) => pickingSaved !== null && addSaved(pickingSaved, sb)} />
+      <SavedBlockPicker open={pickingSaved !== null} onClose={() => setPickingSaved(null)} onPick={(sb) => pickingSaved && linkSaved(pickingSaved.l, pickingSaved.blockKey, sb)} />
       {moveAsk && (
         <MoveDialog
           preview={moveAsk}
