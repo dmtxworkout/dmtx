@@ -764,12 +764,12 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                     if (several) showAlternative(day, i);
                     select({ k: 'day', w, d });
                   };
-                  /** A version's blocks chained under it, and the «+» to add one. */
-                  const blocksOf = (a: WorkoutDraft, i: number) => (
+  /** A version's blocks chained under it, and the «+» to add one (`wired`: a wire before the first block; a version branch draws its own). */
+                  const blocksOf = (a: WorkoutDraft, i: number, wired: boolean) => (
                     <>
-                      {orderBlocks(a.blocks).map((b) => (
+                      {orderBlocks(a.blocks).map((b, k) => (
                         <div key={b.key} className="flex flex-col items-center">
-                          <Wire />
+                          {(wired || k > 0) && <Wire />}
                           <BlockNode
                             block={b}
                             catalog={catalog}
@@ -785,7 +785,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                           />
                         </div>
                       ))}
-                      <Wire />
+                      {(wired || a.blocks.length > 0) && <Wire />}
                       <AddBlockMenu
                         onAdd={(section) => {
                           if (several) showAlternative(day, i);
@@ -808,18 +808,31 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                         target={!!placing}
                         kind={kind}
                         name={wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Vacío'}
-                        meta={wk ? (several ? `${alts.length} versiones` : wk.blocks.length ? '' : 'Sin bloques') : day.isRestDay ? '' : 'Elige qué va'}
+                        meta={wk ? (!several && !wk.blocks.length ? 'Sin bloques' : '') : day.isRestDay ? '' : 'Elige qué va'}
                         variants={several ? [] : variantNamesOf(wk)}
                         cover={wk?.thumbnailAssetId ?? null}
                         shared={!!wk && !!sharedWhere(wk, state, day.key)}
                         tools={[
                           ...(wk?.id ? [{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStats({ workoutId: wk.id!, programDayId: day.id, title: wk.name || 'Rutina', help: `${dayLabel(w, d)}${day.id ? '' : ' (día sin publicar: se cuenta la rutina entera)'}` }) }] : []),
-                          ...(wk ? [{ label: 'Añadir versión (otra variante del día)', path: TOOL_PATHS.plus, onClick: () => { openAlt(0); setAltForm({ w, d, variant: '', newName: '' }); } }] : []),
                           { label: 'Copiar día a…', path: TOOL_PATHS.copy, onClick: () => setPlacing({ w, d }) },
                           { label: 'Eliminar día', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeDay(w, d) },
                         ]}
                       />
-                      {wk && !several && blocksOf(wk, 0)}
+                      {/* «+ Nueva variante» under the rutina, like «+ Nuevo día» under the week: another version of this day for another place. */}
+                      {wk && (
+                        <>
+                          <Wire />
+                          <DashedButton
+                            label="+ Nueva variante"
+                            title="Otra versión de este día para otro lugar (Casa, Hotel…)"
+                            onClick={() => {
+                              openAlt(0);
+                              setAltForm({ w, d, variant: '', newName: '' });
+                            }}
+                          />
+                        </>
+                      )}
+                      {wk && !several && blocksOf(wk, 0, true)}
                       {wk && several && (
                         <>
                           <Wire />
@@ -836,7 +849,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                                   </button>
                                   }
                                 >
-                                  {blocksOf(a, i)}
+                                  {blocksOf(a, i, false)}
                                 </DayBranch>
                               );
                             })}
