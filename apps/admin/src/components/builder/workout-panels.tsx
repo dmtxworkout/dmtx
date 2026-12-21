@@ -12,9 +12,8 @@ import { Switch } from '@/components/ui/switch';
 import { MediaField } from '@/components/media-field';
 import { RichTextField } from '@/components/rich-text';
 import { WorkoutMuscles, WorkoutZones } from '@/components/workout-muscles';
-import { VariantPicker } from '@/components/ui/variant-picker';
 import { Field, Panel, Row, inputClass } from './ui';
-import { fmtMinutes, mainTextOf, workoutDuration, type WorkoutDraft } from './model';
+import { mainTextOf, type WorkoutDraft } from './model';
 
 export const statusOptions = CONTENT_STATUS.map((s) => ({ value: s, label: es.status[s] }));
 export const difficultyOptions = DIFFICULTY.map((d) => ({ value: d, label: es.difficulty[d] }));
@@ -43,9 +42,10 @@ export function WorkoutMediaPanel({ w, onChange }: { w: WorkoutDraft; onChange: 
 
 /**
  * «En la app»: whether the rutina also stands on its own in the catalog (then
- * its status and difficulty are its own), its variants, and its length.
+ * its status and difficulty are its own). Its variants and length live in the
+ * «Variantes» panel and the variant's screen.
  */
-export function WorkoutAppPanel({ w, onChange, catalog, inProgram }: { w: WorkoutDraft; onChange: (patch: Partial<WorkoutDraft>) => void; catalog: Catalog; inProgram: boolean }) {
+export function WorkoutAppPanel({ w, onChange, inProgram }: { w: WorkoutDraft; onChange: (patch: Partial<WorkoutDraft>) => void; inProgram: boolean }) {
   return (
     <Panel title={inProgram ? 'En la app' : 'Estado'}>
       {inProgram ? (
@@ -76,18 +76,6 @@ export function WorkoutAppPanel({ w, onChange, catalog, inProgram }: { w: Workou
             <Dropdown value={w.difficulty} options={difficultyOptions} onChange={(difficulty: Difficulty) => onChange({ difficulty })} aria-label="Dificultad de la rutina" className="w-40" />
           </Row>
         </>
-      )}
-      {/* In a program the variant is set when the rutina is added as an alternative of a day; here only on the rutina's own page. */}
-      {!inProgram && (
-        <Row label="Variantes" hint="Dónde o cómo se hace (Gym, Casa…): filtra el catálogo y distingue las alternativas de un día de programa.">
-          <VariantPicker size="sm" value={w.variantIds} onChange={(variantIds) => onChange({ variantIds })} />
-        </Row>
-      )}
-      {/* The length (like the muscles) belongs to a variant: nothing to say until the rutina has one; in a program it is on the variant's own screen. */}
-      {!inProgram && w.variantIds.length > 0 && (
-      <Row label="Duración estimada">
-        <span className="font-mono text-[13px] text-ink-2">{fmtMinutes(workoutDuration(w, catalog))}</span>
-      </Row>
       )}
     </Panel>
   );

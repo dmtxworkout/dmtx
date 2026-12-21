@@ -30,9 +30,9 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
-import { previewLines } from '@/components/rutina-preview';
-import { blockFromApi, copyWorkoutDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, viewOfBlock, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
-import { BlockChain, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, SECTION_TONE, TOOL_PATHS, WeekNode, fanPos } from './nodes';
+import { blockFromApi, copyWorkoutDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
+import { BlockChain, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, TOOL_PATHS, WeekNode, fanPos } from './nodes';
+import { DuplicateVariantDialog, VariantRow, VariantScreenBody } from './variant-screen';
 import { useUndoable } from './use-undoable';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec, HISTORY_ITEM } from './builder-tools';
@@ -40,7 +40,7 @@ import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, DashedButton, Field, ICONS, Panel, Row, TopBar, Wire, inputClass } from './ui';
-import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
+import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, difficultyOptions, statusOptions } from './workout-panels';
 
 type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; b: string };
 
@@ -588,31 +588,17 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
             {(alts.length > 1 || alts.some((a) => a.variantIds.length > 0)) && (
             <div className="flex flex-col gap-1.5">
               {alts.map((a, i) => (
-                // One row per variant: its name, what it holds, «Archivar» when there are two or more, and a way in.
-                <div key={a.key} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 hover:border-ink-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      showAlternative(day, i);
-                      setOpenAlt(day.key);
-                    }}
-                    className="flex min-w-0 flex-1 flex-col text-left"
-                  >
-                    <span className="truncate text-[14px] font-semibold text-ink">{variantsLabel(a, 'Sin variante')}</span>
-                    <span className="truncate text-[12px] text-ink-3">
-                      {a.blocks.length === 0 ? 'Sin bloques' : a.blocks.length === 1 ? '1 bloque' : `${a.blocks.length} bloques`}
-                      {a.blocks.length > 0 && ` · ${fmtMinutes(workoutDuration(a, catalog))}`}
-                    </span>
-                  </button>
-                  {alts.length > 1 && (
-                    <button type="button" onClick={() => void archiveVariant(w, d, i)} className="shrink-0 text-[12px] font-medium text-ink-3 hover:text-accent-dark">
-                      Archivar
-                    </button>
-                  )}
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-ink-3">
-                    <path d="m9 18 6-6-6-6" />
-                  </svg>
-                </div>
+                <VariantRow
+                  key={a.key}
+                  label={variantsLabel(a, 'Sin variante')}
+                  blocks={a.blocks}
+                  catalog={catalog}
+                  onOpen={() => {
+                    showAlternative(day, i);
+                    setOpenAlt(day.key);
+                  }}
+                  action={alts.length > 1 ? { label: 'Archivar', onClick: () => void archiveVariant(w, d, i) } : undefined}
+                />
               ))}
             </div>
             )}
@@ -629,7 +615,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
               <WorkoutDetailsPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} idPrefix={`d-${day.key}`} />
               <WorkoutMediaPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} />
               {altPanel}
-              <WorkoutAppPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} inProgram />
+              <WorkoutAppPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} inProgram />
             </>
           ),
           // A variant opened from the panel: what is its own (its length, the muscles it works, its blocks), with a way back.
@@ -642,40 +628,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                     { label: 'Duplicar variante', onSelect: () => setDuplicating({ w, d }) },
                     { label: 'Archivar variante', danger: true, disabled: alts.length < 2, onSelect: () => void archiveVariant(w, d) },
                   ],
-                  body: (
-                    <>
-                      <Panel title="Bloques">
-                        {wk.blocks.length === 0 ? (
-                          <p className="text-[13px] text-ink-3">Agrega bloques desde el lienzo con «Nuevo bloque».</p>
-                        ) : (
-                          <div className="flex flex-col gap-1">
-                            {wk.blocks.map((b) => {
-                              const view = viewOfBlock(b, catalog);
-                              const summary = previewLines(view.parsed, 3).lines.map((l) => `${l.reps} ${l.name}`.trim()).join(' · ');
-                              return (
-                                <button key={b.key} type="button" onClick={() => select({ k: 'block', w, d, b: b.key })} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-line-4">
-                                  <span className="h-8 w-1 shrink-0 self-stretch rounded-full" style={{ backgroundColor: SECTION_TONE[b.section].swatch }} aria-hidden="true" />
-                                  <span className="flex min-w-0 flex-1 flex-col">
-                                    <span className="truncate text-[13px] font-semibold text-ink">{view.title}</span>
-                                    {summary && <span className="truncate text-[12px] text-ink-3">{summary}</span>}
-                                  </span>
-                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-ink-3">
-                                    <path d="m9 18 6-6-6-6" />
-                                  </svg>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </Panel>
-                      <Panel title="En la app">
-                        <Row label="Duración estimada">
-                          <span className="font-mono text-[13px] text-ink-2">{fmtMinutes(workoutDuration(wk, catalog))}</span>
-                        </Row>
-                      </Panel>
-                      <WorkoutMusclesPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} exerciseMuscles={exerciseMuscles} />
-                    </>
-                  ),
+                  body: <VariantScreenBody w={wk} catalog={catalog} exerciseMuscles={exerciseMuscles} onPatch={(p) => patchWorkout(wk.key, p)} onOpenBlock={(b) => select({ k: 'block', w, d, b: b.key })} />,
                 }
               : null,
           history: wk.id ? { kind: 'workout', ownerId: wk.id } : null,
@@ -1065,40 +1018,4 @@ export async function applySavedEdits(state: { workouts: Record<string, WorkoutD
       await api.savedBlocks.update(b.savedBlockId, { sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals });
     }
   }
-}
-
-/** «Duplicar variante»: a copy of the variant shown for another variant — one of the taxonomy the day lacks, or a new one by name. */
-function DuplicateVariantDialog({ source, options, onClose, onPick, onCreate }: { source: string; options: { id: string; name: string }[]; onClose: () => void; onPick: (variantId: string) => void; onCreate: (name: string) => void }) {
-  const [name, setName] = useState('');
-  return (
-    <Dialog open onClose={onClose} title={`Duplicar ${source}`} className="max-w-md">
-      <div className="flex flex-col gap-4 px-5 py-4">
-        <p className="text-[13px] text-ink-3">La copia nace con los mismos bloques. Elige para qué variante es.</p>
-        {options.length > 0 && (
-          <div className="flex flex-col gap-1.5">
-            {options.map((v) => (
-              <button key={v.id} type="button" onClick={() => onPick(v.id)} className="flex items-center justify-between rounded-xl border border-line bg-surface px-3.5 py-2.5 text-left text-[14px] font-semibold text-ink hover:border-ink-3">
-                {v.name}
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-ink-3">
-                  <path d="m9 18 6-6-6-6" />
-                </svg>
-              </button>
-            ))}
-          </div>
-        )}
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (name.trim()) onCreate(name.trim());
-          }}
-        >
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={options.length ? 'O una variante nueva…' : 'Nombre de la variante nueva'} className={inputClass} aria-label="Nombre de la variante nueva" />
-          <Button type="submit" disabled={!name.trim()}>
-            Crear
-          </Button>
-        </form>
-      </div>
-    </Dialog>
-  );
 }

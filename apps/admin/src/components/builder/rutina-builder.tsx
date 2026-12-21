@@ -5,7 +5,7 @@
 // rutina is never saved onto — its changes go to a new version, published apart.
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { type Draft, type RevisionDetail, type SavedBlockListItem, type Workout, type WorkoutDraftInput, type WorkoutRevisionSnapshot } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
@@ -19,8 +19,9 @@ import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, workoutFromApi, workoutFromRevision, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
-import { BlockChain, DAY_W, DayBranch, DayNode, NewVariantMenu, Pill, TOOL_PATHS } from './nodes';
-import Link from 'next/link';
+import { BlockChain, BlockNode, DAY_W, DayBranch, DayNode, NewVariantMenu, TOOL_PATHS, fanPos } from './nodes';
+import { DuplicateVariantDialog, VariantRow, VariantScreenBody } from './variant-screen';
+import { cn } from '@/lib/utils';
 import { applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
 import type { VersionSource } from './revision-history';
@@ -28,8 +29,8 @@ import { STATS_ICON, StatsBody } from './stats-dialog';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, GateLink, ICONS, Notice, Panel, SharedGate, TopBar } from './ui';
-import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel } from './workout-panels';
+import { CanvasFrame, ICONS, Panel, TopBar, Wire } from './ui';
+import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel } from './workout-panels';
 import { stampedName } from '@/lib/utils';
 
 type Sel = { k: 'rutina' } | { k: 'block'; b: string };
@@ -68,14 +69,22 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
   const [versionsOpen, setVersionsOpen] = useState(false);
   // «Estadísticas»: shown in the card in the editor's place until a node is clicked.
   const [statsOpen, setStatsOpen] = useState(false);
-  // A rutina used elsewhere opens on a gate; «Editar globalmente» lets the editor through until another node is clicked.
-  const [editAll, setEditAll] = useState(false);
+  // This rutina's variant open on the card's second screen (its blocks, length and muscles), and «Duplicar variante» from it.
+  const [openAlt, setOpenAlt] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const select = (s: Sel | null) => {
-    setEditAll(false);
+    setOpenAlt(false);
     setVersionsOpen(false);
     setStatsOpen(false);
     setSel(s);
   };
+
+  // The family's other rutinas, with their blocks: drawn beside this one on the canvas (a click goes to their page).
+  const siblingQueries = useQueries({ queries: workout.siblings.map((sb) => ({ queryKey: ['workout', sb.id], queryFn: () => api.workouts.get(sb.id) })) });
+  const siblings = workout.siblings.map((sb, i) => {
+    const full = siblingQueries[i]?.data;
+    return { id: sb.id, name: sb.name, variantIds: sb.variants.map((v) => v.id), blocks: full ? workoutFromApi(full, null).blocks : [] };
+  });
 
   // What is live and what the draft holds, to know when there is something to save; see use-versioning.
   const publishedJson = useMemo(() => (ready ? JSON.stringify(workoutInput(revisionSnapshot ? workoutFromRevision(workout, revisionSnapshot) : workoutFromApi(workout, null), catalog)) : null), [workout, revisionSnapshot, catalog, ready]);
@@ -199,7 +208,12 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
   /** «Nueva variante»: a copy of this rutina for that variant — the same saved blocks, copies of its own blocks — in the same family, opened at once. */
   const variantList = useVariants();
   const variantNamesOf = (ids: string[]) => ids.map((id) => variantList.find((v) => v.id === id)?.name).filter((n): n is string => !!n);
+  const variantsLabel = (ids: string[], fallback: string) => variantNamesOf(ids).join(' · ') || fallback;
   const duplicateFor = async (variantId: string) => {
+    if (!w.variantIds.length && !workout.siblings.length) {
+      patch({ variantIds: [variantId] });
+      return;
+    }
     try {
       const copy = await api.workouts.duplicate(workout.id, { variantIds: [variantId] });
       qc.invalidateQueries({ queryKey: ['workouts'] });
@@ -218,39 +232,20 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
       toast(e instanceof Error ? e.message : es.app.error, 'error');
     }
   };
-  /** The family's variants: this rutina and its siblings, each with its chips. */
+  const family = workout.siblings.length > 0 || w.variantIds.length > 0;
+  const freeVariants = variantList.filter((v) => !w.variantIds.includes(v.id) && !workout.siblings.some((sb) => sb.variants.some((x) => x.id === v.id)));
+  /** «Variantes»: one row per rutina of the family — this one opens its screen, a sibling opens its page — and «Nueva variante». */
   const familyPanel = (
     <Panel title="Variantes">
-      {(workout.siblings.length > 0 || w.variantIds.length > 0) && (
-      <div className="flex flex-col gap-1">
-        {[{ id: workout.id, name: w.name, variantIds: w.variantIds, here: true }, ...workout.siblings.map((s) => ({ id: s.id, name: s.name, variantIds: s.variants.map((v) => v.id), here: false }))].map((m) => {
-          const chips = variantNamesOf(m.variantIds);
-          const inner = (
-            <>
-              <span className="flex shrink-0 gap-1">
-                {chips.map((n) => (
-                  <span key={n} className="rounded-full border border-line-2 bg-surface px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">
-                    {n}
-                  </span>
-                ))}
-              </span>
-              <span className="truncate text-[13px] font-semibold text-ink">{m.name || 'Sin nombre'}</span>
-              {m.here && <span className="ml-auto shrink-0 font-mono text-[10px] uppercase tracking-wider text-accent-dark">esta</span>}
-            </>
-          );
-          return m.here ? (
-            <div key={m.id} className="flex items-center gap-2 rounded-lg bg-line-4 px-2 py-1.5">
-              {inner}
-            </div>
-          ) : (
-            <Link key={m.id} href={`/rutinas/${m.id}`} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-2">
-              {inner}
-            </Link>
-          );
-        })}
-      </div>
+      {family && (
+        <div className="flex flex-col gap-1.5">
+          <VariantRow label={variantsLabel(w.variantIds, 'Sin variante')} blocks={w.blocks} catalog={catalog} onOpen={() => setOpenAlt(true)} />
+          {siblings.map((sb) => (
+            <VariantRow key={sb.id} label={variantsLabel(sb.variantIds, 'Sin variante')} blocks={sb.blocks} catalog={catalog} onOpen={() => leave.go(`/rutinas/${sb.id}`)} />
+          ))}
+        </div>
       )}
-      <NewVariantMenu align="start" options={variantList.filter((v) => !w.variantIds.includes(v.id) && !workout.siblings.some((s) => s.variants.some((x) => x.id === v.id)))} onPick={(id) => void duplicateFor(id)} onCreate={(name) => void duplicateForNew(name)} />
+      <NewVariantMenu align="start" options={freeVariants} onPick={(id) => void duplicateFor(id)} onCreate={(name) => void duplicateForNew(name)} />
     </Panel>
   );
   const remove = async () => {
@@ -270,10 +265,26 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
   if (sel?.k === 'block') {
     const b = w.blocks.find((x) => x.key === sel.b);
     if (b) {
+      const title = b.savedBlock?.name || b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque');
       card = {
         icon: ICONS.block,
-        title: b.savedBlock?.name || b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque'),
-        help: w.name,
+        title,
+        // Where we are: the rutina › its variant (when it has one) › this block.
+        crumbs: [
+          { label: w.name || 'Rutina', onClick: () => select({ k: 'rutina' }) },
+          ...(w.variantIds.length
+            ? [
+                {
+                  label: variantsLabel(w.variantIds, 'Sin variante'),
+                  onClick: () => {
+                    select({ k: 'rutina' });
+                    setOpenAlt(true);
+                  },
+                },
+              ]
+            : []),
+          { label: title },
+        ],
         body: (
           <BlockEditor
             key={b.key}
@@ -293,35 +304,28 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
     }
   }
   if (!card && sel) {
-    const used = [...w.usedIn.programs.map((p) => `el programa «${p.name}» (${p.days.map((d) => `día ${d}`).join(', ')})`), ...w.usedIn.skills.map((s) => `el skill «${s.name}»`)];
     card = {
       icon: ICONS.day,
       title: w.name || 'Rutina',
-      help: 'Ajustes de la rutina',
-      body:
-        used.length > 0 && !editAll ? (
-          <SharedGate
-            where={<>Usada en {used.join(' y ')}.</>}
-            primary={{ label: 'Editar globalmente', onClick: () => setEditAll(true) }}
-            explain="Lo que edites cambia en cada programa y skill que la usa, al publicar. Para otra versión (otra variante), duplícala. Las sesiones ya hechas no cambian."
-          >
-            <GateLink onClick={() => setEditAll(true)}>Ver sus variantes</GateLink>
-          </SharedGate>
-        ) : (
+      crumbs: [{ label: w.name || 'Rutina' }],
+      body: (
         <>
-          {used.length > 0 && <Notice>Editando en todos: usada en {used.join(' y ')}.</Notice>}
           <WorkoutDetailsPanel w={w} onChange={patch} idPrefix="r" />
           <WorkoutMediaPanel w={w} onChange={patch} />
           {familyPanel}
-          <WorkoutAppPanel w={w} onChange={patch} catalog={catalog} inProgram={false} />
-          {w.variantIds.length > 0 && <WorkoutMusclesPanel w={w} onChange={patch} catalog={catalog} exerciseMuscles={exerciseMuscles} />}
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" className="text-accent-dark" onClick={() => void remove()}>
-              Eliminar rutina
-            </Button>
-          </div>
+          <WorkoutAppPanel w={w} onChange={patch} inProgram={false} />
         </>
-        ),
+      ),
+      menu: [{ label: 'Eliminar rutina', danger: true, onSelect: () => void remove() }],
+      // This rutina's variant on the second screen: its blocks, length and muscles, with «Duplicar variante».
+      screen: openAlt
+        ? {
+            crumbs: [{ label: w.name || 'Rutina', onClick: () => setOpenAlt(false) }, { label: variantsLabel(w.variantIds, 'Sin variante') }],
+            onBack: () => setOpenAlt(false),
+            menu: [{ label: 'Duplicar variante', onSelect: () => setDuplicating(true) }],
+            body: <VariantScreenBody w={w} catalog={catalog} exerciseMuscles={exerciseMuscles} onPatch={patch} onOpenBlock={(b) => select({ k: 'block', b: b.key })} />,
+          }
+        : null,
     };
   }
 
@@ -357,35 +361,103 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
       />
       {leave.dialog}
       <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}>
-        <DayBranch pill={<Pill>Rutina</Pill>}>
+        <div className="flex flex-col items-center">
           <DayNode
             on={sel?.k === 'rutina'}
             onClick={() => select({ k: 'rutina' })}
             kind="rutina"
             name={w.name || 'Sin nombre'}
-            meta={w.blocks.length ? '' : 'Sin bloques'}
+            meta=""
             cover={w.thumbnailAssetId}
             tools={[{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStatsOpen(true) }]}
           />
-          <BlockChain
-            blocks={w.blocks}
-            catalog={catalog}
-            isOn={(b) => sel?.k === 'block' && sel.b === b.key}
-            onOpen={(b) => select({ k: 'block', b: b.key })}
-            tools={(b) => [
-              ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(b.key) }] : []),
-              { label: 'Eliminar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(b.key) },
-            ]}
-            onAdd={addBlock}
-            onInsertAfter={addBlockAfter}
-          />
-          {!w.blocks.length && (
-            <p style={{ width: DAY_W }} className="mt-3 text-center text-[12px] leading-snug text-ink-3">
-              Agrega un bloque: cada uno se hace y se registra aparte.
-            </p>
+          <Wire />
+          <NewVariantMenu options={freeVariants} onPick={(id) => void duplicateFor(id)} onCreate={(name) => void duplicateForNew(name)} />
+          {family ? (
+            // Like a program's day: one branch per rutina of the family, this one editable, the others a click away.
+            <>
+              <Wire />
+              <div className="flex items-start gap-6">
+                {[{ id: workout.id, name: w.name, variantIds: w.variantIds, blocks: w.blocks, here: true }, ...siblings.map((sb) => ({ ...sb, here: false }))].map((m, i, all) => (
+                  <DayBranch
+                    key={m.id}
+                    fan={fanPos(i, all.length)}
+                    pill={
+                      <button
+                        type="button"
+                        onClick={() => (m.here ? setOpenAlt(true) : leave.go(`/rutinas/${m.id}`))}
+                        title={m.name || 'Sin nombre'}
+                        className={cn('rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors', m.here ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink-2 hover:border-ink-3')}
+                      >
+                        {variantsLabel(m.variantIds, 'Sin variante')}
+                      </button>
+                    }
+                  >
+                    {m.here ? (
+                      <BlockChain
+                blocks={w.blocks}
+                catalog={catalog}
+                wired={false}
+                isOn={(b) => sel?.k === 'block' && sel.b === b.key}
+                onOpen={(b) => select({ k: 'block', b: b.key })}
+                tools={(b) => [
+                  ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(b.key) }] : []),
+                  { label: 'Eliminar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(b.key) },
+                ]}
+                onAdd={addBlock}
+                onInsertAfter={addBlockAfter}
+              />
+                    ) : (
+                      m.blocks.map((b, k) => (
+                        <div key={b.key} className="flex flex-col items-center">
+                          {k > 0 && <Wire />}
+                          <BlockNode block={b} catalog={catalog} on={false} onClick={() => leave.go(`/rutinas/${m.id}`)} />
+                        </div>
+                      ))
+                    )}
+                  </DayBranch>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <BlockChain
+                blocks={w.blocks}
+                catalog={catalog}
+                wired={true}
+                isOn={(b) => sel?.k === 'block' && sel.b === b.key}
+                onOpen={(b) => select({ k: 'block', b: b.key })}
+                tools={(b) => [
+                  ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(b.key) }] : []),
+                  { label: 'Eliminar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(b.key) },
+                ]}
+                onAdd={addBlock}
+                onInsertAfter={addBlockAfter}
+              />
+              {!w.blocks.length && (
+                <p style={{ width: DAY_W }} className="mt-3 text-center text-[12px] leading-snug text-ink-3">
+                  Agrega un bloque: cada uno se hace y se registra aparte.
+                </p>
+              )}
+            </>
           )}
-        </DayBranch>
+        </div>
       </CanvasFrame>
+      {duplicating && (
+        <DuplicateVariantDialog
+          source={variantsLabel(w.variantIds, w.name || 'Rutina')}
+          options={freeVariants}
+          onClose={() => setDuplicating(false)}
+          onPick={(id) => {
+            setDuplicating(false);
+            void duplicateFor(id);
+          }}
+          onCreate={(name) => {
+            setDuplicating(false);
+            void duplicateForNew(name);
+          }}
+        />
+      )}
       <SavedBlockPicker open={pickingSaved !== null} onClose={() => setPickingSaved(null)} onPick={(s) => pickingSaved && linkSaved(pickingSaved, s)} exclude={w.blocks.map((b) => b.savedBlockId).filter((x): x is string => !!x)} />
       {naming && (
         <SaveBlockDialog
