@@ -466,7 +466,19 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
                   <DayBranch
                     key={m.key}
                     fan={fanPos(i, visible.length)}
-                    pill={<VariantPill names={variantNamesOf(m.variantIds)} on={openAlt === m.key || (sel?.k === 'block' && sel.m === m.key)} onClick={() => openVariant(m.key)} title={m.name || 'Sin nombre'} />}
+                    pill={
+                      <VariantPill
+                        names={variantNamesOf(m.variantIds)}
+                        on={openAlt === m.key || (sel?.k === 'block' && sel.m === m.key)}
+                        onClick={() => openVariant(m.key)}
+                        title={m.name || 'Sin nombre'}
+                        // What the variant's screen offers under «···», on the canvas too: the page's own rutina is archived from its Estado, so only the siblings get the trash.
+                        tools={[
+                          { label: 'Duplicar variante', path: TOOL_PATHS.copy, onClick: () => setDuplicating(m.key) },
+                          ...(m.key === w.key ? [] : m.id ? [{ label: 'Archivar variante', path: TOOL_PATHS.trash, danger: true, onClick: () => void archiveMember(m.key) }] : [{ label: 'Quitar variante', path: TOOL_PATHS.trash, danger: true, onClick: () => dropMember(m.key) }]),
+                        ]}
+                      />
+                    }
                   >
                     {chainOf(m, false)}
                   </DayBranch>

@@ -95,23 +95,7 @@ function NodeShell({ on, width, tools, children }: { on: boolean; width: number;
       {children}
       {tools && tools.length > 0 && (
         <div role="toolbar" aria-label="Acciones" className={cn('absolute bottom-full right-0 z-10 flex gap-1 pb-1.5 transition-opacity', on ? 'opacity-100' : 'opacity-0 focus-within:opacity-100 group-hover:opacity-100')}>
-          {tools.map((t) => (
-            <button
-              key={t.label}
-              type="button"
-              title={t.label}
-              aria-label={t.label}
-              onClick={(e) => {
-                e.stopPropagation();
-                t.onClick();
-              }}
-              className={cn('flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink-3 shadow-sm ring-1 ring-line hover:text-ink hover:ring-ink-3', t.danger && 'hover:text-accent-dark hover:ring-accent')}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d={t.path} />
-              </svg>
-            </button>
-          ))}
+          <ToolButtons tools={tools} />
         </div>
       )}
     </div>
@@ -329,13 +313,49 @@ export function VariantNames({ names, fallback = 'Sin variante', size = 'md', cl
   );
 }
 
-/** The pill heading a branch of the fan (a version of the day, a rutina of the family): one chip per variant, all filled while that branch is the active one. */
-export function VariantPill({ names, fallback = 'Sin variante', on, onClick, title }: { names: string[]; fallback?: string; on: boolean; onClick: () => void; title?: string }) {
+/** The round icon buttons of a toolbar (a node's, a pill's). */
+function ToolButtons({ tools }: { tools: NodeTool[] }) {
+  return (
+    <>
+      {tools.map((t) => (
+        <button
+          key={t.label}
+          type="button"
+          title={t.label}
+          aria-label={t.label}
+          onClick={(e) => {
+            e.stopPropagation();
+            t.onClick();
+          }}
+          className={cn('flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink-3 shadow-sm ring-1 ring-line hover:text-ink hover:ring-ink-3', t.danger && 'hover:text-accent-dark hover:ring-accent')}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d={t.path} />
+          </svg>
+        </button>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The pill heading a branch of the fan (a version of the day, a rutina of the family): one chip per
+ * variant, all filled while that branch is the active one. Its `tools` («Duplicar variante»,
+ * «Archivar variante») float to its right while the pointer is on it or it is active, like a node's.
+ */
+export function VariantPill({ names, fallback = 'Sin variante', on, onClick, title, tools }: { names: string[]; fallback?: string; on: boolean; onClick: () => void; title?: string; tools?: NodeTool[] }) {
   const chip = cn('rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors', on ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink-2 group-hover:border-ink-3');
   return (
-    <button type="button" onClick={onClick} title={title} className="group flex items-center gap-1">
-      {names.length ? names.map((n) => <span key={n} className={chip}>{n}</span>) : <span className={chip}>{fallback}</span>}
-    </button>
+    <span className="group relative inline-flex">
+      <button type="button" onClick={onClick} title={title} className="flex items-center gap-1">
+        {names.length ? names.map((n) => <span key={n} className={chip}>{n}</span>) : <span className={chip}>{fallback}</span>}
+      </button>
+      {tools && tools.length > 0 && (
+        <span role="toolbar" aria-label="Acciones de la variante" className={cn('absolute left-full top-1/2 z-10 flex -translate-y-1/2 gap-1 pl-1.5 transition-opacity', on ? 'opacity-100' : 'opacity-0 focus-within:opacity-100 group-hover:opacity-100')}>
+          <ToolButtons tools={tools} />
+        </span>
+      )}
+    </span>
   );
 }
 

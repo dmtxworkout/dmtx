@@ -825,7 +825,26 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                                   key={a.key}
                                   fan={fanPos(i, alts.length)}
                                   join
-                                  pill={<VariantPill names={variantNamesOf(a)} on={active} onClick={() => openVariant(i)} title={a.name || 'Sin nombre'} />}
+                                  pill={
+                                    <VariantPill
+                                      names={variantNamesOf(a)}
+                                      on={active}
+                                      onClick={() => openVariant(i)}
+                                      title={a.name || 'Sin nombre'}
+                                      // What the variant's screen offers under «···», on the canvas too («Duplicar» copies this version: it becomes the one shown first).
+                                      tools={[
+                                        {
+                                          label: 'Duplicar variante',
+                                          path: TOOL_PATHS.copy,
+                                          onClick: () => {
+                                            showAlternative(day, i);
+                                            setDuplicating({ w, d });
+                                          },
+                                        },
+                                        ...(alts.length > 1 ? [{ label: 'Archivar variante', path: TOOL_PATHS.trash, danger: true, onClick: () => void archiveVariant(w, d, i) }] : []),
+                                      ]}
+                                    />
+                                  }
                                 >
                                   {blocksOf(a, i, false)}
                                 </DayBranch>
