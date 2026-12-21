@@ -343,10 +343,10 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   /** «Desvincular y editar independientemente»: a copy of the day's rutina for this day alone (same saved blocks, copies of its own blocks). */
   const editOnlyHere = (w: number, d: number, src: WorkoutDraft) => placeWorkout(w, d, copyWorkoutDraft(src));
   /** Take the alternative shown off the day (the rutina stays if it is elsewhere; written only here, it is retired at publish). */
-  const removeAlternative = (w: number, d: number) => {
+  const removeAlternative = (w: number, d: number, which?: number) => {
     const day = dayOf(w, d);
     if (!day || day.workoutKeys.length < 2) return;
-    const at = altOf(day);
+    const at = which ?? altOf(day);
     setWeeks((weeks) => weeks.map((week, wi) => (wi === w ? week.map((x, di) => (di === d ? { ...x, workoutKeys: x.workoutKeys.filter((_, i) => i !== at) } : x)) : week)));
     setShownAlt((m) => ({ ...m, [day.key]: Math.max(0, at - 1) }));
   };
@@ -752,62 +752,83 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                 onClick={() => addDay(w)}
               />
               <Wire />
-              {/* The week's wire splits into one branch per day (the fan is drawn by each column). */}
+              {/* The week's wire splits into one branch per day — and a day with alternatives (one rutina per place) into one branch per rutina, side by side, each with its blocks. */}
               <div className="flex items-start gap-6">
-                {week.map((day, d) => {
-                  const wk = workoutOf(day);
-                  const alts = workoutsOf(day);
-                  const daySel = sel?.k === 'day' && sel.w === w && sel.d === d;
-                  const kind = wk ? 'rutina' : day.isRestDay ? 'rest' : 'empty';
-                  return (
-                    <DayBranch key={day.key} fan={fanPos(d, week.length)} join pill={<Pill>Día {d + 1}</Pill>}>
-                      <DayNode
-                        on={daySel}
-                        onClick={() => (placing ? placeCopy(w, d) : select({ k: 'day', w, d }))}
-                        target={!!placing}
-                        kind={kind}
-                        name={wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Vacío'}
-                        meta={wk ? (wk.blocks.length ? '' : 'Sin bloques') : day.isRestDay ? '' : 'Elige qué va'}
-                        variants={variantNamesOf(wk)}
-                        // A day with alternatives lists them in the node; a row brings that rutina to the front and opens the day.
-                        alternatives={alts.length > 1 ? alts.map((a, i) => ({ key: a.key, name: a.name || 'Sin nombre', cover: a.thumbnailAssetId, variants: variantNamesOf(a), active: i === altOf(day), onPick: () => { showAlternative(day, i); select({ k: 'day', w, d }); } })) : undefined}
-                        onAdd={() => {
-                          select({ k: 'day', w, d });
-                          setAltForm({ w, d, variant: '', newName: '' });
-                        }}
-                        cover={wk?.thumbnailAssetId ?? null}
-                        shared={!!wk && !!sharedWhere(wk, state, day.key)}
-                        tools={[
-                          ...(wk?.id ? [{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStats({ workoutId: wk.id!, programDayId: day.id, title: wk.name || 'Rutina', help: `${dayLabel(w, d)}${day.id ? '' : ' (día sin publicar: se cuenta la rutina entera)'}` }) }] : []),
-                          { label: 'Copiar día a…', path: TOOL_PATHS.copy, onClick: () => setPlacing({ w, d }) },
-                          { label: 'Eliminar día', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeDay(w, d) },
-                        ]}
-                      />
-                      {wk &&
-                        orderBlocks(wk.blocks).map((b) => (
-                          <div key={b.key} className="flex flex-col items-center">
+                {(() => {
+                  const cols = week.flatMap((day, d) => {
+                    const alts = workoutsOf(day);
+                    return alts.length > 1 ? alts.map((a, i) => ({ day, d, i, wk: a as WorkoutDraft | null, several: true })) : [{ day, d, i: 0, wk: workoutOf(day), several: false }];
+                  });
+                  return cols.map(({ day, d, i, wk, several }, c) => {
+                    const daySel = sel?.k === 'day' && sel.w === w && sel.d === d && (!several || altOf(day) === i);
+                    const kind = wk ? 'rutina' : day.isRestDay ? 'rest' : 'empty';
+                    const open = () => {
+                      if (several) showAlternative(day, i);
+                      select({ k: 'day', w, d });
+                    };
+                    const startAdding = () => {
+                      open();
+                      setAltForm({ w, d, variant: '', newName: '' });
+                    };
+                    return (
+                      <DayBranch key={`${day.key}-${i}`} fan={fanPos(c, cols.length)} join pill={<Pill>{`Día ${d + 1}${several ? ` · ${variantsLabel(wk, `Opción ${i + 1}`)}` : ''}`}</Pill>}>
+                        <DayNode
+                          on={daySel}
+                          onClick={() => (placing ? placeCopy(w, d) : open())}
+                          target={!!placing}
+                          kind={kind}
+                          name={wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Vacío'}
+                          meta={wk ? (wk.blocks.length ? '' : 'Sin bloques') : day.isRestDay ? '' : 'Elige qué va'}
+                          variants={variantNamesOf(wk)}
+                          cover={wk?.thumbnailAssetId ?? null}
+                          shared={!!wk && !!sharedWhere(wk, state, day.key)}
+                          tools={[
+                            ...(wk?.id ? [{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStats({ workoutId: wk.id!, programDayId: day.id, title: wk.name || 'Rutina', help: `${dayLabel(w, d)}${day.id ? '' : ' (día sin publicar: se cuenta la rutina entera)'}` }) }] : []),
+                            ...(wk ? [{ label: 'Añadir alternativa (otra versión del día)', path: TOOL_PATHS.plus, onClick: startAdding }] : []),
+                            ...(several ? [{ label: 'Quitar esta alternativa', path: TOOL_PATHS.trash, danger: true, onClick: () => removeAlternative(w, d, i) }] : []),
+                            ...(i === 0 ? [{ label: 'Copiar día a…', path: TOOL_PATHS.copy, onClick: () => setPlacing({ w, d }) }, { label: 'Eliminar día', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeDay(w, d) }] : []),
+                          ]}
+                        />
+                        {wk &&
+                          orderBlocks(wk.blocks).map((b) => (
+                            <div key={b.key} className="flex flex-col items-center">
+                              <Wire />
+                              <BlockNode
+                                block={b}
+                                catalog={catalog}
+                                on={sel?.k === 'block' && sel.b === b.key && sel.w === w && sel.d === d}
+                                onClick={() => {
+                                  if (several) showAlternative(day, i);
+                                  select({ k: 'block', w, d, b: b.key });
+                                }}
+                                tools={[
+                                  ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(wk.key, b.key) }] : []),
+                                  { label: 'Quitar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(wk.key, b.key) },
+                                ]}
+                              />
+                            </div>
+                          ))}
+                        {wk && (
+                          <>
                             <Wire />
-                            <BlockNode
-                              block={b}
-                              catalog={catalog}
-                              on={sel?.k === 'block' && sel.b === b.key && sel.w === w && sel.d === d}
-                              onClick={() => select({ k: 'block', w, d, b: b.key })}
-                              tools={[
-                                ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(wk.key, b.key) }] : []),
-                                { label: 'Quitar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(wk.key, b.key) },
-                              ]}
+                            <AddBlockMenu
+                              onAdd={(section) => {
+                                if (several) showAlternative(day, i);
+                                addBlock(wk.key, section, w, d);
+                              }}
+                              onPickSaved={() => {
+                                if (several) showAlternative(day, i);
+                                setPickingSaved({ w, d });
+                              }}
+                              hasWarmup={wk.blocks.some((b) => b.section === 'warmup')}
+                              hasCooldown={wk.blocks.some((b) => b.section === 'cooldown')}
                             />
-                          </div>
-                        ))}
-                      {wk && (
-                        <>
-                          <Wire />
-                          <AddBlockMenu onAdd={(section) => addBlock(wk.key, section, w, d)} onPickSaved={() => setPickingSaved({ w, d })} hasWarmup={wk.blocks.some((b) => b.section === 'warmup')} hasCooldown={wk.blocks.some((b) => b.section === 'cooldown')} />
-                        </>
-                      )}
-                    </DayBranch>
-                  );
-                })}
+                          </>
+                        )}
+                      </DayBranch>
+                    );
+                  });
+                })()}
               </div>
             </div>
           );

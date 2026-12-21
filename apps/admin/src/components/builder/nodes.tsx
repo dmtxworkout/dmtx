@@ -84,6 +84,7 @@ export const TOOL_PATHS = {
   copy: 'M8 8h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1zM16 8V5a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h4',
   trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
   stats: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  plus: 'M12 5v14M5 12h14',
 };
 
 /** The node with its toolbar: the tools float above its right edge while the pointer is on it or it is selected. */
@@ -116,18 +117,6 @@ function NodeShell({ on, width, tools, children }: { on: boolean; width: number;
   );
 }
 
-/** One of a day's rutinas, as its node lists them when the day has several. */
-export interface DayAlternative {
-  key: string;
-  name: string;
-  cover: string | null;
-  /** Its variants' names («Gym», «Casa»), the chips that tell the alternatives apart. */
-  variants: string[];
-  /** The one on the canvas: its blocks hang under the node. */
-  active: boolean;
-  onPick: () => void;
-}
-
 /** «Gym» · «Casa»: a rutina's variants as small chips. */
 function VariantChips({ names, className }: { names: string[]; className?: string }) {
   if (!names.length) return null;
@@ -144,45 +133,12 @@ function VariantChips({ names, className }: { names: string[]; className?: strin
 
 /**
  * A day's node (240 px): cover, the rutina's name, its variants as chips; a
- * moon for a rest day; dashed orange when empty. A day with ALTERNATIVES
- * (several rutinas, one per place) lists them instead, one row each with its
- * variants, the active one marked: a click on a row brings it to the front
- * (its blocks hang under the node) and opens the day; «+ Añadir alternativa»
- * opens the day too.
+ * moon for a rest day; dashed orange when empty. A day with several rutinas
+ * (alternatives, one per place) is drawn as one branch per rutina, each with
+ * its own node.
  */
-export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, tools, target = false, variants = [], alternatives, onAdd }: { on: boolean; onClick: () => void; kind: DayKind; name: string; meta: string; cover: string | null; shared?: boolean; label?: string; tools?: NodeTool[]; target?: boolean; variants?: string[]; alternatives?: DayAlternative[]; onAdd?: () => void }) {
+export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, tools, target = false, variants = [] }: { on: boolean; onClick: () => void; kind: DayKind; name: string; meta: string; cover: string | null; shared?: boolean; label?: string; tools?: NodeTool[]; target?: boolean; variants?: string[] }) {
   const frame = cn('flex w-full flex-col rounded-2xl text-ink', kind === 'rest' ? 'bg-surface-2' : 'bg-surface', target ? targetRing : kind === 'empty' && !on ? 'border-[1.5px] border-dashed border-[#e3a58f]' : ring(on));
-  if (alternatives && alternatives.length > 1) {
-    return (
-      <NodeShell on={on} width={DAY_W} tools={tools}>
-        <div className={cn(frame, 'gap-0.5 p-1.5')}>
-          {alternatives.map((a) => (
-            <button
-              key={a.key}
-              type="button"
-              onClick={a.onPick}
-              aria-pressed={a.active}
-              className={cn('flex w-full items-center gap-2 rounded-xl px-1.5 py-1.5 text-left', a.active ? 'bg-line-4' : 'hover:bg-surface-2')}
-            >
-              <span className={cn('relative block h-8 w-11 shrink-0 overflow-hidden rounded-md', a.cover ? 'bg-[#6b655a]' : 'bg-surface-2')}>
-                {a.cover && <MediaThumb assetId={a.cover} className="h-full w-full" />}
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className={cn('truncate text-[12.5px] leading-tight', a.active ? 'font-bold text-ink' : 'font-semibold text-ink-2')}>{a.name}</span>
-                <VariantChips names={a.variants} />
-              </span>
-              <span aria-hidden className={cn('h-2 w-2 shrink-0 rounded-full', a.active ? 'bg-accent' : 'border border-line-2')} />
-            </button>
-          ))}
-          {onAdd && (
-            <button type="button" onClick={onAdd} className="mt-0.5 rounded-xl border border-dashed border-line-2 px-2 py-1 text-[11.5px] text-ink-3 hover:border-ink-3 hover:text-ink">
-              + Añadir alternativa
-            </button>
-          )}
-        </div>
-      </NodeShell>
-    );
-  }
   return (
     <NodeShell on={on} width={DAY_W} tools={tools}>
       <button type="button" onClick={onClick} className={cn(frame, 'items-start gap-1 p-2.5 text-left')}>
