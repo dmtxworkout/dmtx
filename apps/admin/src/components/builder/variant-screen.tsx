@@ -11,7 +11,7 @@ import { previewLines } from '@/components/rutina-preview';
 import { SECTION_TONE } from './nodes';
 import { Panel, Row } from './ui';
 import { fmtMinutes, viewOfBlock, workoutDuration, type BlockDraft, type WorkoutDraft } from './model';
-import { WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel } from './workout-panels';
+import { WorkoutMusclesPanel } from './workout-panels';
 
 const CHEVRON = (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-ink-3">
@@ -20,10 +20,9 @@ const CHEVRON = (
 );
 
 /** The variant's screen: Bloques first, then its length, then the muscles it works. */
-export function VariantScreenBody({ w, catalog, exerciseMuscles, onPatch, onOpenBlock, muscles = true, details = false }: { w: WorkoutDraft; catalog: Catalog; exerciseMuscles: Map<string, string[]>; onPatch: (p: Partial<WorkoutDraft>) => void; onOpenBlock: (b: BlockDraft) => void; /** Off for a skill's level: its rutina keeps no muscles of its own. */ muscles?: boolean; /** The variant's own name, description and covers too (a sibling on the rutina page, whose details are nowhere else on it). */ details?: boolean }) {
+export function VariantScreenBody({ w, catalog, exerciseMuscles, onPatch, onOpenBlock, muscles = true }: { w: WorkoutDraft; catalog: Catalog; exerciseMuscles: Map<string, string[]>; onPatch: (p: Partial<WorkoutDraft>) => void; onOpenBlock: (b: BlockDraft) => void; /** Off for a skill's level: its rutina keeps no muscles of its own. */ muscles?: boolean }) {
   return (
     <>
-      {details && <WorkoutDetailsPanel w={w} onChange={onPatch} idPrefix={`v-${w.key}`} />}
       <Panel title="Bloques">
         {w.blocks.length === 0 ? (
           <p className="text-[13px] text-ink-3">Agrega bloques desde el lienzo con «Nuevo bloque».</p>
@@ -51,7 +50,6 @@ export function VariantScreenBody({ w, catalog, exerciseMuscles, onPatch, onOpen
           <span className="font-mono text-[13px] text-ink-2">{fmtMinutes(workoutDuration(w, catalog))}</span>
         </Row>
       </Panel>
-      {details && <WorkoutMediaPanel w={w} onChange={onPatch} />}
       {muscles && <WorkoutMusclesPanel w={w} onChange={onPatch} catalog={catalog} exerciseMuscles={exerciseMuscles} />}
     </>
   );

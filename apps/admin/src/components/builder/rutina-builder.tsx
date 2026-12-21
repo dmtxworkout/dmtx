@@ -53,8 +53,12 @@ function siblingDrafts(siblings: Workout[], draft: WorkoutDraftInput | null, own
   return [...fromDraft, ...saved.filter((s) => !inDraft.has(s.id!))];
 }
 
+/** What a family shares: its variants are the same rutina for other places, so the name, the description and the covers are the rutina's, never a variant's own. */
+const sharedOf = (w: WorkoutDraft) => ({ name: w.name, description: w.description, thumbnailAssetId: w.thumbnailAssetId, posterAssetId: w.posterAssetId, thumbnailCrop: w.thumbnailCrop, posterCrop: w.posterCrop });
+/** A sibling as it is written: its own blocks, muscles, variants and settings, the shared fields from the rutina of the page. */
+const siblingInput = (m: WorkoutDraft, own: WorkoutDraft, catalog: Catalog) => workoutInput({ ...m, ...sharedOf(own) }, catalog);
 /** What «Guardar» sends and a version in progress holds: the rutina, with the rest of its family under `siblings`. */
-const familyInput = (ms: WorkoutDraft[], catalog: Catalog): WorkoutDraftInput => ({ ...workoutInput(ms[0]!, catalog), siblings: ms.slice(1).map((m) => ({ key: m.key, id: m.id, ...workoutInput(m, catalog) })) });
+const familyInput = (ms: WorkoutDraft[], catalog: Catalog): WorkoutDraftInput => ({ ...workoutInput(ms[0]!, catalog), siblings: ms.slice(1).map((m) => ({ key: m.key, id: m.id, ...siblingInput(m, ms[0]!, catalog) })) });
 
 export function RutinaBuilder({ workout, siblings, draft, revision = null, openSettings = false }: { workout: Workout; /** The rest of its family («Casa» to its «Gym»), whole: edited and saved along with it. */ siblings: Workout[]; /** Open on the rutina's details (one just created: `?nueva`). */ openSettings?: boolean; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
   const draftPayload = (draft?.payload as WorkoutDraftInput | undefined) ?? null;
@@ -154,13 +158,15 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
       const extra = status ? { status } : {};
       await Promise.all(
         ms.slice(1).map(async (m) => {
-          const input = { ...workoutInput(m, catalog), ...(m.status === 'archived' ? {} : extra) };
+          const base = siblingInput(m, w, catalog);
+          const input = { ...base, ...(m.status === 'archived' ? {} : extra) };
           if (!m.id) {
-            const copy = await api.workouts.duplicate(workout.id, { variantIds: m.variantIds, name: m.name });
+            const copy = await api.workouts.duplicate(workout.id, { variantIds: m.variantIds, name: w.name });
             await api.workouts.update(copy.id, input);
           } else {
             const saved = savedSiblings.get(m.id);
-            if ((status && saved?.status !== 'published') || JSON.stringify(workoutInput(m, catalog)) !== saved?.json) await api.workouts.update(m.id, input);
+            // Written when anything differs from what is saved, the shared fields included (a sibling named apart gets the rutina's name).
+            if ((status && saved?.status !== 'published') || JSON.stringify(base) !== saved?.json) await api.workouts.update(m.id, input);
           }
         }),
       );
@@ -385,8 +391,7 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
               { label: 'Duplicar variante', onSelect: () => setDuplicating(vm.key) },
               vm.id ? { label: 'Archivar variante', danger: true, disabled: vm.key === w.key, onSelect: () => void archiveMember(vm.key) } : { label: 'Quitar variante', danger: true, onSelect: () => dropMember(vm.key) },
             ],
-            // A sibling's name, description and covers are edited here (this rutina's are on the card itself).
-            body: <VariantScreenBody w={vm} catalog={catalog} exerciseMuscles={exerciseMuscles} details={vm.key !== w.key} onPatch={(p) => patchMember(vm.key, p)} onOpenBlock={(b) => select({ k: 'block', m: vm.key, b: b.key })} />,
+            body: <VariantScreenBody w={vm} catalog={catalog} exerciseMuscles={exerciseMuscles} onPatch={(p) => patchMember(vm.key, p)} onOpenBlock={(b) => select({ k: 'block', m: vm.key, b: b.key })} />,
           }
         : null,
     };
