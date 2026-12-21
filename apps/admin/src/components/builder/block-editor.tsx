@@ -2,11 +2,14 @@
 
 // The floating card's body for a BLOCK: «Texto | Video | Objetivo», the dark
 // text editor (one block at a time) or the block's class video, the live
-// preview, the saved-block notices («Editar en todas», «Desvincular»), «Guardar
-// como bloque guardado», «Quitar este bloque» and its version history.
+// preview and the saved-block notices («Editar en todas», «Desvincular»). Its
+// secondary actions («Usar un bloque guardado…», «Guardar como bloque guardado»,
+// «Quitar este bloque») go in the card's «···» menu: `blockMenu` builds them and
+// `SaveBlockDialog` asks the saved block's name.
 import { useMemo, useState } from 'react';
 import type { Catalog } from '@dmtx/core';
 import type { SkillGoal } from '@dmtx/schemas';
+import type { ActionItem } from '@/components/ui/actions-menu';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { MediaField } from '@/components/media-field';
@@ -29,20 +32,15 @@ export interface BlockEditorProps {
   onRemove?: () => void;
   /** For a linked block: «Editar en todas» (edits the saved block) and «Desvincular». */
   onUnlink?: () => void;
-  /** For an own block: «Guardar como bloque guardado». */
-  onSaveAsBlock?: (name: string) => void;
-  /** For an own block still empty: «Usar un bloque guardado» (it becomes a link to one). */
-  onPickSaved?: () => void;
   /** The exercise catalog changed (one was created from the editor). */
   onCatalogChanged?: () => void;
   /** The name is edited elsewhere (a saved block's page). */
   hideName?: boolean;
 }
 
-export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exerciseMedia, goalsKind = 'rutina', isLastLevel = false, onRemove, onUnlink, onSaveAsBlock, onPickSaved, onCatalogChanged, hideName = false }: BlockEditorProps) {
+export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exerciseMedia, goalsKind = 'rutina', isLastLevel = false, onRemove, onUnlink, onCatalogChanged, hideName = false }: BlockEditorProps) {
   const [tab, setTab] = useState<'text' | 'video' | 'goal'>(block.mode === 'video' && !block.text.trim() ? 'video' : 'text');
   const [creating, setCreating] = useState<string | null>(null);
-  const [naming, setNaming] = useState<string | null>(null);
   const parsed = useMemo(() => parseBlock(block, catalog), [block, catalog]);
   const linked = !!block.savedBlockId;
   const readOnly = linked && !block.editingSaved;
@@ -128,25 +126,6 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        {/* A block just added, nothing in it yet: it may link a saved block instead of being written. */}
-        {!linked && onPickSaved && !block.text.trim() && !block.videoAssetId && !block.goals.length && (
-          <Button variant="outline" onClick={onPickSaved}>
-            Usar un bloque guardado…
-          </Button>
-        )}
-        {!linked && onSaveAsBlock && (
-          <Button variant="outline" onClick={() => setNaming(block.name ?? '')}>
-            Guardar como bloque guardado
-          </Button>
-        )}
-        {onRemove && (
-          <Button variant="outline" className="text-accent-dark" onClick={onRemove}>
-            Quitar este bloque
-          </Button>
-        )}
-      </div>
-
       {creating !== null && (
         <Dialog open onClose={() => setCreating(null)} title="Nuevo ejercicio" className="max-w-3xl">
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
@@ -162,31 +141,47 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
           </div>
         </Dialog>
       )}
-      {naming !== null && (
-        <Dialog open onClose={() => setNaming(null)} title="Guardar como bloque guardado" className="max-w-md">
-          <form
-            className="flex flex-col gap-3 px-5 py-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (naming.trim()) {
-                onSaveAsBlock?.(naming.trim());
-                setNaming(null);
-              }
-            }}
-          >
-            <p className="text-[13px] text-ink-3">El bloque pasa a ser uno compartido: otras rutinas podrán enlazarlo y un cambio llega a todas.</p>
-            <input autoFocus value={naming} onChange={(e) => setNaming(e.target.value)} placeholder="Nombre del bloque guardado" className={inputClass} />
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setNaming(null)}>
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={!naming.trim()}>
-                Guardar
-              </Button>
-            </div>
-          </form>
-        </Dialog>
-      )}
     </>
+  );
+}
+
+/**
+ * The block's secondary actions, for the card's «···» menu: an own block still empty may link a saved
+ * block instead of being written, an own block may become a saved one, and any block may be removed.
+ */
+export function blockMenu(block: BlockDraft, on: { pickSaved?: () => void; saveAs?: () => void; remove: () => void }): ActionItem[] {
+  const linked = !!block.savedBlockId;
+  const empty = !block.text.trim() && !block.videoAssetId && !block.goals.length;
+  const items: ActionItem[] = [];
+  if (!linked && on.pickSaved && empty) items.push({ label: 'Usar un bloque guardado…', onSelect: on.pickSaved });
+  if (!linked && on.saveAs) items.push({ label: 'Guardar como bloque guardado', onSelect: on.saveAs });
+  items.push({ label: 'Quitar este bloque', danger: true, onSelect: on.remove });
+  return items;
+}
+
+/** «Guardar como bloque guardado»: asks the saved block's name (the block's own name to start). */
+export function SaveBlockDialog({ initial, onClose, onSave }: { initial: string; onClose: () => void; onSave: (name: string) => void }) {
+  const [name, setName] = useState(initial);
+  return (
+    <Dialog open onClose={onClose} title="Guardar como bloque guardado" className="max-w-md">
+      <form
+        className="flex flex-col gap-3 px-5 py-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) onSave(name.trim());
+        }}
+      >
+        <p className="text-[13px] text-ink-3">El bloque pasa a ser uno compartido: otras rutinas podrán enlazarlo y un cambio llega a todas.</p>
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Nombre del bloque guardado" className={inputClass} />
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" disabled={!name.trim()}>
+            Guardar
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

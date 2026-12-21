@@ -39,6 +39,8 @@ export interface CardSpec {
   history?: { kind: RevisionKind; ownerId: string } | null;
   /** Secondary actions of what the card edits («Usar otra rutina», «Eliminar día»…), under a «···» in the header. */
   menu?: ActionItem[];
+  /** A second screen of the builder's own (a variant of the day's rutina), with a way back; the history wins while open. */
+  screen?: { title: ReactNode; body: ReactNode; onBack: () => void } | null;
 }
 
 /** The floating card of the three builders: the editor, and its history on a second screen with a way back. */
@@ -57,11 +59,11 @@ export function EditorCard({ card, catalog, onClose, onRestored }: { card: CardS
         card.history || card.menu?.length ? (
           <>
             {card.history && <IconButton label="Historial de versiones" path={VERSIONS_ICON} onClick={() => setHistory(true)} />}
-            {card.menu?.length ? <ActionsMenu label={<span aria-hidden className="text-[18px] leading-none tracking-wider">···</span>} ariaLabel="Más acciones" chevron={false} size="sm" items={card.menu} className="h-9 w-9 justify-center rounded-full border-0 bg-transparent px-0 text-ink-2 shadow-none hover:bg-line-4 hover:text-ink" /> : null}
+            {card.menu?.length ? <ActionsMenu label={<span aria-hidden className="text-[18px] leading-none tracking-wider">···</span>} ariaLabel="Más acciones" chevron={false} size="sm" items={card.menu} menuClassName="w-64" className="h-9 w-9 justify-center rounded-full border-0 bg-transparent px-0 text-ink-2 shadow-none hover:bg-line-4 hover:text-ink" /> : null}
           </>
         ) : undefined
       }
-      screen={history && card.history ? { title: 'Historial de versiones', onBack: () => setHistory(false), body: <RevisionHistory kind={card.history.kind} ownerId={card.history.ownerId} catalog={catalog} onRestored={onRestored} bare /> } : null}
+      screen={history && card.history ? { title: 'Historial de versiones', onBack: () => setHistory(false), body: <RevisionHistory kind={card.history.kind} ownerId={card.history.ownerId} catalog={catalog} onRestored={onRestored} bare /> } : (card.screen ?? null)}
     >
       {card.body}
     </FloatingCard>

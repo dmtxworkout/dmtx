@@ -36,9 +36,9 @@ const FORMAT_LABEL: Record<string, string> = {
 
 const COLS = 'grid-cols-[34px_58px_minmax(0,2fr)_110px_70px_110px_120px_130px_34px] items-center gap-3 px-4';
 
-/** Where a rutina is used: the programs (with their days) and the skills that link it. */
+/** Where a rutina is used: the programs and the skills that link it. */
 const usageGroups = (u: WorkoutUsage): UsageGroup[] => [
-  { title: 'Programas', items: u.programs.map((p) => ({ id: p.id, name: p.name, href: `/programas/${p.id}`, note: p.days.length === 1 ? `día ${p.days[0]}` : `días ${p.days.join(', ')}` })) },
+  { title: 'Programas', items: u.programs.map((p) => ({ id: p.id, name: p.name, href: `/programas/${p.id}` })) },
   { title: 'Skills', items: u.skills.map((sk) => ({ id: sk.id, name: sk.name, href: `/skills/${sk.id}` })) },
 ];
 

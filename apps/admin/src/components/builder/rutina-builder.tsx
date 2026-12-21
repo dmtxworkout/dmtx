@@ -13,11 +13,11 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { VariantPicker, useVariants } from '@/components/ui/variant-picker';
+import { useVariants } from '@/components/ui/variant-picker';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
-import { BlockEditor } from './block-editor';
+import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, workoutFromApi, workoutFromRevision, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, NewVariantMenu, Pill, TOOL_PATHS } from './nodes';
 import Link from 'next/link';
@@ -62,6 +62,8 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
   const [zoom, setZoom] = useState(0.85);
   // «Usar un bloque guardado» on an empty block (its key): that block becomes a link to the one picked.
   const [pickingSaved, setPickingSaved] = useState<string | null>(null);
+  // «Guardar como bloque guardado» on a block: its key and the name proposed.
+  const [naming, setNaming] = useState<{ bkey: string; name: string } | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
   // «Estadísticas»: shown in the card in the editor's place until a node is clicked.
   const [statsOpen, setStatsOpen] = useState(false);
@@ -280,12 +282,11 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
             exerciseMedia={exerciseMedia}
             onRemove={() => void removeBlock(b.key)}
             onUnlink={b.savedBlockId ? () => unlink(b.key) : undefined}
-            onSaveAsBlock={!b.savedBlockId ? (name) => void saveAs(b.key, name) : undefined}
-            onPickSaved={!b.savedBlockId ? () => setPickingSaved(b.key) : undefined}
             onCatalogChanged={() => void refetch()}
           />
         ),
         history: b.savedBlockId ? { kind: 'saved_block', ownerId: b.savedBlockId } : b.id ? { kind: 'block', ownerId: b.id } : null,
+        menu: blockMenu(b, { pickSaved: () => setPickingSaved(b.key), saveAs: () => setNaming({ bkey: b.key, name: b.name ?? '' }), remove: () => void removeBlock(b.key) }),
       };
     }
   }
@@ -395,6 +396,16 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
         </DayBranch>
       </CanvasFrame>
       <SavedBlockPicker open={pickingSaved !== null} onClose={() => setPickingSaved(null)} onPick={(s) => pickingSaved && linkSaved(pickingSaved, s)} exclude={w.blocks.map((b) => b.savedBlockId).filter((x): x is string => !!x)} />
+      {naming && (
+        <SaveBlockDialog
+          initial={naming.name}
+          onClose={() => setNaming(null)}
+          onSave={(name) => {
+            void saveAs(naming.bkey, name);
+            setNaming(null);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -411,8 +422,6 @@ const defaultRutinaName = () => `Rutina ${new Date().toLocaleString('es-ES', { d
 export function NewRutina() {
   const router = useRouter();
   const [name, setName] = useState(defaultRutinaName);
-  // Its variants, none ticked to start; a rutina may have none.
-  const [variantIds, setVariantIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -421,11 +430,10 @@ export function NewRutina() {
     if (busy) return;
     const trimmed = name.trim();
     if (!trimmed) return setError('Escribe un nombre para la rutina.');
-    if (!variantIds.length) return setError('Elige al menos una variante.');
     setBusy(true);
     setError(null);
     api.workouts
-      .create({ name: trimmed, difficulty: 'intermediate', status: 'draft', variantIds, listed: true, blocks: [] })
+      .create({ name: trimmed, difficulty: 'intermediate', status: 'draft', listed: true, blocks: [] })
       .then((w) => router.replace(`/rutinas/${w.id}?nueva`))
       .catch(() => {
         setError(es.app.error);
@@ -440,7 +448,7 @@ export function NewRutina() {
           <form onSubmit={submit} noValidate className="flex flex-col gap-5">
             <div className="flex flex-col gap-1">
               <h1 className="text-[18px] font-bold tracking-tight text-ink">{es.workouts.new}</h1>
-              <p className="text-[13px] text-ink-3">Puedes cambiar el nombre y las variantes cuando quieras desde los detalles de la rutina.</p>
+              <p className="text-[13px] text-ink-3">Puedes cambiar el nombre cuando quieras; la variante se la das en los detalles de la rutina.</p>
             </div>
             <div>
               <Label htmlFor="rutina-name">Nombre</Label>
@@ -455,13 +463,6 @@ export function NewRutina() {
                 autoFocus
                 onFocus={(e) => e.target.select()}
               />
-            </div>
-            <div>
-              <Label>Variantes</Label>
-              <VariantPicker value={variantIds} invalid={error !== null && variantIds.length === 0} onChange={(ids) => {
-                setVariantIds(ids);
-                setError(null);
-              }} />
             </div>
             {error && <p className="text-[13px] text-red-600">{error}</p>}
             <div className="flex items-center justify-end gap-2">

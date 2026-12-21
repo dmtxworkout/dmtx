@@ -29,9 +29,10 @@ import { useVariants } from '@/components/ui/variant-picker';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
-import { BlockEditor } from './block-editor';
-import { blockFromApi, copyWorkoutDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
-import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, TOOL_PATHS, WeekNode, fanPos } from './nodes';
+import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
+import { previewLines } from '@/components/rutina-preview';
+import { blockFromApi, copyWorkoutDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, viewOfBlock, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
+import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, SECTION_TONE, TOOL_PATHS, WeekNode, fanPos } from './nodes';
 import { useUndoable } from './use-undoable';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
@@ -78,6 +79,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const select = (s: Sel | null) => {
     setVersionsOpen(false);
     setStats(null);
+    setOpenAlt(null);
     setSel(s);
   };
   // Nothing selected on open: the flow shows whole; the card opens on a click. A program just created opens on its settings.
@@ -94,6 +96,10 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const [picking, setPicking] = useState<null | { w: number; d: number; mode: 'replace' | 'add'; variantId?: string }>(null);
   // «Usar un bloque guardado» on an empty block: that block becomes a link to the one picked.
   const [pickingSaved, setPickingSaved] = useState<null | { w: number; d: number; blockKey: string }>(null);
+  // «Guardar como bloque guardado» on a block: its rutina and key, and the name proposed.
+  const [naming, setNaming] = useState<{ wkey: string; bkey: string; name: string } | null>(null);
+  // The day whose shown variant is open on the card's second screen (its length, muscles and blocks).
+  const [openAlt, setOpenAlt] = useState<string | null>(null);
   const [moveAsk, setMoveAsk] = useState<null | { preview: MovePreview; onlyOnce: boolean }>(null);
 
   // What is live and what the open draft holds, to know when there is something to save; see use-versioning.
@@ -334,16 +340,6 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     else placeWorkout(w, d, { ...copyWorkoutDraft(src), variantIds: [variantId] }, 'add');
     select({ k: 'day', w, d });
   };
-  /** An empty day's «Crear una rutina nueva» with a variant that does not exist yet: the variant first, then the rutina for it. */
-  const newRutinaForNewVariant = async (w: number, d: number, name: string) => {
-    try {
-      const created = await api.taxonomy.createVariant({ name });
-      qc.invalidateQueries({ queryKey: ['taxonomy'] });
-      newRutinaForDay(w, d, 'replace', created.id);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : es.app.error, 'error');
-    }
-  };
   const addVersionForNew = async (w: number, d: number, name: string) => {
     try {
       const created = await api.taxonomy.createVariant({ name });
@@ -533,13 +529,12 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                 exerciseMedia={exerciseMedia}
                 onRemove={() => void removeBlock(wk.key, b.key)}
                 onUnlink={b.savedBlockId ? () => unlinkBlock(wk.key, b.key) : undefined}
-                onSaveAsBlock={!b.savedBlockId ? (name) => void saveAsBlock(wk.key, b.key, name) : undefined}
-                onPickSaved={!b.savedBlockId ? () => setPickingSaved({ w, d, blockKey: b.key }) : undefined}
                 onCatalogChanged={() => void refetch()}
               />
             </>
           ),
           history: b.savedBlockId ? { kind: 'saved_block', ownerId: b.savedBlockId } : b.id ? { kind: 'block', ownerId: b.id } : null,
+          menu: blockMenu(b, { pickSaved: () => setPickingSaved({ w, d, blockKey: b.key }), saveAs: () => setNaming({ wkey: wk.key, bkey: b.key, name: b.name ?? '' }), remove: () => void removeBlock(wk.key, b.key) }),
         };
       }
     }
@@ -549,12 +544,19 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         // The day's alternatives (the rutina's versions for other places): behind the shared-rutina gate, like the rest of the rutina.
         const altPanel = (
           <Panel title="Variantes">
-            {/* The versions of the day, when there is something to pick between; a click shows that version's own details (muscles, length…) below. */}
+            {/* The versions of the day, when there is something to pick between; a click opens that version (length, muscles, blocks) on the card's second screen. */}
             {(alts.length > 1 || alts.some((a) => a.variantIds.length > 0)) && (
             <div className="flex flex-col gap-1">
               {alts.map((a, i) => (
                 <div key={a.key} className={cn('flex items-center gap-2.5 rounded-lg px-2 py-1.5', i === altOf(day) && 'bg-line-4')}>
-                  <button type="button" onClick={() => showAlternative(day, i)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      showAlternative(day, i);
+                      setOpenAlt(day.key);
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  >
                     <span className="flex shrink-0 gap-1">
                       {variantNamesOf(a).map((n) => (
                         <span key={n} className="rounded-full border border-line-2 bg-surface px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">
@@ -593,9 +595,59 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
               <WorkoutMediaPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} />
               {altPanel}
               <WorkoutAppPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} inProgram />
-              {wk.variantIds.length > 0 && <WorkoutMusclesPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} exerciseMuscles={exerciseMuscles} />}
             </>
-            ),
+          ),
+          // A variant opened from the panel: what is its own (its length, the muscles it works, its blocks), with a way back.
+          screen:
+            openAlt === day.key
+              ? {
+                  title: (
+                    <span className="inline-flex items-center gap-2">
+                      {variantNamesOf(wk).map((n) => (
+                        <span key={n} className="rounded-full border border-line-2 bg-surface px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">
+                          {n}
+                        </span>
+                      ))}
+                      <span className="truncate">{wk.name || 'Sin nombre'}</span>
+                    </span>
+                  ),
+                  onBack: () => setOpenAlt(null),
+                  body: (
+                    <>
+                      <Panel title="En la app">
+                        <Row label="Duración estimada">
+                          <span className="font-mono text-[13px] text-ink-2">{fmtMinutes(workoutDuration(wk, catalog))}</span>
+                        </Row>
+                      </Panel>
+                      <WorkoutMusclesPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} exerciseMuscles={exerciseMuscles} />
+                      <Panel title="Bloques">
+                        {wk.blocks.length === 0 ? (
+                          <p className="text-[13px] text-ink-3">Agrega bloques desde el lienzo con «+ Nuevo bloque».</p>
+                        ) : (
+                          <div className="flex flex-col gap-1">
+                            {wk.blocks.map((b) => {
+                              const view = viewOfBlock(b, catalog);
+                              const summary = previewLines(view.parsed, 3).lines.map((l) => `${l.reps} ${l.name}`.trim()).join(' · ');
+                              return (
+                                <button key={b.key} type="button" onClick={() => select({ k: 'block', w, d, b: b.key })} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-line-4">
+                                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: SECTION_TONE[b.section].swatch }} aria-hidden="true" />
+                                  <span className="flex min-w-0 flex-1 flex-col">
+                                    <span className="truncate text-[13px] font-semibold text-ink">{view.title}</span>
+                                    {summary && <span className="truncate text-[12px] text-ink-3">{summary}</span>}
+                                  </span>
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-ink-3">
+                                    <path d="m9 18 6-6-6-6" />
+                                  </svg>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </Panel>
+                    </>
+                  ),
+                }
+              : null,
           history: wk.id ? { kind: 'workout', ownerId: wk.id } : null,
           menu: [
             { label: 'Usar otra rutina', onSelect: () => setPicking({ w, d, mode: 'replace' }) },
@@ -626,11 +678,9 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           menu: [{ label: 'Eliminar día', danger: true, onSelect: () => void removeDay(w, d) }],
         };
       } else {
-        const newName = `${state.name} · ${dl}`;
-        const choice = (title: string, hint: string, fn: () => void) => (
-          <button type="button" onClick={fn} className="flex flex-col items-start gap-0.5 rounded-[14px] border border-line bg-surface px-4 py-3.5 text-left hover:border-ink-3">
+        const choice = (title: string, fn: () => void) => (
+          <button type="button" onClick={fn} className="flex items-center rounded-[14px] border border-line bg-surface px-4 py-3.5 text-left hover:border-ink-3">
             <span className="text-[14px] font-semibold text-ink">{title}</span>
-            <span className="text-[12px] text-ink-3">{hint}</span>
           </button>
         );
         card = {
@@ -640,21 +690,9 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           body: (
             <>
               <p className="text-[13px] leading-relaxed text-ink-2">Ponle una rutina o márcalo como descanso: un día vacío no deja publicar el programa.</p>
-              {choice('Usar una rutina existente', 'Cualquier rutina del portal; editarla la cambia en todos lados.', () => setPicking({ w, d, mode: 'replace' }))}
-              {/* A new rutina starts with its variant: the menu asks for it, then the rutina is written for it. */}
-              <div className="flex flex-col items-start gap-0.5 rounded-[14px] border border-line bg-surface px-4 py-3.5">
-                <span className="text-[14px] font-semibold text-ink">Crear una rutina nueva</span>
-                <span className="mb-2 text-[12px] text-ink-3">Se llama «{newName}»; la renombras en Detalles. Elige para qué variante es.</span>
-                <NewVariantMenu
-                  align="start"
-                  label="Elegir variante…"
-                  title="La variante de la rutina nueva"
-                  options={variantList}
-                  onPick={(id) => newRutinaForDay(w, d, 'replace', id)}
-                  onCreate={(name) => void newRutinaForNewVariant(w, d, name)}
-                />
-              </div>
-              {choice('Día de descanso', 'Cuenta como un día de la semana.', () => patchDay(w, d, { isRestDay: true, workoutKeys: [] }))}
+              {choice('Usar una rutina existente', () => setPicking({ w, d, mode: 'replace' }))}
+              {choice('Crear una rutina nueva', () => newRutinaForDay(w, d))}
+              {choice('Día de descanso', () => patchDay(w, d, { isRestDay: true, workoutKeys: [] }))}
             </>
           ),
           menu: [{ label: 'Eliminar día', danger: true, onSelect: () => void removeDay(w, d) }],
@@ -859,6 +897,16 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         }}
         exclude={pickingSaved ? (workoutOf(dayOf(pickingSaved.w, pickingSaved.d))?.blocks.map((b) => b.savedBlockId).filter((x): x is string => !!x) ?? []) : []}
       />
+      {naming && (
+        <SaveBlockDialog
+          initial={naming.name}
+          onClose={() => setNaming(null)}
+          onSave={(name) => {
+            void saveAsBlock(naming.wkey, naming.bkey, name);
+            setNaming(null);
+          }}
+        />
+      )}
       {moveAsk && (
         <MoveDialog
           preview={moveAsk.preview}

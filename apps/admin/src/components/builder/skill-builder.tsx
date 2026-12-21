@@ -21,7 +21,7 @@ import { RichTextField } from '@/components/rich-text';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
-import { BlockEditor } from './block-editor';
+import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, skillFromRevision, type BlockDraft, type LevelDraft, type SkillState } from './model';
 import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, fanPos } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
@@ -78,6 +78,8 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   const [zoom, setZoom] = useState(0.7);
   // «Usar un bloque guardado» on an empty block of a level: that block becomes a link to the one picked.
   const [pickingSaved, setPickingSaved] = useState<{ l: number; blockKey: string } | null>(null);
+  // «Guardar como bloque guardado» on a level's block: which one and the name proposed.
+  const [naming, setNaming] = useState<{ l: number; bkey: string; name: string } | null>(null);
   const [moveAsk, setMoveAsk] = useState<MovePreview | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
   // «Estadísticas» of a level: shown in the card in the editor's place until a node is clicked.
@@ -352,12 +354,11 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
               isLastLevel={isLast}
               onRemove={() => void removeBlock(l, b.key)}
               onUnlink={b.savedBlockId ? () => unlink(l, b.key) : undefined}
-              onSaveAsBlock={!b.savedBlockId ? (name) => void saveAs(l, b.key, name) : undefined}
-              onPickSaved={!b.savedBlockId ? () => setPickingSaved({ l, blockKey: b.key }) : undefined}
               onCatalogChanged={() => void refetch()}
             />
           ),
           history: b.savedBlockId ? { kind: 'saved_block', ownerId: b.savedBlockId } : b.id ? { kind: 'block', ownerId: b.id } : null,
+          menu: blockMenu(b, { pickSaved: () => setPickingSaved({ l, blockKey: b.key }), saveAs: () => setNaming({ l, bkey: b.key, name: b.name ?? '' }), remove: () => void removeBlock(l, b.key) }),
         };
       }
     }
@@ -507,6 +508,16 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
         </div>
       </CanvasFrame>
       <SavedBlockPicker open={pickingSaved !== null} onClose={() => setPickingSaved(null)} onPick={(sb) => pickingSaved && linkSaved(pickingSaved.l, pickingSaved.blockKey, sb)} />
+      {naming && (
+        <SaveBlockDialog
+          initial={naming.name}
+          onClose={() => setNaming(null)}
+          onSave={(name) => {
+            void saveAs(naming.l, naming.bkey, name);
+            setNaming(null);
+          }}
+        />
+      )}
       {moveAsk && (
         <MoveDialog
           preview={moveAsk}
