@@ -385,7 +385,8 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
               { label: 'Duplicar variante', onSelect: () => setDuplicating(vm.key) },
               vm.id ? { label: 'Archivar variante', danger: true, disabled: vm.key === w.key, onSelect: () => void archiveMember(vm.key) } : { label: 'Quitar variante', danger: true, onSelect: () => dropMember(vm.key) },
             ],
-            body: <VariantScreenBody w={vm} catalog={catalog} exerciseMuscles={exerciseMuscles} onPatch={(p) => patchMember(vm.key, p)} onOpenBlock={(b) => select({ k: 'block', m: vm.key, b: b.key })} />,
+            // A sibling's name, description and covers are edited here (this rutina's are on the card itself).
+            body: <VariantScreenBody w={vm} catalog={catalog} exerciseMuscles={exerciseMuscles} details={vm.key !== w.key} onPatch={(p) => patchMember(vm.key, p)} onOpenBlock={(b) => select({ k: 'block', m: vm.key, b: b.key })} />,
           }
         : null,
     };
