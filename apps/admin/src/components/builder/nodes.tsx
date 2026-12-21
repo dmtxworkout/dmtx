@@ -86,6 +86,8 @@ export const TOOL_PATHS = {
   stats: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   up: 'M12 19V5M5 12l7-7 7 7',
   down: 'M12 5v14M19 12l-7 7-7-7',
+  left: 'M19 12H5M12 19l-7-7 7-7',
+  right: 'M5 12h14M12 5l7 7-7 7',
 };
 
 /** The node with its toolbar: the tools float above its right edge while the pointer is on it or it is selected. */

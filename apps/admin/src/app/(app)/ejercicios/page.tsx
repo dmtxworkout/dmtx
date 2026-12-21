@@ -15,6 +15,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { PageHeader } from '@/components/ui/page-header';
 import { SearchField } from '@/components/ui/search-field';
 import { ListBody, SelectionBar, TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
+import { ChipsCell } from '@/components/ui/chips-cell';
 import { Select } from '@/components/ui/select';
 import { Thumb } from '@/components/ui/thumb';
 import { ActionsMenu } from '@/components/ui/actions-menu';
@@ -230,9 +231,8 @@ export default function ExercisesPage() {
                     <div className="truncate text-sm font-semibold">{e.name}</div>
                     {e.description && <div className="truncate font-mono text-[11px] text-muted">{e.description}</div>}
                   </div>
-                  <div className="min-w-0 truncate text-[13px] text-ink-2">
-                    {e.muscleIds.map(muscleName).filter(Boolean).join(', ') || <span className="text-faint-2">—</span>}
-                  </div>
+                  {/* Its muscles as chips: two, and «+N» with the rest on hover. */}
+                  <ChipsCell names={e.muscleIds.map(muscleName).filter(Boolean)} />
                   <span className="text-[13px] text-ink-2">{es.difficulty[e.difficulty]}</span>
                   <span>{e.archivedAt && <Badge tone="archived">Archivado</Badge>}</span>
                   <span className="text-right font-mono text-[12px] text-muted">{formatDateEs(e.updatedAt)}</span>

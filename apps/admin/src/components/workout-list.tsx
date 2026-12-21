@@ -19,7 +19,7 @@ import { ListBody, SelectionBar, TableHead, TableLabels, rowClass } from '@/comp
 import { Checkbox } from '@/components/ui/checkbox';
 import { MediaThumb } from '@/components/media-thumb';
 import { UsageCell, workoutUsageGroups } from '@/components/ui/usage-cell';
-import { VariantChips } from '@/components/ui/variant-chips';
+import { ChipsCell } from '@/components/ui/chips-cell';
 import { Loader } from '@/components/ui/gorilla-loader';
 import { Pager } from '@/components/ui/pager';
 import { toast } from '@/components/ui/toast';
@@ -185,7 +185,7 @@ export function WorkoutList({
                   )}
                   <span className="truncate font-semibold text-ink">{w.name}</span>
                   {/* The family's variants («Gym» «Casa» «+2»): where the rutina is done, whichever member it is. */}
-                  <VariantChips names={familyVariants(w)} />
+                  <ChipsCell names={familyVariants(w)} />
                   <span>
                     <Badge tone={w.status}>{es.status[w.status]}</Badge>
                   </span>

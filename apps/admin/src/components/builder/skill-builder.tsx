@@ -468,7 +468,10 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                 name={lv.name}
                 meta={lv.workout.blocks.length ? '' : 'Sin bloques'}
                 cover={null}
+                // What the level's «···» offers, on the canvas too: the levels run left to right here, so Subir / Bajar are arrows along the row.
                 tools={[
+                  ...(l > 0 ? [{ label: 'Mover a la izquierda', path: TOOL_PATHS.left, onClick: () => moveLevel(l, -1) }] : []),
+                  ...(l < s.levels.length - 1 ? [{ label: 'Mover a la derecha', path: TOOL_PATHS.right, onClick: () => moveLevel(l, 1) }] : []),
                   ...(lv.workout.id ? [{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStats({ workoutId: lv.workout.id!, title: lv.name }) }] : []),
                   { label: 'Copiar nivel a…', path: TOOL_PATHS.copy, onClick: () => setPlacing(l) },
                   { label: 'Eliminar nivel', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeLevel(l) },
