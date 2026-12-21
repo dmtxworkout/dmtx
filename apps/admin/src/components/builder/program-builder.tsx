@@ -76,7 +76,6 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   // «Estadísticas» of a day's rutina: shown in the card in the editor's place until a node is clicked.
   const [stats, setStats] = useState<StatsTarget | null>(null);
   const select = (s: Sel | null) => {
-    setAltForm(null);
     setVersionsOpen(false);
     setStats(null);
     setSel(s);
@@ -93,8 +92,6 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const [zoom, setZoom] = useState(0.7);
   // The rutina picker: for a day, replacing the alternative shown or adding one.
   const [picking, setPicking] = useState<null | { w: number; d: number; mode: 'replace' | 'add'; variantId?: string }>(null);
-  // «Añadir alternativa» on a day: first the variant it is for (one that exists, or a new one), then where the rutina comes from.
-  const [altForm, setAltForm] = useState<null | { w: number; d: number; variant: string; newName: string }>(null);
   // «Usar un bloque guardado» on an empty block: that block becomes a link to the one picked.
   const [pickingSaved, setPickingSaved] = useState<null | { w: number; d: number; blockKey: string }>(null);
   const [moveAsk, setMoveAsk] = useState<null | { preview: MovePreview; onlyOnce: boolean }>(null);
@@ -321,30 +318,6 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     const full = await api.workouts.get(picked.id);
     placeWorkout(w, d, withVariant(workoutFromApi(full), variantId), mode);
   };
-  /** The variant an alternative is for: the one picked, or a new one created now in the taxonomy. Null when the form is not ready. */
-  const resolveAltVariant = async (form: { variant: string; newName: string }): Promise<string | null> => {
-    if (form.variant !== 'new') return form.variant || null;
-    const name = form.newName.trim();
-    if (!name) return null;
-    try {
-      const created = await api.taxonomy.createVariant({ name });
-      qc.invalidateQueries({ queryKey: ['taxonomy'] });
-      return created.id;
-    } catch (e) {
-      toast(e instanceof Error ? e.message : es.app.error, 'error');
-      return null;
-    }
-  };
-  /** The three ways an alternative's rutina comes: picked from the portal, written new, or a copy of the one shown. */
-  const addAlternative = async (w: number, d: number, from: 'existing' | 'new' | 'copy', src: WorkoutDraft) => {
-    if (!altForm) return;
-    const variantId = await resolveAltVariant(altForm);
-    if (!variantId) return;
-    setAltForm(null);
-    if (from === 'existing') setPicking({ w, d, mode: 'add', variantId });
-    else if (from === 'new') newRutinaForDay(w, d, 'add', variantId);
-    else placeWorkout(w, d, { ...copyWorkoutDraft(src), variantIds: [variantId] }, 'add');
-  };
   /** «Desvincular y editar independientemente»: a copy of the day's rutina for this day alone (same saved blocks, copies of its own blocks). */
   const editOnlyHere = (w: number, d: number, src: WorkoutDraft) => placeWorkout(w, d, copyWorkoutDraft(src));
   /**
@@ -565,61 +538,34 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         const shared = sharedWhere(wk, state, day.key);
         // The day's alternatives (the rutina's versions for other places): behind the shared-rutina gate, like the rest of the rutina.
         const altPanel = (
-          <Panel title="Alternativas del día">
-            <p className="text-[12px] leading-relaxed text-ink-3">Un día puede tener una rutina por lugar (Gym, Casa…): el miembro elige la suya al llegar.</p>
+          <Panel title="Variantes">
+            <p className="text-[12px] leading-relaxed text-ink-3">Una rutina por lugar (Gym, Casa…): el miembro elige la suya al llegar al día.</p>
             <div className="flex flex-col gap-1">
               {alts.map((a, i) => (
                 <div key={a.key} className={cn('flex items-center gap-2.5 rounded-lg px-2 py-1.5', i === altOf(day) && 'bg-line-4')}>
-                  <button type="button" onClick={() => showAlternative(day, i)} className="flex min-w-0 flex-1 items-baseline gap-2 text-left">
+                  <button type="button" onClick={() => showAlternative(day, i)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                    <span className="flex shrink-0 gap-1">
+                      {variantNamesOf(a).length ? (
+                        variantNamesOf(a).map((n) => (
+                          <span key={n} className="rounded-full border border-line-2 bg-surface px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">
+                            {n}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="rounded-full border border-dashed border-line-2 px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">Sin variante</span>
+                      )}
+                    </span>
                     <span className="truncate text-[13px] font-semibold text-ink">{a.name || 'Sin nombre'}</span>
-                    <span className="shrink-0 text-[12px] text-ink-3">{variantsLabel(a, alts.length > 1 ? 'sin variante' : '')}</span>
                   </button>
-                  {alts.length > 1 && i === altOf(day) && (
-                    <button type="button" onClick={() => removeAlternative(w, d)} className="text-[12px] font-semibold text-accent-dark hover:underline">
+                  {alts.length > 1 && (
+                    <button type="button" onClick={() => removeAlternative(w, d, i)} className="text-[12px] font-semibold text-accent-dark hover:underline">
                       Quitar
                     </button>
                   )}
                 </div>
               ))}
             </div>
-            {altForm && altForm.w === w && altForm.d === d ? (
-              <div className="flex flex-col gap-3 rounded-[14px] border border-line p-3">
-                <Field label="Para qué variante">
-                  <Dropdown
-                    value={altForm.variant || null}
-                    options={[...variantList.filter((v) => !wk.variantIds.includes(v.id) || alts.length === 1).map((v) => ({ value: v.id, label: v.name })), { value: 'new', label: 'Nueva variante…' }]}
-                    onChange={(variant: string) => setAltForm({ ...altForm, variant })}
-                    placeholder="Elegir…"
-                    aria-label="Variante de la alternativa"
-                  />
-                </Field>
-                {altForm.variant === 'new' && (
-                  <Field label="Nombre de la variante" htmlFor="alt-variant-name">
-                    <input id="alt-variant-name" autoFocus value={altForm.newName} onChange={(e) => setAltForm({ ...altForm, newName: e.target.value })} placeholder="Hotel, Parque, Sin material…" className={inputClass} />
-                  </Field>
-                )}
-                <Field label="De dónde sale la rutina">
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" size="sm" disabled={!altForm.variant || (altForm.variant === 'new' && !altForm.newName.trim())} onClick={() => void addAlternative(w, d, 'existing', wk)}>
-                      Una existente
-                    </Button>
-                    <Button variant="outline" size="sm" disabled={!altForm.variant || (altForm.variant === 'new' && !altForm.newName.trim())} onClick={() => void addAlternative(w, d, 'new', wk)}>
-                      Una nueva
-                    </Button>
-                    <Button variant="outline" size="sm" disabled={!altForm.variant || (altForm.variant === 'new' && !altForm.newName.trim())} onClick={() => void addAlternative(w, d, 'copy', wk)}>
-                      Copia de «{wk.name || 'esta'}»
-                    </Button>
-                  </div>
-                </Field>
-                <button type="button" onClick={() => setAltForm(null)} className="self-start text-[12px] font-semibold text-ink-3 hover:text-ink">
-                  Cancelar
-                </button>
-              </div>
-            ) : (
-              <Button variant="outline" size="sm" className="self-start" onClick={() => setAltForm({ w, d, variant: '', newName: '' })}>
-                + Añadir alternativa
-              </Button>
-            )}
+            <NewVariantMenu options={variantList.filter((v) => !alts.some((a) => a.variantIds.includes(v.id)))} onPick={(id) => addVersion(w, d, id)} onCreate={(name) => void addVersionForNew(w, d, name)} />
           </Panel>
         );
         card = {
@@ -640,20 +586,14 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
               <WorkoutMediaPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} />
               <WorkoutAppPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} inProgram />
               <WorkoutMusclesPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} exerciseMuscles={exerciseMuscles} />
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={() => setPicking({ w, d, mode: 'replace' })}>
-                  Usar otra rutina
-                </Button>
-                <Button variant="outline" onClick={() => patchDay(w, d, { isRestDay: true, workoutKeys: [] })}>
-                  Marcar como descanso
-                </Button>
-                <Button variant="outline" className="text-accent-dark" onClick={() => void removeDay(w, d)}>
-                  Eliminar día
-                </Button>
-              </div>
             </>
             ),
           history: wk.id ? { kind: 'workout', ownerId: wk.id } : null,
+          menu: [
+            { label: 'Usar otra rutina', onSelect: () => setPicking({ w, d, mode: 'replace' }) },
+            { label: 'Marcar como descanso', onSelect: () => patchDay(w, d, { isRestDay: true, workoutKeys: [] }) },
+            { label: 'Eliminar día', danger: true, onSelect: () => void removeDay(w, d) },
+          ],
         };
       } else if (day.isRestDay) {
         card = {
@@ -673,11 +613,9 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                   Agregar rutina
                 </Button>
               </div>
-              <Button variant="outline" className="self-start text-accent-dark" onClick={() => void removeDay(w, d)}>
-                Eliminar día
-              </Button>
             </>
           ),
+          menu: [{ label: 'Eliminar día', danger: true, onSelect: () => void removeDay(w, d) }],
         };
       } else {
         const newName = `${state.name} · ${dl}`;
@@ -697,11 +635,9 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
               {choice('Usar una rutina existente', 'Cualquier rutina del portal; editarla la cambia en todos lados.', () => setPicking({ w, d, mode: 'replace' }))}
               {choice('Crear una rutina nueva', `Se llama «${newName}»; la renombras en Detalles.`, () => newRutinaForDay(w, d))}
               {choice('Día de descanso', 'Cuenta como un día de la semana.', () => patchDay(w, d, { isRestDay: true, workoutKeys: [] }))}
-              <Button variant="outline" className="self-start text-accent-dark" onClick={() => void removeDay(w, d)}>
-                Eliminar día
-              </Button>
             </>
           ),
+          menu: [{ label: 'Eliminar día', danger: true, onSelect: () => void removeDay(w, d) }],
         };
       }
     }
