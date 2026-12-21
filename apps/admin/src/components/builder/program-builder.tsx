@@ -100,6 +100,8 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const [naming, setNaming] = useState<{ wkey: string; bkey: string; name: string } | null>(null);
   // The day whose shown variant is open on the card's second screen (its length, muscles and blocks).
   const [openAlt, setOpenAlt] = useState<string | null>(null);
+  // «Duplicar variante…» on that screen: the day whose shown variant is being copied for another variant.
+  const [duplicating, setDuplicating] = useState<{ w: number; d: number } | null>(null);
   const [moveAsk, setMoveAsk] = useState<null | { preview: MovePreview; onlyOnce: boolean }>(null);
 
   // What is live and what the open draft holds, to know when there is something to save; see use-versioning.
@@ -332,22 +334,42 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
    * that variant is added at once — a copy of the day's rutina (edit it, or «Usar
    * otra rutina» from its card).
    */
-  const addVersion = (w: number, d: number, variantId: string) => {
-    const alts = workoutsOf(dayOf(w, d) ?? { key: '', isRestDay: false, workoutKeys: [] });
-    const src = alts[0];
-    if (!src) return;
+  /** Another version of the day for `variantId`: a copy of `from` (the day's first rutina unless told otherwise); a lone rutina without variants is just given it. */
+  const addVersion = (w: number, d: number, variantId: string, from?: WorkoutDraft) => {
+    const day = dayOf(w, d);
+    const alts = workoutsOf(day ?? { key: '', isRestDay: false, workoutKeys: [] });
+    const src = from ?? alts[0];
+    if (!src || !day) return;
     if (alts.length === 1 && !src.variantIds.length) patchWorkout(src.key, { variantIds: [variantId] });
-    else placeWorkout(w, d, { ...copyWorkoutDraft(src), variantIds: [variantId] }, 'add');
-    select({ k: 'day', w, d });
+    else {
+      placeWorkout(w, d, { ...copyWorkoutDraft(src), variantIds: [variantId] }, 'add');
+      setShownAlt((m) => ({ ...m, [day.key]: alts.length }));
+    }
+    if (sel?.k !== 'day' || sel.w !== w || sel.d !== d) select({ k: 'day', w, d });
   };
-  const addVersionForNew = async (w: number, d: number, name: string) => {
+  const addVersionForNew = async (w: number, d: number, name: string, from?: WorkoutDraft) => {
     try {
       const created = await api.taxonomy.createVariant({ name });
       qc.invalidateQueries({ queryKey: ['taxonomy'] });
-      addVersion(w, d, created.id);
+      addVersion(w, d, created.id, from);
     } catch (e) {
       toast(e instanceof Error ? e.message : es.app.error, 'error');
     }
+  };
+  /** «Eliminar variante» (a row's link or the variant screen's menu): the version goes after a confirm; the day keeps its others. */
+  const deleteVariant = async (w: number, d: number, which?: number) => {
+    const day = dayOf(w, d);
+    const at = which ?? altOf(day ?? { key: '', isRestDay: false, workoutKeys: [] });
+    const wk = day ? workoutsOf(day)[at] : undefined;
+    if (!day || !wk || day.workoutKeys.length < 2) return;
+    const ok = await confirm({
+      title: `Eliminar la variante ${variantsLabel(wk, 'sin nombre')}`,
+      message: 'La versión desaparece de este día. La rutina sigue existiendo si está en otro sitio; si solo era de aquí, se retira al publicar.',
+      confirmLabel: 'Eliminar variante',
+    });
+    if (!ok) return;
+    removeAlternative(w, d, at);
+    setOpenAlt(null);
   };
   /** Take the alternative shown off the day (the rutina stays if it is elsewhere; written only here, it is retired at publish). */
   const removeAlternative = (w: number, d: number, which?: number) => {
@@ -566,7 +588,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
             {(alts.length > 1 || alts.some((a) => a.variantIds.length > 0)) && (
             <div className="flex flex-col gap-1.5">
               {alts.map((a, i) => (
-                // One row per variant: its name, what it holds, «Quitar» when there are two or more, and a way in.
+                // One row per variant: its name, what it holds, «Eliminar» when there are two or more, and a way in.
                 <div key={a.key} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 hover:border-ink-3">
                   <button
                     type="button"
@@ -583,8 +605,8 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                     </span>
                   </button>
                   {alts.length > 1 && (
-                    <button type="button" onClick={() => removeAlternative(w, d, i)} className="shrink-0 text-[12px] font-medium text-ink-3 hover:text-accent-dark">
-                      Quitar
+                    <button type="button" onClick={() => void deleteVariant(w, d, i)} className="shrink-0 text-[12px] font-medium text-ink-3 hover:text-accent-dark">
+                      Eliminar
                     </button>
                   )}
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-ink-3">
@@ -626,6 +648,10 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
               ? {
                   crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${wk.name || 'Rutina'}`, onClick: () => setOpenAlt(null) }, { label: variantsLabel(wk, 'Sin variante') }],
                   onBack: () => setOpenAlt(null),
+                  menu: [
+                    { label: 'Duplicar variante', onSelect: () => setDuplicating({ w, d }) },
+                    { label: 'Eliminar variante', danger: true, disabled: alts.length < 2, onSelect: () => void deleteVariant(w, d) },
+                  ],
                   body: (
                     <>
                       <Panel title="Bloques">
@@ -792,6 +818,11 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                     if (several) showAlternative(day, i);
                     select({ k: 'day', w, d });
                   };
+                  // A version's pill opens that variant itself on the card (its blocks, length and muscles), not the day.
+                  const openVariant = (i: number) => {
+                    openAlt(i);
+                    setOpenAlt(day.key);
+                  };
   /** A version's blocks chained under it, and the «+» to add one (`wired`: a wire before the first block; a version branch draws its own). */
                   const blocksOf = (a: WorkoutDraft, i: number, wired: boolean) => (
                     <>
@@ -877,7 +908,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                                   fan={fanPos(i, alts.length)}
                                   join
                                   pill={
-                                    <button type="button" onClick={() => openAlt(i)} title={a.name || 'Sin nombre'} className={cn('rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors', active ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink-2 hover:border-ink-3')}>
+                                    <button type="button" onClick={() => openVariant(i)} title={a.name || 'Sin nombre'} className={cn('rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors', active ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink-2 hover:border-ink-3')}>
                                     {variantsLabel(a, 'Sin variante')}
                                   </button>
                                   }
@@ -911,6 +942,27 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         }}
         exclude={pickingSaved ? (workoutOf(dayOf(pickingSaved.w, pickingSaved.d))?.blocks.map((b) => b.savedBlockId).filter((x): x is string => !!x) ?? []) : []}
       />
+      {duplicating && (() => {
+        const day = dayOf(duplicating.w, duplicating.d);
+        const wk = workoutOf(day);
+        if (!day || !wk) return null;
+        const taken = workoutsOf(day).flatMap((a) => a.variantIds);
+        return (
+          <DuplicateVariantDialog
+            source={variantsLabel(wk, wk.name || 'Rutina')}
+            options={variantList.filter((v) => !taken.includes(v.id))}
+            onClose={() => setDuplicating(null)}
+            onPick={(id) => {
+              addVersion(duplicating.w, duplicating.d, id, wk);
+              setDuplicating(null);
+            }}
+            onCreate={(name) => {
+              void addVersionForNew(duplicating.w, duplicating.d, name, wk);
+              setDuplicating(null);
+            }}
+          />
+        );
+      })()}
       {naming && (
         <SaveBlockDialog
           initial={naming.name}
@@ -1039,4 +1091,40 @@ export async function applySavedEdits(state: { workouts: Record<string, WorkoutD
       await api.savedBlocks.update(b.savedBlockId, { sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals });
     }
   }
+}
+
+/** «Duplicar variante»: a copy of the variant shown for another variant — one of the taxonomy the day lacks, or a new one by name. */
+function DuplicateVariantDialog({ source, options, onClose, onPick, onCreate }: { source: string; options: { id: string; name: string }[]; onClose: () => void; onPick: (variantId: string) => void; onCreate: (name: string) => void }) {
+  const [name, setName] = useState('');
+  return (
+    <Dialog open onClose={onClose} title={`Duplicar ${source}`} className="max-w-md">
+      <div className="flex flex-col gap-4 px-5 py-4">
+        <p className="text-[13px] text-ink-3">La copia nace con los mismos bloques. Elige para qué variante es.</p>
+        {options.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            {options.map((v) => (
+              <button key={v.id} type="button" onClick={() => onPick(v.id)} className="flex items-center justify-between rounded-xl border border-line bg-surface px-3.5 py-2.5 text-left text-[14px] font-semibold text-ink hover:border-ink-3">
+                {v.name}
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-ink-3">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+            ))}
+          </div>
+        )}
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name.trim()) onCreate(name.trim());
+          }}
+        >
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={options.length ? 'O una variante nueva…' : 'Nombre de la variante nueva'} className={inputClass} aria-label="Nombre de la variante nueva" />
+          <Button type="submit" disabled={!name.trim()}>
+            Crear
+          </Button>
+        </form>
+      </div>
+    </Dialog>
+  );
 }

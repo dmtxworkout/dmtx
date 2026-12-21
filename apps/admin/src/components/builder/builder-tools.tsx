@@ -46,7 +46,7 @@ export interface CardSpec {
   /** Breadcrumbs in the title's place: where we are (the day, its rutina, a variant, a block), each level a way there. */
   crumbs?: CardCrumb[];
   /** A second screen of the builder's own (a variant of the day's rutina), with a way back; the history wins while open. */
-  screen?: { title?: ReactNode; crumbs?: CardCrumb[]; body: ReactNode; onBack: () => void } | null;
+  screen?: { title?: ReactNode; crumbs?: CardCrumb[]; body: ReactNode; onBack: () => void; /** The screen's own «···» actions. */ menu?: ActionItem[] } | null;
 }
 
 /** The floating card of the three builders: the editor, and its history on a second screen with a way back. */
@@ -56,6 +56,11 @@ export function EditorCard({ card, catalog, onClose, onRestored }: { card: CardS
   // Another thing selected: back to its editor.
   useEffect(() => setHistory(false), [owner, card.title]);
   const menuItems: ActionItem[] = [...(card.history ? [{ label: 'Historial de versiones', onSelect: () => setHistory(true) }] : []), ...(card.menu ?? [])];
+  const dots = (items: ActionItem[]) => (
+    <Tooltip label="Más acciones">
+      <ActionsMenu label={<span aria-hidden className="text-[16px] leading-none tracking-wider">···</span>} ariaLabel="Más acciones" chevron={false} size="sm" items={items} menuClassName="w-max min-w-[11rem] max-w-[24rem]" className={cn(HEADER_BUTTON, 'justify-center border-0 bg-transparent px-0 shadow-none')} />
+    </Tooltip>
+  );
   return (
     <FloatingCard
       icon={card.icon}
@@ -68,15 +73,11 @@ export function EditorCard({ card, catalog, onClose, onRestored }: { card: CardS
           <>
             {card.tools?.map((t) => <HeaderButton key={t.label} label={t.label} description={t.description} path={t.path} onClick={t.onClick} />)}
             {/* The history is the menu's first entry; the card's own actions follow. */}
-            {menuItems.length ? (
-              <Tooltip label="Más acciones">
-                <ActionsMenu label={<span aria-hidden className="text-[16px] leading-none tracking-wider">···</span>} ariaLabel="Más acciones" chevron={false} size="sm" items={menuItems} menuClassName="w-max min-w-[11rem] max-w-[24rem]" className={cn(HEADER_BUTTON, 'justify-center border-0 bg-transparent px-0 shadow-none')} />
-              </Tooltip>
-            ) : null}
+            {menuItems.length ? dots(menuItems) : null}
           </>
         ) : undefined
       }
-      screen={history && card.history ? { title: 'Historial de versiones', onBack: () => setHistory(false), body: <RevisionHistory kind={card.history.kind} ownerId={card.history.ownerId} catalog={catalog} onRestored={onRestored} bare /> } : (card.screen ?? null)}
+      screen={history && card.history ? { title: 'Historial de versiones', onBack: () => setHistory(false), body: <RevisionHistory kind={card.history.kind} ownerId={card.history.ownerId} catalog={catalog} onRestored={onRestored} bare /> } : card.screen ? { ...card.screen, actions: card.screen.menu?.length ? dots(card.screen.menu) : undefined } : null}
     >
       {card.body}
     </FloatingCard>

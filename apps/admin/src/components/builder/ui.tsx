@@ -231,7 +231,7 @@ function CardCrumbs({ items }: { items: CardCrumb[] }) {
   );
 }
 
-export function FloatingCard({ icon, title, help, crumbs, onClose, actions, screen, children }: { icon: string; title: ReactNode; help?: ReactNode; /** Breadcrumbs in the title's place (the day, its rutina, a variant, a block…). */ crumbs?: CardCrumb[]; onClose: () => void; /** Icon buttons in the header, before ×. */ actions?: ReactNode; /** A second screen over the body (the history, a variant): its title or crumbs, and a way back. */ screen?: { title?: ReactNode; crumbs?: CardCrumb[]; body: ReactNode; onBack: () => void } | null; children: ReactNode }) {
+export function FloatingCard({ icon, title, help, crumbs, onClose, actions, screen, children }: { icon: string; title: ReactNode; help?: ReactNode; /** Breadcrumbs in the title's place (the day, its rutina, a variant, a block…). */ crumbs?: CardCrumb[]; onClose: () => void; /** Icon buttons in the header, before ×. */ actions?: ReactNode; /** A second screen over the body (the history, a variant): its title or crumbs, and a way back. */ screen?: { title?: ReactNode; crumbs?: CardCrumb[]; body: ReactNode; onBack: () => void; /** The screen's own header buttons (a «···» menu), in the card's place. */ actions?: ReactNode } | null; children: ReactNode }) {
   const sub = screen ? (screen.crumbs ? null : title) : crumbs ? null : help;
   return (
     <section
@@ -256,7 +256,7 @@ export function FloatingCard({ icon, title, help, crumbs, onClose, actions, scre
           {sub && <span className="truncate text-[13px] text-ink-3">{sub}</span>}
         </span>
         <span className="flex flex-none items-center gap-0.5 self-center">
-          {!screen && actions}
+          {screen ? screen.actions : actions}
           <Tooltip label="Cerrar">
             <button type="button" aria-label="Cerrar" onClick={onClose} className={HEADER_BUTTON}>
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
