@@ -79,7 +79,7 @@ export function Dropdown<T extends string>({
     if (!o || o.disabled) return;
     onChange(o.value);
     setOpen(false);
-    button.current?.focus();
+    button.current?.focus({ preventScroll: true });
   };
   const move = (dir: 1 | -1) => {
     if (!enabled.length) return;
@@ -128,6 +128,11 @@ export function Dropdown<T extends string>({
         type="button"
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
+        // Focus without scrolling: inside a scaled canvas the browser would otherwise pan to the untransformed box.
+        onMouseDown={(e) => {
+          e.preventDefault();
+          button.current?.focus({ preventScroll: true });
+        }}
         onKeyDown={onKeyDown}
         role="combobox"
         aria-haspopup="listbox"

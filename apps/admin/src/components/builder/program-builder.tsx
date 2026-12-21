@@ -38,7 +38,7 @@ import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder
 import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, DashedButton, Field, GateLink, ICONS, Notice, NoticeAction, Panel, Row, Seg, SharedGate, TopBar, Wire, inputClass } from './ui';
+import { CanvasFrame, DashedButton, Field, GateLink, ICONS, Notice, NoticeAction, Panel, Row, SharedGate, TopBar, Wire, inputClass } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
 
 type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; b: string };
@@ -700,19 +700,15 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                   const kind = wk ? 'rutina' : day.isRestDay ? 'rest' : 'empty';
                   return (
                     <DayBranch key={day.key} fan={fanPos(d, week.length)} join pill={<Pill>Día {d + 1}</Pill>}>
-                      {/* A day with alternatives: a switch over them (by their variants) above the one shown. */}
-                      {alts.length > 1 && (
-                        <div className="mb-2">
-                          <Seg label="Alternativa del día" size="sm" value={String(altOf(day))} options={alts.map((a, i) => ({ value: String(i), label: variantsLabel(a, `Opción ${i + 1}`) }))} onChange={(v) => showAlternative(day, Number(v))} />
-                        </div>
-                      )}
                       <DayNode
                         on={daySel}
                         onClick={() => (placing ? placeCopy(w, d) : select({ k: 'day', w, d }))}
                         target={!!placing}
                         kind={kind}
                         name={wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Vacío'}
-                        meta={wk ? (alts.length > 1 ? `${alts.length} alternativas` : wk.blocks.length ? '' : 'Sin bloques') : day.isRestDay ? '' : 'Elige qué va'}
+                        meta={wk ? (wk.blocks.length ? '' : 'Sin bloques') : day.isRestDay ? '' : 'Elige qué va'}
+                        // A day with alternatives: a dropdown over them (by their variants) inside the card picks the one shown.
+                        footer={alts.length > 1 ? <Dropdown value={String(altOf(day))} options={alts.map((a, i) => ({ value: String(i), label: variantsLabel(a, `Opción ${i + 1}`) }))} onChange={(v) => showAlternative(day, Number(v))} aria-label="Alternativa del día" className="h-7 w-full text-[12px]" /> : undefined}
                         cover={wk?.thumbnailAssetId ?? null}
                         shared={!!wk && !!sharedWhere(wk, state, day.key)}
                         tools={[

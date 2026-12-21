@@ -116,50 +116,59 @@ function NodeShell({ on, width, tools, children }: { on: boolean; width: number;
   );
 }
 
-/** A day's node (240 px): cover, «Día N», the rutina's name and length; a moon for a rest day; dashed orange when empty. */
-export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, tools, target = false }: { on: boolean; onClick: () => void; kind: DayKind; name: string; meta: string; cover: string | null; shared?: boolean; label?: string; tools?: NodeTool[]; target?: boolean }) {
+/**
+ * A day's node (240 px): cover, «Día N», the rutina's name and length; a moon
+ * for a rest day; dashed orange when empty. `footer` goes under the button
+ * inside the card (a day with alternatives puts its switch there).
+ */
+export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, tools, target = false, footer }: { on: boolean; onClick: () => void; kind: DayKind; name: string; meta: string; cover: string | null; shared?: boolean; label?: string; tools?: NodeTool[]; target?: boolean; footer?: ReactNode }) {
   return (
     <NodeShell on={on} width={DAY_W} tools={tools}>
-      <button
-        type="button"
-        onClick={onClick}
+      <div
         className={cn(
-          'flex w-full flex-col items-start gap-1 rounded-2xl p-2.5 text-left text-ink',
+          'flex w-full flex-col rounded-2xl text-ink',
           kind === 'rest' ? 'bg-surface-2' : 'bg-surface',
           target ? targetRing : kind === 'empty' && !on ? 'border-[1.5px] border-dashed border-[#e3a58f]' : ring(on),
         )}
       >
-        {kind === 'rutina' && (
-          <span className={cn('relative block h-14 w-full overflow-hidden rounded-lg', cover ? 'bg-[#6b655a]' : 'bg-surface-2')}>
-            {cover ? (
-              <MediaThumb assetId={cover} className="h-full w-full" />
-            ) : (
-              <span title="Sin portada: agrégala en «Multimedia»" className="flex h-full w-full items-center justify-center">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#b5b0a6" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M4 6h16v12H4zM4 15l5-5 4 4 3-3 4 4M15 9h.01" />
-                </svg>
-              </span>
-            )}
-            {shared && (
-              <span title="Esta rutina está en más días o programas" className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-surface">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9c3618" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
-                  <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" />
-                </svg>
-              </span>
-            )}
-          </span>
+        <button type="button" onClick={onClick} className="flex w-full flex-col items-start gap-1 rounded-2xl p-2.5 text-left">
+          {kind === 'rutina' && (
+            <span className={cn('relative block h-14 w-full overflow-hidden rounded-lg', cover ? 'bg-[#6b655a]' : 'bg-surface-2')}>
+              {cover ? (
+                <MediaThumb assetId={cover} className="h-full w-full" />
+              ) : (
+                <span title="Sin portada: agrégala en «Multimedia»" className="flex h-full w-full items-center justify-center">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#b5b0a6" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M4 6h16v12H4zM4 15l5-5 4 4 3-3 4 4M15 9h.01" />
+                  </svg>
+                </span>
+              )}
+              {shared && (
+                <span title="Esta rutina está en más días o programas" className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-surface">
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9c3618" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+                    <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" />
+                  </svg>
+                </span>
+              )}
+            </span>
+          )}
+          {kind === 'rest' && (
+            <span className="flex h-14 w-full items-center justify-center rounded-lg bg-line-3">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#77746c" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+            </span>
+          )}
+          {label && <span className="font-mono text-[10px] uppercase tracking-wider text-muted">{label}</span>}
+          <span className={cn('truncate text-[13px] leading-tight', kind === 'rutina' ? 'w-full font-bold text-ink' : kind === 'rest' ? 'font-medium text-ink-3' : 'font-bold text-accent-dark')}>{name}</span>
+          {meta && <span className="text-[11px] text-ink-3">{meta}</span>}
+        </button>
+        {footer && (
+          <div data-no-pan className="px-2.5 pb-2.5">
+            {footer}
+          </div>
         )}
-        {kind === 'rest' && (
-          <span className="flex h-14 w-full items-center justify-center rounded-lg bg-line-3">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#77746c" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-            </svg>
-          </span>
-        )}
-        {label && <span className="font-mono text-[10px] uppercase tracking-wider text-muted">{label}</span>}
-        <span className={cn('truncate text-[13px] leading-tight', kind === 'rutina' ? 'w-full font-bold text-ink' : kind === 'rest' ? 'font-medium text-ink-3' : 'font-bold text-accent-dark')}>{name}</span>
-        {meta && <span className="text-[11px] text-ink-3">{meta}</span>}
-      </button>
+      </div>
     </NodeShell>
   );
 }

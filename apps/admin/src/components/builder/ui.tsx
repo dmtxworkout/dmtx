@@ -483,8 +483,8 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }:
   // A click on a node centres it horizontally in the room beside the card (animated).
   const onClickCapture = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
-    // The node's hover tools (duplicate, delete, stats…) act on it without bringing it to the middle.
-    if (target.closest('[role="toolbar"]')) return;
+    // The node's hover tools (duplicate, delete, stats…) and its own controls (a dropdown in it) act on it without bringing it to the middle.
+    if (target.closest('[role="toolbar"], [data-no-pan]')) return;
     const node = target.closest<HTMLElement>('[data-node]');
     const el = frame.current;
     const fl = flow.current;
