@@ -1177,6 +1177,15 @@ Objetivo
     [empujeA, tironA, 'rest', piernasA, 'rest', fullBodyA, 'rest'],
     [empujeA, 'rest', tironA, 'rest', piernasA, fullBodyA],
   ]);
+  // Each Casa rutina is a variant of its Gym one: they share a family (the list groups them, the app offers them together).
+  for (const [a, b] of [
+    [empujeA, empujeCasa],
+    [tironA, tironCasa],
+    [piernasA, piernasCasa],
+    [fullBodyA, fullBodyCasa],
+  ] as const) {
+    await db.update(t.workouts).set({ familyId: crypto.randomUUID() }).where(inArray(t.workouts.id, [a.id, b.id]));
+  }
   const fuerzaV1 = await publishProgram(fuerzaId, admin, T0);
 
   // Skill «Dominadas» v1.

@@ -38,7 +38,7 @@ import type { ActivityLevel, BlockGroup, CoverCrop, Difficulty, MuscleZone, Prog
 import { FULL_BODY_ZONES } from '@dmtx/core';
 import { createApp } from '../lib/openapi';
 import { exerciseIdsOf, groupsByOwner } from '../lib/blocks';
-import { variantsOfWorkouts } from '../lib/variants';
+import { siblingsOf, variantsOfWorkouts } from '../lib/variants';
 import { moveMembers, movePreview, visibleEnrollment, visibleLog, visibleProgress } from '../lib/revisions';
 import { tagsForExercises } from './taxonomy';
 import { resolveMediaUrls } from '../lib/media';
@@ -733,7 +733,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
   const rank = f.ranked;
   const noneByTags = (byTags !== null && byTags.length === 0) || (rank !== undefined && rank.workout.length === 0);
 
-  const [wRows, pRows, sRows] = await Promise.all([
+  const [wRowsAll, pRows, sRows] = await Promise.all([
     wantWorkouts && !noneByTags
       ? db
           .select()
@@ -792,6 +792,9 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
       : Promise.resolve([] as SkillRow[]),
   ]);
 
+  // One card per family: the variants of a rutina («Gym», «Casa») are offered on its screen, not as separate cards.
+  const seenFamilies = new Set<string>();
+  const wRows = wRowsAll.filter((w) => (w.familyId ? !seenFamilies.has(w.familyId) && !!seenFamilies.add(w.familyId) : true));
   const wTags = await workoutTags(db, wRows.map((w) => w.id));
   const owners = await ownersOf(db, wRows);
   const skillIds = sRows.map((s) => s.id);
@@ -1481,6 +1484,8 @@ appRoute.get('/workouts/:id', async (c) => {
     format: w.format,
     difficulty: w.difficulty,
     variants: (await variantsOfWorkouts(db, [w.id])).get(w.id) ?? [],
+    /** Its other variants (same family): the screen offers them as «Gym · Casa». */
+    siblings: ((await siblingsOf(db, [w])).get(w.id) ?? []).filter((s) => s.variants.length > 0),
     estimatedDurationSeconds: w.estimatedDurationSeconds,
     // The vertical (9:16) cover, when there is one (or the frame of a vertical class video): the screen's top shows it cut square.
     ...workoutCovers(media, w, !locked, firstVideo),

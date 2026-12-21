@@ -224,6 +224,10 @@ export const workoutSchema = z.object({
   listed: z.boolean(),
   /** The program it was written in, if any (it follows that program's status and difficulty while not listed). */
   createdInProgram: z.object({ id: uuidSchema, name: z.string() }).nullable(),
+  /** Its family: the rutinas that are variants of one another share one (null: on its own). */
+  familyId: uuidSchema.nullable(),
+  /** The other rutinas of its family, with their variants: what the app offers as «Gym · Casa» on its screen. */
+  siblings: z.array(z.object({ id: uuidSchema, name: z.string(), variants: z.array(variantRefSchema) })),
   /** What it works: from the main blocks' exercises (primary when most use it), plus the ones added by hand. */
   muscles: z.array(z.object({ muscleId: uuidSchema, role: muscleRoleSchema, manual: z.boolean() })),
   /** Works at least four zones as primary. */

@@ -4,7 +4,7 @@ import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Loading, Fade, Rail, Thumb } from '../../../components/ui';
+import { Button, Loading, Fade, Rail, Segmented, Thumb } from '../../../components/ui';
 import { Markdown } from '../../../components/markdown';
 import { BodyMap } from '../../../components/body-map';
 import { useTrackActivity } from '../../../lib/activity';
@@ -403,6 +403,14 @@ export default function RutinaDetalle() {
             <Text ref={titleRef} onLayout={onTitleLayout} className="font-extrabold text-[26px] leading-tight tracking-tight text-ink">
               {w.name}
             </Text>
+            {/* Its variants («Gym» / «Casa»): the same rutina for another place, a tap away (the day travels along). */}
+            {w.siblings?.length ? (
+              <Segmented
+                value={w.id}
+                options={[{ id: w.id, variants: w.variants ?? [] }, ...w.siblings].map((s) => ({ value: s.id, label: s.variants.map((v) => v.name).join(' · ') || 'Sin variante' }))}
+                onChange={(id) => id !== w.id && router.replace({ pathname: '/(app)/rutinas/[id]', params: { id, ...(day ? { day } : {}) } })}
+              />
+            ) : null}
             {/* A day of a program: back to it (a skill level's name already says its skill) */}
             {w.partOf?.kind === 'program' ? (
               <Pressable

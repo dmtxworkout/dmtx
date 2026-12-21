@@ -88,6 +88,8 @@ export const workouts = pgTable('workouts', {
   // link any rutina). Such a rutina follows the program's status and difficulty
   // while it is not `listed`, and goes when no day links it any more.
   ownerProgramId: uuid().references(() => programs.id, { onDelete: 'cascade' }),
+  /** The rutinas that are VARIANTS of one another («Empuje A» for the gym and for home) share a family: the list groups them, the app offers them together. Null: on its own. */
+  familyId: uuid(),
   // Shown in the app's catalog as a rutina of its own (lists, search, home).
   // Off for a rutina written for a program or a skill: the app only reaches it
   // through them. The admin's Rutinas list shows both.
@@ -98,7 +100,8 @@ export const workouts = pgTable('workouts', {
   ...publishable,
   ...timestamps,
   ...softDelete,
-});
+},
+(t) => [index('workouts_family_idx').on(t.familyId)]);
 
 /**
  * A saved block («Bloque guardado»): a block shared by many rutinas through

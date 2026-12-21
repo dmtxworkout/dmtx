@@ -186,8 +186,14 @@ export function WorkoutList({
               )}
             </TableHead>
             <div>
-              {items.map((w: WorkoutListItem) => (
-                <div key={w.id} onClick={() => router.push(`${basePath}/${w.id}`)} className={rowClass(COLS, { on: selected.has(w.id) })}>
+              {/* The variants of a rutina (one family) sit together: the first on the page leads, the rest follow it marked as its variants. */}
+              {items
+                .flatMap((w: WorkoutListItem, i, all) => {
+                  if (w.familyId && all.findIndex((x) => x.familyId === w.familyId) !== i) return [];
+                  return [w, ...(w.familyId ? all.filter((x, k) => k !== i && x.familyId === w.familyId) : [])].map((x, k) => ({ w: x, nested: k > 0 }));
+                })
+                .map(({ w, nested }) => (
+                <div key={w.id} onClick={() => router.push(`${basePath}/${w.id}`)} className={rowClass(COLS, { on: selected.has(w.id), className: nested ? 'bg-surface-2/40' : undefined })}>
                   <Checkbox checked={selected.has(w.id)} onChange={() => toggle(w.id)} label={`Seleccionar ${w.name}`} />
                   {w.thumbnailAssetId ? (
                     <MediaThumb assetId={w.thumbnailAssetId} className="h-9 w-[52px] rounded-md" />
@@ -195,6 +201,7 @@ export function WorkoutList({
                     <div className="h-9 w-[52px] rounded-md" style={{ background: 'repeating-linear-gradient(135deg,#eeeae2 0 5px,#e4dfd5 5px 10px)' }} />
                   )}
                   <span className="flex min-w-0 items-center gap-2">
+                    {nested && <span aria-hidden className="shrink-0 text-ink-4">↳</span>}
                     <span className="truncate font-semibold text-ink">{w.name}</span>
                     {!w.listed && (
                       <span

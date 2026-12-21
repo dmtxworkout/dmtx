@@ -13,13 +13,14 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { VariantPicker } from '@/components/ui/variant-picker';
+import { VariantPicker, useVariants } from '@/components/ui/variant-picker';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, workoutFromApi, workoutFromRevision, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
-import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, Pill, TOOL_PATHS } from './nodes';
+import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, NewVariantMenu, Pill, TOOL_PATHS } from './nodes';
+import Link from 'next/link';
 import { applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
 import type { VersionSource } from './revision-history';
@@ -27,7 +28,7 @@ import { STATS_ICON, StatsBody } from './stats-dialog';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, DashedButton, GateLink, ICONS, Notice, SharedGate, TopBar, Wire } from './ui';
+import { CanvasFrame, DashedButton, GateLink, ICONS, Notice, Panel, SharedGate, TopBar, Wire } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel } from './workout-panels';
 
 type Sel = { k: 'rutina' } | { k: 'block'; b: string };
@@ -192,17 +193,66 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
       toast(e instanceof Error ? e.message : es.app.error, 'error');
     }
   };
-  /** «Duplicar»: a copy with the same variants (the admin changes them on the copy), the same saved blocks, copies of its own blocks. */
-  const duplicate = async () => {
+  /** «+ Nueva variante»: a copy of this rutina for that variant — the same saved blocks, copies of its own blocks — in the same family, opened at once. */
+  const variantList = useVariants();
+  const variantNamesOf = (ids: string[]) => ids.map((id) => variantList.find((v) => v.id === id)?.name).filter((n): n is string => !!n);
+  const duplicateFor = async (variantId: string) => {
     try {
-      const copy = await api.workouts.duplicate(workout.id, { variantIds: w.variantIds, name: `${w.name} (copia)` });
+      const copy = await api.workouts.duplicate(workout.id, { variantIds: [variantId] });
       qc.invalidateQueries({ queryKey: ['workouts'] });
-      toast('Copia creada');
+      toast(`Variante ${variantNamesOf([variantId])[0] ?? ''} creada`);
       router.push(`/rutinas/${copy.id}`);
     } catch (e) {
       toast(e instanceof Error ? e.message : es.app.error, 'error');
     }
   };
+  const duplicateForNew = async (name: string) => {
+    try {
+      const created = await api.taxonomy.createVariant({ name });
+      qc.invalidateQueries({ queryKey: ['taxonomy'] });
+      await duplicateFor(created.id);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : es.app.error, 'error');
+    }
+  };
+  /** The family's variants: this rutina and its siblings, each with its chips. */
+  const familyPanel = (
+    <Panel title="Variantes">
+      <p className="text-[12px] leading-relaxed text-ink-3">La misma rutina para otro lugar (Gym, Casa…). En la app se ofrecen juntas y el miembro elige.</p>
+      <div className="flex flex-col gap-1">
+        {[{ id: workout.id, name: w.name, variantIds: w.variantIds, here: true }, ...workout.siblings.map((s) => ({ id: s.id, name: s.name, variantIds: s.variants.map((v) => v.id), here: false }))].map((m) => {
+          const chips = variantNamesOf(m.variantIds);
+          const inner = (
+            <>
+              <span className="flex shrink-0 gap-1">
+                {chips.length ? (
+                  chips.map((n) => (
+                    <span key={n} className="rounded-full border border-line-2 bg-surface px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">
+                      {n}
+                    </span>
+                  ))
+                ) : (
+                  <span className="rounded-full border border-dashed border-line-2 px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">Sin variante</span>
+                )}
+              </span>
+              <span className="truncate text-[13px] font-semibold text-ink">{m.name || 'Sin nombre'}</span>
+              {m.here && <span className="ml-auto shrink-0 font-mono text-[10px] uppercase tracking-wider text-accent-dark">esta</span>}
+            </>
+          );
+          return m.here ? (
+            <div key={m.id} className="flex items-center gap-2 rounded-lg bg-line-4 px-2 py-1.5">
+              {inner}
+            </div>
+          ) : (
+            <Link key={m.id} href={`/rutinas/${m.id}`} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-2">
+              {inner}
+            </Link>
+          );
+        })}
+      </div>
+      <NewVariantMenu options={variantList.filter((v) => !w.variantIds.includes(v.id) && !workout.siblings.some((s) => s.variants.some((x) => x.id === v.id)))} onPick={(id) => void duplicateFor(id)} onCreate={(name) => void duplicateForNew(name)} />
+    </Panel>
+  );
   const remove = async () => {
     if (!(await confirm({ title: 'Eliminar la rutina', message: 'Desaparece del portal y de la app. Se rechaza si un programa o un skill la usa.', confirmLabel: 'Eliminar' }))) return;
     try {
@@ -255,19 +305,17 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
             primary={{ label: 'Editar globalmente', onClick: () => setEditAll(true) }}
             explain="Lo que edites cambia en cada programa y skill que la usa, al publicar. Para otra versión (otra variante), duplícala. Las sesiones ya hechas no cambian."
           >
-            <GateLink onClick={() => void duplicate()}>Duplicar rutina</GateLink>
+            <GateLink onClick={() => setEditAll(true)}>Ver sus variantes</GateLink>
           </SharedGate>
         ) : (
         <>
           {used.length > 0 && <Notice>Editando en todos: usada en {used.join(' y ')}.</Notice>}
+          {familyPanel}
           <WorkoutDetailsPanel w={w} onChange={patch} idPrefix="r" />
           <WorkoutMediaPanel w={w} onChange={patch} />
           <WorkoutAppPanel w={w} onChange={patch} catalog={catalog} inProgram={false} />
           <WorkoutMusclesPanel w={w} onChange={patch} catalog={catalog} exerciseMuscles={exerciseMuscles} />
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => void duplicate()}>
-              Duplicar rutina
-            </Button>
             <Button variant="outline" className="text-accent-dark" onClick={() => void remove()}>
               Eliminar rutina
             </Button>

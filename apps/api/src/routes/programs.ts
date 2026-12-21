@@ -10,7 +10,7 @@ import { missingVideosMessage } from '../lib/blocks';
 import { moveAllToLive, publishProgram, visibleEnrollment } from '../lib/revisions';
 import { deleteDraft, draftCounts, listDrafts } from '../lib/drafts';
 import { retireOrphanedProgramWorkouts } from '../lib/workout-usage';
-import { syncWorkoutVariants } from '../lib/variants';
+import { joinFamily, syncWorkoutVariants } from '../lib/variants';
 import { createApp } from '../lib/openapi';
 import { requireAdmin } from '../middleware/auth';
 
@@ -216,6 +216,8 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
       dayId = row.id;
     }
     if (workoutIds.length) await db.insert(programDayWorkouts).values(workoutIds.map((workoutId, position) => ({ dayId, workoutId, position })));
+    // The versions of a day are variants of one another: one family, so they stay together outside the program too.
+    if (workoutIds.length > 1) await joinFamily(db, workoutIds);
   }
   if (lostLinks) await retireOrphanedProgramWorkouts(db, program.id);
 }

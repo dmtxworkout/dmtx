@@ -308,6 +308,8 @@ export interface WorkoutDetail {
   format: WorkoutFormat | null;
   difficulty: Difficulty | null;
   variants?: VariantRef[];
+  /** Its other variants (the same rutina for another place): offered on the screen as «Gym · Casa». */
+  siblings?: { id: string; name: string; variants: VariantRef[] }[];
   estimatedDurationSeconds: number | null;
   thumbnailUrl: string | null;
   /** The vertical (9:16) cover, when there is one: the screen's top shows it cut square. */
