@@ -494,7 +494,8 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     card = {
       icon: ICONS.week,
       title: `Semana ${w + 1}`,
-      help: 'Sus días, en orden',
+      // The name alone in the header, like the day's cards: no icon, no help line.
+      crumbs: [{ label: `Semana ${w + 1}` }],
       body: (
         <>
           <div className="grid grid-cols-3 gap-2">
