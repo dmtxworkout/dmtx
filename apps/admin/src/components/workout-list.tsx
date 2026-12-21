@@ -57,7 +57,7 @@ export function WorkoutList({
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['workouts', 'list', search, page],
-    queryFn: () => api.workouts.list({ search: search || undefined, page, pageSize: PAGE_SIZE }),
+    queryFn: () => api.workouts.list({ search: search || undefined, page, pageSize: PAGE_SIZE, families: true }),
     placeholderData: keepPreviousData,
   });
   const remove = useMutation({
@@ -175,14 +175,9 @@ export function WorkoutList({
               )}
             </TableHead>
             <div>
-              {/* The variants of a rutina (one family) sit together: the first on the page leads, the rest follow it marked as its variants. */}
-              {items
-                .flatMap((w: WorkoutListItem, i, all) => {
-                  if (w.familyId && all.findIndex((x) => x.familyId === w.familyId) !== i) return [];
-                  return [w, ...(w.familyId ? all.filter((x, k) => k !== i && x.familyId === w.familyId) : [])].map((x, k) => ({ w: x, nested: k > 0 }));
-                })
-                .map(({ w, nested }) => (
-                <div key={w.id} onClick={() => router.push(`${basePath}/${w.id}`)} className={rowClass(COLS, { on: selected.has(w.id), className: nested ? 'bg-surface-2/40' : undefined })}>
+              {/* One row per rutina: a family (a rutina and its variants) is one row, its page offers the variants. */}
+              {items.map((w: WorkoutListItem) => (
+                <div key={w.id} onClick={() => router.push(`${basePath}/${w.id}`)} className={rowClass(COLS, { on: selected.has(w.id) })}>
                   <Checkbox checked={selected.has(w.id)} onChange={() => toggle(w.id)} label={`Seleccionar ${w.name}`} />
                   {w.thumbnailAssetId ? (
                     <MediaThumb assetId={w.thumbnailAssetId} className="h-9 w-[52px] rounded-md" />
@@ -190,8 +185,8 @@ export function WorkoutList({
                     <div className="h-9 w-[52px] rounded-md" style={{ background: 'repeating-linear-gradient(135deg,#eeeae2 0 5px,#e4dfd5 5px 10px)' }} />
                   )}
                   <span className="flex min-w-0 items-center gap-2">
-                    {nested && <span aria-hidden className="shrink-0 text-ink-4">↳</span>}
                     <span className="truncate font-semibold text-ink">{w.name}</span>
+                    {w.siblings.length > 0 && <span className="shrink-0 text-[12px] text-ink-3">{w.siblings.length + 1} variantes</span>}
                     {!w.listed && (
                       <span
                         className="shrink-0 rounded border border-line-2 bg-surface-2 px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3"

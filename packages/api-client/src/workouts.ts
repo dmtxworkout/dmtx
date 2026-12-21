@@ -13,10 +13,11 @@ import type { Paginated } from './exercises';
 export function workoutsApi(http: Http) {
   return {
     /** `variant` is a variant's id: only the rutinas carrying it. */
-    list(query?: Partial<PaginationQuery> & { variant?: string; listed?: boolean }): Promise<Paginated<WorkoutListItem>> {
+    list(query?: Partial<PaginationQuery> & { variant?: string; listed?: boolean; /** One row per rutina (a family's oldest member), not per variant. */ families?: boolean }): Promise<Paginated<WorkoutListItem>> {
       const extra: string[] = [];
       if (query?.variant) extra.push(`variant=${query.variant}`);
       if (query?.listed !== undefined) extra.push(`listed=${query.listed}`);
+      if (query?.families) extra.push('families=true');
       const base = listQuery(query);
       return http.request(`/api/workouts${base}${extra.length ? `${base ? '&' : '?'}${extra.join('&')}` : ''}`);
     },

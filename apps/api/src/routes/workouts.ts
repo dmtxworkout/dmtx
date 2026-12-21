@@ -175,14 +175,14 @@ workoutsRoute.openapi(
     method: 'get',
     path: '/',
     tags: ['workouts'],
-    request: { query: paginationQuerySchema.extend({ variant: z.uuid().optional(), listed: z.enum(['true', 'false']).optional() }) },
+    request: { query: paginationQuerySchema.extend({ variant: z.uuid().optional(), listed: z.enum(['true', 'false']).optional(), /** One row per rutina, not per variant: of a family, only its oldest member (its `siblings` tell the rest). */ families: z.enum(['true']).optional() }) },
     responses: {
       200: { description: 'Lista de rutinas', content: { 'application/json': { schema: paginated(workoutListItemSchema) } } },
     },
   }),
   async (c) => {
     const db = c.get('db');
-    const { page, pageSize, search, variant, listed } = c.req.valid('query');
+    const { page, pageSize, search, variant, listed, families } = c.req.valid('query');
     const where = and(
       isNull(workouts.deletedAt),
       // A skill level's rutina is edited from its skill, not here. A program's days' rutinas are rutinas like any other.
@@ -190,6 +190,7 @@ workoutsRoute.openapi(
       search ? ilike(workouts.name, `%${search}%`) : undefined,
       variant ? sql`exists (select 1 from ${workoutVariants} wv where wv.workout_id = ${workouts.id} and wv.variant_id = ${variant})` : undefined,
       listed ? eq(workouts.listed, listed === 'true') : undefined,
+      families ? sql`(${workouts.familyId} is null or ${workouts.id} = (select w2.id from ${workouts} w2 where w2.family_id = ${workouts.familyId} and w2.deleted_at is null order by w2.created_at asc, w2.id asc limit 1))` : undefined,
     );
     const [rows, [totals]] = await Promise.all([
       db.select().from(workouts).where(where).orderBy(desc(workouts.createdAt)).limit(pageSize).offset((page - 1) * pageSize),
