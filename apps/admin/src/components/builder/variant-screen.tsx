@@ -15,7 +15,7 @@ import { previewLines } from '@/components/rutina-preview';
 import { SECTION_TONE } from './nodes';
 import { Panel, Row } from './ui';
 import { cn } from '@/lib/utils';
-import { fmtMinutes, moveBlockTo, orderBlocks, viewOfBlock, workoutDuration, type BlockDraft, type WorkoutDraft } from './model';
+import { blocksDuration, fmtMinutes, moveBlockTo, orderBlocks, viewOfBlock, type BlockDraft, type VariantDraft } from './model';
 import { WorkoutMusclesPanel } from './workout-panels';
 
 const CHEVRON = (
@@ -24,14 +24,14 @@ const CHEVRON = (
   </svg>
 );
 
-/** The variant's screen: Bloques first, then its length, then the muscles it works. */
-export function VariantScreenBody({ w, catalog, exerciseMuscles, onPatch, onOpenBlock, muscles = true }: { w: WorkoutDraft; catalog: Catalog; exerciseMuscles: Map<string, string[]>; onPatch: (p: Partial<WorkoutDraft>) => void; onOpenBlock: (b: BlockDraft) => void; /** Off for a skill's level: its rutina keeps no muscles of its own. */ muscles?: boolean }) {
+/** The variant's screen: Bloques first, then its length, then the muscles it works (its blocks' plus the rutina's hand-picked ones). */
+export function VariantScreenBody({ v, extraMuscleIds = [], catalog, exerciseMuscles, onBlocks, onExtraChange, onOpenBlock, muscles = true }: { v: VariantDraft; /** The rutina's hand-picked muscles, shared by its variants. */ extraMuscleIds?: string[]; catalog: Catalog; exerciseMuscles: Map<string, string[]>; onBlocks: (blocks: BlockDraft[]) => void; onExtraChange?: (extraMuscleIds: string[]) => void; onOpenBlock: (b: BlockDraft) => void; /** Off for a skill's level: its rutina keeps no muscles of its own. */ muscles?: boolean }) {
   // Drag and drop among the work blocks (dnd-kit: the rows slide out of the way while one is in hand, so the list previews where it will land). The warm-up stays first and the stretch last.
-  const blocks = orderBlocks(w.blocks);
+  const blocks = orderBlocks(v.blocks);
   const mains = blocks.filter((b) => b.section === 'main');
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const onDragEnd = ({ active, over }: DragEndEvent) => {
-    if (over && active.id !== over.id) onPatch({ blocks: moveBlockTo(w.blocks, String(active.id), String(over.id)) });
+    if (over && active.id !== over.id) onBlocks(moveBlockTo(v.blocks, String(active.id), String(over.id)));
   };
   return (
     <>
@@ -52,10 +52,10 @@ export function VariantScreenBody({ w, catalog, exerciseMuscles, onPatch, onOpen
       </Panel>
       <Panel title="En la app">
         <Row label="Duración estimada">
-          <span className="font-mono text-[13px] text-ink-2">{fmtMinutes(workoutDuration(w, catalog))}</span>
+          <span className="font-mono text-[13px] text-ink-2">{fmtMinutes(blocksDuration(v.blocks, catalog))}</span>
         </Row>
       </Panel>
-      {muscles && <WorkoutMusclesPanel w={w} onChange={onPatch} catalog={catalog} exerciseMuscles={exerciseMuscles} />}
+      {muscles && <WorkoutMusclesPanel blocks={v.blocks} extraMuscleIds={extraMuscleIds} onExtraChange={(ids) => onExtraChange?.(ids)} catalog={catalog} exerciseMuscles={exerciseMuscles} />}
     </>
   );
 }

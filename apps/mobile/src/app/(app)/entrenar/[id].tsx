@@ -33,8 +33,9 @@ export default function Entrenar() {
   // `mode`: picked on the rutina screen (a block's «Clase en video» or its guide), so no choice here.
   // `day`: the program day this is trained from, saved with the session so that day counts as done.
   // `block`: the block of the rutina to play; the first main block without it.
-  const { id, mode, day, block } = useLocalSearchParams<{ id: string; mode?: TrainingMode; day?: string; block?: string }>();
-  const q = useQuery({ queryKey: ['workout', id], queryFn: () => api.workout(id) });
+  // `variant`: the variant the block belongs to («Gym», «Casa»); the rutina's first without it.
+  const { id, mode, day, block, variant } = useLocalSearchParams<{ id: string; mode?: TrainingMode; day?: string; block?: string; variant?: string }>();
+  const q = useQuery({ queryKey: ['workout', id, variant ?? null], queryFn: () => api.workout(id, variant) });
   useTrackActivity('start_workout', id);
   // Saved for offline use: without the API it plays from the copy kept with
   // the download, and the demos play from the phone either way.

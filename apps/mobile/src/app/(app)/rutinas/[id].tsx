@@ -128,13 +128,14 @@ function sectionsOf(b: WorkoutBlock): Sec[] {
 export default function RutinaDetalle() {
   const colors = useColors();
   // `day`: opened from a program's day; it goes on to the session, which marks that day done.
-  const { id, day } = useLocalSearchParams<{ id: string; day?: string }>();
+  // `variant`: the variant to show («Gym», «Casa»); the first without it. Picked on the screen, it goes on to the session too.
+  const { id, day, variant } = useLocalSearchParams<{ id: string; day?: string; variant?: string }>();
   const router = useRouter();
   const { subscribe, opening, dialog } = useSubscribe();
   const insets = useSafeAreaInsets();
   const { units } = useUnits();
   const active = useAccess();
-  const q = useQuery({ queryKey: ['workout', id], queryFn: () => api.workout(id) });
+  const q = useQuery({ queryKey: ['workout', id, variant ?? null], queryFn: () => api.workout(id, variant) });
   useTrackActivity('view_workout', id);
   // Saved for offline use: the page opens from the copy kept with the download when the API cannot be reached.
   const download = useDownload(id);
@@ -152,7 +153,7 @@ export default function RutinaDetalle() {
         // «Marcar como completada»: the sessions screen logs a block without playing it (and lists the sessions on record).
         onPress={() => {
           const next = nextBlock(loaded, day ?? null);
-          router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: loaded.id, ...(day ? { day } : {}), ...(next ? { block: next.id } : {}) } });
+          router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: loaded.id, ...(loaded.variantId ? { variant: loaded.variantId } : {}), ...(day ? { day } : {}), ...(next ? { block: next.id } : {}) } });
         }}
         hitSlop={6}
         accessibilityRole="button"
@@ -188,7 +189,7 @@ export default function RutinaDetalle() {
     { k: 'Formato', v: w.isGuided ? formatLabel(w.format) || 'Guiada' : 'Video' },
     { k: 'Duración', v: w.estimatedDurationSeconds ? mmss(w.estimatedDurationSeconds) : '—' },
     { k: 'Nivel', v: difficultyLabel(w.difficulty, true) || '—' },
-    ...(w.variants?.length ? [{ k: 'Lugar', v: w.variants.map((v) => v.name).join(' · ') }] : []),
+    ...(w.tags?.length ? [{ k: 'Lugar', v: w.tags.map((t) => t.name).join(' · ') }] : []),
   ];
 
   // The blocks of the rutina: each main block is done, and logged, on its own.
@@ -201,7 +202,7 @@ export default function RutinaDetalle() {
     const blockMode = b ? (b.video ? (b.groups.length ? mode : 'class') : 'guided') : undefined;
     router.push({
       pathname: '/(app)/entrenar/[id]',
-      params: { id: w.id, ...(blockMode ? { mode: blockMode } : {}), ...(day ? { day } : {}), ...(b ? { block: b.id } : {}) },
+      params: { id: w.id, ...(w.variantId ? { variant: w.variantId } : {}), ...(blockMode ? { mode: blockMode } : {}), ...(day ? { day } : {}), ...(b ? { block: b.id } : {}) },
     });
   }
   // Its goals (a skill level's, or its blocks' own): next to the reps of the exercise that counts («objetivo 12 reps»).
@@ -404,11 +405,11 @@ export default function RutinaDetalle() {
               {w.name}
             </Text>
             {/* Its variants («Gym» / «Casa»): the same rutina for another place, a tap away (the day travels along). */}
-            {w.siblings?.length ? (
+            {w.variants && w.variants.length > 1 && w.variantId ? (
               <Segmented
-                value={w.id}
-                options={[{ id: w.id, variants: w.variants ?? [] }, ...w.siblings].map((s) => ({ value: s.id, label: s.variants.map((v) => v.name).join(' · ') || 'Sin variante' }))}
-                onChange={(id) => id !== w.id && router.replace({ pathname: '/(app)/rutinas/[id]', params: { id, ...(day ? { day } : {}) } })}
+                value={w.variantId}
+                options={w.variants.map((v, i) => ({ value: v.id, label: v.tags.map((t) => t.name).join(' · ') || `Opción ${i + 1}` }))}
+                onChange={(v) => v !== w.variantId && router.setParams({ variant: v })}
               />
             ) : null}
             {/* A day of a program: back to it (a skill level's name already says its skill) */}

@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { activityKindEnum, measurementTypeEnum, primaryId, timestamps, trainingModeEnum, workoutFormatEnum } from './_shared';
 import { user } from './auth';
-import { blockItems, blockRevisions, workoutBlocks, workoutRevisions, workouts } from './workouts';
+import { blockItems, blockRevisions, workoutBlocks, workoutRevisions, workoutVariants, workouts } from './workouts';
 import { exercises } from './exercises';
 import { skillRevisions, skills } from './skills';
 import { programDays, programRevisions, programs } from './programs';
@@ -21,6 +21,8 @@ export const workoutLogs = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     workoutId: uuid().references(() => workouts.id, { onDelete: 'set null' }),
+    // The variant it was («Gym», «Casa»): the one its block belongs to.
+    workoutVariantId: uuid().references(() => workoutVariants.id, { onDelete: 'set null' }),
     workoutRevisionId: uuid().references(() => workoutRevisions.id, { onDelete: 'set null' }),
     // The block this session is (one session per block); null on a session of an older app build.
     workoutBlockId: uuid().references(() => workoutBlocks.id, { onDelete: 'set null' }),

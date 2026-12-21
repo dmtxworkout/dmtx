@@ -1,16 +1,15 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
-import { programDayWorkouts, programDays, programEnrollments, programRevisions, programs, workoutLogs, workouts } from '@dmtx/db';
+import { programDays, programEnrollments, programRevisions, programs, workoutLogs, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import { createProgramSchema, paginated, paginationQuerySchema, PROGRAM_WEEK_MAX_DAYS, programListItemSchema, programSchema, slugify, updateProgramSchema } from '@dmtx/schemas';
 import type { ProgramDayInput, ProgramWorkoutInput, RevisionRef } from '@dmtx/schemas';
-import { blockLabels, loadWorkouts, uniqueSlug, writeBlocksAndRefresh } from './workouts';
+import { allBlocks, blockLabels, loadWorkouts, uniqueSlug, writeBlocksAndRefresh } from './workouts';
 import { missingVideosMessage } from '../lib/blocks';
 import { moveAllToLive, publishProgram, visibleEnrollment } from '../lib/revisions';
 import { deleteDraft, draftCounts, listDrafts } from '../lib/drafts';
 import { retireOrphanedProgramWorkouts } from '../lib/workout-usage';
-import { joinFamily, syncWorkoutVariants } from '../lib/variants';
 import { createApp } from '../lib/openapi';
 import { requireAdmin } from '../middleware/auth';
 
@@ -86,16 +85,12 @@ async function memberCounts(db: Database, p: ProgramRow): Promise<{ enrolledCoun
 }
 
 /** The days of a program with their rutinas, in order. */
-async function daysOf(db: Database, programId: string) {
-  const days = await db.select().from(programDays).where(eq(programDays.programId, programId)).orderBy(programDays.position);
-  const links = days.length ? await db.select().from(programDayWorkouts).where(inArray(programDayWorkouts.dayId, days.map((d) => d.id))).orderBy(programDayWorkouts.position) : [];
-  return days.map((d) => ({ ...d, workoutIds: links.filter((l) => l.dayId === d.id).map((l) => l.workoutId) }));
-}
+const daysOf = (db: Database, programId: string) => db.select().from(programDays).where(eq(programDays.programId, programId)).orderBy(programDays.position);
 
 /** The program's days in order and the distinct rutinas they link, whole. */
 async function loadFull(db: Database, p: ProgramRow) {
   const days = await daysOf(db, p.id);
-  const linked = [...new Set(days.flatMap((d) => d.workoutIds))];
+  const linked = [...new Set(days.map((d) => d.workoutId).filter((x): x is string => !!x))];
   const rows = linked.length ? await db.select().from(workouts).where(and(inArray(workouts.id, linked), isNull(workouts.deletedAt))) : [];
   const live = new Set(rows.map((w) => w.id));
   const [refs, members, full, drafts] = await Promise.all([programRevisionRefs(db, [p.currentRevisionId]), memberCounts(db, p), loadWorkouts(db, rows, p.id), listDrafts(db, 'program', p.id)]);
@@ -104,7 +99,7 @@ async function loadFull(db: Database, p: ProgramRow) {
     ...members,
     drafts,
     // A rutina gone from the catalog no longer counts for its day.
-    days: days.map((d) => ({ id: d.id, position: d.position, week: d.week, isRestDay: d.isRestDay, workoutIds: d.workoutIds.filter((id) => live.has(id)) })),
+    days: days.map((d) => ({ id: d.id, position: d.position, week: d.week, isRestDay: d.isRestDay, workoutId: d.workoutId && live.has(d.workoutId) ? d.workoutId : null })),
     workouts: full.map((w) => ({ ...w, createdHere: rows.find((r) => r.id === w.id)?.ownerProgramId === p.id })),
   };
 }
@@ -112,7 +107,7 @@ async function loadFull(db: Database, p: ProgramRow) {
 /** The rutinas' blocks' videos, labelled by the days they sit on («Semana 1 · Día 3 · Metcon»), for the missing-video check. */
 const dayBlocks = (ws: ProgramWorkoutInput[], days: ProgramDayInput[]) => {
   const labels = dayLabels(days);
-  return ws.flatMap((w) => blockLabels(days.map((d, i) => (!d.isRestDay && d.workoutKeys.includes(w.key) ? labels[i]! : null)).filter(Boolean).join(', ') || w.name, w.blocks));
+  return ws.flatMap((w) => blockLabels(days.map((d, i) => (!d.isRestDay && d.workoutKey === w.key ? labels[i]! : null)).filter(Boolean).join(', ') || w.name, allBlocks(w.variants)));
 };
 
 /** A rutina written in this program and kept out of the catalog follows the program's status and difficulty. */
@@ -124,13 +119,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Write the program's rutinas and days. Each rutina in the request is updated
  * in place (it is one rutina wherever it is used) or, without an id, created as
  * written in this program; a rutina with nothing in it is not created and the
- * days pointing at it lose it. A day may also link an existing rutina by id
+ * day pointing at it loses it. A day may also link an existing rutina by id
  * without it being in the request (the builder's autosave sends only the
  * rutinas that changed). Days with an id are updated, new ones created, the
- * rest deleted; each day's rutinas are set to exactly the ones sent. Rutinas
- * written here that no day links any more are retired (unless listed in the
- * catalog). A published program publishes the revisions of the rutinas written
- * here.
+ * rest deleted; each day's rutina is set to the one sent. Rutinas written here
+ * that no day links any more are retired (unless listed in the catalog). A
+ * published program publishes the revisions of the rutinas written here.
  */
 async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInput[], days: ProgramDayInput[], by: string | null) {
   const existingDays = await daysOf(db, program.id);
@@ -144,10 +138,10 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
     await db.delete(programDays).where(inArray(programDays.id, goneIds));
   }
 
-  const linkedKeys = new Set(days.flatMap((d) => (d.isRestDay ? [] : d.workoutKeys)));
+  const linkedKeys = new Set(days.flatMap((d) => (d.isRestDay || !d.workoutKey ? [] : [d.workoutKey])));
   const idByKey = new Map<string, string>();
   const sentKeys = new Set(ws.map((w) => w.key));
-  const alreadyLinked = new Set(existingDays.flatMap((d) => d.workoutIds));
+  const alreadyLinked = new Set(existingDays.map((d) => d.workoutId).filter((x): x is string => !!x));
   const linkOnly = [...linkedKeys].filter((k) => !sentKeys.has(k) && UUID.test(k));
   for (const k of linkOnly) if (alreadyLinked.has(k)) idByKey.set(k, k);
   const toCheck = linkOnly.filter((k) => !alreadyLinked.has(k));
@@ -157,7 +151,7 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
   }
   const toWrite = ws.filter((w) => linkedKeys.has(w.key));
   const writeOne = async (w: ProgramWorkoutInput) => {
-    const hasContent = w.blocks.some((b) => b.savedBlockId || b.groups.length || b.videoAssetId || b.sourceText?.trim());
+    const hasContent = allBlocks(w.variants).some((b) => b.savedBlockId || b.groups.length || b.videoAssetId || b.sourceText?.trim());
     const [current] = w.id ? await db.select().from(workouts).where(and(eq(workouts.id, w.id), isNull(workouts.deletedAt))).limit(1) : [];
     if (w.id && !current) return; // Gone from the catalog meanwhile: the day loses it.
     if (!current && !hasContent) return;
@@ -188,36 +182,27 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
       id = row.id;
     }
     idByKey.set(w.key, id);
-    if (w.variantIds !== undefined) await syncWorkoutVariants(db, id, w.variantIds);
     const [after] = await db.select({ status: workouts.status }).from(workouts).where(eq(workouts.id, id)).limit(1);
-    await writeBlocksAndRefresh(db, id, w.blocks, w.extraMuscleIds, after?.status ?? 'draft', by);
+    await writeBlocksAndRefresh(db, id, w.variants, w.extraMuscleIds, after?.status ?? 'draft', by);
   };
   for (const w of toWrite.filter((x) => !x.id)) await writeOne(w);
   for (const w of toWrite.filter((x) => !!x.id)) await writeOne(w);
 
   // Days: only the ones that changed are written; new ones are created.
   const byId = new Map(existingDays.map((d) => [d.id, d]));
-  let lostLinks = goneDays.some((d) => d.workoutIds.length > 0);
+  let lostLinks = goneDays.some((d) => !!d.workoutId);
   for (let i = 0; i < days.length; i += 1) {
     const d = days[i]!;
     const current = d.id ? byId.get(d.id) : undefined;
-    const workoutIds = d.isRestDay ? [] : [...new Set(d.workoutKeys.map((k) => idByKey.get(k)).filter((x): x is string => !!x))];
-    const dayValues = { position: i, week: d.week, isRestDay: d.isRestDay };
-    let dayId: string;
+    const workoutId = d.isRestDay || !d.workoutKey ? null : (idByKey.get(d.workoutKey) ?? null);
+    const dayValues = { position: i, week: d.week, isRestDay: d.isRestDay, workoutId };
     if (current) {
-      dayId = current.id;
-      if (current.position !== i || current.week !== d.week || current.isRestDay !== d.isRestDay) await db.update(programDays).set(dayValues).where(eq(programDays.id, dayId));
-      if (JSON.stringify(current.workoutIds) === JSON.stringify(workoutIds)) continue;
-      if (current.workoutIds.some((id) => !workoutIds.includes(id))) lostLinks = true;
-      await db.delete(programDayWorkouts).where(eq(programDayWorkouts.dayId, dayId));
+      if (current.workoutId && current.workoutId !== workoutId) lostLinks = true;
+      if (current.position !== i || current.week !== d.week || current.isRestDay !== d.isRestDay || current.workoutId !== workoutId) await db.update(programDays).set(dayValues).where(eq(programDays.id, current.id));
     } else {
       const [row] = await db.insert(programDays).values({ programId: program.id, ...dayValues }).returning({ id: programDays.id });
       if (!row) throw new Error('No se pudo crear el día');
-      dayId = row.id;
     }
-    if (workoutIds.length) await db.insert(programDayWorkouts).values(workoutIds.map((workoutId, position) => ({ dayId, workoutId, position })));
-    // The versions of a day are variants of one another: one family, so they stay together outside the program too.
-    if (workoutIds.length > 1) await joinFamily(db, workoutIds);
   }
   if (lostLinks) await retireOrphanedProgramWorkouts(db, program.id);
 }
@@ -237,7 +222,7 @@ async function unpublishedDaysMessage(db: Database, programId: string, ws: Progr
     const listed = w.listed ?? row.listed;
     if (followsProgram({ ownerProgramId: row.ownerProgramId, listed }, programId)) continue;
     if ((w.status ?? row.status) === 'published') continue;
-    const onDays = days.map((d, i) => (!d.isRestDay && d.workoutKeys.includes(w.key) ? labels[i]! : null)).filter(Boolean);
+    const onDays = days.map((d, i) => (!d.isRestDay && d.workoutKey === w.key ? labels[i]! : null)).filter(Boolean);
     if (onDays.length) bad.push(`${onDays.join(', ')} usa «${w.name.trim() || row.name}», que no está publicada`);
   }
   return bad.length ? `No se puede publicar: ${bad.join('; ')}. Publícala en Rutinas o escribe otra para ese día.` : null;
@@ -246,7 +231,7 @@ async function unpublishedDaysMessage(db: Database, programId: string, ws: Progr
 /** An empty day keeps a program from publishing. */
 const emptyDayMessage = (days: ProgramDayInput[]): string | null => {
   if (!days.length) return 'No se puede publicar un programa sin días.';
-  const labels = dayLabels(days).filter((_, i) => !days[i]!.isRestDay && !days[i]!.workoutKeys.length);
+  const labels = dayLabels(days).filter((_, i) => !days[i]!.isRestDay && !days[i]!.workoutKey);
   return labels.length ? `No se puede publicar: ${labels.join(', ')} ${labels.length === 1 ? 'está vacío' : 'están vacíos'}. Ponle una rutina o márcalo como descanso.` : null;
 };
 
@@ -381,8 +366,8 @@ programsRoute.openapi(
         days = input.days;
       } else {
         const full = await loadFull(db, now);
-        ws = full.workouts.map((w) => ({ key: w.id, id: w.id, name: w.name, blocks: w.blocks.map((b) => ({ ...b, groups: [], goals: [] })) }));
-        days = full.days.map((d) => ({ id: d.id, week: d.week, isRestDay: d.isRestDay, workoutKeys: d.workoutIds }));
+        ws = full.workouts.map((w) => ({ key: w.id, id: w.id, name: w.name, variants: w.variants.map((v) => ({ id: v.id, variantIds: v.tags.map((t) => t.id), blocks: v.blocks.map((b) => ({ ...b, groups: [], goals: [] })) })) }));
+        days = full.days.map((d) => ({ id: d.id, week: d.week, isRestDay: d.isRestDay, workoutKey: d.workoutId }));
       }
       const problem = emptyDayMessage(days) ?? (await missingVideosMessage(db, dayBlocks(ws, days))) ?? (await unpublishedDaysMessage(db, id, ws, days));
       if (problem) return c.json({ error: problem }, 400);

@@ -1,10 +1,9 @@
 'use client';
 
 // The program builder: a flow on a dotted canvas — the program at the top, each
-// week with its days as branches, each day's rutina (or the one of its
-// alternatives shown: a day may hold one rutina per place it is done, Gym,
-// Casa…) with its blocks chained under it — and a floating card where whatever
-// is clicked is edited. The settings are live; a new version is made only when
+// week with its days as branches, each day's rutina with its variants (one per
+// place it is done, Gym, Casa…) and their blocks chained under it — and a
+// floating card where whatever is clicked is edited. The settings are live; a new version is made only when
 // the structure (days, their rutinas) changes. Saving follows
 // use-versioning: the published version is never saved onto — «Guardar como
 // versión N» starts a draft, «Guardar» writes it, «Publicar» makes it live (and
@@ -30,7 +29,7 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
-import { blockFromApi, copyWorkoutDraft, fmtMinutes, insertBlock, insertBlockAfter, linkedBlockDraft, listNames, moveBlock, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
+import { allBlocksOf, blockFromApi, copyVariantDraft, copyWorkoutDraft, fmtMinutes, insertBlock, insertBlockAfter, linkedBlockDraft, listNames, moveBlock, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type VariantDraft, type WorkoutDraft, copyBlockDraft } from './model';
 import { BlockChain, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, TOOL_PATHS, VariantPill, WeekNode, fanPos } from './nodes';
 import { VariantRow, VariantScreenBody } from './variant-screen';
 import { VariantDialog } from './variant-dialog';
@@ -43,7 +42,7 @@ import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, DashedButton, Field, ICONS, Panel, Row, TopBar, Wire, inputClass } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, difficultyOptions, statusOptions } from './workout-panels';
 
-type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; b: string };
+type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; v: string; b: string };
 
 const dayLabel = (w: number, d: number) => `Semana ${w + 1} · Día ${d + 1}`;
 
@@ -70,23 +69,21 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const [sel, setSel] = useState<Sel | null>(openSettings ? { k: 'program' } : null);
   const weeks = state.weeks;
   const variantList = useVariants();
-  /** The variants of a rutina as a short label («Gym · Casa»), to tell a day's alternatives apart. */
-  const variantNamesOf = (wk: WorkoutDraft | null) => (wk?.variantIds ?? []).map((id) => variantList.find((v) => v.id === id)?.name).filter((n): n is string => !!n);
-  /** The variants as a sentence («Gym y Casa»), for titles, crumbs, confirms and the Variantes rows; only the canvas pills draw them as chips (`VariantPill`). */
-  const variantsLabel = (wk: WorkoutDraft | null, fallback: string) => listNames(variantNamesOf(wk)) || fallback;
-  // Which of a day's alternatives is on the canvas (by the day's key; the first by default).
-  const [shownAlt, setShownAlt] = useState<Record<string, number>>({});
+  /** A variant's tags as names («Gym», «Casa»), to tell a rutina's variants apart. */
+  const variantNamesOf = (v: VariantDraft | null) => (v?.variantIds ?? []).map((id) => variantList.find((x) => x.id === id)?.name).filter((n): n is string => !!n);
+  /** The tags as a sentence («Gym y Casa»), for titles, crumbs, confirms and the Variantes rows; only the canvas pills draw them as chips (`VariantPill`). */
+  const variantsLabel = (v: VariantDraft | null, fallback: string) => listNames(variantNamesOf(v)) || fallback;
   const [zoom, setZoom] = useState(0.7);
-  // The rutina picker: for a day, replacing the alternative shown or adding one.
-  const [picking, setPicking] = useState<null | { w: number; d: number; mode: 'replace' | 'add'; variantId?: string }>(null);
+  // The rutina picker: for a day, in place of its rutina.
+  const [picking, setPicking] = useState<null | { w: number; d: number }>(null);
   // «Usar un bloque guardado» on an empty block: that block becomes a link to the one picked.
-  const [pickingSaved, setPickingSaved] = useState<null | { w: number; d: number; blockKey: string }>(null);
-  // «Guardar como bloque guardado» on a block: its rutina and key, and the name proposed.
-  const [naming, setNaming] = useState<{ wkey: string; bkey: string; name: string } | null>(null);
-  // The day whose shown variant is open on the card's second screen (its length, muscles and blocks).
-  const [openAlt, setOpenAlt] = useState<string | null>(null);
-  // «Duplicar variante…» on that screen: the day whose shown variant is being copied for another variant.
-  const [duplicating, setDuplicating] = useState<{ w: number; d: number } | null>(null);
+  const [pickingSaved, setPickingSaved] = useState<null | { w: number; d: number; vkey: string; blockKey: string }>(null);
+  // «Guardar como bloque guardado» on a block: its rutina, variant and key, and the name proposed.
+  const [naming, setNaming] = useState<{ wkey: string; vkey: string; bkey: string; name: string } | null>(null);
+  // The variant open on the card's second screen (its length, muscles and blocks): by its day and its key.
+  const [openAlt, setOpenAlt] = useState<{ day: string; v: string } | null>(null);
+  // «Duplicar variante…»: the day and the variant being copied for another tag.
+  const [duplicating, setDuplicating] = useState<{ w: number; d: number; v: string } | null>(null);
   const [moveAsk, setMoveAsk] = useState<null | { preview: MovePreview; onlyOnce: boolean }>(null);
 
   // What is live and what the open draft holds, to know when there is something to save; see use-versioning.
@@ -101,11 +98,11 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   // A linked block the draft could not fill in (see hydrateLinkedBlocks): fetched once the page is up.
   useEffect(() => {
     if (!ready) return;
-    const all = Object.values(state.workouts).flatMap((w) => w.blocks);
+    const all = Object.values(state.workouts).flatMap(allBlocksOf);
     if (!all.some(isOrphanLinked)) return;
     void hydrateLinkedBlocks(all).then((fixed) => {
       if (!fixed.size) return;
-      setState((s) => ({ ...s, workouts: Object.fromEntries(Object.entries(s.workouts).map(([k, w]) => [k, { ...w, blocks: w.blocks.map((b) => fixed.get(b.key) ?? b) }])) }));
+      setState((s) => ({ ...s, workouts: Object.fromEntries(Object.entries(s.workouts).map(([k, w]) => [k, { ...w, variants: w.variants.map((v) => ({ ...v, blocks: v.blocks.map((b) => fixed.get(b.key) ?? b) })) }])) }));
     });
     // Whenever the state is rebuilt (open, reload, a version switch); it fetches only while an orphan is left.
   }, [ready, state]);
@@ -188,26 +185,39 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const patch = (p: Partial<ProgramState>) => setState((s) => ({ ...s, ...p }));
   const setWeeks = (fn: (weeks: DayDraft[][]) => DayDraft[][]) => setState((s) => ({ ...s, weeks: fn(s.weeks) }));
   const patchWorkout = (key: string, p: Partial<WorkoutDraft>) => setState((s) => ({ ...s, workouts: { ...s.workouts, [key]: { ...s.workouts[key]!, ...p } } }));
-  const patchBlock = (wkey: string, bkey: string, p: Partial<BlockDraft>) =>
+  const patchVariant = (wkey: string, vkey: string, p: Partial<VariantDraft>) => setState((s) => ({ ...s, workouts: { ...s.workouts, [wkey]: { ...s.workouts[wkey]!, variants: s.workouts[wkey]!.variants.map((v) => (v.key === vkey ? { ...v, ...p } : v)) } } }));
+  const patchBlocks = (wkey: string, vkey: string, fn: (blocks: BlockDraft[]) => BlockDraft[]) => setState((s) => ({ ...s, workouts: { ...s.workouts, [wkey]: { ...s.workouts[wkey]!, variants: s.workouts[wkey]!.variants.map((v) => (v.key === vkey ? { ...v, blocks: fn(v.blocks) } : v)) } } }));
+  const patchBlock = (wkey: string, vkey: string, bkey: string, p: Partial<BlockDraft>) =>
     setState((s) => {
-      const w = s.workouts[wkey]!;
-      const target = w.blocks.find((b) => b.key === bkey);
-      const workouts = { ...s.workouts, [wkey]: { ...w, blocks: w.blocks.map((b) => (b.key === bkey ? { ...b, ...p } : b)) } };
-      // An edit on a saved block («Editar en todas») shows in every block linking it.
-      if (target?.savedBlockId && (p.text !== undefined || p.goals !== undefined || p.videoAssetId !== undefined)) {
-        for (const k of Object.keys(workouts)) {
-          workouts[k] = { ...workouts[k]!, blocks: workouts[k]!.blocks.map((b) => (b.savedBlockId === target.savedBlockId && b.key !== bkey ? { ...b, text: p.text ?? b.text, goals: p.goals ?? b.goals, videoAssetId: p.videoAssetId !== undefined ? p.videoAssetId : b.videoAssetId, editingSaved: true } : b)) };
-        }
-      }
+      const target = s.workouts[wkey]?.variants.find((v) => v.key === vkey)?.blocks.find((b) => b.key === bkey);
+      // An edit on a saved block («Editar en todas») shows in every block linking it, in every rutina and variant.
+      const shared = !!target?.savedBlockId && (p.text !== undefined || p.goals !== undefined || p.videoAssetId !== undefined);
+      const workouts = Object.fromEntries(
+        Object.entries(s.workouts).map(([k, w]) => [
+          k,
+          {
+            ...w,
+            variants: w.variants.map((v) => ({
+              ...v,
+              blocks: v.blocks.map((b) =>
+                k === wkey && v.key === vkey && b.key === bkey
+                  ? { ...b, ...p }
+                  : shared && b.savedBlockId === target!.savedBlockId
+                    ? { ...b, text: p.text ?? b.text, goals: p.goals ?? b.goals, videoAssetId: p.videoAssetId !== undefined ? p.videoAssetId : b.videoAssetId, editingSaved: true }
+                    : b,
+              ),
+            })),
+          },
+        ]),
+      );
       return { ...s, workouts };
     });
   const patchDay = (w: number, d: number, p: Partial<DayDraft>) => setWeeks((weeks) => weeks.map((week, wi) => (wi === w ? week.map((day, di) => (di === d ? { ...day, ...p } : day)) : week)));
   const dayOf = (w: number, d: number) => weeks[w]?.[d] ?? null;
-  /** Which alternative of a day is shown (an index into its rutinas). */
-  const altOf = (day: DayDraft) => Math.min(shownAlt[day.key] ?? 0, Math.max(0, day.workoutKeys.length - 1));
-  /** The day's rutina on the canvas: the alternative shown. */
-  const workoutOf = (day: DayDraft | null) => (day?.workoutKeys.length ? (state.workouts[day.workoutKeys[altOf(day)]!] ?? null) : null);
-  const workoutsOf = (day: DayDraft) => day.workoutKeys.map((k) => state.workouts[k]).filter((w): w is WorkoutDraft => !!w);
+  /** The day's rutina. */
+  const workoutOf = (day: DayDraft | null) => (day?.workoutKey ? (state.workouts[day.workoutKey] ?? null) : null);
+  /** Whether a rutina's variants fan out on the canvas and list in the panel: several, or one with a tag. */
+  const hasVariants = (wk: WorkoutDraft) => wk.variants.length > 1 || wk.variants[0]!.variantIds.length > 0;
 
   // A new week starts empty: the admin adds its days. An empty week lives only in the editor (weeks are
   // the days' numbering), so one left empty is gone after a reload.
@@ -222,13 +232,13 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const addDay = (w: number) => {
     const n = weeks[w]?.length ?? 0;
     if (n >= PROGRAM_WEEK_MAX_DAYS) return;
-    setWeeks((weeks) => weeks.map((week, wi) => (wi === w ? [...week, { key: newKey('day'), isRestDay: false, workoutKeys: [] }] : week)));
+    setWeeks((weeks) => weeks.map((week, wi) => (wi === w ? [...week, { key: newKey('day'), isRestDay: false, workoutKey: null }] : week)));
     select({ k: 'day', w, d: n });
   };
   const removeDay = async (w: number, d: number) => {
     const day = dayOf(w, d);
     // Every delete asks (there is «Deshacer» too, but a click on the bin should never surprise).
-    if (!(await confirm({ title: `Eliminar el día ${d + 1} de la semana ${w + 1}`, message: day?.workoutKeys.length ? 'El día desaparece del programa. Sus rutinas siguen existiendo en Rutinas si están en el catálogo; las que solo eran de aquí se retiran al publicar.' : 'El día desaparece del programa.', confirmLabel: 'Eliminar día' }))) return;
+    if (!(await confirm({ title: `Eliminar el día ${d + 1} de la semana ${w + 1}`, message: day?.workoutKey ? 'El día desaparece del programa. Su rutina sigue existiendo en Rutinas si está en el catálogo; si solo era de aquí se retira al publicar.' : 'El día desaparece del programa.', confirmLabel: 'Eliminar día' }))) return;
     setWeeks((weeks) => weeks.map((week, wi) => (wi === w ? week.filter((_, di) => di !== d) : week)));
     // The card closes only if it showed that day (or a later one of the week, whose index just moved).
     if (sel && 'd' in sel && sel.w === w && sel.d >= d) select(null);
@@ -251,28 +261,27 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     const at = after === null ? weeks[w]!.length : after + 1;
     setWeeks((weeks) => {
       const week = [...weeks[w]!];
-      week.splice(at, 0, { key: newKey('day'), isRestDay: src.isRestDay, workoutKeys: [...src.workoutKeys] });
+      week.splice(at, 0, { key: newKey('day'), isRestDay: src.isRestDay, workoutKey: src.workoutKey });
       return weeks.map((wk, wi) => (wi === w ? week : wk));
     });
     setPlacing(null);
   };
-  const duplicateBlock = (wkey: string, bkey: string) => {
-    const blocks = state.workouts[wkey]!.blocks;
-    const at = blocks.findIndex((b) => b.key === bkey);
-    if (at < 0) return;
-    const copy = copyBlockDraft(blocks[at]!);
-    patchWorkout(wkey, { blocks: [...blocks.slice(0, at + 1), copy, ...blocks.slice(at + 1)] });
+  const duplicateBlock = (wkey: string, vkey: string, bkey: string) => {
+    patchBlocks(wkey, vkey, (blocks) => {
+      const at = blocks.findIndex((b) => b.key === bkey);
+      return at < 0 ? blocks : [...blocks.slice(0, at + 1), copyBlockDraft(blocks[at]!), ...blocks.slice(at + 1)];
+    });
   };
   const removeWeek = async (w: number) => {
     const week = weeks[w]!;
-    if (!(await confirm({ title: `Eliminar la semana ${w + 1}`, message: week.some((d) => d.workoutKeys.length) ? `Sus ${week.length} días y sus rutinas desaparecen del programa.` : 'La semana desaparece del programa.', confirmLabel: 'Eliminar semana' }))) return;
+    if (!(await confirm({ title: `Eliminar la semana ${w + 1}`, message: week.some((d) => d.workoutKey) ? `Sus ${week.length} días y sus rutinas desaparecen del programa.` : 'La semana desaparece del programa.', confirmLabel: 'Eliminar semana' }))) return;
     setWeeks((weeks) => weeks.filter((_, wi) => wi !== w));
     if (sel && 'w' in sel && sel.w >= w) select(null);
   };
   const duplicateWeek = (w: number) => {
     setWeeks((weeks) => {
       const next = [...weeks];
-      next.splice(w + 1, 0, weeks[w]!.map((d) => ({ key: newKey('day'), isRestDay: d.isRestDay, workoutKeys: [...d.workoutKeys] })));
+      next.splice(w + 1, 0, weeks[w]!.map((d) => ({ key: newKey('day'), isRestDay: d.isRestDay, workoutKey: d.workoutKey })));
       return next;
     });
   };
@@ -288,51 +297,45 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
       }),
     );
   };
-  /**
-   * A day gets a rutina (new in the state, or fetched): in place of the alternative
-   * shown (`replace`), or as one more alternative (`add`), then shown.
-   */
-  const placeWorkout = (w: number, d: number, draft: WorkoutDraft, mode: 'replace' | 'add' = 'replace') => {
-    const day = dayOf(w, d);
-    if (!day) return;
-    const at = mode === 'add' || !day.workoutKeys.length ? day.workoutKeys.length : altOf(day);
-    const keys = mode === 'add' || !day.workoutKeys.length ? [...day.workoutKeys.filter((k) => k !== draft.key), draft.key] : day.workoutKeys.map((k, i) => (i === at ? draft.key : k));
+  /** A day gets a rutina (new in the state, or fetched), in place of the one it had. */
+  const placeWorkout = (w: number, d: number, draft: WorkoutDraft) => {
     setState((s) => ({
       ...s,
       workouts: { ...s.workouts, [draft.key]: draft },
-      weeks: s.weeks.map((week, wi) => (wi === w ? week.map((x, di) => (di === d ? { ...x, isRestDay: false, workoutKeys: [...new Set(keys)] } : x)) : week)),
+      weeks: s.weeks.map((week, wi) => (wi === w ? week.map((x, di) => (di === d ? { ...x, isRestDay: false, workoutKey: draft.key } : x)) : week)),
     }));
-    setShownAlt((m) => ({ ...m, [day.key]: Math.min(at, [...new Set(keys)].length - 1) }));
   };
-  /** A rutina with a variant added to the ones it carries (an alternative is placed for a variant). */
-  const withVariant = (draft: WorkoutDraft, variantId?: string): WorkoutDraft => (variantId && !draft.variantIds.includes(variantId) ? { ...draft, variantIds: [...draft.variantIds, variantId] } : draft);
-  const newRutinaForDay = (w: number, d: number, mode: 'replace' | 'add' = 'replace', variantId?: string) => placeWorkout(w, d, withVariant(newWorkoutDraft(stampedName('Rutina'), state.difficulty, state.status), variantId), mode);
-  const useExisting = async (w: number, d: number, picked: WorkoutListItem, mode: 'replace' | 'add' = 'replace', variantId?: string) => {
+  const newRutinaForDay = (w: number, d: number) => placeWorkout(w, d, newWorkoutDraft(stampedName('Rutina'), state.difficulty, state.status));
+  const useExisting = async (w: number, d: number, picked: WorkoutListItem) => {
     const full = await api.workouts.get(picked.id);
-    placeWorkout(w, d, withVariant(workoutFromApi(full), variantId), mode);
+    placeWorkout(w, d, workoutFromApi(full));
   };
   /** «Desvincular y editar independientemente»: a copy of the day's rutina for this day alone (same saved blocks, copies of its own blocks). */
   const editOnlyHere = (w: number, d: number, src: WorkoutDraft) => placeWorkout(w, d, copyWorkoutDraft(src));
   /**
-   * «Nueva variante» on the canvas. A rutina with no variant yet simply takes it
-   * (blocks hang from a variant: that opens its branch). Otherwise a version for
-   * that variant is added at once — a copy of the day's rutina (edit it, or «Usar
-   * otra rutina» from its card).
+   * «Nueva variante» / «Duplicar variante» on a day's rutina: another variant for
+   * that tag, at once — a copy of `from` (the first variant unless told otherwise:
+   * the same saved blocks, copies of its own blocks) — and its screen opens. A lone
+   * variant without a tag is simply given it.
    */
-  /** Another version of the day for `variantId`: a copy of `from` (the day's first rutina unless told otherwise); a lone rutina without variants is just given it. */
-  const addVersion = (w: number, d: number, variantId: string, from?: WorkoutDraft) => {
+  const addVersion = (w: number, d: number, variantId: string, from?: VariantDraft) => {
     const day = dayOf(w, d);
-    const alts = workoutsOf(day ?? { key: '', isRestDay: false, workoutKeys: [] });
-    const src = from ?? alts[0];
-    if (!src || !day) return;
-    if (alts.length === 1 && !src.variantIds.length) patchWorkout(src.key, { variantIds: [variantId] });
-    else {
-      placeWorkout(w, d, { ...copyWorkoutDraft(src), variantIds: [variantId] }, 'add');
-      setShownAlt((m) => ({ ...m, [day.key]: alts.length }));
+    const wk = workoutOf(day);
+    if (!day || !wk) return;
+    const first = wk.variants[0]!;
+    if (!from && wk.variants.length === 1 && !first.variantIds.length) {
+      patchVariant(wk.key, first.key, { variantIds: [variantId] });
+      if (sel?.k !== 'day' || sel.w !== w || sel.d !== d) select({ k: 'day', w, d });
+      return;
     }
-    if (sel?.k !== 'day' || sel.w !== w || sel.d !== d) select({ k: 'day', w, d });
+    const copy = copyVariantDraft(from ?? first, [variantId]);
+    patchWorkout(wk.key, { variants: [...wk.variants, copy] });
+    setVersionsOpen(false);
+    setStats(null);
+    setSel({ k: 'day', w, d });
+    setOpenAlt({ day: day.key, v: copy.key });
   };
-  const addVersionForNew = async (w: number, d: number, name: string, from?: WorkoutDraft) => {
+  const addVersionForNew = async (w: number, d: number, name: string, from?: VariantDraft) => {
     try {
       const created = await api.taxonomy.createVariant({ name });
       qc.invalidateQueries({ queryKey: ['taxonomy'] });
@@ -341,72 +344,61 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
       toast(e instanceof Error ? e.message : es.app.error, 'error');
     }
   };
-  /** «Archivar variante» (a row's link or the variant screen's menu): the version leaves the day after a confirm; nothing is destroyed (a rutina written only here is retired at publish). */
-  const archiveVariant = async (w: number, d: number, which?: number) => {
-    const day = dayOf(w, d);
-    const at = which ?? altOf(day ?? { key: '', isRestDay: false, workoutKeys: [] });
-    const wk = day ? workoutsOf(day)[at] : undefined;
-    if (!day || !wk || day.workoutKeys.length < 2) return;
-    const ok = await confirm({
-      title: `Archivar la variante ${variantsLabel(wk, 'sin nombre')}`,
-      message: 'La versión deja de estar en este día. Nada se borra: la rutina sigue existiendo si está en otro sitio y, si solo era de aquí, se retira al publicar; las sesiones ya hechas conservan su versión.',
-      confirmLabel: 'Archivar variante',
-    });
+  /** «Eliminar variante» (a row's link, the variant screen's menu or its pill): it leaves the rutina at save (the sessions done on it keep their place); never the last one. */
+  const removeVariant = async (w: number, d: number, vkey: string) => {
+    const wk = workoutOf(dayOf(w, d));
+    const v = wk?.variants.find((x) => x.key === vkey);
+    if (!wk || !v || wk.variants.length < 2) return;
+    const ok = v.id
+      ? await confirm({
+          title: `Eliminar la variante ${variantsLabel(v, 'sin etiqueta')}`,
+          message: `Al guardar, la variante desaparece de «${wk.name || 'la rutina'}» con sus bloques, aquí y donde más se use. Las sesiones ya hechas conservan su versión.`,
+          confirmLabel: 'Eliminar variante',
+        })
+      : true;
     if (!ok) return;
-    removeAlternative(w, d, at);
-    setOpenAlt(null);
+    patchWorkout(wk.key, { variants: wk.variants.filter((x) => x.key !== vkey) });
+    if (openAlt?.v === vkey) setOpenAlt(null);
+    if (sel?.k === 'block' && sel.v === vkey) select({ k: 'day', w, d });
   };
-  /** Take the alternative shown off the day (the rutina stays if it is elsewhere; written only here, it is retired at publish). */
-  const removeAlternative = (w: number, d: number, which?: number) => {
-    const day = dayOf(w, d);
-    if (!day || day.workoutKeys.length < 2) return;
-    const at = which ?? altOf(day);
-    setWeeks((weeks) => weeks.map((week, wi) => (wi === w ? week.map((x, di) => (di === d ? { ...x, workoutKeys: x.workoutKeys.filter((_, i) => i !== at) } : x)) : week)));
-    setShownAlt((m) => ({ ...m, [day.key]: Math.max(0, at - 1) }));
-  };
-  const showAlternative = (day: DayDraft, i: number) => {
-    setShownAlt((m) => ({ ...m, [day.key]: i }));
-    if (sel?.k === 'block') select({ k: 'day', w: sel.w, d: sel.d });
-  };
-  const addBlock = (wkey: string, section: BlockDraft['section'], w: number, d: number) => {
+  const addBlock = (wkey: string, vkey: string, section: BlockDraft['section'], w: number, d: number) => {
     const b = newBlockDraft(section);
-    patchWorkout(wkey, { blocks: insertBlock(state.workouts[wkey]!.blocks, b) });
-    select({ k: 'block', w, d, b: b.key });
+    patchBlocks(wkey, vkey, (blocks) => insertBlock(blocks, b));
+    select({ k: 'block', w, d, v: vkey, b: b.key });
   };
   /** «+» between two blocks: a new main block there. */
-  const addBlockAfter = (wkey: string, afterKey: string | null, w: number, d: number) => {
+  const addBlockAfter = (wkey: string, vkey: string, afterKey: string | null, w: number, d: number) => {
     const b = newBlockDraft('main');
-    patchWorkout(wkey, { blocks: insertBlockAfter(state.workouts[wkey]!.blocks, afterKey, b) });
-    select({ k: 'block', w, d, b: b.key });
+    patchBlocks(wkey, vkey, (blocks) => insertBlockAfter(blocks, afterKey, b));
+    select({ k: 'block', w, d, v: vkey, b: b.key });
   };
-  const linkSavedBlock = (wkey: string, bkey: string, s: SavedBlockListItem) => {
+  const linkSavedBlock = (wkey: string, vkey: string, bkey: string, s: SavedBlockListItem) => {
     const b = linkedBlockDraft({ ...s, usedIn: s.usedIn.workouts.length + 1 });
-    patchWorkout(wkey, { blocks: state.workouts[wkey]!.blocks.map((x) => (x.key === bkey ? { ...b, key: bkey, section: x.section } : x)) });
+    patchBlocks(wkey, vkey, (blocks) => blocks.map((x) => (x.key === bkey ? { ...b, key: bkey, section: x.section } : x)));
   };
-  const removeBlock = async (wkey: string, bkey: string) => {
-    const b = state.workouts[wkey]!.blocks.find((x) => x.key === bkey);
+  const removeBlock = async (wkey: string, vkey: string, bkey: string) => {
+    const b = state.workouts[wkey]?.variants.find((v) => v.key === vkey)?.blocks.find((x) => x.key === bkey);
     if (!(await confirm({ title: 'Eliminar este bloque', message: b?.savedBlockId ? 'El bloque guardado deja de estar en esta rutina; sigue existiendo en Bloques guardados.' : 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Eliminar' }))) return;
-    patchWorkout(wkey, { blocks: state.workouts[wkey]!.blocks.filter((x) => x.key !== bkey) });
+    patchBlocks(wkey, vkey, (blocks) => blocks.filter((x) => x.key !== bkey));
     if (sel?.k === 'block' && sel.b === bkey) select(null);
   };
   // «Desvincular»: a copy of the saved block's content, made here. It reaches the server with the draft / on publish, never before.
-  const unlinkBlock = (wkey: string, bkey: string) => {
-    const w = state.workouts[wkey]!;
-    patchWorkout(wkey, { blocks: w.blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: null, savedBlock: null, editingSaved: false, currentRevision: null, name: x.name ?? x.savedBlock?.name ?? null } : x)) });
+  const unlinkBlock = (wkey: string, vkey: string, bkey: string) => {
+    patchBlocks(wkey, vkey, (blocks) => blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: null, savedBlock: null, editingSaved: false, currentRevision: null, name: x.name ?? x.savedBlock?.name ?? null } : x)));
   };
-  const saveAsBlock = async (wkey: string, bkey: string, name: string) => {
+  const saveAsBlock = async (wkey: string, vkey: string, bkey: string, name: string) => {
     const w = state.workouts[wkey]!;
-    const b = w.blocks.find((x) => x.key === bkey)!;
+    const b = w.variants.find((v) => v.key === vkey)!.blocks.find((x) => x.key === bkey)!;
     try {
       if (w.id && b.id) {
         const fresh = await api.workouts.saveBlock(w.id, b.id, name);
-        const fb = fresh.blocks.find((x) => x.id === b.id);
-        if (fb) patchWorkout(wkey, { blocks: w.blocks.map((x) => (x.key === bkey ? { ...blockFromApi(fb), key: bkey } : x)) });
+        const fb = fresh.variants.flatMap((v) => v.blocks).find((x) => x.id === b.id);
+        if (fb) patchBlocks(wkey, vkey, (blocks) => blocks.map((x) => (x.key === bkey ? { ...blockFromApi(fb), key: bkey } : x)));
       } else {
         const { blockInput } = await import('./model');
         const input = blockInput(b, catalog);
         const saved = await api.savedBlocks.create({ name, sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals });
-        patchWorkout(wkey, { blocks: w.blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: saved.id, savedBlock: { id: saved.id, name: saved.name, usedIn: 1 }, currentRevision: saved.currentRevision } : x)) });
+        patchBlocks(wkey, vkey, (blocks) => blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: saved.id, savedBlock: { id: saved.id, name: saved.name, usedIn: 1 }, currentRevision: saved.currentRevision } : x)));
       }
       qc.invalidateQueries({ queryKey: ['saved-blocks'] });
       toast(`Bloque guardado «${name}» creado`);
@@ -417,9 +409,9 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   // --- Facts for the nodes.
   const weekFacts = (w: number) => {
     const week = weeks[w]!;
-    const rut = week.filter((d) => !d.isRestDay && d.workoutKeys.length).length;
+    const rut = week.filter((d) => !d.isRestDay && d.workoutKey).length;
     const rest = week.filter((d) => d.isRestDay).length;
-    // A day with alternatives counts by the one shown.
+    // A rutina with several variants counts by its first.
     const total = week.reduce((s, d) => {
       const wk = d.isRestDay ? null : workoutOf(d);
       return s + (wk ? workoutDuration(wk, catalog) : 0);
@@ -516,29 +508,27 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     const { w, d } = sel;
     const day = dayOf(w, d)!;
     const wk = workoutOf(day);
-    const alts = workoutsOf(day);
-    // The day's first rutina: its name, description and covers are the day's, every alternative takes them at save.
-    const lead = alts[0] ?? wk;
     const dl = dayLabel(w, d);
     if (sel.k === 'block' && wk) {
-      const b = wk.blocks.find((x) => x.key === sel.b);
-      if (b) {
+      const bv = wk.variants.find((v) => v.key === sel.v);
+      const b = bv?.blocks.find((x) => x.key === sel.b);
+      if (bv && b) {
         const title = b.savedBlock?.name || b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque');
         const toDay = () => select({ k: 'day', w, d });
         card = {
           icon: ICONS.block,
           title,
-          // Where we are: the day › its rutina › the variant (when it has one) › this block.
+          // Where we are: the day › its rutina › the variant (when the rutina has any) › this block.
           crumbs: [
             { label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) },
-            { label: `Día ${d + 1} · ${lead!.name || 'Rutina'}`, onClick: toDay },
-            ...(wk.variantIds.length
+            { label: `Día ${d + 1} · ${wk.name || 'Rutina'}`, onClick: toDay },
+            ...(hasVariants(wk)
               ? [
                   {
-                    label: variantsLabel(wk, 'Sin variante'),
+                    label: variantsLabel(bv, 'Sin etiqueta'),
                     onClick: () => {
                       toDay();
-                      setOpenAlt(day.key);
+                      setOpenAlt({ day: day.key, v: bv.key });
                     },
                   },
                 ]
@@ -550,83 +540,77 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
               <BlockEditor
                 key={b.key}
                 block={b}
-                onChange={(p) => patchBlock(wk.key, b.key, p)}
+                onChange={(p) => patchBlock(wk.key, bv.key, b.key, p)}
                 catalog={catalog}
                 exerciseMedia={exerciseMedia}
-                onRemove={() => void removeBlock(wk.key, b.key)}
-                onUnlink={b.savedBlockId ? () => unlinkBlock(wk.key, b.key) : undefined}
-                onPickSaved={!b.savedBlockId ? () => setPickingSaved({ w, d, blockKey: b.key }) : undefined}
+                onRemove={() => void removeBlock(wk.key, bv.key, b.key)}
+                onUnlink={b.savedBlockId ? () => unlinkBlock(wk.key, bv.key, b.key) : undefined}
+                onPickSaved={!b.savedBlockId ? () => setPickingSaved({ w, d, vkey: bv.key, blockKey: b.key }) : undefined}
                 onCatalogChanged={() => void refetch()}
               />
             </>
           ),
           history: b.savedBlockId ? { kind: 'saved_block', ownerId: b.savedBlockId } : b.id ? { kind: 'block', ownerId: b.id } : null,
-          menu: blockMenu(b, { unlink: () => unlinkBlock(wk.key, b.key), pickSaved: () => setPickingSaved({ w, d, blockKey: b.key }), saveAs: () => setNaming({ wkey: wk.key, bkey: b.key, name: b.name ?? '' }), remove: () => void removeBlock(wk.key, b.key) }),
+          menu: blockMenu(b, { unlink: () => unlinkBlock(wk.key, bv.key, b.key), pickSaved: () => setPickingSaved({ w, d, vkey: bv.key, blockKey: b.key }), saveAs: () => setNaming({ wkey: wk.key, vkey: bv.key, bkey: b.key, name: b.name ?? '' }), remove: () => void removeBlock(wk.key, bv.key, b.key) }),
         };
       }
     }
     if (!card) {
       if (wk) {
-        const shared = sharedWhere(lead!, state, day.key);
-        // The day's alternatives (the rutina's versions for other places): behind the shared-rutina gate, like the rest of the rutina.
+        const shared = sharedWhere(wk, state, day.key);
+        const vm = openAlt?.day === day.key ? wk.variants.find((v) => v.key === openAlt.v) : undefined;
+        // The rutina's variants (one per place it is done): a click opens that variant (length, muscles, blocks) on the card's second screen.
         const altPanel = (
           <Panel title="Variantes">
-            {/* The versions of the day, when there is something to pick between; a click opens that version (length, muscles, blocks) on the card's second screen. */}
-            {(alts.length > 1 || alts.some((a) => a.variantIds.length > 0)) && (
-            <div className="flex flex-col gap-1.5">
-              {alts.map((a, i) => (
-                <VariantRow
-                  key={a.key}
-                  label={variantsLabel(a, 'Sin variante')}
-                  blocks={a.blocks}
-                  catalog={catalog}
-                  onOpen={() => {
-                    showAlternative(day, i);
-                    setOpenAlt(day.key);
-                  }}
-                  action={alts.length > 1 ? { label: 'Archivar', onClick: () => void archiveVariant(w, d, i) } : undefined}
-                />
-              ))}
-            </div>
+            {hasVariants(wk) && (
+              <div className="flex flex-col gap-1.5">
+                {wk.variants.map((v) => (
+                  <VariantRow
+                    key={v.key}
+                    label={variantsLabel(v, 'Sin etiqueta')}
+                    blocks={v.blocks}
+                    catalog={catalog}
+                    onOpen={() => setOpenAlt({ day: day.key, v: v.key })}
+                    action={wk.variants.length > 1 ? { label: v.id ? 'Eliminar' : 'Quitar', onClick: () => void removeVariant(w, d, v.key) } : undefined}
+                  />
+                ))}
+              </div>
             )}
-            <NewVariantMenu align="start" options={variantList.filter((v) => !alts.some((a) => a.variantIds.includes(v.id)))} onPick={(id) => addVersion(w, d, id)} onCreate={(name) => addVersionForNew(w, d, name)} />
+            <NewVariantMenu align="start" options={variantList.filter((t) => !wk.variants.some((v) => v.variantIds.includes(t.id)))} onPick={(id) => addVersion(w, d, id)} onCreate={(name) => addVersionForNew(w, d, name)} />
           </Panel>
         );
-        const ld = lead!;
         card = {
           icon: ICONS.day,
-          title: ld.name || 'Rutina',
+          title: wk.name || 'Rutina',
           // Where we are: the week (a way to its card) › this day with its rutina.
-          crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${ld.name || 'Rutina'}` }],
-          // The name, description and covers are the day's (its first rutina's: the alternatives share them); the app settings are the rutina shown.
+          crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${wk.name || 'Rutina'}` }],
           body: (
             <>
-              <WorkoutDetailsPanel w={ld} onChange={(p) => patchWorkout(ld.key, p)} idPrefix={`d-${day.key}`} />
-              <WorkoutMediaPanel w={ld} onChange={(p) => patchWorkout(ld.key, p)} />
+              <WorkoutDetailsPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} idPrefix={`d-${day.key}`} />
+              <WorkoutMediaPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} />
               {altPanel}
-              <WorkoutAppPanel w={ld} onChange={(p) => patchWorkout(ld.key, p)} inProgram />
+              <WorkoutAppPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} inProgram />
             </>
           ),
           // A variant opened from the panel: what is its own (its length, the muscles it works, its blocks), with a way back.
-          screen:
-            openAlt === day.key
-              ? {
-                  crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${ld.name || 'Rutina'}`, onClick: () => setOpenAlt(null) }, { label: variantsLabel(wk, 'Sin variante') }],
-                  onBack: () => setOpenAlt(null),
-                  menu: [
-                    { label: 'Duplicar variante', onSelect: () => setDuplicating({ w, d }) },
-                    { label: 'Archivar variante', danger: true, disabled: alts.length < 2, onSelect: () => void archiveVariant(w, d) },
-                  ],
-                  body: <VariantScreenBody w={wk} catalog={catalog} exerciseMuscles={exerciseMuscles} onPatch={(p) => patchWorkout(wk.key, p)} onOpenBlock={(b) => select({ k: 'block', w, d, b: b.key })} />,
-                }
-              : null,
-          history: ld.id ? { kind: 'workout', ownerId: ld.id } : null,
+          screen: vm
+            ? {
+                crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${wk.name || 'Rutina'}`, onClick: () => setOpenAlt(null) }, { label: variantsLabel(vm, 'Sin etiqueta') }],
+                onBack: () => setOpenAlt(null),
+                menu: [
+                  { label: 'Duplicar variante', onSelect: () => setDuplicating({ w, d, v: vm.key }) },
+                  { label: vm.id ? 'Eliminar variante' : 'Quitar variante', danger: true, disabled: wk.variants.length < 2, onSelect: () => void removeVariant(w, d, vm.key) },
+                ],
+                body: <VariantScreenBody v={vm} extraMuscleIds={wk.extraMuscleIds} catalog={catalog} exerciseMuscles={exerciseMuscles} onBlocks={(blocks) => patchVariant(wk.key, vm.key, { blocks })} onExtraChange={(extraMuscleIds) => patchWorkout(wk.key, { extraMuscleIds })} onOpenBlock={(b) => select({ k: 'block', w, d, v: vm.key, b: b.key })} />,
+              }
+            : null,
+          history: wk.id ? { kind: 'workout', ownerId: wk.id } : null,
           // A rutina used elsewhere is edited globally by default: what changes here changes there too; «Desvincular» makes this day its own copy.
           menu: [
-            { label: 'Marcar como descanso', onSelect: () => patchDay(w, d, { isRestDay: true, workoutKeys: [] }) },
-            { label: 'Usar otra rutina', onSelect: () => setPicking({ w, d, mode: 'replace' }) },
+            { label: 'Marcar como descanso', onSelect: () => patchDay(w, d, { isRestDay: true, workoutKey: null }) },
+            { label: 'Usar otra rutina', onSelect: () => setPicking({ w, d }) },
             HISTORY_ITEM,
-            ...(shared ? [{ label: 'Desvincular', onSelect: () => editOnlyHere(w, d, ld) }] : []),
+            ...(shared ? [{ label: 'Desvincular', onSelect: () => editOnlyHere(w, d, wk) }] : []),
             { label: 'Eliminar día', danger: true, onSelect: () => void removeDay(w, d) },
           ],
         };
@@ -665,9 +649,9 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           body: (
             <>
               <p className="text-[13px] leading-relaxed text-ink-2">Ponle una rutina o márcalo como descanso: un día vacío no deja publicar el programa.</p>
-              {choice('Usar una rutina existente', () => setPicking({ w, d, mode: 'replace' }))}
+              {choice('Usar una rutina existente', () => setPicking({ w, d }))}
               {choice('Crear una rutina nueva', () => newRutinaForDay(w, d))}
-              {choice('Día de descanso', () => patchDay(w, d, { isRestDay: true, workoutKeys: [] }))}
+              {choice('Día de descanso', () => patchDay(w, d, { isRestDay: true, workoutKey: null }))}
             </>
           ),
           menu: [{ label: 'Eliminar día', danger: true, onSelect: () => void removeDay(w, d) }],
@@ -741,54 +725,41 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                 onClick={() => addDay(w)}
               />
               <Wire />
-              {/* The week's wire splits into one branch per day: its rutina's node and, under it, its blocks — or, when the day has several versions (one rutina per place), a fan with one branch per version («Gym», «Casa»), each with its blocks. */}
+              {/* The week's wire splits into one branch per day: its rutina's node and, under it, its blocks — or, when the rutina has variants (one per place), a fan with one branch per variant («Gym», «Casa»), each with its blocks. */}
               <div className="flex items-start gap-6">
                 {week.map((day, d) => {
-                  const alts = workoutsOf(day);
-                  const wk = alts[0] ?? null;
-                  const several = alts.length > 1;
+                  const wk = workoutOf(day);
                   const daySel = sel?.k === 'day' && sel.w === w && sel.d === d;
                   const kind = wk ? 'rutina' : day.isRestDay ? 'rest' : 'empty';
-                  const openAlt = (i: number) => {
-                    if (several) showAlternative(day, i);
-                    select({ k: 'day', w, d });
+                  // A variant's pill opens that variant itself on the card (its blocks, length and muscles), not the day.
+                  const openVariant = (vkey: string) => {
+                    setVersionsOpen(false);
+                    setStats(null);
+                    setSel({ k: 'day', w, d });
+                    setOpenAlt({ day: day.key, v: vkey });
                   };
-                  // A version's pill opens that variant itself on the card (its blocks, length and muscles), not the day.
-                  const openVariant = (i: number) => {
-                    openAlt(i);
-                    setOpenAlt(day.key);
-                  };
-                  /** A version's blocks chained under it (`wired`: a wire before the first slot; a version branch draws its own). */
-                  const blocksOf = (a: WorkoutDraft, i: number, wired: boolean) => (
+                  /** A variant's blocks chained under it (`wired`: a wire before the first slot; a variant branch draws its own). */
+                  const blocksOf = (a: WorkoutDraft, v: VariantDraft, wired: boolean) => (
                     <BlockChain
-                      blocks={a.blocks}
+                      blocks={v.blocks}
                       catalog={catalog}
                       wired={wired}
-                      isOn={(b) => sel?.k === 'block' && sel.b === b.key && sel.w === w && sel.d === d}
-                      onOpen={(b) => {
-                        if (several) showAlternative(day, i);
-                        select({ k: 'block', w, d, b: b.key });
-                      }}
+                      isOn={(b) => sel?.k === 'block' && sel.b === b.key && sel.v === v.key && sel.w === w && sel.d === d}
+                      onOpen={(b) => select({ k: 'block', w, d, v: v.key, b: b.key })}
                       tools={(b) => [
-                        ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(a.key, b.key) }] : []),
-                        { label: 'Eliminar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(a.key, b.key) },
+                        ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(a.key, v.key, b.key) }] : []),
+                        { label: 'Eliminar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(a.key, v.key, b.key) },
                       ]}
-                      onAdd={(section) => {
-                        if (several) showAlternative(day, i);
-                        addBlock(a.key, section, w, d);
-                      }}
-                      onInsertAfter={(key) => {
-                        if (several) showAlternative(day, i);
-                        addBlockAfter(a.key, key, w, d);
-                      }}
-                      onMove={(key, dir) => patchWorkout(a.key, { blocks: moveBlock(state.workouts[a.key]!.blocks, key, dir) })}
+                      onAdd={(section) => addBlock(a.key, v.key, section, w, d)}
+                      onInsertAfter={(key) => addBlockAfter(a.key, v.key, key, w, d)}
+                      onMove={(key, dir) => patchBlocks(a.key, v.key, (blocks) => moveBlock(blocks, key, dir))}
                     />
                   );
                   return (
                     <DayBranch key={day.key} fan={fanPos(d, week.length)} join pill={<Pill>Día {d + 1}</Pill>}>
                       <DayNode
-                        on={daySel && (!several || altOf(day) === 0)}
-                        onClick={() => (placing ? placeCopy(w, d) : openAlt(0))}
+                        on={daySel && !openAlt}
+                        onClick={() => (placing ? placeCopy(w, d) : select({ k: 'day', w, d }))}
                         target={!!placing}
                         kind={kind}
                         name={wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Día vacío'}
@@ -801,57 +772,49 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                           { label: 'Eliminar día', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeDay(w, d) },
                         ]}
                       />
-                      {/* «Nueva variante» under the rutina, like «Nuevo día» under the week: another version of this day for another place. */}
+                      {/* «Nueva variante» under the rutina, like «Nuevo día» under the week: the same rutina for another place. */}
                       {wk && (
                         <>
                           <Wire />
                           <NewVariantMenu
-                            options={variantList.filter((v) => !alts.some((a) => a.variantIds.includes(v.id)))}
+                            options={variantList.filter((t) => !wk.variants.some((v) => v.variantIds.includes(t.id)))}
                             onPick={(id) => addVersion(w, d, id)}
                             onCreate={(name) => addVersionForNew(w, d, name)}
                           />
                         </>
                       )}
-                      {/* Blocks hang from a variant: a rutina with none yet shows only «Nueva variante»; with one or more, a branch per version. */}
-                      {wk && alts.some((a) => a.variantIds.length > 0) && (
+                      {/* With variants, a branch per variant; a lone variant without a tag chains its blocks straight under the button. */}
+                      {wk && hasVariants(wk) ? (
                         <>
                           <Wire />
                           <div className="flex items-start gap-6">
-                            {alts.map((a, i) => {
-                              const active = daySel && altOf(day) === i;
-                              return (
-                                <DayBranch
-                                  key={a.key}
-                                  fan={fanPos(i, alts.length)}
-                                  join
-                                  pill={
-                                    <VariantPill
-                                      names={variantNamesOf(a)}
-                                      on={active}
-                                      onClick={() => openVariant(i)}
-                                      title={a.name || 'Sin nombre'}
-                                      // What the variant's screen offers under «···», on the canvas too («Duplicar» copies this version: it becomes the one shown first).
-                                      tools={[
-                                        {
-                                          label: 'Duplicar variante',
-                                          path: TOOL_PATHS.copy,
-                                          onClick: () => {
-                                            showAlternative(day, i);
-                                            setDuplicating({ w, d });
-                                          },
-                                        },
-                                        ...(alts.length > 1 ? [{ label: 'Archivar variante', path: TOOL_PATHS.trash, danger: true, onClick: () => void archiveVariant(w, d, i) }] : []),
-                                      ]}
-                                    />
-                                  }
-                                >
-                                  {blocksOf(a, i, false)}
-                                </DayBranch>
-                              );
-                            })}
+                            {wk.variants.map((v, i) => (
+                              <DayBranch
+                                key={v.key}
+                                fan={fanPos(i, wk.variants.length)}
+                                join
+                                pill={
+                                  <VariantPill
+                                    names={variantNamesOf(v)}
+                                    fallback="Sin etiqueta"
+                                    on={(daySel && openAlt?.v === v.key) || (sel?.k === 'block' && sel.w === w && sel.d === d && sel.v === v.key)}
+                                    onClick={() => openVariant(v.key)}
+                                    // What the variant's screen offers under «···», on the canvas too; the last variant has no bin (a rutina always has one).
+                                    tools={[
+                                      { label: 'Duplicar variante', path: TOOL_PATHS.copy, onClick: () => setDuplicating({ w, d, v: v.key }) },
+                                      ...(wk.variants.length > 1 ? [{ label: v.id ? 'Eliminar variante' : 'Quitar variante', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeVariant(w, d, v.key) }] : []),
+                                    ]}
+                                  />
+                                }
+                              >
+                                {blocksOf(wk, v, false)}
+                              </DayBranch>
+                            ))}
                           </div>
                         </>
-                      )}
+                      ) : wk ? (
+                        blocksOf(wk, wk.variants[0]!, true)
+                      ) : null}
                     </DayBranch>
                   );
                 })}
@@ -863,34 +826,34 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         <DashedButton label="Nueva semana" onClick={() => addWeekAt(weeks.length)} />
       </CanvasFrame>
 
-      <RutinaPicker open={!!picking} onClose={() => setPicking(null)} onPick={(wl) => picking && void useExisting(picking.w, picking.d, wl, picking.mode, picking.variantId)} current={picking ? (workoutOf(dayOf(picking.w, picking.d))?.id ?? null) : null} />
+      <RutinaPicker open={!!picking} onClose={() => setPicking(null)} onPick={(wl) => picking && void useExisting(picking.w, picking.d, wl)} current={picking ? (workoutOf(dayOf(picking.w, picking.d))?.id ?? null) : null} />
       <SavedBlockPicker
         open={!!pickingSaved}
         onClose={() => setPickingSaved(null)}
         onPick={(s) => {
           if (!pickingSaved) return;
           const wk = workoutOf(dayOf(pickingSaved.w, pickingSaved.d));
-          if (wk) linkSavedBlock(wk.key, pickingSaved.blockKey, s);
+          if (wk) linkSavedBlock(wk.key, pickingSaved.vkey, pickingSaved.blockKey, s);
         }}
-        exclude={pickingSaved ? (workoutOf(dayOf(pickingSaved.w, pickingSaved.d))?.blocks.map((b) => b.savedBlockId).filter((x): x is string => !!x) ?? []) : []}
+        exclude={pickingSaved ? (workoutOf(dayOf(pickingSaved.w, pickingSaved.d))?.variants.find((v) => v.key === pickingSaved.vkey)?.blocks.map((b) => b.savedBlockId).filter((x): x is string => !!x) ?? []) : []}
       />
       {duplicating && (() => {
-        const day = dayOf(duplicating.w, duplicating.d);
-        const wk = workoutOf(day);
-        if (!day || !wk) return null;
-        const taken = workoutsOf(day).flatMap((a) => a.variantIds);
+        const wk = workoutOf(dayOf(duplicating.w, duplicating.d));
+        const src = wk?.variants.find((v) => v.key === duplicating.v);
+        if (!wk || !src) return null;
+        const taken = wk.variants.flatMap((v) => v.variantIds);
         return (
           <VariantDialog
-            title={`Duplicar ${variantsLabel(wk, workoutsOf(day)[0]?.name || 'Rutina')}`}
+            title={`Duplicar ${variantsLabel(src, 'la variante')}`}
             intro="La copia nace con los mismos bloques. Elige para qué variante es."
-            options={variantList.filter((v) => !taken.includes(v.id))}
+            options={variantList.filter((t) => !taken.includes(t.id))}
             onClose={() => setDuplicating(null)}
             onPick={(id) => {
-              addVersion(duplicating.w, duplicating.d, id, wk);
               setDuplicating(null);
+              addVersion(duplicating.w, duplicating.d, id, src);
             }}
             onCreate={async (name) => {
-              await addVersionForNew(duplicating.w, duplicating.d, name, wk);
+              await addVersionForNew(duplicating.w, duplicating.d, name, src);
               setDuplicating(null);
             }}
           />
@@ -901,7 +864,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           initial={naming.name}
           onClose={() => setNaming(null)}
           onSave={(name) => {
-            void saveAsBlock(naming.wkey, naming.bkey, name);
+            void saveAsBlock(naming.wkey, naming.vkey, naming.bkey, name);
             setNaming(null);
           }}
         />
@@ -929,8 +892,7 @@ function WeekDays({ week, w, state, catalog, onPick, onMove }: { week: DayDraft[
     <div className="flex flex-col gap-0.5 rounded-[14px] border border-line p-2">
       <span className="px-2 pb-1 pt-1.5 text-[14px] font-semibold">Días de la semana</span>
       {week.map((day, d) => {
-        const wks = day.workoutKeys.map((k) => state.workouts[k]).filter((x): x is WorkoutDraft => !!x);
-        const wk = wks[0] ?? null;
+        const wk = day.workoutKey ? (state.workouts[day.workoutKey] ?? null) : null;
         return (
           <button
             key={day.key}
@@ -965,7 +927,7 @@ function WeekDays({ week, w, state, catalog, onPick, onMove }: { week: DayDraft[
             </svg>
             <span className="w-11 text-[13px] text-ink-3">Día {d + 1}</span>
             <span className={cn('flex-1 truncate text-[13px]', wk ? 'font-semibold text-ink' : day.isRestDay ? 'text-ink-3' : 'font-semibold text-accent-dark')}>{wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Vacío'}</span>
-            {wks.length > 1 && <span className="text-[12px] text-ink-3">{wks.length} variantes</span>}
+            {wk && wk.variants.length > 1 && <span className="text-[12px] text-ink-3">{wk.variants.length} variantes</span>}
             <span className="font-mono text-[12px] text-ink-3">{wk ? fmtMinutes(workoutDuration(wk, catalog)) : ''}</span>
           </button>
         );
@@ -1018,7 +980,7 @@ export async function applySavedEdits(state: { workouts: Record<string, WorkoutD
   const drafts = 'workouts' in state ? Object.values(state.workouts) : state.levels.map((l) => l.workout);
   const done = new Set<string>();
   for (const w of drafts) {
-    for (const b of w.blocks) {
+    for (const b of allBlocksOf(w)) {
       if (!b.savedBlockId || !b.editingSaved || done.has(b.savedBlockId)) continue;
       done.add(b.savedBlockId);
       const input = blockInput({ ...b, savedBlockId: null }, catalog);

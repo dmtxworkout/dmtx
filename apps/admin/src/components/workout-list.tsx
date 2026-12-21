@@ -26,8 +26,8 @@ import { toast } from '@/components/ui/toast';
 
 const COLS = 'grid-cols-[34px_58px_minmax(0,2fr)_minmax(140px,1fr)_110px_120px_130px_34px] items-center gap-3 px-4';
 
-/** The variants of a rutina and of its family, each once, in the taxonomy's order (the rutina's first). */
-const familyVariants = (w: WorkoutListItem) => [...new Map([...w.variants, ...w.siblings.flatMap((s) => s.variants)].map((v) => [v.id, v.name])).values()];
+/** The tags of a rutina's variants («Gym», «Casa»), each once, in the taxonomy's order. */
+const variantTags = (w: WorkoutListItem) => [...new Map(w.variants.flatMap((v) => v.tags).map((t) => [t.id, t.name])).values()];
 
 /** Where a rutina is used: the programs and the skills that link it. */
 /** The rutinas list. */
@@ -56,7 +56,7 @@ export function WorkoutList({
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['workouts', 'list', search, page],
-    queryFn: () => api.workouts.list({ search: search || undefined, page, pageSize: PAGE_SIZE, families: true }),
+    queryFn: () => api.workouts.list({ search: search || undefined, page, pageSize: PAGE_SIZE }),
     placeholderData: keepPreviousData,
   });
   const remove = useMutation({
@@ -174,7 +174,7 @@ export function WorkoutList({
               )}
             </TableHead>
             <div>
-              {/* One row per rutina: a family (a rutina and its variants) is one row, its page edits the variants. */}
+              {/* One row per rutina; its page edits its variants. */}
               {items.map((w: WorkoutListItem) => (
                 <div key={w.id} onClick={() => router.push(`${basePath}/${w.id}`)} className={rowClass(COLS, { on: selected.has(w.id) })}>
                   <Checkbox checked={selected.has(w.id)} onChange={() => toggle(w.id)} label={`Seleccionar ${w.name}`} />
@@ -184,8 +184,8 @@ export function WorkoutList({
                     <div className="h-9 w-[52px] rounded-md" style={{ background: 'repeating-linear-gradient(135deg,#eeeae2 0 5px,#e4dfd5 5px 10px)' }} />
                   )}
                   <span className="truncate font-semibold text-ink">{w.name}</span>
-                  {/* The family's variants («Gym» «Casa» «+2»): where the rutina is done, whichever member it is. */}
-                  <ChipsCell names={familyVariants(w)} />
+                  {/* Its variants' tags («Gym» «Casa» «+2»): where the rutina is done. */}
+                  <ChipsCell names={variantTags(w)} />
                   <span>
                     <Badge tone={w.status}>{es.status[w.status]}</Badge>
                   </span>

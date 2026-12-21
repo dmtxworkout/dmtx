@@ -4,11 +4,22 @@
  */
 import type { ActivityLevel, BodyFigure, BodyPart, Difficulty, Gender, LoadPrescription, SkillGoal, Tempo, WorkoutFormat } from '@dmtx/schemas';
 
-/** A variant: where or how a rutina is done («Gym», «Casa», …), as the admin named it. */
+/** A variant tag: where or how a rutina is done («Gym», «Casa», …), as the admin named it. */
 export interface VariantRef {
   id: string;
   slug: string;
   name: string;
+}
+
+/** A VARIANT of a rutina («Gym», «Casa»: the same rutina for another place, with its own blocks), as the app lists them to pick one. */
+export interface VariantSummary {
+  id: string;
+  /** Its tags («Gym»; several on one done in several places; none on a rutina done anywhere). */
+  tags: VariantRef[];
+  format: WorkoutFormat | null;
+  durationSeconds: number | null;
+  hasVideo: boolean;
+  isGuided: boolean;
 }
 
 export type ContentKind = 'workout' | 'program' | 'skill';
@@ -54,8 +65,8 @@ export interface ContentCard {
   slug: string;
   name: string;
   difficulty: Difficulty | null;
-  /** A rutina's variants («Gym», «Casa»…); programs and skills have none. */
-  variants?: VariantRef[];
+  /** Where a rutina is done («Gym», «Casa»…: its variants' tags, each once); programs and skills have none. */
+  tags?: VariantRef[];
   /** The horizontal (16:9) cover. */
   thumbnailUrl: string | null;
   /** The vertical (9:16) cover, when the admin added one. */
@@ -107,6 +118,8 @@ export interface BlockRevisionSnap {
 export interface SessionLog {
   id: string;
   workoutId: string | null;
+  /** The variant it was («Gym», «Casa»). */
+  workoutVariantId?: string | null;
   workoutName: string;
   /** The block the session is of («Fuerza»); null on a session of an older app build. */
   workoutBlockId: string | null;
@@ -176,8 +189,8 @@ export interface WorkoutSummary {
   isGuided: boolean;
   format: WorkoutFormat | null;
   difficulty: Difficulty | null;
-  /** Its variants: a day with several rutinas tells them apart by these. */
-  variants?: VariantRef[];
+  /** Its variants in order («Gym», «Casa»): on a program day the member picks the one for where they are. */
+  variants?: VariantSummary[];
   durationSeconds: number | null;
   thumbnailUrl: string | null;
   meta: string;
@@ -253,6 +266,7 @@ export interface BlockVideo {
 /** One of the user's sessions of a rutina, as its screen needs it. */
 export interface LastLog {
   id: string;
+  workoutVariantId?: string | null;
   workoutBlockId?: string | null;
   blockName?: string | null;
   blockRevisionId?: string | null;
@@ -301,15 +315,16 @@ export interface WorkoutDetail {
   /** The member gave it a heart. */
   liked: boolean;
   partOf?: PartOf | null;
-  /** Some block has a video class / some block is written and guided. Both can be true. */
+  /** Of the variant on screen: some block has a video class / some block is written and guided. Both can be true. */
   hasVideo: boolean;
   isGuided: boolean;
   /** The first main block's format. */
   format: WorkoutFormat | null;
   difficulty: Difficulty | null;
-  variants?: VariantRef[];
-  /** Its other variants (the same rutina for another place): offered on the screen as «Gym · Casa». */
-  siblings?: { id: string; name: string; variants: VariantRef[] }[];
+  /** The variant on screen (its blocks are `blocks`), its tags («Gym»), and every variant to switch between (`?variant=`). */
+  variantId?: string;
+  tags?: VariantRef[];
+  variants?: VariantSummary[];
   estimatedDurationSeconds: number | null;
   thumbnailUrl: string | null;
   /** The vertical (9:16) cover, when there is one: the screen's top shows it cut square. */
@@ -341,6 +356,8 @@ export interface PlayView {
   id: string;
   name: string;
   partOf?: PartOf | null;
+  /** The variant the block belongs to, saved with the session. */
+  variantId?: string | null;
   /** The block this is a view of (null on a rutina kept before blocks existed). */
   block: WorkoutBlock | null;
   /** The rutina's live revision, saved with the session. */
@@ -363,14 +380,13 @@ export interface ProgramDay {
   /** 1-based week of the program the day belongs to (a week has 1–7 days, rest days included). */
   week: number;
   isRestDay: boolean;
-  /** The day's rutina (the first, or the one the member started); null on a rest day. */
+  /** The day's rutina (with its variants, one per place, «Gym», «Casa»…, for the member to pick between); null on a rest day. */
   workout: WorkoutSummary | null;
-  /** All the day's rutinas: several when the day has alternatives (one per place, «Gym», «Casa»…) the member picks between. */
-  workouts?: WorkoutSummary[];
-  /** Only in «my programs»: every main block of its rutina was logged since the start; `blocksDone` of `blocks` meanwhile. */
+  /** Only in «my programs»: every main block of one variant was logged since the start; `blocksDone` of `blocks` meanwhile, and the variant the member is on. */
   done?: boolean;
   blocks?: number;
   blocksDone?: number;
+  variantId?: string | null;
 }
 
 export interface Range {

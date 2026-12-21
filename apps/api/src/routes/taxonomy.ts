@@ -1,6 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, asc, countDistinct, eq, inArray, isNull, max } from 'drizzle-orm';
-import { equipment, exerciseEquipment, exerciseMuscles, exercises, muscles, variants, workoutVariants, workouts } from '@dmtx/db';
+import { equipment, exerciseEquipment, exerciseMuscles, exercises, muscles, variants, workoutVariantTags, workoutVariants, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import {
   BODY_PART_ZONE,
@@ -39,11 +39,13 @@ async function usage(db: Database) {
       .from(exerciseEquipment)
       .innerJoin(exercises, and(eq(exercises.id, exerciseEquipment.exerciseId), isNull(exercises.deletedAt)))
       .groupBy(exerciseEquipment.equipmentId),
+    // Rutinas (not variants) carrying each tag.
     db
-      .select({ id: workoutVariants.variantId, n: countDistinct(workoutVariants.workoutId) })
-      .from(workoutVariants)
+      .select({ id: workoutVariantTags.variantId, n: countDistinct(workoutVariants.workoutId) })
+      .from(workoutVariantTags)
+      .innerJoin(workoutVariants, and(eq(workoutVariants.id, workoutVariantTags.workoutVariantId), isNull(workoutVariants.deletedAt)))
       .innerJoin(workouts, and(eq(workouts.id, workoutVariants.workoutId), isNull(workouts.deletedAt)))
-      .groupBy(workoutVariants.variantId),
+      .groupBy(workoutVariantTags.variantId),
   ]);
   return {
     muscle: new Map(byMuscle.map((r) => [r.id, Number(r.n)])),

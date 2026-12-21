@@ -120,8 +120,8 @@ function useScrollTitle(screen: string, name: string) {
  */
 export default function Sesiones() {
   // `block`: the block of the rutina a new session is of.
-  const { workoutId, day, session, block } = useLocalSearchParams<{ workoutId: string; day?: string; session?: string; block?: string }>();
-  const q = useQuery({ queryKey: ['workout', workoutId], queryFn: () => api.workout(workoutId) });
+  const { workoutId, day, session, block, variant } = useLocalSearchParams<{ workoutId: string; day?: string; session?: string; block?: string; variant?: string }>();
+  const q = useQuery({ queryKey: ['workout', workoutId, variant ?? null], queryFn: () => api.workout(workoutId, variant) });
   // Saved for offline use: from the copy kept with the download when the API cannot be reached.
   const download = useDownload(workoutId);
   const workout = q.data ?? (download?.status === 'done' ? download.workout : undefined);

@@ -13,7 +13,7 @@ import { MediaField } from '@/components/media-field';
 import { RichTextField } from '@/components/rich-text';
 import { WorkoutMuscles, WorkoutZones } from '@/components/workout-muscles';
 import { Field, Panel, Row, inputClass } from './ui';
-import { mainTextOf, type WorkoutDraft } from './model';
+import { mainTextOf, type BlockDraft, type WorkoutDraft } from './model';
 
 export const statusOptions = CONTENT_STATUS.map((s) => ({ value: s, label: es.status[s] }));
 export const difficultyOptions = DIFFICULTY.map((d) => ({ value: d, label: es.difficulty[d] }));
@@ -81,11 +81,12 @@ export function WorkoutAppPanel({ w, onChange, inProgram }: { w: WorkoutDraft; o
   );
 }
 
-export function WorkoutMusclesPanel({ w, onChange, catalog, exerciseMuscles }: { w: WorkoutDraft; onChange: (patch: Partial<WorkoutDraft>) => void; catalog: Catalog; exerciseMuscles: Map<string, string[]> }) {
-  const props = { mainText: mainTextOf(w), catalog, exerciseMuscles, extra: w.extraMuscleIds };
+/** «Músculos que trabaja» of some blocks (a variant's), plus the rutina's hand-picked ones (shared by its variants). */
+export function WorkoutMusclesPanel({ blocks, extraMuscleIds, onExtraChange, catalog, exerciseMuscles }: { blocks: BlockDraft[]; extraMuscleIds: string[]; onExtraChange: (extraMuscleIds: string[]) => void; catalog: Catalog; exerciseMuscles: Map<string, string[]> }) {
+  const props = { mainText: mainTextOf(blocks), catalog, exerciseMuscles, extra: extraMuscleIds };
   return (
     <Panel title="Músculos que trabaja">
-      <WorkoutMuscles {...props} hideTitle onExtraChange={(extraMuscleIds) => onChange({ extraMuscleIds })} />
+      <WorkoutMuscles {...props} hideTitle onExtraChange={onExtraChange} />
       <h4 className="mt-1 text-[14px] font-semibold text-ink">Zonas que trabaja</h4>
       <WorkoutZones {...props} hideTitle />
     </Panel>

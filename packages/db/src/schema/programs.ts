@@ -1,5 +1,5 @@
 import type { CoverCrop, ProgramRevisionSnapshot } from '@dmtx/schemas';
-import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { contentStatusEnum, difficultyEnum, primaryId, publishable, softDelete, timestamps } from './_shared';
 import { user } from './auth';
 import { mediaAssets } from './media';
@@ -7,11 +7,10 @@ import { workouts } from './workouts';
 
 /**
  * A program: weeks of days (`programDays`, 1 to 7 per week). Each day is a rest
- * day or links one or more rutinas of the portal (`programDayWorkouts`:
- * alternatives for that day — one for the gym, one for home — told apart by
- * their variants; the member does one). A rutina may be one written in the
- * builder for that day (`workouts.owner_program_id`) or any other. The details
- * here are live; only the structure (days and their rutinas) is versioned.
+ * day or links one rutina of the portal (its variants — one for the gym, one
+ * for home — are what the member picks between). A rutina may be one written
+ * in the builder for that day (`workouts.owner_program_id`) or any other. The
+ * details here are live; only the structure (days and their rutinas) is versioned.
  */
 export const programs = pgTable('programs', {
   id: primaryId(),
@@ -41,39 +40,26 @@ export const programs = pgTable('programs', {
 
 /**
  * A single day of a program (the LIVE structure; revisions snapshot it):
- * `position` is the absolute day index, `week` its week. Its rutinas are in
- * `programDayWorkouts`.
+ * `position` is the absolute day index, `week` its week, `workoutId` its
+ * rutina (null on a rest day or an empty one; deleting a rutina is refused
+ * while a day links it, and one retired leaves the day empty).
  */
-export const programDays = pgTable('program_days', {
-  id: primaryId(),
-  programId: uuid()
-    .notNull()
-    .references(() => programs.id, { onDelete: 'cascade' }),
-  position: integer().notNull().default(0),
-  // The week it belongs to (0-based). A week holds 1 to 7 days, rest days included; the member
-  // does them in order, whenever they want (no dates).
-  week: integer().notNull().default(0),
-  isRestDay: boolean().notNull().default(false),
-  ...timestamps,
-});
-
-/**
- * The rutinas of a program day, in the order offered: usually one; several
- * when the day has alternatives (the member picks by variant). Deleting a
- * rutina is refused while a day links it.
- */
-export const programDayWorkouts = pgTable(
-  'program_day_workouts',
+export const programDays = pgTable(
+  'program_days',
   {
-    dayId: uuid()
+    id: primaryId(),
+    programId: uuid()
       .notNull()
-      .references(() => programDays.id, { onDelete: 'cascade' }),
-    workoutId: uuid()
-      .notNull()
-      .references(() => workouts.id, { onDelete: 'cascade' }),
+      .references(() => programs.id, { onDelete: 'cascade' }),
     position: integer().notNull().default(0),
+    // The week it belongs to (0-based). A week holds 1 to 7 days, rest days included; the member
+    // does them in order, whenever they want (no dates).
+    week: integer().notNull().default(0),
+    isRestDay: boolean().notNull().default(false),
+    workoutId: uuid().references(() => workouts.id, { onDelete: 'set null' }),
+    ...timestamps,
   },
-  (t) => [primaryKey({ columns: [t.dayId, t.workoutId] }), index('program_day_workouts_workout_idx').on(t.workoutId)],
+  (t) => [index('program_days_workout_idx').on(t.workoutId)],
 );
 
 /** A program's published versions: the structure as it was (the days with their rutinas). An enrollment reads its days from here. */

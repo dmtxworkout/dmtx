@@ -1,7 +1,6 @@
 import { and, desc, eq, inArray, isNotNull, isNull, lt, sql, type SQL } from 'drizzle-orm';
 import {
   blockRevisions,
-  programDayWorkouts,
   programDays,
   programEnrollments,
   programRevisions,
@@ -15,6 +14,7 @@ import {
   workoutBlocks,
   workoutLogs,
   workoutRevisions,
+  workoutVariantTags,
   workoutVariants,
   workouts,
 } from '@dmtx/db';
@@ -53,18 +53,27 @@ async function nextNumber(db: Database, table: typeof blockRevisions | typeof wo
 
 /**
  * Publish a rutina: a block revision for each own block whose content changed
- * (or has none yet) and a rutina revision only when its details or block list
- * changed. Never a revision of a linked saved block (publishing the saved block
- * does that). Returns whether anything new was published.
+ * (or has none yet) and a rutina revision only when its details, variants or
+ * block lists changed. Never a revision of a linked saved block (publishing the
+ * saved block does that). Returns whether anything new was published.
  */
 export async function publishWorkout(db: Database, workoutId: string, by: string | null): Promise<{ created: boolean }> {
   const [w] = await db.select().from(workouts).where(eq(workouts.id, workoutId)).limit(1);
   if (!w) return { created: false };
-  const blocks = await db
+  const variants = await db
     .select()
-    .from(workoutBlocks)
-    .where(and(eq(workoutBlocks.workoutId, workoutId), isNull(workoutBlocks.deletedAt)))
-    .orderBy(workoutBlocks.position);
+    .from(workoutVariants)
+    .where(and(eq(workoutVariants.workoutId, workoutId), isNull(workoutVariants.deletedAt)))
+    .orderBy(workoutVariants.position, workoutVariants.createdAt);
+  const variantIds = variants.map((v) => v.id);
+  const blocks = variantIds.length
+    ? await db
+        .select()
+        .from(workoutBlocks)
+        .where(and(inArray(workoutBlocks.variantId, variantIds), isNull(workoutBlocks.deletedAt)))
+        .orderBy(workoutBlocks.position)
+    : [];
+  const tagRows = variantIds.length ? await db.select().from(workoutVariantTags).where(inArray(workoutVariantTags.workoutVariantId, variantIds)) : [];
   let created = false;
   const now = new Date();
   for (const b of blocks) {
@@ -87,17 +96,20 @@ export async function publishWorkout(db: Database, workoutId: string, by: string
     await db.update(workoutBlocks).set({ currentRevisionId: rev!.id }).where(eq(workoutBlocks.id, b.id));
     created = true;
   }
-  const variantIds = (await db.select({ id: workoutVariants.variantId }).from(workoutVariants).where(eq(workoutVariants.workoutId, workoutId))).map((r) => r.id).sort();
   const snapshot: WorkoutRevisionSnapshot = {
     name: w.name,
     description: w.description,
     difficulty: w.difficulty,
-    variantIds,
     thumbnailAssetId: w.thumbnailAssetId,
     posterAssetId: w.posterAssetId,
     thumbnailCrop: w.thumbnailCrop ?? null,
     posterCrop: w.posterCrop ?? null,
-    blocks: blocks.map((b) => ({ workoutBlockId: b.id, savedBlockId: b.savedBlockId, position: b.position, section: b.section, name: b.name })),
+    variants: variants.map((v, i) => ({
+      workoutVariantId: v.id,
+      position: i,
+      variantIds: tagRows.filter((t) => t.workoutVariantId === v.id).map((t) => t.variantId).sort(),
+      blocks: blocks.filter((b) => b.variantId === v.id).map((b) => ({ workoutBlockId: b.id, savedBlockId: b.savedBlockId, position: b.position, section: b.section, name: b.name })),
+    })),
   };
   const [cur] = w.currentRevisionId ? await db.select().from(workoutRevisions).where(eq(workoutRevisions.id, w.currentRevisionId)).limit(1) : [];
   if (!cur || !same(cur.snapshot, snapshot)) {
@@ -138,9 +150,8 @@ export async function programSnapshot(db: Database, programId: string): Promise<
   const [p] = await db.select({ id: programs.id }).from(programs).where(eq(programs.id, programId)).limit(1);
   if (!p) return null;
   const days = await db.select().from(programDays).where(eq(programDays.programId, programId)).orderBy(programDays.position);
-  const links = days.length ? await db.select().from(programDayWorkouts).where(inArray(programDayWorkouts.dayId, days.map((d) => d.id))).orderBy(programDayWorkouts.position) : [];
   return {
-    days: days.map((d) => ({ dayId: d.id, week: d.week, position: d.position, isRestDay: d.isRestDay, workoutIds: links.filter((l) => l.dayId === d.id).map((l) => l.workoutId) })),
+    days: days.map((d) => ({ dayId: d.id, week: d.week, position: d.position, isRestDay: d.isRestDay, workoutId: d.isRestDay ? null : d.workoutId })),
   };
 }
 
@@ -261,32 +272,44 @@ function workoutSummary(prev: WorkoutRevisionSnapshot | undefined, cur: WorkoutR
   const out: string[] = [];
   if (prev.name !== cur.name) out.push(`nombre: «${prev.name}» → «${cur.name}»`);
   if (prev.difficulty !== cur.difficulty) out.push(`dificultad: ${DIFFICULTY_LABEL[prev.difficulty]} → ${DIFFICULTY_LABEL[cur.difficulty]}`);
-  if (!same([...prev.variantIds].sort(), [...cur.variantIds].sort())) out.push('variantes cambiadas');
   if (prev.description !== cur.description) out.push('descripción cambiada');
   if (prev.thumbnailAssetId !== cur.thumbnailAssetId || prev.posterAssetId !== cur.posterAssetId) out.push('portadas cambiadas');
-  const name = (b: WorkoutRevisionSnapshot['blocks'][number]) => b.name ?? (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'bloque sin nombre');
-  const prevIds = new Set(prev.blocks.map((b) => b.workoutBlockId));
-  const curIds = new Set(cur.blocks.map((b) => b.workoutBlockId));
-  for (const b of cur.blocks) if (!prevIds.has(b.workoutBlockId)) out.push(`se agregó el bloque ${name(b)}`);
-  for (const b of prev.blocks) if (!curIds.has(b.workoutBlockId)) out.push(`se quitó el bloque ${name(b)}`);
-  for (const b of cur.blocks) {
-    const p = prev.blocks.find((x) => x.workoutBlockId === b.workoutBlockId);
-    if (!p) continue;
-    if (p.name !== b.name) out.push(`bloque «${name(p)}» → «${name(b)}»`);
-    if ((p.savedBlockId ?? null) !== (b.savedBlockId ?? null)) out.push(b.savedBlockId ? `${name(b)} ahora es un bloque guardado` : `${name(b)} se desvinculó`);
+  const name = (b: WorkoutRevisionSnapshot['variants'][number]['blocks'][number]) => b.name ?? (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'bloque sin nombre');
+  const prevVs = new Set(prev.variants.map((v) => v.workoutVariantId));
+  const curVs = new Set(cur.variants.map((v) => v.workoutVariantId));
+  const several = cur.variants.length > 1 || prev.variants.length > 1;
+  if (cur.variants.some((v) => !prevVs.has(v.workoutVariantId))) out.push('se agregó una variante');
+  if (prev.variants.some((v) => !curVs.has(v.workoutVariantId))) out.push('se quitó una variante');
+  for (const v of cur.variants) {
+    const pv = prev.variants.find((x) => x.workoutVariantId === v.workoutVariantId);
+    if (!pv) continue;
+    // Within one variant: a block prefixed by the variant's place when there are several.
+    const at = several ? `variante ${v.position + 1}: ` : '';
+    if (!same([...pv.variantIds].sort(), [...v.variantIds].sort())) out.push(`${at}etiquetas cambiadas`);
+    const prevIds = new Set(pv.blocks.map((b) => b.workoutBlockId));
+    const curIds = new Set(v.blocks.map((b) => b.workoutBlockId));
+    for (const b of v.blocks) if (!prevIds.has(b.workoutBlockId)) out.push(`${at}se agregó el bloque ${name(b)}`);
+    for (const b of pv.blocks) if (!curIds.has(b.workoutBlockId)) out.push(`${at}se quitó el bloque ${name(b)}`);
+    for (const b of v.blocks) {
+      const p = pv.blocks.find((x) => x.workoutBlockId === b.workoutBlockId);
+      if (!p) continue;
+      if (p.name !== b.name) out.push(`${at}bloque «${name(p)}» → «${name(b)}»`);
+      if ((p.savedBlockId ?? null) !== (b.savedBlockId ?? null)) out.push(`${at}${b.savedBlockId ? `${name(b)} ahora es un bloque guardado` : `${name(b)} se desvinculó`}`);
+    }
+    const kept = v.blocks.filter((b) => prevIds.has(b.workoutBlockId)).map((b) => b.workoutBlockId);
+    const before = pv.blocks.filter((b) => curIds.has(b.workoutBlockId)).map((b) => b.workoutBlockId);
+    if (!same(kept, before)) out.push(`${at}bloques reordenados`);
   }
-  const kept = cur.blocks.filter((b) => prevIds.has(b.workoutBlockId)).map((b) => b.workoutBlockId);
-  const before = prev.blocks.filter((b) => curIds.has(b.workoutBlockId)).map((b) => b.workoutBlockId);
-  if (!same(kept, before)) out.push('bloques reordenados');
-  return out.length ? out : ['Sin cambios visibles'];
+  if (!same(cur.variants.filter((v) => prevVs.has(v.workoutVariantId)).map((v) => v.workoutVariantId), prev.variants.filter((v) => curVs.has(v.workoutVariantId)).map((v) => v.workoutVariantId))) out.push('variantes reordenadas');
+  return out.length ? out.slice(0, 8) : ['Sin cambios visibles'];
 }
 
 async function programSummary(db: Database, prev: ProgramRevisionSnapshot | undefined, cur: ProgramRevisionSnapshot): Promise<string[]> {
   if (!prev) return ['Primera versión'];
   const out: string[] = [];
-  const workoutIds = [...new Set([...prev.days, ...cur.days].flatMap((d) => d.workoutIds))];
+  const workoutIds = [...new Set([...prev.days, ...cur.days].map((d) => d.workoutId).filter((x): x is string => !!x))];
   const names = new Map(workoutIds.length ? (await db.select({ id: workouts.id, name: workouts.name }).from(workouts).where(inArray(workouts.id, workoutIds))).map((w) => [w.id, w.name]) : []);
-  const what = (d: ProgramRevisionDay) => (d.isRestDay ? 'Descanso' : d.workoutIds.length ? d.workoutIds.map((id) => names.get(id) ?? 'rutina').join(' / ') : 'vacío');
+  const what = (d: ProgramRevisionDay) => (d.isRestDay ? 'Descanso' : d.workoutId ? (names.get(d.workoutId) ?? 'rutina') : 'vacío');
   const prevIds = new Set(prev.days.map((d) => d.dayId));
   const curIds = new Set(cur.days.map((d) => d.dayId));
   for (const d of cur.days) if (!prevIds.has(d.dayId)) out.push(`se agregó ${dayLabel(cur.days, d)} (${what(d)})`);
@@ -294,7 +317,7 @@ async function programSummary(db: Database, prev: ProgramRevisionSnapshot | unde
   for (const d of cur.days) {
     const p = prev.days.find((x) => x.dayId === d.dayId);
     if (!p) continue;
-    if (!same(p.workoutIds, d.workoutIds) || p.isRestDay !== d.isRestDay) out.push(`${dayLabel(cur.days, d)}: ${what(p)} → ${what(d)}`);
+    if (p.workoutId !== d.workoutId || p.isRestDay !== d.isRestDay) out.push(`${dayLabel(cur.days, d)}: ${what(p)} → ${what(d)}`);
     else if (dayLabel(prev.days, p) !== dayLabel(cur.days, d)) out.push(`${dayLabel(prev.days, p)} → ${dayLabel(cur.days, d)}`);
   }
   const prevWeeks = Math.max(0, ...prev.days.map((d) => d.week + 1));
@@ -498,7 +521,7 @@ type EnrollmentRow = typeof programEnrollments.$inferSelect;
  * in the new revision, or 0).
  */
 async function placeOnRevision(db: Database, e: EnrollmentRow, from: ProgramRevisionSnapshot, to: ProgramRevisionSnapshot): Promise<{ outcome: 'same' | 'advance' | 'finish'; startPosition: number }> {
-  const trains = (d: ProgramRevisionDay) => !d.isRestDay && d.workoutIds.length > 0;
+  const trains = (d: ProgramRevisionDay) => !d.isRestDay && !!d.workoutId;
   const fromDays = from.days;
   const toDays = to.days;
   const done = await doneDays(db, e.userId, e.startDate, fromDays.map((d) => d.dayId));

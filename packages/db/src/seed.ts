@@ -6,10 +6,10 @@
  *
  * What it writes (see features/program-builder.md «Test data»): an admin and
  * three members, the taxonomy, ~30 exercises, four saved blocks, the rutinas
- * «Empuje A», «Tirón A», «Piernas A», «Full body A» in Gym and Casa, two
- * listed rutinas, the programs «Fuerza base» (two revisions) and «Fuerza base ·
- * Casa» (one revision in the trash), the skill «Dominadas» (two revisions), and
- * the members' progress on them.
+ * «Empuje A», «Tirón A», «Piernas A», «Full body A», each with a Gym and a
+ * Casa variant, two listed rutinas, the program «Fuerza base» (three
+ * revisions, one in the trash), the skill «Dominadas» (two revisions), and the
+ * members' progress on them.
  */
 import 'dotenv/config';
 import process from 'node:process';
@@ -72,7 +72,7 @@ async function truncate() {
       activity_events, activity_daily, activity_daily_users, content_likes,
       block_revisions, workout_revisions, program_revisions, skill_revisions,
       block_items, block_groups, workout_blocks, saved_blocks,
-      skill_levels, skills, program_day_workouts, program_days, programs, workouts, workout_muscles, workout_variants,
+      skill_levels, skills, program_days, programs, workouts, workout_muscles, workout_variant_tags, workout_variants,
       exercise_alternatives, exercise_muscles, exercise_equipment, exercises, muscles, equipment, variants
     restart identity cascade
   `);
@@ -346,22 +346,29 @@ async function createSavedBlock(content: Content, admin: string, spec: { name: s
 
 type BlockSpec = { section: BlockSection; name?: string | null; text: string } | { section: BlockSection; name?: string | null; saved: { id: string; name: string } };
 
+/** A variant of a rutina: its tags («Gym», «Casa»; none on one done anywhere) and its blocks. */
+interface VariantSpec {
+  tags?: string[];
+  blocks: BlockSpec[];
+}
+
 interface WorkoutSpec {
   name: string;
   description?: string;
-  /** Its variants' ids (none: a rutina done anywhere). */
-  variants?: string[];
   difficulty?: Difficulty;
   listed?: boolean;
   status?: 'draft' | 'published';
   ownerProgramId?: string | null;
   ownerSkillId?: string | null;
-  blocks: BlockSpec[];
+  /** Its variants in order; at least one. */
+  variants: VariantSpec[];
   at: Date;
 }
 
 interface SeededBlock {
   id: string;
+  /** The variant it belongs to. */
+  variantId: string;
   section: BlockSection;
   name: string | null;
   savedBlockId: string | null;
@@ -376,6 +383,9 @@ interface SeededWorkout {
   id: string;
   name: string;
   revisionId: string | null;
+  /** Its variants in order, each with its blocks. */
+  variants: { id: string; blocks: SeededBlock[] }[];
+  /** Every variant's blocks, the first variant's first. */
   blocks: SeededBlock[];
 }
 
@@ -402,16 +412,26 @@ async function itemsOfBlock(owner: Owner): Promise<Map<string, string[]>> {
   return out;
 }
 
-/** Recompute a rutina's caches and muscles from its blocks (own content and linked saved blocks). */
+/** The live variants of a rutina, in order. */
+const variantsOf = (workoutId: string) => db.select().from(t.workoutVariants).where(and(eq(t.workoutVariants.workoutId, workoutId), isNull(t.workoutVariants.deletedAt))).orderBy(t.workoutVariants.position);
+
+/** Recompute a rutina's caches (each variant's, and the rutina's over them) and muscles from its blocks (own content and linked saved blocks). */
 async function refreshWorkout(content: Content, workoutId: string) {
+  const variants = await variantsOf(workoutId);
   const blocks = await db.select().from(t.workoutBlocks).where(eq(t.workoutBlocks.workoutId, workoutId)).orderBy(t.workoutBlocks.position);
   const savedIds = blocks.map((b) => b.savedBlockId).filter((x): x is string => !!x);
   const saved = savedIds.length ? await db.select().from(t.savedBlocks).where(inArray(t.savedBlocks.id, savedIds)) : [];
   const savedById = new Map(saved.map((s) => [s.id, s]));
   const effective = blocks.map((b) => (b.savedBlockId ? { ...b, ...pickCaches(savedById.get(b.savedBlockId)!) } : b));
   const main = effective.filter((b) => b.section === 'main');
-  const duration = effective.reduce((s, b) => s + (b.durationSeconds ?? 0), 0);
-  // What it works: the main blocks' exercises, its own and its saved blocks' alike.
+  const perVariant = variants.map((v) => {
+    const mine = effective.filter((b) => b.variantId === v.id);
+    const mains = mine.filter((b) => b.section === 'main');
+    const duration = mine.reduce((s, b) => s + (b.durationSeconds ?? 0), 0);
+    return { id: v.id, format: mains.find((b) => b.format)?.format ?? null, estimatedDurationSeconds: duration > 0 ? duration : null, hasVideo: mine.some((b) => b.hasVideo), isGuided: mains.some((b) => b.isGuided) };
+  });
+  for (const { id, ...caches } of perVariant) await db.update(t.workoutVariants).set(caches).where(eq(t.workoutVariants.id, id));
+  // What it works: the main blocks' exercises of every variant, its own and its saved blocks' alike.
   const ownMain = main.filter((b) => !b.savedBlockId).map((b) => b.id);
   const savedMain = main.map((b) => b.savedBlockId).filter((x): x is string => !!x);
   const items = [
@@ -437,10 +457,10 @@ async function refreshWorkout(content: Content, workoutId: string) {
   await db
     .update(t.workouts)
     .set({
-      format: main.find((b) => b.format)?.format ?? null,
-      estimatedDurationSeconds: duration > 0 ? duration : null,
-      hasVideo: effective.some((b) => b.hasVideo),
-      isGuided: main.some((b) => b.isGuided),
+      format: perVariant[0]?.format ?? null,
+      estimatedDurationSeconds: perVariant[0]?.estimatedDurationSeconds ?? null,
+      hasVideo: perVariant.some((v) => v.hasVideo),
+      isGuided: perVariant.some((v) => v.isGuided),
       fullBody: isFullBody(muscles, (id) => content.zoneOf.get(id) ?? null),
     })
     .where(eq(t.workouts.id, workoutId));
@@ -455,6 +475,7 @@ const pickCaches = (s: typeof t.savedBlocks.$inferSelect) => ({ format: s.format
  */
 async function publishWorkout(workoutId: string, by: string, at: Date): Promise<SeededWorkout> {
   const [w] = await db.select().from(t.workouts).where(eq(t.workouts.id, workoutId));
+  const variants = await variantsOf(workoutId);
   const blocks = await db.select().from(t.workoutBlocks).where(eq(t.workoutBlocks.workoutId, workoutId)).orderBy(t.workoutBlocks.position);
   const out: SeededBlock[] = [];
   for (const b of blocks) {
@@ -481,6 +502,7 @@ async function publishWorkout(workoutId: string, by: string, at: Date): Promise<
     }
     out.push({
       id: b.id,
+      variantId: b.variantId,
       section: b.section,
       name: b.name,
       savedBlockId: b.savedBlockId,
@@ -489,16 +511,21 @@ async function publishWorkout(workoutId: string, by: string, at: Date): Promise<
       goals: b.goals,
     });
   }
+  const tagRows = variants.length ? await db.select().from(t.workoutVariantTags).where(inArray(t.workoutVariantTags.workoutVariantId, variants.map((v) => v.id))) : [];
   const snapshot: WorkoutRevisionSnapshot = {
     name: w!.name,
     description: w!.description,
     difficulty: w!.difficulty,
-    variantIds: (await db.select({ id: t.workoutVariants.variantId }).from(t.workoutVariants).where(eq(t.workoutVariants.workoutId, workoutId))).map((r) => r.id).sort(),
     thumbnailAssetId: w!.thumbnailAssetId,
     posterAssetId: w!.posterAssetId,
     thumbnailCrop: w!.thumbnailCrop ?? null,
     posterCrop: w!.posterCrop ?? null,
-    blocks: blocks.map((b) => ({ workoutBlockId: b.id, savedBlockId: b.savedBlockId, position: b.position, section: b.section, name: b.name })),
+    variants: variants.map((v, i) => ({
+      workoutVariantId: v.id,
+      position: i,
+      variantIds: tagRows.filter((r) => r.workoutVariantId === v.id).map((r) => r.variantId).sort(),
+      blocks: blocks.filter((b) => b.variantId === v.id).map((b) => ({ workoutBlockId: b.id, savedBlockId: b.savedBlockId, position: b.position, section: b.section, name: b.name })),
+    })),
   };
   const [cur] = w!.currentRevisionId ? await db.select().from(t.workoutRevisions).where(eq(t.workoutRevisions.id, w!.currentRevisionId)) : [];
   let revisionId = cur?.id ?? null;
@@ -514,8 +541,17 @@ async function publishWorkout(workoutId: string, by: string, at: Date): Promise<
     revisionId = rev!.id;
     await db.update(t.workouts).set({ currentRevisionId: revisionId, status: 'published', publishedAt: w!.publishedAt ?? at }).where(eq(t.workouts.id, workoutId));
   }
-  return { id: workoutId, name: w!.name, revisionId, blocks: out };
+  return seeded(workoutId, w!.name, revisionId, variants, out);
 }
+
+/** A seeded rutina with its blocks grouped by variant. */
+const seeded = (id: string, name: string, revisionId: string | null, variants: { id: string }[], blocks: SeededBlock[]): SeededWorkout => ({
+  id,
+  name,
+  revisionId,
+  variants: variants.map((v) => ({ id: v.id, blocks: blocks.filter((b) => b.variantId === v.id) })),
+  blocks,
+});
 
 async function createWorkout(content: Content, admin: string, spec: WorkoutSpec): Promise<SeededWorkout> {
   const status = spec.status ?? 'published';
@@ -535,39 +571,47 @@ async function createWorkout(content: Content, admin: string, spec: WorkoutSpec)
     })
     .returning({ id: t.workouts.id });
   const id = row!.id;
-  if (spec.variants?.length) await db.insert(t.workoutVariants).values(spec.variants.map((variantId) => ({ workoutId: id, variantId })));
-  for (const [i, b] of spec.blocks.entries()) {
-    const [blk] = await db
-      .insert(t.workoutBlocks)
-      .values({
-        workoutId: id,
-        position: i,
-        section: b.section,
-        name: b.name ?? null,
-        savedBlockId: 'saved' in b ? b.saved.id : null,
-        sourceText: 'text' in b ? b.text : null,
-        createdAt: spec.at,
-        updatedAt: spec.at,
-      })
-      .returning({ id: t.workoutBlocks.id });
-    if ('text' in b) {
-      const c = await writeContent(content, { workoutBlockId: blk!.id }, b.text);
-      await db
-        .update(t.workoutBlocks)
-        .set({ format: c.format, durationSeconds: c.durationSeconds, hasVideo: c.hasVideo, isGuided: c.isGuided, goals: c.goals })
-        .where(eq(t.workoutBlocks.id, blk!.id));
+  const variantRows: { id: string }[] = [];
+  for (const [vi, v] of spec.variants.entries()) {
+    const [vr] = await db.insert(t.workoutVariants).values({ workoutId: id, position: vi, createdAt: spec.at, updatedAt: spec.at }).returning({ id: t.workoutVariants.id });
+    variantRows.push(vr!);
+    if (v.tags?.length) await db.insert(t.workoutVariantTags).values(v.tags.map((variantId) => ({ workoutVariantId: vr!.id, variantId })));
+    for (const [i, b] of v.blocks.entries()) {
+      const [blk] = await db
+        .insert(t.workoutBlocks)
+        .values({
+          workoutId: id,
+          variantId: vr!.id,
+          position: i,
+          section: b.section,
+          name: b.name ?? null,
+          savedBlockId: 'saved' in b ? b.saved.id : null,
+          sourceText: 'text' in b ? b.text : null,
+          createdAt: spec.at,
+          updatedAt: spec.at,
+        })
+        .returning({ id: t.workoutBlocks.id });
+      if ('text' in b) {
+        const c = await writeContent(content, { workoutBlockId: blk!.id }, b.text);
+        await db
+          .update(t.workoutBlocks)
+          .set({ format: c.format, durationSeconds: c.durationSeconds, hasVideo: c.hasVideo, isGuided: c.isGuided, goals: c.goals })
+          .where(eq(t.workoutBlocks.id, blk!.id));
+      }
     }
   }
   await refreshWorkout(content, id);
   if (status === 'published') return publishWorkout(id, admin, spec.at);
   const blocks = await db.select().from(t.workoutBlocks).where(eq(t.workoutBlocks.workoutId, id)).orderBy(t.workoutBlocks.position);
-  return {
+  return seeded(
     id,
-    name: spec.name,
-    revisionId: null,
-    blocks: await Promise.all(
+    spec.name,
+    null,
+    variantRows,
+    await Promise.all(
       blocks.map(async (b) => ({
         id: b.id,
+        variantId: b.variantId,
         section: b.section,
         name: b.name,
         savedBlockId: b.savedBlockId,
@@ -576,7 +620,7 @@ async function createWorkout(content: Content, admin: string, spec: WorkoutSpec)
         goals: b.goals,
       })),
     ),
-  };
+  );
 }
 
 /** Rewrite an own block's text (the editor saving it) and publish the rutina again. */
@@ -594,27 +638,26 @@ async function rewriteBlock(content: Content, admin: string, workout: SeededWork
 
 // --- 7. Programs ------------------------------------------------------------------
 
-/** A day: a rest, one rutina, or several (alternatives the member picks between, one per variant). */
-type DaySpec = 'rest' | SeededWorkout | SeededWorkout[];
+/** A day: a rest, or one rutina (its variants are what the member picks between). */
+type DaySpec = 'rest' | SeededWorkout;
 
 interface SeededProgram {
   id: string;
   name: string;
   revisionId: string;
-  /** Its days in order, each with its rutinas. */
-  days: { id: string; position: number; week: number; isRestDay: boolean; workoutIds: string[] }[];
+  /** Its days in order, each with its rutina. */
+  days: { id: string; position: number; week: number; isRestDay: boolean; workoutId: string | null }[];
 }
 
 async function programDaysOf(programId: string) {
   const days = await db.select().from(t.programDays).where(eq(t.programDays.programId, programId)).orderBy(t.programDays.position);
-  const links = days.length ? await db.select().from(t.programDayWorkouts).where(inArray(t.programDayWorkouts.dayId, days.map((d) => d.id))).orderBy(t.programDayWorkouts.position) : [];
-  return days.map((d) => ({ id: d.id, position: d.position, week: d.week, isRestDay: d.isRestDay, workoutIds: links.filter((l) => l.dayId === d.id).map((l) => l.workoutId) }));
+  return days.map((d) => ({ id: d.id, position: d.position, week: d.week, isRestDay: d.isRestDay, workoutId: d.workoutId }));
 }
 
 /** The structure only (the settings are live): the days with their rutinas. */
 async function programSnapshot(programId: string): Promise<ProgramRevisionSnapshot> {
   const days = await programDaysOf(programId);
-  return { days: days.map((d) => ({ dayId: d.id, week: d.week, position: d.position, isRestDay: d.isRestDay, workoutIds: d.workoutIds })) };
+  return { days: days.map((d) => ({ dayId: d.id, week: d.week, position: d.position, isRestDay: d.isRestDay, workoutId: d.isRestDay ? null : d.workoutId })) };
 }
 
 async function publishProgram(programId: string, by: string, at: Date): Promise<SeededProgram> {
@@ -703,7 +746,7 @@ async function createSkill(content: Content, admin: string, spec: { name: string
       difficulty: spec.difficulty,
       listed: false,
       ownerSkillId: id,
-      blocks: l.blocks,
+      variants: [{ blocks: l.blocks }],
       at: spec.at,
     });
     await db.insert(t.skillLevels).values({ skillId: id, position: i, name: l.name, description: l.description, workoutId: w.id, unlockGoals: levelGoals(w) });
@@ -745,6 +788,7 @@ async function logSession(
     .values({
       userId: input.userId,
       workoutId: input.workout.id,
+      workoutVariantId: input.block.variantId,
       workoutRevisionId: input.workout.revisionId,
       workoutBlockId: input.block.id,
       blockRevisionId: input.block.revisionId,
@@ -788,9 +832,10 @@ async function logSession(
   return log!.id;
 }
 
-const blockOf = (w: SeededWorkout, name: string | null, section: BlockSection = 'main') => {
-  const b = w.blocks.find((x) => x.section === section && (name === null ? true : x.name === name));
-  if (!b) throw new Error(`La rutina «${w.name}» no tiene el bloque ${name ?? section}`);
+/** A block of a rutina's variant (the first, Gym, unless told otherwise). */
+const blockOf = (w: SeededWorkout, name: string | null, section: BlockSection = 'main', variant = 0) => {
+  const b = w.variants[variant]?.blocks.find((x) => x.section === section && (name === null ? true : x.name === name));
+  if (!b) throw new Error(`La rutina «${w.name}» no tiene el bloque ${name ?? section} en su variante ${variant + 1}`);
   return b;
 };
 
@@ -849,7 +894,7 @@ Postura del niño 1 min
 `,
   });
 
-  // The program first (the rutinas are written in it), with its two variants, then their rutinas.
+  // The program first (the rutinas are written in it), then its rutinas, each with a Gym and a Casa variant.
   console.log('· Programa y rutinas…');
   const [fuerzaRow] = await db
     .insert(t.programs)
@@ -867,14 +912,14 @@ Postura del niño 1 min
   const GYM = content.variants.get('Gym')!;
   const CASA = content.variants.get('Casa')!;
 
-  const gym = (name: string, blocks: BlockSpec[], description?: string): WorkoutSpec => ({ name, description, variants: [GYM], difficulty: 'intermediate', ownerProgramId: fuerzaId, blocks, at: T0 });
-  const home = (name: string, blocks: BlockSpec[], description?: string): WorkoutSpec => ({ name, description, variants: [CASA], difficulty: 'intermediate', ownerProgramId: fuerzaId, blocks, at: T0 });
+  /** A rutina of the program with its Gym variant and its Casa one (the same saved blocks, other main blocks). */
+  const pair = (name: string, gym: BlockSpec[], home: BlockSpec[], description?: string): WorkoutSpec => ({ name, description, difficulty: 'intermediate', ownerProgramId: fuerzaId, variants: [{ tags: [GYM], blocks: gym }, { tags: [CASA], blocks: home }], at: T0 });
 
-  // Every format at least once across the Gym rutinas: Fuerza, AMRAP, EMOM, For time, Tabata, Circuito.
+  // Every format at least once across the Gym variants: Fuerza, AMRAP, EMOM, For time, Tabata, Circuito.
   let empujeA = await createWorkout(
     content,
     admin,
-    gym(
+    pair(
       'Empuje A',
       [
         { section: 'warmup', saved: warmShoulders },
@@ -902,13 +947,35 @@ Objetivo
         },
         { section: 'cooldown', saved: stretchGeneral },
       ],
+      [
+        { section: 'warmup', saved: warmShoulders },
+        {
+          section: 'main',
+          name: 'Fuerza',
+          text: `Fuerza
+  Flexiones 5x10 desc 90s tempo 0-3-1-1
+  Press de hombros con mancuernas 4x10 @8 kg desc 60s
+  Press francés 3x12 @6 kg
+`,
+        },
+        {
+          section: 'main',
+          name: 'Metcon',
+          text: `AMRAP 12 min
+  8 Flexiones
+  15 Sentadilla al aire
+  20 Jumping jacks
+`,
+        },
+        { section: 'cooldown', saved: stretchGeneral },
+      ],
       'Pecho, hombros y tríceps: fuerza con barra y un metcon corto.',
     ),
   );
   const tironA = await createWorkout(
     content,
     admin,
-    gym(
+    pair(
       'Tirón A',
       [
         { section: 'warmup', saved: warmGeneral },
@@ -932,13 +999,35 @@ Objetivo
         },
         { section: 'cooldown', saved: stretchGeneral },
       ],
+      [
+        { section: 'warmup', saved: warmGeneral },
+        {
+          section: 'main',
+          name: 'Fuerza',
+          text: `Fuerza
+  Remo con mancuerna 4x10 c/lado @10 kg desc 60s
+  Curl de bíceps 3x12 @6 kg
+`,
+        },
+        {
+          section: 'main',
+          name: 'Accesorio',
+          text: `EMOM 10 min
+  intervalo 1:
+    6 Dominadas con banda
+  intervalo 2:
+    12 Puente de glúteo
+`,
+        },
+        { section: 'cooldown', saved: stretchGeneral },
+      ],
       'Espalda y bíceps: peso muerto pesado y un EMOM de tirón.',
     ),
   );
   const piernasA = await createWorkout(
     content,
     admin,
-    gym(
+    pair(
       'Piernas A',
       [
         { section: 'warmup', saved: hipMobility },
@@ -961,13 +1050,34 @@ Objetivo
         },
         { section: 'cooldown', saved: stretchGeneral },
       ],
+      [
+        { section: 'warmup', saved: hipMobility },
+        {
+          section: 'main',
+          name: 'Fuerza',
+          text: `Fuerza
+  Goblet squat 5x12 @12 kg desc 90s
+  Zancadas 3x12 c/lado
+`,
+        },
+        {
+          section: 'main',
+          name: 'Metcon',
+          text: `For time 3 rondas cap 15 min
+  20 Sentadilla al aire
+  15 Puente de glúteo
+  10 Burpees
+`,
+        },
+        { section: 'cooldown', saved: stretchGeneral },
+      ],
       'Sentadilla pesada y un for time de piernas.',
     ),
   );
   const fullBodyA = await createWorkout(
     content,
     admin,
-    gym(
+    pair(
       'Full body A',
       [
         { section: 'warmup', saved: warmGeneral },
@@ -990,128 +1100,48 @@ Objetivo
         },
         { section: 'cooldown', saved: stretchGeneral },
       ],
-      'Todo el cuerpo en un circuito, y core al final.',
-    ),
-  );
-
-  // Casa alternatives of the same days: the same saved blocks, other main blocks.
-  const empujeCasa = await createWorkout(
-    content,
-    admin,
-    home('Empuje A', [
-      { section: 'warmup', saved: warmShoulders },
-      {
-        section: 'main',
-        name: 'Fuerza',
-        text: `Fuerza
-  Flexiones 5x10 desc 90s tempo 0-3-1-1
-  Press de hombros con mancuernas 4x10 @8 kg desc 60s
-  Press francés 3x12 @6 kg
-`,
-      },
-      {
-        section: 'main',
-        name: 'Metcon',
-        text: `AMRAP 12 min
-  8 Flexiones
-  15 Sentadilla al aire
-  20 Jumping jacks
-`,
-      },
-      { section: 'cooldown', saved: stretchGeneral },
-    ]),
-  );
-  const tironCasa = await createWorkout(
-    content,
-    admin,
-    home('Tirón A', [
-      { section: 'warmup', saved: warmGeneral },
-      {
-        section: 'main',
-        name: 'Fuerza',
-        text: `Fuerza
-  Remo con mancuerna 4x10 c/lado @10 kg desc 60s
-  Curl de bíceps 3x12 @6 kg
-`,
-      },
-      {
-        section: 'main',
-        name: 'Accesorio',
-        text: `EMOM 10 min
-  intervalo 1:
-    6 Dominadas con banda
-  intervalo 2:
-    12 Puente de glúteo
-`,
-      },
-      { section: 'cooldown', saved: stretchGeneral },
-    ]),
-  );
-  const piernasCasa = await createWorkout(
-    content,
-    admin,
-    home('Piernas A', [
-      { section: 'warmup', saved: hipMobility },
-      {
-        section: 'main',
-        name: 'Fuerza',
-        text: `Fuerza
-  Goblet squat 5x12 @12 kg desc 90s
-  Zancadas 3x12 c/lado
-`,
-      },
-      {
-        section: 'main',
-        name: 'Metcon',
-        text: `For time 3 rondas cap 15 min
-  20 Sentadilla al aire
-  15 Puente de glúteo
-  10 Burpees
-`,
-      },
-      { section: 'cooldown', saved: stretchGeneral },
-    ]),
-  );
-  const fullBodyCasa = await createWorkout(
-    content,
-    admin,
-    home('Full body A', [
-      { section: 'warmup', saved: warmGeneral },
-      {
-        section: 'main',
-        name: null,
-        text: `Circuito 4 rondas descanso 1 min
+      [
+        { section: 'warmup', saved: warmGeneral },
+        {
+          section: 'main',
+          name: null,
+          text: `Circuito 4 rondas descanso 1 min
   12 Sentadilla al aire
   10 Flexiones
   10 Burpees
 `,
-      },
-      {
-        section: 'main',
-        name: 'Core',
-        text: `Tabata 8 x 20/10
+        },
+        {
+          section: 'main',
+          name: 'Core',
+          text: `Tabata 8 x 20/10
   Plancha
   Hollow hold
 `,
-      },
-      { section: 'cooldown', saved: stretchGeneral },
-    ]),
+        },
+        { section: 'cooldown', saved: stretchGeneral },
+      ],
+      'Todo el cuerpo en un circuito, y core al final.',
+    ),
   );
 
   // Two rutinas of the catalog.
+  // One variant for every place (Gym, Casa and Hotel at once): the same blocks anywhere.
   const cardio = await createWorkout(content, admin, {
     name: 'Cardio express',
     description: 'Veinte minutos para subir el pulso sin material.',
-    variants: [GYM, CASA, content.variants.get('Hotel')!],
     difficulty: 'beginner',
     listed: true,
     at: T0,
-    blocks: [
-      { section: 'warmup', saved: warmGeneral },
+    variants: [
       {
-        section: 'main',
-        name: null,
-        text: `EMOM 12 min
+        tags: [GYM, CASA, content.variants.get('Hotel')!],
+        blocks: [
+          { section: 'warmup', saved: warmGeneral },
+          {
+            section: 'main',
+            name: null,
+            text: `EMOM 12 min
   intervalo 1:
     12 Burpees
   intervalo 2:
@@ -1119,18 +1149,19 @@ Objetivo
   intervalo 3:
     15 Saltos al cajón
 `,
+          },
+          { section: 'cooldown', saved: stretchGeneral },
+        ],
       },
-      { section: 'cooldown', saved: stretchGeneral },
     ],
   });
   await createWorkout(content, admin, {
     name: 'Core en casa',
     description: 'Abdomen y lumbar en diez minutos.',
-    variants: [CASA],
     difficulty: 'beginner',
     listed: true,
     at: T0,
-    blocks: [
+    variants: [{ tags: [CASA], blocks: [
       {
         section: 'main',
         name: 'Core',
@@ -1152,36 +1183,25 @@ Objetivo
   30 Burpees
 `,
       },
-    ],
+    ] }],
   });
 
-  // «Fuerza base» v1: four weeks, 4–7 days each. In the first two, each training day offers the Gym rutina and its Casa alternative.
+  // «Fuerza base» v1: four weeks, 4–7 days each; every training day's rutina has its Gym and its Casa variant.
   const fillDays = async (weeks: DaySpec[][]) => {
     let position = 0;
     for (const [week, days] of weeks.entries()) {
       for (const d of days) {
-        const [row] = await db.insert(t.programDays).values({ programId: fuerzaId, position, week, isRestDay: d === 'rest' }).returning({ id: t.programDays.id });
-        const alts = d === 'rest' ? [] : Array.isArray(d) ? d : [d];
-        if (alts.length) await db.insert(t.programDayWorkouts).values(alts.map((w, i) => ({ dayId: row!.id, workoutId: w.id, position: i })));
+        await db.insert(t.programDays).values({ programId: fuerzaId, position, week, isRestDay: d === 'rest', workoutId: d === 'rest' ? null : d.id });
         position += 1;
       }
     }
   };
   await fillDays([
-    [[empujeA, empujeCasa], [tironA, tironCasa], 'rest', [piernasA, piernasCasa], 'rest', [fullBodyA, fullBodyCasa], 'rest'],
-    [[empujeA, empujeCasa], [tironA, tironCasa], 'rest', [piernasA, piernasCasa], [fullBodyA, fullBodyCasa]],
+    [empujeA, tironA, 'rest', piernasA, 'rest', fullBodyA, 'rest'],
+    [empujeA, tironA, 'rest', piernasA, fullBodyA],
     [empujeA, tironA, 'rest', piernasA, 'rest', fullBodyA, 'rest'],
     [empujeA, 'rest', tironA, 'rest', piernasA, fullBodyA],
   ]);
-  // Each Casa rutina is a variant of its Gym one: they share a family (the list groups them, the app offers them together).
-  for (const [a, b] of [
-    [empujeA, empujeCasa],
-    [tironA, tironCasa],
-    [piernasA, piernasCasa],
-    [fullBodyA, fullBodyCasa],
-  ] as const) {
-    await db.update(t.workouts).set({ familyId: crypto.randomUUID() }).where(inArray(t.workouts.id, [a.id, b.id]));
-  }
   const fuerzaV1 = await publishProgram(fuerzaId, admin, T0);
 
   // Skill «Dominadas» v1.
@@ -1403,8 +1423,7 @@ Objetivo
     await db.update(t.programDays).set({ position: rest.position }).where(eq(t.programDays.id, piernas.id));
     const w4 = fuerzaV1.days.filter((d) => d.week === 3);
     const last = w4[w4.length - 1]!;
-    await db.delete(t.programDayWorkouts).where(eq(t.programDayWorkouts.dayId, last.id));
-    await db.insert(t.programDayWorkouts).values({ dayId: last.id, workoutId: cardio.id, position: 0 });
+    await db.update(t.programDays).set({ workoutId: cardio.id }).where(eq(t.programDays.id, last.id));
   }
   const fuerzaV3 = await publishProgram(fuerzaId, admin, T1);
   // v2 went to the trash five days ago (nobody was on it).
@@ -1441,14 +1460,14 @@ Objetivo
     minutes: 29,
     marks: [...[1, 2, 3, 4, 5].map((set) => ({ exercise: 'Press de banca', set, reps: 5, kg: 62.5 })), ...[1, 2, 3, 4].map((set) => ({ exercise: 'Press militar', set, reps: 8, kg: 40 }))],
   });
-  // Carla follows «Fuerza base» (on its live revision) doing the Casa alternatives.
+  // Carla follows «Fuerza base» (on its live revision) doing the Casa variants.
   const carla = users.carla;
   const carlaCasaStart = daysAgo(3);
   await db.insert(t.programEnrollments).values({ userId: carla, programId: fuerzaId, programRevisionId: fuerzaV3.revisionId, startDate: isoDay(carlaCasaStart), startPosition: 0, createdAt: carlaCasaStart, updatedAt: carlaCasaStart });
   await logSession(content, {
     userId: carla,
-    workout: empujeCasa,
-    block: blockOf(empujeCasa, 'Fuerza'),
+    workout: empujeA,
+    block: blockOf(empujeA, 'Fuerza', 'main', 1),
     programDayId: day(fuerzaV3, 0, 1).id,
     at: daysAgo(2, 8),
     minutes: 24,

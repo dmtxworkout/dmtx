@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { contentStatusSchema, difficultySchema } from '../enums';
 import { coverCropSchema, slugSchema, uuidSchema, updateSchemaOf, draftRefSchema } from '../common';
-import { revisionRefSchema, workoutBlockInputSchema, workoutSchema } from './workout';
+import { revisionRefSchema, workoutSchema, workoutVariantInputSchema } from './workout';
 
 /**
  * A rutina as the program builder saves it: one entry per distinct rutina the
@@ -27,11 +27,10 @@ export const programWorkoutInputSchema = z.object({
   /** A listed rutina keeps its own status and difficulty. */
   status: contentStatusSchema.optional(),
   difficulty: difficultySchema.optional(),
-  /** Its variants; omitted keeps the current ones (a new rutina starts with none). */
-  variantIds: z.array(uuidSchema).max(20).optional(),
   /** Muscles added by hand; omitted keeps the current ones. */
   extraMuscleIds: z.array(uuidSchema).optional(),
-  blocks: z.array(workoutBlockInputSchema).default([]),
+  /** Its variants with their blocks («Gym», «Casa»: the member picks the one for where they are); at least one. */
+  variants: z.array(workoutVariantInputSchema).min(1).max(20).default([{ variantIds: [], blocks: [] }]),
 });
 export type ProgramWorkoutInput = z.infer<typeof programWorkoutInputSchema>;
 
@@ -41,9 +40,8 @@ export const PROGRAM_WEEK_MAX_DAYS = 7;
 /**
  * A day as the admin saves it, in order (`position` = index in the array). A
  * program is weeks of 1 to 7 days, rest days included; each day is a rest day,
- * empty, or links ONE OR MORE of the request's rutinas by key — alternatives
- * for the same day (one for the gym, one for home…), told apart in the app by
- * their variants; the member does one of them.
+ * empty, or links ONE of the request's rutinas by key (its variants — one for
+ * the gym, one for home… — are what the member picks between).
  */
 export const programDayInputSchema = z.object({
   /** Present for a day that already exists; missing days are deleted. */
@@ -51,8 +49,8 @@ export const programDayInputSchema = z.object({
   /** Its week (0-based). */
   week: z.number().int().min(0).max(199).default(0),
   isRestDay: z.boolean().default(false),
-  /** The day's rutinas, in the order offered; empty on a rest day or an empty day. */
-  workoutKeys: z.array(z.string().max(60)).max(10).default([]),
+  /** The day's rutina; null on a rest day or an empty day. */
+  workoutKey: z.string().max(60).nullish(),
 });
 export type ProgramDayInput = z.infer<typeof programDayInputSchema>;
 
@@ -107,8 +105,8 @@ export const programDaySchema = z.object({
   /** Its week, 0-based. */
   week: z.number().int(),
   isRestDay: z.boolean(),
-  /** The linked rutinas (among `workouts`), in order; empty on a rest day or an empty day. */
-  workoutIds: z.array(uuidSchema),
+  /** The linked rutina (among `workouts`); null on a rest day or an empty day. */
+  workoutId: uuidSchema.nullable(),
 });
 export type ProgramDay = z.infer<typeof programDaySchema>;
 

@@ -6,6 +6,7 @@ import type { Database } from '@dmtx/db';
 import { createSkillSchema, paginated, paginationQuerySchema, skillListItemSchema, skillSchema, slugify, updateSkillSchema } from '@dmtx/schemas';
 import type { RevisionRef, SkillGoal, SkillLevelInput } from '@dmtx/schemas';
 import { blockLabels, uniqueSlug, writeBlocksAndRefresh } from './workouts';
+import { firstVariantOf } from '../lib/variants';
 import { blocksOfWorkouts, missingVideosMessage, serializeWorkoutBlocks } from '../lib/blocks';
 import { moveAllToLive, publishSkill, visibleProgress } from '../lib/revisions';
 import { createApp } from '../lib/openapi';
@@ -86,9 +87,9 @@ async function loadFull(db: Database, s: SkillRow) {
 
 /**
  * Write the skill's levels: each level owns a rutina (a workout row hidden
- * from the catalog) made of the blocks the admin wrote. Levels with an id are
- * updated in place, new ones created, the rest deleted with their rutina. The
- * level's unlock goals are read back from its blocks' goals.
+ * from the catalog, with one variant) made of the blocks the admin wrote.
+ * Levels with an id are updated in place, new ones created, the rest deleted
+ * with their rutina. The level's unlock goals are read back from its blocks' goals.
  */
 async function syncLevels(db: Database, skill: SkillRow, levels: SkillLevelInput[], by: string | null) {
   const existing = await db.select().from(skillLevels).where(eq(skillLevels.skillId, skill.id));
@@ -124,7 +125,9 @@ async function syncLevels(db: Database, skill: SkillRow, levels: SkillLevelInput
       if (!w) throw new Error('No se pudo crear la rutina del nivel');
       workoutId = w.id;
     }
-    await writeBlocksAndRefresh(db, workoutId, l.blocks, undefined, skill.status, by);
+    // The level's blocks go in its rutina's one variant (kept by id so its blocks keep theirs).
+    const variant = await firstVariantOf(db, workoutId);
+    await writeBlocksAndRefresh(db, workoutId, [{ id: variant?.id, variantIds: [], blocks: l.blocks }], undefined, skill.status, by);
     const unlockGoals = await levelGoals(db, workoutId);
     const levelValues = { position: i, name: l.name, description: l.description ?? null, unlockGoals, thumbnailAssetId: l.thumbnailAssetId ?? null };
     if (current) await db.update(skillLevels).set(levelValues).where(eq(skillLevels.id, current.id));

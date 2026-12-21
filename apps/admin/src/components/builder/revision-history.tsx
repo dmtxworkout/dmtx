@@ -42,7 +42,9 @@ function Snapshot({ detail, catalog }: { detail: RevisionDetail; catalog: Catalo
       <dl className="flex flex-col gap-2 text-[13px]">
         <Line k="Nombre" v={s.name} />
         <Line k="Dificultad" v={es.difficulty[s.difficulty]} />
-        <Line k="Bloques" v={s.blocks.map((b) => b.name ?? (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque')).join(' · ') || '—'} />
+        {s.variants.map((v, i) => (
+          <Line key={v.workoutVariantId} k={s.variants.length > 1 ? `Variante ${i + 1}` : 'Bloques'} v={v.blocks.map((b) => b.name ?? (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque')).join(' · ') || '—'} />
+        ))}
       </dl>
     );
   }
@@ -54,7 +56,7 @@ function Snapshot({ detail, catalog }: { detail: RevisionDetail; catalog: Catalo
       <dl className="flex flex-col gap-2 text-[13px]">
         <Line k="Días" v={`${s.days.length}`} />
         {Array.from({ length: weeks }, (_, w) => (
-          <Line key={w} k={`Semana ${w + 1}`} v={s.days.filter((d) => d.week === w).map((d) => (d.isRestDay ? 'Descanso' : d.workoutIds.length > 1 ? `${d.workoutIds.length} alternativas` : d.workoutIds.length ? 'Rutina' : 'Vacío')).join(' · ')} />
+          <Line key={w} k={`Semana ${w + 1}`} v={s.days.filter((d) => d.week === w).map((d) => (d.isRestDay ? 'Descanso' : d.workoutId ? 'Rutina' : 'Vacío')).join(' · ')} />
         ))}
       </dl>
     );

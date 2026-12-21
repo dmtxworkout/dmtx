@@ -95,7 +95,8 @@ export const api = {
     const qs = p.toString();
     return req<Browse>(`/app/browse${qs ? `?${qs}` : ''}`);
   },
-  workout: (id: string) => req<WorkoutDetail>(`/app/workouts/${id}`),
+  /** A rutina with one of its variants' blocks: the one asked for, else the first. */
+  workout: (id: string, variant?: string | null) => req<WorkoutDetail>(`/app/workouts/${id}${variant ? `?variant=${encodeURIComponent(variant)}` : ''}`),
   program: (id: string) => req<ProgramDetail>(`/app/programs/${id}`),
   startProgram: (id: string, body: { startDate: string; startPosition: number }) =>
     req<{ ok: true }>(`/app/programs/${id}/start`, { method: 'POST', body: JSON.stringify(body) }),

@@ -11,7 +11,6 @@ import {
   exercises,
   muscles,
   profiles,
-  programDayWorkouts,
   programDays,
   programEnrollments,
   programRevisions,
@@ -28,6 +27,7 @@ import {
   workoutBlocks,
   workoutLogs,
   workoutMuscles,
+  workoutVariantTags,
   workoutVariants,
   workouts,
 } from '@dmtx/db';
@@ -38,7 +38,7 @@ import type { ActivityLevel, BlockGroup, CoverCrop, Difficulty, MuscleZone, Prog
 import { FULL_BODY_ZONES } from '@dmtx/core';
 import { createApp } from '../lib/openapi';
 import { exerciseIdsOf, groupsByOwner } from '../lib/blocks';
-import { siblingsOf, variantsOfWorkouts } from '../lib/variants';
+import { tagsOfVariants, tagsOfWorkouts, variantRowsOf } from '../lib/variants';
 import { moveMembers, movePreview, visibleEnrollment, visibleLog, visibleProgress } from '../lib/revisions';
 import { tagsForExercises } from './taxonomy';
 import { resolveMediaUrls } from '../lib/media';
@@ -127,7 +127,7 @@ function workoutMeta(w: WorkoutRow): string {
   return parts.join(' · ');
 }
 
-function workoutCard(w: WorkoutRow, covers: Covers, variants: VariantRef[]) {
+function workoutCard(w: WorkoutRow, covers: Covers, tags: VariantRef[]) {
   return {
     id: w.id,
     kind: 'workout' as const,
@@ -135,8 +135,8 @@ function workoutCard(w: WorkoutRow, covers: Covers, variants: VariantRef[]) {
     name: w.name,
     format: w.format,
     difficulty: w.difficulty,
-    /** Its variants («Gym», «Casa»…), in order. */
-    variants,
+    /** Where it is done («Gym», «Casa»…): the tags of its variants, each once. */
+    tags,
     durationSeconds: w.estimatedDurationSeconds,
     ...covers,
     tag: 'RUTINA',
@@ -414,8 +414,18 @@ async function advanceSkills(db: Database, userId: string, workoutId: string): P
   return opened ? { skillId: w.ownerSkillId, skillName: ms.skill.name, level: { position: opened.position, name: opened.name, workoutId: opened.workoutId } } : null;
 }
 
+/** A variant of a rutina as the app lists them: its tags and what its blocks add up to (the member picks one by its tags). */
+type VariantSummary = { id: string; tags: VariantRef[]; format: WorkoutRow['format']; durationSeconds: number | null; hasVideo: boolean; isGuided: boolean };
+
+/** The live variants of these rutinas, in order, with their tags. */
+async function variantSummaries(db: Database, workoutIds: string[]): Promise<Map<string, VariantSummary[]>> {
+  const rows = await variantRowsOf(db, workoutIds);
+  const tags = await tagsOfVariants(db, [...rows.values()].flat().map((v) => v.id));
+  return new Map([...rows].map(([workoutId, vs]) => [workoutId, vs.map((v) => ({ id: v.id, tags: tags.get(v.id) ?? [], format: v.format, durationSeconds: v.estimatedDurationSeconds, hasVideo: v.hasVideo, isGuided: v.isGuided }))]));
+}
+
 /** Compact workout reference embedded in program days / skill levels. */
-function workoutSummary(w: WorkoutRow, thumb: string | null, variants: VariantRef[] = []) {
+function workoutSummary(w: WorkoutRow, thumb: string | null, variants: VariantSummary[] = []) {
   return {
     id: w.id,
     slug: w.slug,
@@ -424,7 +434,7 @@ function workoutSummary(w: WorkoutRow, thumb: string | null, variants: VariantRe
     isGuided: w.isGuided,
     format: w.format,
     difficulty: w.difficulty,
-    /** Its variants («Gym», «Casa»…): a day with several rutinas tells them apart by these. */
+    /** Its variants («Gym», «Casa»…), in order: on a program day the member picks the one for where they are. */
     variants,
     durationSeconds: w.estimatedDurationSeconds,
     thumbnailUrl: thumb,
@@ -449,7 +459,7 @@ interface CatalogFilter {
   guided?: boolean;
   /** Only content of these levels (none: any). */
   levels?: Difficulty[];
-  /** Only rutinas carrying this variant (its id), and programs with such a rutina on a day. */
+  /** Only rutinas with a variant carrying this tag (its id), and programs with such a rutina on a day. */
   variant?: string;
   /**
    * Content ranked by what it works (zones / muscles / «Cuerpo completo»):
@@ -694,7 +704,7 @@ async function ownersOf(
     programIds.length ? db.select({ id: programs.id, name: programs.name }).from(programs).where(inArray(programs.id, programIds)) : [],
     skillIds.length ? db.select({ id: skills.id, name: skills.name }).from(skills).where(inArray(skills.id, skillIds)) : [],
     programIds.length
-      ? db.select({ workoutId: programDayWorkouts.workoutId, position: programDays.position, week: programDays.week }).from(programDayWorkouts).innerJoin(programDays, eq(programDays.id, programDayWorkouts.dayId)).where(inArray(programDayWorkouts.workoutId, ids))
+      ? db.select({ workoutId: programDays.workoutId, position: programDays.position, week: programDays.week }).from(programDays).where(inArray(programDays.workoutId, ids))
       : [],
     skillIds.length
       ? db.select({ workoutId: skillLevels.workoutId, position: skillLevels.position, name: skillLevels.name }).from(skillLevels).where(inArray(skillLevels.workoutId, ids))
@@ -747,7 +757,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
               rank ? inArray(workouts.id, rank.workout.slice(0, f.limit)) : undefined,
               f.video ? eq(workouts.hasVideo, true) : undefined,
               f.guided ? eq(workouts.isGuided, true) : undefined,
-              f.variant ? sql`exists (select 1 from ${workoutVariants} wv where wv.workout_id = ${workouts.id} and wv.variant_id = ${f.variant})` : undefined,
+              f.variant ? sql`exists (select 1 from ${workoutVariants} v join ${workoutVariantTags} t on t.workout_variant_id = v.id where v.workout_id = ${workouts.id} and v.deleted_at is null and t.variant_id = ${f.variant})` : undefined,
               matchesText(workouts.name, workouts.id, byText?.workout),
               f.levels?.length ? inArray(workouts.difficulty, f.levels) : undefined,
             ),
@@ -765,7 +775,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
               isNull(programs.deletedAt),
               rank ? inArray(programs.id, rank.program.slice(0, f.limit)) : undefined,
               f.variant
-                ? sql`exists (select 1 from ${programDays} d join ${programDayWorkouts} dw on dw.day_id = d.id join ${workoutVariants} wv on wv.workout_id = dw.workout_id where d.program_id = ${programs.id} and wv.variant_id = ${f.variant})`
+                ? sql`exists (select 1 from ${programDays} d join ${workoutVariants} v on v.workout_id = d.workout_id and v.deleted_at is null join ${workoutVariantTags} t on t.workout_variant_id = v.id where d.program_id = ${programs.id} and t.variant_id = ${f.variant})`
                 : undefined,
               matchesText(programs.name, programs.id, byText?.program),
               f.levels?.length ? inArray(programs.difficulty, f.levels) : undefined,
@@ -792,9 +802,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
       : Promise.resolve([] as SkillRow[]),
   ]);
 
-  // One card per family: the variants of a rutina («Gym», «Casa») are offered on its screen, not as separate cards.
-  const seenFamilies = new Set<string>();
-  const wRows = wRowsAll.filter((w) => (w.familyId ? !seenFamilies.has(w.familyId) && !!seenFamilies.add(w.familyId) : true));
+  const wRows = wRowsAll;
   const wTags = await workoutTags(db, wRows.map((w) => w.id));
   const owners = await ownersOf(db, wRows);
   const skillIds = sRows.map((s) => s.id);
@@ -821,7 +829,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
   const weekCountBy = new Map(dayCounts.map((r) => [r.programId, r.weeks]));
 
   const firstVideos = f.access ? await firstVideoOf(db, wRows.filter((w) => !w.thumbnailAssetId).map((w) => w.id)) : new Map<string, string>();
-  const wVariants = await variantsOfWorkouts(db, wRows.map((w) => w.id));
+  const wVariantTags = await tagsOfWorkouts(db, wRows.map((w) => w.id));
   const media = await resolveMediaUrls(db, env, [
     ...[...wRows, ...pRows, ...sRows].flatMap((r) => [r.thumbnailAssetId, r.posterAssetId]),
     ...firstVideos.values(),
@@ -829,7 +837,7 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
 
   return {
     workouts: inRank(wRows, rank?.workout).map((w) => ({
-      ...workoutCard(w, workoutCovers(media, w, f.access, firstVideos.get(w.id) ?? null), wVariants.get(w.id) ?? []),
+      ...workoutCard(w, workoutCovers(media, w, f.access, firstVideos.get(w.id) ?? null), wVariantTags.get(w.id) ?? []),
       ...(wTags.get(w.id) ?? { muscles: [], equipment: [] }),
       partOf: owners.get(w.id) ?? null,
     })),
@@ -1285,12 +1293,13 @@ appRoute.get('/filters', async (c) => {
       .innerJoin(equipment, eq(equipment.id, exerciseEquipment.equipmentId))
       .where(and(liveWorkout, eq(workouts.listed, true), isNull(workoutBlocks.deletedAt))),
     db.select({ id: workouts.id }).from(workouts).where(and(liveWorkout, eq(workouts.fullBody, true))).limit(1),
-    // The variants some published rutina carries.
+    // The tags some published rutina's variant carries.
     db
       .selectDistinct({ id: variantsTable.id, slug: variantsTable.slug, name: variantsTable.name, position: variantsTable.position })
-      .from(workoutVariants)
+      .from(workoutVariantTags)
+      .innerJoin(workoutVariants, and(eq(workoutVariants.id, workoutVariantTags.workoutVariantId), isNull(workoutVariants.deletedAt)))
       .innerJoin(workouts, eq(workouts.id, workoutVariants.workoutId))
-      .innerJoin(variantsTable, eq(variantsTable.id, workoutVariants.variantId))
+      .innerJoin(variantsTable, eq(variantsTable.id, workoutVariantTags.variantId))
       .where(liveWorkout),
   ]);
   const sorted = <T extends { slug: string; name: string; position: number }>(xs: T[]) =>
@@ -1346,6 +1355,7 @@ appRoute.get('/browse', async (c) => {
 /** One of the user's sessions of a rutina, as its screen needs it. */
 const logJson = (l: typeof workoutLogs.$inferSelect) => ({
   id: l.id,
+  workoutVariantId: l.workoutVariantId,
   workoutBlockId: l.workoutBlockId,
   blockName: l.blockName,
   blockRevisionId: l.blockRevisionId,
@@ -1358,8 +1368,10 @@ const logJson = (l: typeof workoutLogs.$inferSelect) => ({
   notes: l.notes,
 });
 
-// GET /api/app/workouts/:id — full rutina for the player: its blocks in order, each
-// with its content (its own, or the saved block's read through the link).
+// GET /api/app/workouts/:id?variant= — full rutina for the player: one of its
+// variants («Gym», «Casa»; the first without `variant`) with its blocks in
+// order, each with its content (its own, or the saved block's read through the
+// link), and the list of its variants to switch between.
 appRoute.get('/workouts/:id', async (c) => {
   const db = c.get('db');
   const id = c.req.param('id');
@@ -1370,12 +1382,16 @@ appRoute.get('/workouts/:id', async (c) => {
     .where(and(eq(workouts.id, id), eq(workouts.status, 'published'), isNull(workouts.deletedAt)))
     .limit(1);
   if (!w) return c.json({ error: 'No encontrado' }, 404);
+  const variants = (await variantSummaries(db, [w.id])).get(w.id) ?? [];
+  const askedVariant = c.req.query('variant');
+  const variant = variants.find((v) => v.id === askedVariant) ?? variants[0];
+  if (!variant) return c.json({ error: 'No encontrado' }, 404);
 
   const blocks = await db
     .select({ block: workoutBlocks, saved: savedBlocks })
     .from(workoutBlocks)
     .leftJoin(savedBlocks, eq(savedBlocks.id, workoutBlocks.savedBlockId))
-    .where(and(eq(workoutBlocks.workoutId, w.id), isNull(workoutBlocks.deletedAt)))
+    .where(and(eq(workoutBlocks.variantId, variant.id), isNull(workoutBlocks.deletedAt)))
     .orderBy(workoutBlocks.position);
   const groups = await groupsByOwner(
     db,
@@ -1479,14 +1495,16 @@ appRoute.get('/workouts/:id', async (c) => {
     name: w.name,
     description: w.description,
     locked,
-    hasVideo: w.hasVideo,
-    isGuided: w.isGuided,
-    format: w.format,
+    // What this variant's blocks add up to.
+    hasVideo: variant.hasVideo,
+    isGuided: variant.isGuided,
+    format: variant.format,
     difficulty: w.difficulty,
-    variants: (await variantsOfWorkouts(db, [w.id])).get(w.id) ?? [],
-    /** Its other variants (same family): the screen offers them as «Gym · Casa». */
-    siblings: ((await siblingsOf(db, [w])).get(w.id) ?? []).filter((s) => s.variants.length > 0),
-    estimatedDurationSeconds: w.estimatedDurationSeconds,
+    /** The variant on screen, its tags («Gym»), and all of them to switch between. */
+    variantId: variant.id,
+    tags: variant.tags,
+    variants,
+    estimatedDurationSeconds: variant.durationSeconds,
     // The vertical (9:16) cover, when there is one (or the frame of a vertical class video): the screen's top shows it cut square.
     ...workoutCovers(media, w, !locked, firstVideo),
     // The admin attached a video that is still uploading or processing.
@@ -1528,8 +1546,8 @@ appRoute.get('/workouts/:id', async (c) => {
 
 // --- Programs ------------------------------------------------------------------
 
-/** A day as the app reads it: its place, and its rutinas (several: alternatives the member picks between). */
-type DayRow = { day: { id: string; position: number; week: number; isRestDay: boolean }; workouts: WorkoutRow[] };
+/** A day as the app reads it: its place, and its rutina (null on a rest day or an empty one). */
+type DayRow = { day: { id: string; position: number; week: number; isRestDay: boolean }; workout: WorkoutRow | null };
 
 /** Live rutinas by id, in the order asked. */
 async function workoutsById(db: Database, ids: string[]): Promise<Map<string, WorkoutRow>> {
@@ -1538,18 +1556,17 @@ async function workoutsById(db: Database, ids: string[]): Promise<Map<string, Wo
   return new Map(rows.map((w) => [w.id, w]));
 }
 
-/** A program's days in order from the live tables, each with its rutinas. */
+/** A program's days in order from the live tables, each with its rutina. */
 async function programDaysOf(db: Database, programId: string): Promise<DayRow[]> {
   const days = await db.select().from(programDays).where(eq(programDays.programId, programId)).orderBy(programDays.position);
-  const links = days.length ? await db.select().from(programDayWorkouts).where(inArray(programDayWorkouts.dayId, days.map((d) => d.id))).orderBy(programDayWorkouts.position) : [];
-  const by = await workoutsById(db, links.map((l) => l.workoutId));
-  return days.map((d) => ({ day: { id: d.id, position: d.position, week: d.week, isRestDay: d.isRestDay }, workouts: links.filter((l) => l.dayId === d.id).map((l) => by.get(l.workoutId)).filter((w): w is WorkoutRow => !!w) }));
+  const by = await workoutsById(db, days.map((d) => d.workoutId).filter((x): x is string => !!x));
+  return days.map((d) => ({ day: { id: d.id, position: d.position, week: d.week, isRestDay: d.isRestDay }, workout: (d.workoutId && by.get(d.workoutId)) || null }));
 }
 
-/** The days of a program revision as the member follows them, each with its rutinas as they are today (a deleted one left out). */
+/** The days of a program revision as the member follows them, each with its rutina as it is today (a deleted one left out). */
 async function revisionDaysOf(db: Database, snapshot: ProgramRevisionSnapshot): Promise<DayRow[]> {
-  const by = await workoutsById(db, snapshot.days.flatMap((d) => d.workoutIds));
-  return snapshot.days.map((d) => ({ day: { id: d.dayId, position: d.position, week: d.week, isRestDay: d.isRestDay }, workouts: d.workoutIds.map((id) => by.get(id)).filter((w): w is WorkoutRow => !!w) }));
+  const by = await workoutsById(db, snapshot.days.map((d) => d.workoutId).filter((x): x is string => !!x));
+  return snapshot.days.map((d) => ({ day: { id: d.dayId, position: d.position, week: d.week, isRestDay: d.isRestDay }, workout: (d.workoutId && by.get(d.workoutId)) || null }));
 }
 
 /** How many weeks a program has (its days carry them, 0-based). */
@@ -1569,61 +1586,59 @@ function range(values: number[]): { min: number; max: number } | null {
   return values.length ? { min: Math.min(...values), max: Math.max(...values) } : null;
 }
 
-/** A day's progress: done once every main block of one of its rutinas was trained from it («2 de 3» meanwhile, of the rutina the member is on). */
+/** A day's progress: done once every main block of one variant of its rutina was trained from it («2 de 3» meanwhile, of the variant the member is on). */
 export interface DayProgress {
   done: boolean;
   blocks: number;
   blocksDone: number;
-  /** The rutina the member is doing it with (the one furthest along), when any was started. */
-  workoutId: string | null;
+  /** The variant the member is doing it with (the one furthest along), when any was started. */
+  variantId: string | null;
 }
 
 /** The covers of the days' rutinas to resolve (their own, or a frame of their first class video). */
 async function dayCoverIds(db: Database, days: DayRow[], access: boolean): Promise<(string | null)[]> {
-  const ws = days.flatMap((d) => d.workouts);
+  const ws = days.flatMap((d) => (d.workout ? [d.workout] : []));
   const videos = access ? await firstVideoOf(db, ws.filter((w) => !w.thumbnailAssetId).map((w) => w.id)) : new Map<string, string>();
   return ws.flatMap((w) => [w.thumbnailAssetId, videos.get(w.id) ?? null]);
 }
 
 /**
- * The days for the app: each with its rutinas (`workouts`, with their variants
- * so the member picks the one for where they are) and, for compatibility,
- * `workout` (the first, or the one the member started).
+ * The days for the app: each with its rutina (`workout`, with its variants so
+ * the member picks the one for where they are) and, while following the
+ * program, how far along it is and with which variant.
  */
 async function programDaysJson(db: Database, days: DayRow[], media: Map<string, ResolvedMedia>, access: boolean, progress?: Map<string, DayProgress>) {
-  const ids = days.flatMap((d) => d.workouts.map((w) => w.id));
-  const [videos, variants] = await Promise.all([access ? firstVideoOf(db, ids) : new Map<string, string>(), variantsOfWorkouts(db, ids)]);
+  const ids = days.flatMap((d) => (d.workout ? [d.workout.id] : []));
+  const [videos, variants] = await Promise.all([access ? firstVideoOf(db, ids) : new Map<string, string>(), variantSummaries(db, ids)]);
   const summary = (w: WorkoutRow) => workoutSummary(w, workoutCover(media, w, access, videos.get(w.id) ?? null), variants.get(w.id) ?? []);
-  return days.map(({ day: d, workouts: ws }) => {
+  return days.map(({ day: d, workout: w }) => {
     const p = progress?.get(d.id);
-    const started = p?.workoutId ? ws.find((w) => w.id === p.workoutId) : undefined;
     return {
       id: d.id,
       position: d.position,
       week: d.week + 1,
       isRestDay: d.isRestDay,
-      workout: started ? summary(started) : ws[0] ? summary(ws[0]) : null,
-      workouts: ws.map(summary),
-      ...(progress ? { done: p?.done ?? false, blocks: p?.blocks ?? 1, blocksDone: p?.blocksDone ?? 0 } : {}),
+      workout: w ? summary(w) : null,
+      ...(progress ? { done: p?.done ?? false, blocks: p?.blocks ?? 1, blocksDone: p?.blocksDone ?? 0, variantId: p?.variantId ?? null } : {}),
     };
   });
 }
 
-/** The live main blocks of each rutina (the warm-up and the stretch are optional: they don't count toward a day). */
+/** The live main blocks of each variant of these rutinas (the warm-up and the stretch are optional: they don't count toward a day), by variant. */
 async function mainBlockIds(db: Database, workoutIds: string[]): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
   if (!workoutIds.length) return out;
   const rows = await db
-    .select({ id: workoutBlocks.id, workoutId: workoutBlocks.workoutId })
+    .select({ id: workoutBlocks.id, variantId: workoutBlocks.variantId })
     .from(workoutBlocks)
     .where(and(inArray(workoutBlocks.workoutId, workoutIds), eq(workoutBlocks.section, 'main'), isNull(workoutBlocks.deletedAt)));
-  for (const r of rows) out.set(r.workoutId, (out.get(r.workoutId) ?? new Set()).add(r.id));
+  for (const r of rows) out.set(r.variantId, (out.get(r.variantId) ?? new Set()).add(r.id));
   return out;
 }
 
-/** Each day's progress for an enrollment: a day is done once every main block of one of its rutinas was logged from it since the start. */
+/** Each day's progress for an enrollment: a day is done once every main block of one variant of its rutina was logged from it since the start. */
 async function dayProgressOf(db: Database, userId: string, startDate: string, days: DayRow[]): Promise<Map<string, DayProgress>> {
-  const workoutIds = days.flatMap((d) => d.workouts.map((w) => w.id));
+  const workoutIds = days.flatMap((d) => (d.workout ? [d.workout.id] : []));
   const dayIds = days.map((d) => d.day.id);
   const logged = dayIds.length
     ? await db
@@ -1639,21 +1654,22 @@ async function dayProgressOf(db: Database, userId: string, startDate: string, da
           ),
         )
     : [];
-  const mains = await mainBlockIds(db, workoutIds);
+  const [mains, variants] = await Promise.all([mainBlockIds(db, workoutIds), variantRowsOf(db, workoutIds)]);
   const progress = new Map<string, DayProgress>();
   for (const d of days) {
     const mine = logged.filter((l) => l.programDayId === d.day.id);
     // A session without its block (an older app) counts as the whole day; a warm-up or stretch logged counts for nothing.
     const whole = mine.some((l) => !l.workoutBlockId);
-    // With several rutinas, the day stands by the one furthest along (the member may have started one and switched).
-    let best: DayProgress = { done: false, blocks: 1, blocksDone: 0, workoutId: null };
-    const candidates = d.workouts.length ? d.workouts : [null];
-    for (const w of candidates) {
-      const main = w ? (mains.get(w.id) ?? new Set<string>()) : new Set<string>();
+    // With several variants, the day stands by the one furthest along (the member may have started one and switched).
+    let best: DayProgress = { done: false, blocks: 1, blocksDone: 0, variantId: null };
+    const vs = d.workout ? (variants.get(d.workout.id) ?? []) : [];
+    const candidates: ({ id: string } | null)[] = vs.length ? vs : [null];
+    for (const v of candidates) {
+      const main = v ? (mains.get(v.id) ?? new Set<string>()) : new Set<string>();
       const total = Math.max(1, main.size);
       const blocksDone = whole ? total : new Set(mine.map((l) => l.workoutBlockId).filter((id): id is string => !!id && (main.has(id) || main.size === 0))).size;
-      const here: DayProgress = { done: blocksDone >= total, blocks: total, blocksDone: Math.min(total, blocksDone), workoutId: blocksDone > 0 ? (w?.id ?? null) : null };
-      if (w === candidates[0] || here.blocksDone / here.blocks > best.blocksDone / best.blocks) best = here;
+      const here: DayProgress = { done: blocksDone >= total, blocks: total, blocksDone: Math.min(total, blocksDone), variantId: blocksDone > 0 ? (v?.id ?? null) : null };
+      if (v === candidates[0] || here.blocksDone / here.blocks > best.blocksDone / best.blocks) best = here;
     }
     progress.set(d.day.id, best);
   }
@@ -1669,18 +1685,18 @@ const enrollmentJson = (e: typeof programEnrollments.$inferSelect, liveId: strin
   outdated: !!liveId && e.programRevisionId !== liveId,
 });
 
-/** What a program's days say about it: how many weeks, rutinas per week, minutes per rutina (a day with alternatives counts by its first). */
+/** What a program's days say about it: how many weeks, rutinas per week, minutes per rutina (by its first variant). */
 function programFacts(days: DayRow[]) {
   const weeks = weekCount(days);
-  const perWeek = Array.from({ length: weeks }, (_, wk) => days.filter((d) => d.day.week === wk && d.workouts.length && !d.day.isRestDay).length);
-  const minutes = days.map((d) => mins(d.workouts[0]?.estimatedDurationSeconds ?? null)).filter((m): m is number => m !== null);
+  const perWeek = Array.from({ length: weeks }, (_, wk) => days.filter((d) => d.day.week === wk && d.workout && !d.day.isRestDay).length);
+  const minutes = days.map((d) => mins(d.workout?.estimatedDurationSeconds ?? null)).filter((m): m is number => m !== null);
   return { durationDays: days.length, weeks, workoutsPerWeek: range(perWeek.filter((n) => n > 0)), minutesPerWorkout: range(minutes) };
 }
 
 // GET /api/app/programs/:id — full program: its trailer, what a week asks
 // (rutinas per week, minutes per rutina) and its days in order — the live ones,
-// or the member's revision's when they follow it. A day may hold several
-// rutinas (one for the gym, one for home…): the member picks when it comes.
+// or the member's revision's when they follow it. A day's rutina may have
+// several variants (one for the gym, one for home…): the member picks when it comes.
 appRoute.get('/programs/:id', async (c) => {
   const db = c.get('db');
   const id = c.req.param('id');
@@ -1787,7 +1803,7 @@ appRoute.get('/programs/:id/move-preview', requireAccess, async (c) => {
     if (rev) {
       const days = await revisionDaysOf(db, rev.snapshot);
       const progress = await dayProgressOf(db, userId, running.startDate, days);
-      const n = days.find((d) => d.workouts.length && !d.day.isRestDay && !progress.get(d.day.id)?.done);
+      const n = days.find((d) => d.workout && !d.day.isRestDay && !progress.get(d.day.id)?.done);
       if (n) next = { position: n.day.position, week: n.day.week + 1, label: `Semana ${n.day.week + 1} · Día ${days.filter((x) => x.day.week === n.day.week && x.day.position <= n.day.position).length}` };
     }
   }
@@ -1968,12 +1984,14 @@ appRoute.post('/logs', async (c) => {
   const [w] = await db.select({ revisionId: workouts.currentRevisionId }).from(workouts).where(eq(workouts.id, input.workoutId)).limit(1);
   const [b] = input.workoutBlockId
     ? await db
-        .select({ name: workoutBlocks.name, own: workoutBlocks.currentRevisionId, saved: savedBlocks.currentRevisionId })
+        .select({ name: workoutBlocks.name, variantId: workoutBlocks.variantId, own: workoutBlocks.currentRevisionId, saved: savedBlocks.currentRevisionId })
         .from(workoutBlocks)
         .leftJoin(savedBlocks, eq(savedBlocks.id, workoutBlocks.savedBlockId))
         .where(eq(workoutBlocks.id, input.workoutBlockId))
         .limit(1)
     : [];
+  // The variant it was: the one sent, else the block's, else the rutina's first.
+  const workoutVariantId = input.workoutVariantId ?? b?.variantId ?? ((await variantRowsOf(db, [input.workoutId])).get(input.workoutId)?.[0]?.id ?? null);
 
   let unlocked: LevelUnlocked | null = null;
   let reached: SkillGoal[] = [];
@@ -1982,6 +2000,7 @@ appRoute.post('/logs', async (c) => {
     .values({
       userId: user.id,
       workoutId: input.workoutId,
+      workoutVariantId,
       workoutRevisionId: input.workoutRevisionId ?? w?.revisionId ?? null,
       workoutBlockId: input.workoutBlockId ?? null,
       blockRevisionId: input.blockRevisionId ?? b?.saved ?? b?.own ?? null,
@@ -2121,6 +2140,7 @@ appRoute.get('/logs', async (c) => {
       return {
         id: l.id,
         workoutId: l.workoutId,
+        workoutVariantId: l.workoutVariantId,
         workoutName: l.workoutName,
         workoutBlockId: l.workoutBlockId,
         blockName: l.blockName,

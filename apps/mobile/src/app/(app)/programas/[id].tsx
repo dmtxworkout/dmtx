@@ -158,11 +158,12 @@ export default function ProgramaDetalle() {
                   Semana {wk.week}
                 </Text>
                 {wk.days.map((d, i) => {
-                  const alts = d.isRestDay ? [] : dayWorkouts(d);
+                  const w = d.isRestDay ? null : d.workout;
                   const isNext = next?.id === d.id;
                   const done = doneIds.has(d.id);
-                  // A day with alternatives (one per place): a row each, the same day; training any of them marks the day.
-                  const row = (w: WorkoutSummary, alt: number) => (
+                  const progress = progressOfDay.get(d.id);
+                  // The day's rutina; with variants (one per place), the member picks one on its screen (the one started, if any, opens first).
+                  const row = (w: WorkoutSummary) => (
                     <Pressable
                       key={w.id}
                       // The day travels with the rutina: training from it marks this day done (the same rutina may be on several).
@@ -172,7 +173,7 @@ export default function ProgramaDetalle() {
                           ? setOfflineNotice(true)
                           : router.push({
                               pathname: '/(app)/rutinas/[id]',
-                              params: { id: w.id, day: d.id },
+                              params: { id: w.id, day: d.id, ...(progress?.variantId ? { variant: progress.variantId } : {}) },
                             })
                       }
                       className={`flex-row items-center gap-3 py-2.5 ${offline && !onPhone(w.id) ? 'opacity-40' : ''}`}
@@ -181,20 +182,15 @@ export default function ProgramaDetalle() {
                       <View className="min-w-0 flex-1 gap-0.5">
                         <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-accent">
                           Día {i + 1}
-                          {alts.length > 1 ? ` · ${variantsLabel(w) === w.name ? `Opción ${alt + 1}` : variantsLabel(w)}` : ''}
+                          {variantsLabel(w) ? ` · ${variantsLabel(w)}` : ''}
                           {isNext ? ' · Te toca' : ''}
                         </Text>
                         <Text numberOfLines={2} className="font-semibold text-[15px] text-ink">
                           {w.name}
                         </Text>
-                        {w.meta || progressOfDay.get(d.id)?.blocksDone ? (
+                        {w.meta || progress?.blocksDone ? (
                           <Text className="font-mono text-[11px] text-ink-3">
-                            {[
-                              w.meta,
-                              !done && progressOfDay.get(d.id)?.blocksDone && progressOfDay.get(d.id)?.workout?.id === w.id ? `${progressOfDay.get(d.id)!.blocksDone} de ${progressOfDay.get(d.id)!.blocks} bloques` : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
+                            {[w.meta, !done && progress?.blocksDone ? `${progress.blocksDone} de ${progress.blocks} bloques` : ''].filter(Boolean).join(' · ')}
                           </Text>
                         ) : null}
                       </View>
@@ -206,7 +202,7 @@ export default function ProgramaDetalle() {
                   );
                   return (
                     <View key={d.id}>
-                      {d.isRestDay || !alts.length ? (
+                      {d.isRestDay || !w ? (
                         <View className="flex-row items-center gap-3 py-2.5">
                           <View className="h-14 w-14 items-center justify-center rounded-full bg-surface">
                             <Text className="font-mono text-[10px] text-ink-4">—</Text>
@@ -219,7 +215,7 @@ export default function ProgramaDetalle() {
                           </View>
                         </View>
                       ) : (
-                        alts.map((w, alt) => row(w, alt))
+                        row(w)
                       )}
                     </View>
                   );

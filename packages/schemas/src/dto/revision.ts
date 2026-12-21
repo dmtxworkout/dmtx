@@ -20,36 +20,44 @@ export const blockRevisionSnapshotSchema = z.object({
 });
 export type BlockRevisionSnapshot = z.infer<typeof blockRevisionSnapshotSchema>;
 
-/** A rutina revision: its details and its block list (a linked saved block is not pinned here: the session pins it). */
+/** A block as a rutina revision lists it (a linked saved block is not pinned here: the session pins it). */
+export const workoutRevisionBlockSchema = z.object({
+  workoutBlockId: uuidSchema,
+  savedBlockId: uuidSchema.nullable(),
+  position: z.number().int(),
+  section: blockSectionSchema,
+  name: z.string().nullable(),
+});
+export type WorkoutRevisionBlock = z.infer<typeof workoutRevisionBlockSchema>;
+
+/** A rutina revision: its details and its variants, each with its tags and its block list. */
 export const workoutRevisionSnapshotSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
   difficulty: difficultySchema,
-  /** Its variants' ids as they were. */
-  variantIds: z.array(uuidSchema),
   thumbnailAssetId: uuidSchema.nullable(),
   posterAssetId: uuidSchema.nullable(),
   thumbnailCrop: coverCropSchema.nullable(),
   posterCrop: coverCropSchema.nullable(),
-  blocks: z.array(
+  variants: z.array(
     z.object({
-      workoutBlockId: uuidSchema,
-      savedBlockId: uuidSchema.nullable(),
+      workoutVariantId: uuidSchema,
       position: z.number().int(),
-      section: blockSectionSchema,
-      name: z.string().nullable(),
+      /** Its tags' ids («Gym», «Casa») as they were. */
+      variantIds: z.array(uuidSchema),
+      blocks: z.array(workoutRevisionBlockSchema),
     }),
   ),
 });
 export type WorkoutRevisionSnapshot = z.infer<typeof workoutRevisionSnapshotSchema>;
 
-/** A day as a program revision keeps it: its place in the calendar and its rutinas. */
+/** A day as a program revision keeps it: its place in the calendar and its rutina (null on a rest day). */
 export const programRevisionDaySchema = z.object({
   dayId: uuidSchema,
   week: z.number().int(),
   position: z.number().int(),
   isRestDay: z.boolean(),
-  workoutIds: z.array(uuidSchema),
+  workoutId: uuidSchema.nullable(),
 });
 export type ProgramRevisionDay = z.infer<typeof programRevisionDaySchema>;
 

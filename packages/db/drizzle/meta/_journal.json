@@ -57,6 +57,13 @@
       "when": 1797816245333,
       "tag": "0007_saved_block_section",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797885925399,
+      "tag": "0008_rutina_variants",
+      "breakpoints": true
     }
   ]
 }

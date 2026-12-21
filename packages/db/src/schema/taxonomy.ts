@@ -27,9 +27,9 @@ export const equipment = pgTable('equipment', {
 
 /**
  * A variant tag: how or where a rutina is done («Gym», «Casa», «Hotel»…),
- * created by an admin. A rutina carries any number (`workoutVariants`); the
- * catalog filters by it, and a program day with several rutinas labels each
- * by its variants so the member picks the one for where they are.
+ * created by an admin. A rutina's variant carries any number (`workoutVariantTags`); the
+ * catalog filters by it, and a rutina with several variants labels each by its
+ * tags so the member picks the one for where they are.
  */
 export const variants = pgTable('variants', {
   id: primaryId(),

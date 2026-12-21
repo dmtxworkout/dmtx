@@ -95,14 +95,27 @@ export const workoutBlockInputSchema = blockContentInputSchema.extend({
 });
 export type WorkoutBlockInput = z.infer<typeof workoutBlockInputSchema>;
 
+/**
+ * A VARIANT of a rutina as the admin saves it («Gym», «Casa»: the same rutina
+ * for another place or way of doing it): its tags from the variants taxonomy
+ * (any number, none on a rutina done anywhere) and its blocks, in order. A
+ * variant with an `id` is kept (and rewritten); missing ones are retired. Every
+ * rutina has at least one.
+ */
+export const workoutVariantInputSchema = z.object({
+  id: uuidSchema.optional(),
+  /** The tags that say where or how («Gym», «Casa»…), from the variants taxonomy. */
+  variantIds: z.array(uuidSchema).max(20).default([]),
+  blocks: z.array(workoutBlockInputSchema).default([]),
+});
+export type WorkoutVariantInput = z.infer<typeof workoutVariantInputSchema>;
+
 export const createWorkoutSchema = z.object({
   name: z.string().min(1).max(200),
   slug: slugSchema.optional(),
   description: z.string().max(5000).nullish(),
   difficulty: difficultySchema,
   status: contentStatusSchema.default('draft'),
-  /** Its variants («Gym», «Casa»…: where or how it is done), any number; omitted on update keeps them. */
-  variantIds: z.array(uuidSchema).max(20).optional(),
   thumbnailAssetId: uuidSchema.nullish(),
   /** The vertical (9:16) cover; optional. `thumbnailAssetId` is the horizontal (16:9) one. */
   posterAssetId: uuidSchema.nullish(),
@@ -114,9 +127,10 @@ export const createWorkoutSchema = z.object({
   /** Shown in the app's catalog as a rutina of its own; off, the app only reaches it through the programs that link it. */
   listed: z.boolean().optional(),
   // Muscles the admin adds by hand, on top of those worked out from the
-  // exercises (a rutina that is only a video has no exercises to read).
+  // exercises of every variant (a rutina that is only a video has no exercises to read).
   extraMuscleIds: z.array(uuidSchema).optional(),
-  blocks: z.array(workoutBlockInputSchema).default([]),
+  /** Its variants with their blocks, in order; at least one (one without tags for a rutina done anywhere). */
+  variants: z.array(workoutVariantInputSchema).min(1).max(20).default([{ variantIds: [], blocks: [] }]),
 });
 export type CreateWorkoutInput = z.infer<typeof createWorkoutSchema>;
 
@@ -126,23 +140,9 @@ export const updateWorkoutSchema = updateSchemaOf(createWorkoutSchema).extend({
 });
 export type UpdateWorkoutInput = z.infer<typeof updateWorkoutSchema>;
 
-/**
- * A version in progress of a rutina: the whole rutina as the admin left it (what
- * «Guardar» would send) and, when its page edits the family together, the other
- * rutinas of the family as left there («Casa» beside «Gym»): each by its `key`,
- * with its `id` when it already exists (one without is created at publish).
- */
-export const workoutDraftSchema = createWorkoutSchema.extend({
-  siblings: z.array(createWorkoutSchema.extend({ key: z.string().min(1).max(100), id: uuidSchema.optional() })).optional(),
-});
+/** A version in progress of a rutina: the whole rutina, its variants included, as the admin left it (what «Guardar» would send). */
+export const workoutDraftSchema = createWorkoutSchema;
 export type WorkoutDraftInput = z.infer<typeof workoutDraftSchema>;
-
-/** «Duplicar para otra variante»: a copy of the rutina with those variants, the same saved-block links and copies of its own blocks. */
-export const duplicateWorkoutSchema = z.object({
-  variantIds: z.array(uuidSchema).max(20),
-  name: z.string().min(1).max(200).optional(),
-});
-export type DuplicateWorkoutInput = z.infer<typeof duplicateWorkoutSchema>;
 
 // --- Responses ---------------------------------------------------------------
 export const workoutUsageSchema = z.object({
@@ -208,19 +208,36 @@ export const workoutBlockSchema = blockContentSchema.extend({
 });
 export type WorkoutBlock = z.infer<typeof workoutBlockSchema>;
 
+/** A variant of a rutina as returned, without its blocks: its tags and what its blocks add up to. */
+export const workoutVariantRefSchema = z.object({
+  id: uuidSchema,
+  position: z.number().int(),
+  /** Its tags («Gym», «Casa»…), in the taxonomy's order; none on a rutina done anywhere. */
+  tags: z.array(variantRefSchema),
+  /** Derived from its blocks: the first main block's format, the durations added up, some block has a video / is written. */
+  format: workoutFormatSchema.nullable(),
+  estimatedDurationSeconds: z.number().nullable(),
+  hasVideo: z.boolean(),
+  isGuided: z.boolean(),
+});
+export type WorkoutVariantRef = z.infer<typeof workoutVariantRefSchema>;
+
+/** A variant whole: with its blocks, each with its content. */
+export const workoutVariantSchema = workoutVariantRefSchema.extend({ blocks: z.array(workoutBlockSchema) });
+export type WorkoutVariant = z.infer<typeof workoutVariantSchema>;
+
 export const workoutSchema = z.object({
   id: uuidSchema,
   slug: z.string(),
   name: z.string(),
   description: z.string().nullable(),
-  /** Derived from its blocks: some block has a video class / some block is written (guided). Both can be true. */
+  /** Over its variants: some block has a video class / some block is written (guided). Both can be true. */
   hasVideo: z.boolean(),
   isGuided: z.boolean(),
-  /** The first main block's format. */
+  /** The first variant's first main block's format. */
   format: workoutFormatSchema.nullable(),
   difficulty: difficultySchema,
-  /** Its variants, in the taxonomy's order. */
-  variants: z.array(variantRefSchema),
+  /** The first variant's length. */
   estimatedDurationSeconds: z.number().nullable(),
   status: contentStatusSchema,
   thumbnailAssetId: uuidSchema.nullable(),
@@ -231,11 +248,7 @@ export const workoutSchema = z.object({
   listed: z.boolean(),
   /** The program it was written in, if any (it follows that program's status and difficulty while not listed). */
   createdInProgram: z.object({ id: uuidSchema, name: z.string() }).nullable(),
-  /** Its family: the rutinas that are variants of one another share one (null: on its own). */
-  familyId: uuidSchema.nullable(),
-  /** The other rutinas of its family, with their variants: what the app offers as «Gym · Casa» on its screen. */
-  siblings: z.array(z.object({ id: uuidSchema, name: z.string(), variants: z.array(variantRefSchema) })),
-  /** What it works: from the main blocks' exercises (primary when most use it), plus the ones added by hand. */
+  /** What it works: from the main blocks' exercises of every variant (primary when most use it), plus the ones added by hand. */
   muscles: z.array(z.object({ muscleId: uuidSchema, role: muscleRoleSchema, manual: z.boolean() })),
   /** Works at least four zones as primary. */
   fullBody: z.boolean(),
@@ -244,8 +257,8 @@ export const workoutSchema = z.object({
   currentRevision: revisionRefSchema.nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
-  blocks: z.array(workoutBlockSchema),
-  /** Unsaved work the editor left (autosaved); null when what is saved is the latest. */
+  /** Its variants in order, each with its blocks; at least one. */
+  variants: z.array(workoutVariantSchema),
   /** The versions in progress (see dto/draft.ts), newest first. */
   drafts: z.array(draftRefSchema),
 });
@@ -265,9 +278,14 @@ export const workoutStatsSchema = z.object({
 });
 export type WorkoutStats = z.infer<typeof workoutStatsSchema>;
 
-export const workoutListItemSchema = workoutSchema.omit({
-  blocks: true,
-  muscles: true,
-  drafts: true,
-});
+export const workoutListItemSchema = workoutSchema
+  .omit({
+    variants: true,
+    muscles: true,
+    drafts: true,
+  })
+  .extend({
+    /** Its variants without their blocks. */
+    variants: z.array(workoutVariantRefSchema),
+  });
 export type WorkoutListItem = z.infer<typeof workoutListItemSchema>;

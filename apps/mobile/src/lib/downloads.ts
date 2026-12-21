@@ -214,7 +214,7 @@ async function pump() {
   // The manifest URLs are signed for a day; fresh ones are asked for when possible.
   let workout = next.workout;
   try {
-    workout = await api.workout(next.id);
+    workout = await api.workout(next.id, next.workout.variantId);
     patchItem(next.id, { workout, name: workout.name, thumbnailUrl: workout.thumbnailUrl });
   } catch {
     // Offline or the API is down: try with what we have.

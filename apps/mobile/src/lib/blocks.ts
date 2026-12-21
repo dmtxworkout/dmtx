@@ -86,6 +86,7 @@ export function playView(w: WorkoutDetail, b: WorkoutBlock): PlayView {
     id: w.id,
     name: w.name,
     partOf: w.partOf ?? null,
+    variantId: w.variantId ?? null,
     block: b,
     revisionId: w.revisionId ?? null,
     format: b.format,
@@ -102,6 +103,7 @@ export function playView(w: WorkoutDetail, b: WorkoutBlock): PlayView {
 
 /** The block (and revisions) a session of a view saves. */
 export const blockFields = (v: PlayView) => ({
+  workoutVariantId: v.variantId ?? null,
   workoutBlockId: v.block?.id ?? null,
   blockName: v.block?.name ?? null,
   workoutRevisionId: v.revisionId,

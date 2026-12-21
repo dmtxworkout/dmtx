@@ -5,11 +5,11 @@ import {
   blockRevisions,
   exercises,
   mediaAssets,
-  programDayWorkouts,
   programDays,
   programs,
   savedBlocks,
   workoutBlocks,
+  workoutVariants,
   workouts,
 } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
@@ -235,13 +235,15 @@ export async function missingVideosMessage(db: Database, blocks: { label: string
 }
 
 /**
- * Write a rutina's blocks as the admin sent them, in order: a block with an id
+ * Write a variant's blocks as the admin sent them, in order: a block with an id
  * is kept and updated (its content rewritten, or its link set), new ones are
  * created, the rest are retired (soft-deleted: the sessions done on them keep
- * their revision). A linked block never has content of its own.
+ * their revision). A linked block never has content of its own. A block sent
+ * with the id of another variant's block (a copy made in the builder) is a new
+ * block here.
  */
-export async function syncWorkoutBlocks(db: Database, workoutId: string, inputs: WorkoutBlockInput[]): Promise<WorkoutBlockRow[]> {
-  const existing = await db.select().from(workoutBlocks).where(and(eq(workoutBlocks.workoutId, workoutId), isNull(workoutBlocks.deletedAt)));
+export async function syncWorkoutBlocks(db: Database, workoutId: string, variantId: string, inputs: WorkoutBlockInput[]): Promise<WorkoutBlockRow[]> {
+  const existing = await db.select().from(workoutBlocks).where(and(eq(workoutBlocks.variantId, variantId), isNull(workoutBlocks.deletedAt)));
   const byId = new Map(existing.map((b) => [b.id, b]));
   const keep = new Set(inputs.map((b) => b.id).filter((id): id is string => !!id && byId.has(id)));
   const gone = existing.filter((b) => !keep.has(b.id)).map((b) => b.id);
@@ -277,7 +279,7 @@ export async function syncWorkoutBlocks(db: Database, workoutId: string, inputs:
       id = current.id;
       await db.update(workoutBlocks).set({ ...values, updatedAt: new Date() }).where(eq(workoutBlocks.id, id));
     } else {
-      const [row] = await db.insert(workoutBlocks).values({ workoutId, ...values }).returning({ id: workoutBlocks.id });
+      const [row] = await db.insert(workoutBlocks).values({ workoutId, variantId, ...values }).returning({ id: workoutBlocks.id });
       if (!row) throw new Error('No se pudo crear el bloque');
       id = row.id;
     }
@@ -287,40 +289,60 @@ export async function syncWorkoutBlocks(db: Database, workoutId: string, inputs:
   return db
     .select()
     .from(workoutBlocks)
-    .where(and(eq(workoutBlocks.workoutId, workoutId), isNull(workoutBlocks.deletedAt)))
+    .where(and(eq(workoutBlocks.variantId, variantId), isNull(workoutBlocks.deletedAt)))
     .orderBy(workoutBlocks.position);
 }
 
 const pickCaches = (s: SavedBlockRow) => ({ format: s.format, durationSeconds: s.durationSeconds, hasVideo: s.hasVideo, isGuided: s.isGuided });
 
 /**
- * Recompute a rutina's caches from its blocks (its own and its linked saved
- * blocks alike): the first main block's format, the durations added up,
- * whether some block has a video / is written. Muscles are synced apart
- * (`syncWorkoutMuscles`).
+ * Recompute the caches of these rutinas' variants from their blocks (their own
+ * and their linked saved blocks alike) — the first main block's format, the
+ * durations added up, whether some block has a video / is written — and the
+ * rutina's over its variants: the first variant's format and length, a video
+ * or a guide in any. Muscles are synced apart (`syncWorkoutMuscles`).
  */
 export async function refreshWorkoutCaches(db: Database, workoutIds: string[]): Promise<void> {
   if (!workoutIds.length) return;
-  const blocks = await db
-    .select()
-    .from(workoutBlocks)
-    .where(and(inArray(workoutBlocks.workoutId, workoutIds), isNull(workoutBlocks.deletedAt)))
-    .orderBy(workoutBlocks.position);
+  const [variantRows, blocks] = await Promise.all([
+    db
+      .select()
+      .from(workoutVariants)
+      .where(and(inArray(workoutVariants.workoutId, workoutIds), isNull(workoutVariants.deletedAt)))
+      .orderBy(workoutVariants.position, workoutVariants.createdAt),
+    db
+      .select()
+      .from(workoutBlocks)
+      .where(and(inArray(workoutBlocks.workoutId, workoutIds), isNull(workoutBlocks.deletedAt)))
+      .orderBy(workoutBlocks.position),
+  ]);
   const savedIds = [...new Set(blocks.map((b) => b.savedBlockId).filter((x): x is string => !!x))];
   const saved = new Map((savedIds.length ? await db.select().from(savedBlocks).where(inArray(savedBlocks.id, savedIds)) : []).map((s) => [s.id, s]));
-  for (const workoutId of workoutIds) {
+  type Caches = { format: WorkoutBlockRow['format']; estimatedDurationSeconds: number | null; hasVideo: boolean; isGuided: boolean };
+  const cachesOf = (variantId: string): Caches => {
     const mine = blocks
-      .filter((b) => b.workoutId === workoutId)
+      .filter((b) => b.variantId === variantId)
       .map((b) => (b.savedBlockId && saved.get(b.savedBlockId) ? { ...b, ...pickCaches(saved.get(b.savedBlockId)!) } : b));
     const main = mine.filter((b) => b.section === 'main');
     const duration = mine.reduce((s, b) => s + (b.durationSeconds ?? 0), 0);
+    return { format: main.find((b) => b.format)?.format ?? null, estimatedDurationSeconds: duration > 0 ? duration : null, hasVideo: mine.some((b) => b.hasVideo), isGuided: main.some((b) => b.isGuided) };
+  };
+  for (const workoutId of workoutIds) {
+    const mine = variantRows.filter((v) => v.workoutId === workoutId);
+    const all: Caches[] = [];
+    for (const v of mine) {
+      const c = cachesOf(v.id);
+      all.push(c);
+      if (c.format !== v.format || c.estimatedDurationSeconds !== v.estimatedDurationSeconds || c.hasVideo !== v.hasVideo || c.isGuided !== v.isGuided) await db.update(workoutVariants).set(c).where(eq(workoutVariants.id, v.id));
+    }
+    const first = all[0];
     await db
       .update(workouts)
       .set({
-        format: main.find((b) => b.format)?.format ?? null,
-        estimatedDurationSeconds: duration > 0 ? duration : null,
-        hasVideo: mine.some((b) => b.hasVideo),
-        isGuided: main.some((b) => b.isGuided),
+        format: first?.format ?? null,
+        estimatedDurationSeconds: first?.estimatedDurationSeconds ?? null,
+        hasVideo: all.some((c) => c.hasVideo),
+        isGuided: all.some((c) => c.isGuided),
       })
       .where(eq(workouts.id, workoutId));
   }
@@ -349,11 +371,10 @@ export async function savedBlockUsage(db: Database, savedBlockIds: string[]): Pr
   const workoutIds = [...new Set(links.map((l) => l.workoutId))];
   const inPrograms = workoutIds.length
     ? await db
-        .selectDistinct({ workoutId: programDayWorkouts.workoutId, programId: programs.id, programName: programs.name })
-        .from(programDayWorkouts)
-        .innerJoin(programDays, eq(programDays.id, programDayWorkouts.dayId))
+        .selectDistinct({ workoutId: programDays.workoutId, programId: programs.id, programName: programs.name })
+        .from(programDays)
         .innerJoin(programs, eq(programs.id, programDays.programId))
-        .where(and(inArray(programDayWorkouts.workoutId, workoutIds), eq(programs.status, 'published'), isNull(programs.deletedAt)))
+        .where(and(inArray(programDays.workoutId, workoutIds), eq(programs.status, 'published'), isNull(programs.deletedAt)))
     : [];
   for (const l of links) {
     const u = out.get(l.savedBlockId!)!;
@@ -416,16 +437,30 @@ export async function serializeWorkoutBlocks(db: Database, blocks: WorkoutBlockR
   });
 }
 
-/** The live blocks of these rutinas, in order, by rutina. */
+/** The live blocks of these rutinas (every variant's, variants in order), by rutina. */
 export async function blocksOfWorkouts(db: Database, workoutIds: string[]): Promise<Map<string, WorkoutBlockRow[]>> {
   const out = new Map<string, WorkoutBlockRow[]>(workoutIds.map((id) => [id, []]));
   if (!workoutIds.length) return out;
   const rows = await db
+    .select({ block: workoutBlocks })
+    .from(workoutBlocks)
+    .innerJoin(workoutVariants, eq(workoutVariants.id, workoutBlocks.variantId))
+    .where(and(inArray(workoutBlocks.workoutId, workoutIds), isNull(workoutBlocks.deletedAt), isNull(workoutVariants.deletedAt)))
+    .orderBy(workoutVariants.position, workoutBlocks.position);
+  for (const r of rows) out.get(r.block.workoutId)!.push(r.block);
+  return out;
+}
+
+/** The live blocks of these variants, in order, by variant. */
+export async function blocksOfVariants(db: Database, variantIds: string[]): Promise<Map<string, WorkoutBlockRow[]>> {
+  const out = new Map<string, WorkoutBlockRow[]>(variantIds.map((id) => [id, []]));
+  if (!variantIds.length) return out;
+  const rows = await db
     .select()
     .from(workoutBlocks)
-    .where(and(inArray(workoutBlocks.workoutId, workoutIds), isNull(workoutBlocks.deletedAt)))
+    .where(and(inArray(workoutBlocks.variantId, variantIds), isNull(workoutBlocks.deletedAt)))
     .orderBy(workoutBlocks.position);
-  for (const r of rows) out.get(r.workoutId)!.push(r);
+  for (const r of rows) out.get(r.variantId)!.push(r);
   return out;
 }
 

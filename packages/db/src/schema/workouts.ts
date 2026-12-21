@@ -53,26 +53,33 @@ const blockContent = {
   goals: jsonb().$type<RutinaGoal[]>().notNull().default([]),
 };
 
+/** What a rutina's blocks add up to, kept on each variant and (over its variants) on the rutina. */
+const workoutCaches = {
+  // Some block has a video class / some main block is written and guided. Both can be true.
+  hasVideo: boolean().notNull().default(false),
+  isGuided: boolean().notNull().default(false),
+  // The first main block's format.
+  format: workoutFormatEnum(),
+  // The blocks' durations added up.
+  estimatedDurationSeconds: integer(),
+};
+
 /**
- * A rutina: an ordered list of BLOCKS (`workoutBlocks`), each done and logged
- * as one session. Its caches (`format`, `estimatedDurationSeconds`,
- * `hasVideo`, `isGuided`, `fullBody`) are recomputed when its blocks change.
- * Its variants («Gym», «Casa»…) are tags in `workoutVariants`.
+ * A rutina: a name, covers and settings, and one or more VARIANTS
+ * (`workoutVariants`: «Gym», «Casa»… — the same rutina for another place),
+ * each an ordered list of BLOCKS done and logged one session each. Its caches
+ * are the first variant's format and length, and whether any variant has a
+ * video / is guided; `fullBody` comes from `workoutMuscles`.
  */
 export const workouts = pgTable('workouts', {
   id: primaryId(),
   slug: text().notNull().unique(),
   name: text().notNull(),
   description: text(),
-  // Derived from the blocks: some block has a video class / some block is written and guided. Both can be true.
-  hasVideo: boolean().notNull().default(false),
-  isGuided: boolean().notNull().default(false),
+  ...workoutCaches,
   // Derived from `workout_muscles`: works at least four zones as primary.
   fullBody: boolean().notNull().default(false),
-  // The first main block's format.
-  format: workoutFormatEnum(),
   difficulty: difficultyEnum().notNull(),
-  estimatedDurationSeconds: integer(),
   thumbnailAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   /** The vertical (9:16) cover, optional: poster rows use it; without it, the horizontal one. */
   posterAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
@@ -88,8 +95,6 @@ export const workouts = pgTable('workouts', {
   // link any rutina). Such a rutina follows the program's status and difficulty
   // while it is not `listed`, and goes when no day links it any more.
   ownerProgramId: uuid().references(() => programs.id, { onDelete: 'cascade' }),
-  /** The rutinas that are VARIANTS of one another («Empuje A» for the gym and for home) share a family: the list groups them, the app offers them together. Null: on its own. */
-  familyId: uuid(),
   // Shown in the app's catalog as a rutina of its own (lists, search, home).
   // Off for a rutina written for a program or a skill: the app only reaches it
   // through them. The admin's Rutinas list shows both.
@@ -100,8 +105,43 @@ export const workouts = pgTable('workouts', {
   ...publishable,
   ...timestamps,
   ...softDelete,
-},
-(t) => [index('workouts_family_idx').on(t.familyId)]);
+});
+
+/**
+ * A VARIANT of a rutina («Gym», «Casa», or one without a tag on a rutina done
+ * anywhere): what the member picks between on the rutina's screen and on a
+ * program day. It owns the blocks; the rutina owns the name, covers and
+ * settings. Every rutina has at least one. Taken off, it is kept
+ * (soft-deleted) so the sessions done on it keep their place.
+ */
+export const workoutVariants = pgTable(
+  'workout_variants',
+  {
+    id: primaryId(),
+    workoutId: uuid()
+      .notNull()
+      .references(() => workouts.id, { onDelete: 'cascade' }),
+    position: integer().notNull().default(0),
+    ...workoutCaches,
+    ...timestamps,
+    ...softDelete,
+  },
+  (t) => [index('workout_variants_workout_idx').on(t.workoutId, t.position)],
+);
+
+/** The tags a variant carries («Gym», «Casa»…), any number; the catalog filters by them. */
+export const workoutVariantTags = pgTable(
+  'workout_variant_tags',
+  {
+    workoutVariantId: uuid()
+      .notNull()
+      .references(() => workoutVariants.id, { onDelete: 'cascade' }),
+    variantId: uuid()
+      .notNull()
+      .references(() => variants.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.workoutVariantId, t.variantId] }), index('workout_variant_tags_variant_idx').on(t.variantId, t.workoutVariantId)],
+);
 
 /**
  * A saved block («Bloque guardado»): a block shared by many rutinas through
@@ -124,9 +164,11 @@ export const savedBlocks = pgTable('saved_blocks', {
 });
 
 /**
- * A BLOCK («Bloque») of a rutina: one card in the builder, done and logged as
- * one session. Either its own content (`sourceText`, `videoAssetId`, its own
- * `blockGroups`) or a link to a saved block (no content of its own).
+ * A BLOCK («Bloque») of a rutina's variant: one card in the builder, done and
+ * logged as one session. Either its own content (`sourceText`, `videoAssetId`,
+ * its own `blockGroups`) or a link to a saved block (no content of its own).
+ * It belongs to one variant; `workoutId` repeats the variant's rutina for the
+ * queries by rutina.
  */
 export const workoutBlocks = pgTable(
   'workout_blocks',
@@ -135,6 +177,9 @@ export const workoutBlocks = pgTable(
     workoutId: uuid()
       .notNull()
       .references(() => workouts.id, { onDelete: 'cascade' }),
+    variantId: uuid()
+      .notNull()
+      .references(() => workoutVariants.id, { onDelete: 'cascade' }),
     position: integer().notNull().default(0),
     section: blockSectionEnum().notNull().default('main'),
     // «Fuerza», «Metcon»; null for an unnamed one (the heading is then its format).
@@ -150,6 +195,7 @@ export const workoutBlocks = pgTable(
   },
   (t) => [
     index('workout_blocks_workout_idx').on(t.workoutId, t.position),
+    index('workout_blocks_variant_idx').on(t.variantId, t.position),
     index('workout_blocks_saved_idx').on(t.savedBlockId),
     check('workout_blocks_content_xor_link', sql`${t.savedBlockId} is null or (${t.sourceText} is null and ${t.videoAssetId} is null)`),
   ],
@@ -245,7 +291,7 @@ export const blockRevisions = pgTable(
   ],
 );
 
-/** A rutina's published versions: its details and block list as they were (the blocks' content is pinned per session). */
+/** A rutina's published versions: its details and its variants with their block lists as they were (the blocks' content is pinned per session). */
 export const workoutRevisions = pgTable(
   'workout_revisions',
   {
@@ -264,10 +310,10 @@ export const workoutRevisions = pgTable(
 
 /**
  * What a rutina works, stored on save so the app can browse by zone and muscle
- * with one indexed query: derived from its main blocks' exercises (its own
- * blocks' items plus its linked saved blocks' `muscleIds`; `manual` false,
- * primary when at least a quarter of them work it) plus the muscles the
- * admin adds by hand (`manual`, primary) — all a video-only rutina has.
+ * with one indexed query: derived from the main blocks' exercises of every
+ * variant (their own blocks' items plus their linked saved blocks' `muscleIds`;
+ * `manual` false, primary when at least a quarter of them work it) plus the
+ * muscles the admin adds by hand (`manual`, primary) — all a video-only rutina has.
  */
 export const workoutMuscles = pgTable(
   'workout_muscles',
@@ -282,18 +328,4 @@ export const workoutMuscles = pgTable(
     manual: boolean().notNull().default(false),
   },
   (t) => [primaryKey({ columns: [t.workoutId, t.muscleId] }), index('workout_muscles_muscle_idx').on(t.muscleId, t.workoutId)],
-);
-
-/** The variants a rutina carries («Gym», «Casa»…), any number; the catalog filters by them. */
-export const workoutVariants = pgTable(
-  'workout_variants',
-  {
-    workoutId: uuid()
-      .notNull()
-      .references(() => workouts.id, { onDelete: 'cascade' }),
-    variantId: uuid()
-      .notNull()
-      .references(() => variants.id, { onDelete: 'cascade' }),
-  },
-  (t) => [primaryKey({ columns: [t.workoutId, t.variantId] }), index('workout_variants_variant_idx').on(t.variantId, t.workoutId)],
 );

@@ -22,7 +22,7 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
-import { blockFromApi, blockInput, copyBlockDraft, hydrateLinkedBlocks, insertBlock, insertBlockAfter, isOrphanLinked, linkedBlockDraft, moveBlock, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, skillFromRevision, type BlockDraft, type LevelDraft, type SkillState } from './model';
+import { blockFromApi, blockInput, copyBlockDraft, copyVariantDraft, hydrateLinkedBlocks, insertBlock, insertBlockAfter, isOrphanLinked, linkedBlockDraft, moveBlock, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, skillFromRevision, type BlockDraft, type LevelDraft, type SkillState } from './model';
 import { BlockChain, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, fanPos } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, HISTORY_ITEM, versionsCard, type CardSpec } from './builder-tools';
@@ -49,8 +49,11 @@ const skillInput = (s: SkillState, catalog: Parameters<typeof blockInput>[1]) =>
   thumbnailCrop: s.thumbnailCrop,
   posterCrop: s.posterCrop,
   trailerAssetId: s.trailerAssetId,
-  levels: s.levels.map((l) => ({ id: l.id, name: l.name, description: l.description || null, blocks: l.workout.blocks.map((b) => blockInput(b, catalog)) })),
+  levels: s.levels.map((l) => ({ id: l.id, name: l.name, description: l.description || null, blocks: blocksOfLevel(l).map((b) => blockInput(b, catalog)) })),
 });
+
+/** A level's rutina has one variant: its blocks are the level's. */
+const blocksOfLevel = (l: LevelDraft): BlockDraft[] => l.workout.variants[0]?.blocks ?? [];
 
 export function SkillBuilder({ skill, draft, revision = null, openSettings = false }: { skill: Skill; /** Opens on the skill's settings card (a skill just created). */ openSettings?: boolean; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
   const draftPayload = (draft?.payload as SkillDraftInput | undefined) ?? null;
@@ -96,10 +99,10 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   const versioning = useVersioning({ kind: 'skill', ownerId: skill.id, status: skill.status, draft: draftRef, payload, payloadJson, publishedJson, draftJson });
 
   useEffect(() => {
-    const all = s.levels.flatMap((lv) => lv.workout.blocks);
+    const all = s.levels.flatMap(blocksOfLevel);
     if (!ready || !all.some(isOrphanLinked)) return;
     void hydrateLinkedBlocks(all).then((fixed) => {
-      if (fixed.size) setS((x) => ({ ...x, levels: x.levels.map((lv) => ({ ...lv, workout: { ...lv.workout, blocks: lv.workout.blocks.map((b) => fixed.get(b.key) ?? b) } })) }));
+      if (fixed.size) setS((x) => ({ ...x, levels: x.levels.map((lv) => ({ ...lv, workout: { ...lv.workout, variants: lv.workout.variants.map((v) => ({ ...v, blocks: v.blocks.map((b) => fixed.get(b.key) ?? b) })) } })) }));
     });
   }, [ready, s]);
 
@@ -168,7 +171,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
 
   const patch = (p: Partial<SkillState>) => setS((x) => ({ ...x, ...p }));
   const patchLevel = (l: number, p: Partial<LevelDraft>) => setS((x) => ({ ...x, levels: x.levels.map((lv, i) => (i === l ? { ...lv, ...p } : lv)) }));
-  const patchBlocks = (l: number, fn: (blocks: BlockDraft[]) => BlockDraft[]) => setS((x) => ({ ...x, levels: x.levels.map((lv, i) => (i === l ? { ...lv, workout: { ...lv.workout, blocks: fn(lv.workout.blocks) } } : lv)) }));
+  const patchBlocks = (l: number, fn: (blocks: BlockDraft[]) => BlockDraft[]) => setS((x) => ({ ...x, levels: x.levels.map((lv, i) => (i === l ? { ...lv, workout: { ...lv.workout, variants: lv.workout.variants.map((v, vi) => (vi === 0 ? { ...v, blocks: fn(v.blocks) } : v)) } } : lv)) }));
   const patchBlock = (l: number, bkey: string, p: Partial<BlockDraft>) => patchBlocks(l, (blocks) => blocks.map((b) => (b.key === bkey ? { ...b, ...p } : b)));
   const addLevel = (at: number) => {
     const n = s.levels.length + 1;
@@ -200,7 +203,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
       key: newKey('lvl'),
       name,
       description: src.description,
-      workout: { ...src.workout, key: newKey('new'), id: undefined, name: `${s.name} · ${name}`, createdHere: true, usedIn: { programs: [], skills: [] }, blocks: src.workout.blocks.map(copyBlockDraft) },
+      workout: { ...src.workout, key: newKey('new'), id: undefined, name: `${s.name} · ${name}`, createdHere: true, usedIn: { programs: [], skills: [] }, currentRevision: null, variants: src.workout.variants.map((v) => copyVariantDraft(v, v.variantIds)) },
     };
     setS((x) => {
       const levels = [...x.levels];
@@ -240,14 +243,14 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     patchBlocks(l, (blocks) => blocks.map((x) => (x.key === bkey ? { ...b, key: bkey, section: x.section } : x)));
   };
   const duplicateBlock = (l: number, bkey: string) => {
-    const blocks = s.levels[l]!.workout.blocks;
+    const blocks = blocksOfLevel(s.levels[l]!);
     const at = blocks.findIndex((b) => b.key === bkey);
     if (at < 0) return;
     const copy = copyBlockDraft(blocks[at]!);
     patchBlocks(l, (bs) => [...bs.slice(0, at + 1), copy, ...bs.slice(at + 1)]);
   };
   const removeBlock = async (l: number, bkey: string) => {
-    const b = s.levels[l]!.workout.blocks.find((x) => x.key === bkey);
+    const b = blocksOfLevel(s.levels[l]!).find((x) => x.key === bkey);
     if (!(await confirm({ title: 'Eliminar este bloque', message: b?.savedBlockId ? 'El bloque guardado deja de estar en este nivel; sigue existiendo en Bloques guardados.' : 'El bloque desaparece del nivel.', confirmLabel: 'Eliminar' }))) return;
     patchBlocks(l, (blocks) => blocks.filter((x) => x.key !== bkey));
     if (sel?.k === 'block' && sel.b === bkey) select(null);
@@ -258,11 +261,11 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   };
   const saveAs = async (l: number, bkey: string, name: string) => {
     const lv = s.levels[l]!;
-    const b = lv.workout.blocks.find((x) => x.key === bkey)!;
+    const b = blocksOfLevel(lv).find((x) => x.key === bkey)!;
     try {
       if (lv.workout.id && b.id) {
         const fresh = await api.workouts.saveBlock(lv.workout.id, b.id, name);
-        const fb = fresh.blocks.find((x) => x.id === b.id);
+        const fb = fresh.variants.flatMap((v) => v.blocks).find((x) => x.id === b.id);
         if (fb) patchBlocks(l, (blocks) => blocks.map((x) => (x.key === bkey ? { ...blockFromApi(fb), key: bkey } : x)));
       } else {
         const input = blockInput(b, catalog);
@@ -332,8 +335,9 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     const l = sel.l;
     const lv = s.levels[l]!;
     const isLast = l === s.levels.length - 1;
+    const lvBlocks = blocksOfLevel(lv);
     if (sel.k === 'block') {
-      const b = lv.workout.blocks.find((x) => x.key === sel.b);
+      const b = lvBlocks.find((x) => x.key === sel.b);
       if (b) {
         const title = b.savedBlock?.name || b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque');
         card = {
@@ -362,7 +366,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
       }
     }
     if (!card) {
-      const goals = lv.workout.blocks.flatMap((b) => b.goals);
+      const goals = lvBlocks.flatMap((b) => b.goals);
       const levelLabel = `Nivel ${l + 1} · ${lv.name}`;
       card = {
         icon: ICONS.level,
@@ -380,7 +384,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
             </Panel>
             {/* The level's rutina: its blocks and length on the card's second screen, like a variant on the program's day. */}
             <Panel>
-              <VariantRow label="Rutina" blocks={lv.workout.blocks} catalog={catalog} onOpen={() => setOpenAlt(true)} />
+              <VariantRow label="Rutina" blocks={lvBlocks} catalog={catalog} onOpen={() => setOpenAlt(true)} />
             </Panel>
             <Panel title={isLast ? 'Meta final del skill' : 'Para pasar al siguiente nivel'}>
               {goals.length ? (
@@ -401,7 +405,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
           ? {
               crumbs: [{ label: levelLabel, onClick: () => setOpenAlt(false) }, { label: 'Rutina' }],
               onBack: () => setOpenAlt(false),
-              body: <VariantScreenBody w={lv.workout} catalog={catalog} exerciseMuscles={exerciseMuscles} muscles={false} onPatch={(p) => patchLevel(l, { workout: { ...lv.workout, ...p } })} onOpenBlock={(b) => select({ k: 'block', l, b: b.key })} />,
+              body: <VariantScreenBody v={lv.workout.variants[0]!} catalog={catalog} exerciseMuscles={exerciseMuscles} muscles={false} onBlocks={(blocks) => patchBlocks(l, () => blocks)} onOpenBlock={(b) => select({ k: 'block', l, b: b.key })} />,
             }
           : null,
         menu: [
@@ -466,7 +470,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                 target={placing !== null}
                 kind="rutina"
                 name={lv.name}
-                meta={lv.workout.blocks.length ? '' : 'Sin bloques'}
+                meta={blocksOfLevel(lv).length ? '' : 'Sin bloques'}
                 cover={null}
                 // What the level's «···» offers, on the canvas too: the levels run left to right here, so Subir / Bajar are arrows along the row.
                 tools={[
@@ -478,7 +482,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                 ]}
               />
               <BlockChain
-                blocks={lv.workout.blocks}
+                blocks={blocksOfLevel(lv)}
                 catalog={catalog}
                 isOn={(b) => sel?.k === 'block' && sel.l === l && sel.b === b.key}
                 onOpen={(b) => select({ k: 'block', l, b: b.key })}

@@ -61,11 +61,11 @@ export function relativeDay(d: Date): string {
 /** A day with a rutina to train (not a rest day). */
 const trains = (d: ProgramDay) => Boolean(d.workout) && !d.isRestDay;
 
-/** A day's rutinas: several when it has alternatives («Gym» / «Casa»); the one to show first comes first. */
-export const dayWorkouts = (d: ProgramDay) => (d.workouts?.length ? d.workouts : d.workout ? [d.workout] : []);
+/** A day's rutina as a list (empty on a rest day), for what takes several. */
+export const dayWorkouts = (d: ProgramDay) => (d.workout ? [d.workout] : []);
 
-/** «Gym · Casa»: a rutina's variants, to tell a day's alternatives apart (its name when it has none). */
-export const variantsLabel = (w: { name: string; variants?: { name: string }[] }) => w.variants?.map((v) => v.name).join(' · ') || w.name;
+/** «Gym · Casa»: where a rutina is done (its variants' tags, each once); empty when it has no tags. */
+export const variantsLabel = (w: { variants?: { tags: { id: string; name: string }[] }[] }) => [...new Map((w.variants ?? []).flatMap((v) => v.tags).map((t) => [t.id, t.name])).values()].join(' · ');
 
 /**
  * The day to do next: the first rutina from the start day on not done yet.
