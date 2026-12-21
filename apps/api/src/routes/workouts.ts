@@ -464,7 +464,6 @@ workoutsRoute.openapi(
       .insert(savedBlocks)
       .values({
         name,
-        section: b.section,
         sourceText: b.sourceText,
         videoAssetId: b.videoAssetId,
         goals: b.goals,

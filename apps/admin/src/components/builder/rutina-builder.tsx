@@ -186,7 +186,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
         if (fb) patch({ blocks: w.blocks.map((x) => (x.key === bkey ? { ...blockFromApi(fb), key: bkey } : x)) });
       } else {
         const input = blockInput(b, catalog);
-        const saved = await api.savedBlocks.create({ name, section: b.section, sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals });
+        const saved = await api.savedBlocks.create({ name, sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals });
         patch({ blocks: w.blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: saved.id, savedBlock: { id: saved.id, name: saved.name, usedIn: 1 }, currentRevision: saved.currentRevision } : x)) });
       }
       qc.invalidateQueries({ queryKey: ['saved-blocks'] });

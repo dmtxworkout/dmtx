@@ -69,7 +69,7 @@ export function EditorCard({ card, catalog, onClose, onRestored }: { card: CardS
             {card.history && <HeaderButton label="Historial de versiones" path={VERSIONS_ICON} onClick={() => setHistory(true)} />}
             {card.menu?.length ? (
               <Tooltip label="Más acciones">
-                <ActionsMenu label={<span aria-hidden className="text-[16px] leading-none tracking-wider">···</span>} ariaLabel="Más acciones" chevron={false} size="sm" items={card.menu} menuClassName="w-64" className={cn(HEADER_BUTTON, 'justify-center border-0 bg-transparent px-0 shadow-none')} />
+                <ActionsMenu label={<span aria-hidden className="text-[16px] leading-none tracking-wider">···</span>} ariaLabel="Más acciones" chevron={false} size="sm" items={card.menu} menuClassName="w-max min-w-[11rem] max-w-[24rem]" className={cn(HEADER_BUTTON, 'justify-center border-0 bg-transparent px-0 shadow-none')} />
               </Tooltip>
             ) : null}
           </>

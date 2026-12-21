@@ -50,6 +50,13 @@
       "when": 1797814120644,
       "tag": "0006_workout_families",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797816245333,
+      "tag": "0007_saved_block_section",
+      "breakpoints": true
     }
   ]
 }

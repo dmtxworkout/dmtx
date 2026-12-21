@@ -400,7 +400,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
       } else {
         const { blockInput } = await import('./model');
         const input = blockInput(b, catalog);
-        const saved = await api.savedBlocks.create({ name, section: b.section, sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals });
+        const saved = await api.savedBlocks.create({ name, sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals });
         patchWorkout(wkey, { blocks: w.blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: saved.id, savedBlock: { id: saved.id, name: saved.name, usedIn: 1 }, currentRevision: saved.currentRevision } : x)) });
       }
       qc.invalidateQueries({ queryKey: ['saved-blocks'] });
@@ -608,11 +608,6 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
             ? [
                 {
                   label: 'Desvincular y editar independientemente',
-                  description: (
-                    <>
-                      Edición global: también cambia en <strong className="font-medium text-white">{shared}</strong>.
-                    </>
-                  ),
                   path: UNLINK_ICON,
                   onClick: () => editOnlyHere(w, d, wk),
                 },

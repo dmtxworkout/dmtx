@@ -440,7 +440,6 @@ export async function serializeSavedBlocks(db: Database, rows: SavedBlockRow[], 
   return rows.map((s) => ({
     id: s.id,
     name: s.name,
-    section: s.section,
     sourceText: s.sourceText,
     videoAssetId: s.videoAssetId,
     goals: s.goals ?? [],

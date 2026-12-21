@@ -1,0 +1,1 @@
+ALTER TABLE "saved_blocks" DROP COLUMN "section";

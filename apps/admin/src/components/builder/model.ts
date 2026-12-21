@@ -277,12 +277,12 @@ export function newBlockDraft(section: BlockSection, name: string | null = null)
   return { key: newKey('blk'), section, name, savedBlockId: null, savedBlock: null, text: '', goals: [], videoAssetId: null, videoSeconds: null, mode: 'text', currentRevision: null };
 }
 
-/** A block linking a saved block, showing its content read-only. */
-export function linkedBlockDraft(saved: { id: string; name: string; section: BlockSection; sourceText: string | null; goals: SkillGoal[]; videoAssetId: string | null; usedIn: number; currentRevision: RevisionRef | null; durationSeconds: number | null; isGuided: boolean }): BlockDraft {
+/** A block linking a saved block, showing its content read-only; its section is the slot's (the caller sets it). */
+export function linkedBlockDraft(saved: { id: string; name: string; sourceText: string | null; goals: SkillGoal[]; videoAssetId: string | null; usedIn: number; currentRevision: RevisionRef | null; durationSeconds: number | null; isGuided: boolean }): BlockDraft {
   const { main } = splitSections(saved.sourceText ?? '');
   return {
     key: newKey('blk'),
-    section: saved.section,
+    section: 'main',
     name: null,
     savedBlockId: saved.id,
     savedBlock: { id: saved.id, name: saved.name, usedIn: saved.usedIn },

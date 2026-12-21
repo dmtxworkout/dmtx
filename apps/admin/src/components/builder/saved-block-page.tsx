@@ -1,6 +1,6 @@
 'use client';
 
-// «Bloques guardados»: the list (name, section, usage, updated) and one block's
+// «Bloques guardados»: the list (name, usage, updated) and one block's
 // page — the block editor with its usage and version history. Saving publishes
 // a revision of the saved block; every rutina linking it sees the change.
 import Link from 'next/link';
@@ -12,7 +12,6 @@ import { splitSections } from '@dmtx/core';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { formatDateEs } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Loader } from '@/components/ui/gorilla-loader';
@@ -26,10 +25,10 @@ import { useCatalog } from './catalog';
 import { BlockEditor } from './block-editor';
 import { RevisionHistory } from './revision-history';
 import { VERSIONS_ICON } from './builder-tools';
-import { SECTION_LABEL, blockInput, fmtMinutes, type BlockDraft } from './model';
-import { IconButton, inputClass, Panel, Seg, TopBar } from './ui';
+import { blockInput, fmtMinutes, type BlockDraft } from './model';
+import { IconButton, inputClass, Panel, TopBar } from './ui';
 
-const COLS = 'grid-cols-[minmax(0,1fr)_130px_120px_150px] items-center gap-3.5 px-4';
+const COLS = 'grid-cols-[minmax(0,1fr)_120px_150px] items-center gap-3.5 px-4';
 
 export function SavedBlockList() {
   const [search, setSearch] = useState('');
@@ -56,7 +55,7 @@ export function SavedBlockList() {
       <ListBody>
         <div>
           <TableHead cols={COLS}>
-            <TableLabels labels={['Nombre', 'Sección', 'Usos', 'Actualizado']} right={[3]} />
+            <TableLabels labels={['Nombre', 'Usos', 'Actualizado']} right={[2]} />
           </TableHead>
           {isError ? (
             <div className="p-8 text-center text-sm text-accent-dark">{es.app.error}</div>
@@ -71,7 +70,6 @@ export function SavedBlockList() {
                     {b.format ? b.format.toUpperCase() : b.hasVideo ? 'Video' : 'Secuencia'} · {fmtMinutes(b.durationSeconds)}
                   </div>
                 </div>
-                <span className="text-[13px] text-ink-2">{SECTION_LABEL[b.section]}</span>
                 <UsageCell
                   groups={[
                     { title: 'Rutinas', items: b.usedIn.workouts.map((w) => ({ id: w.id, name: w.name, href: `/rutinas/${w.id}`, note: w.blockName ?? undefined })) },
@@ -90,7 +88,7 @@ export function SavedBlockList() {
 
 const draftOf = (s: SavedBlock): BlockDraft => {
   const { main } = splitSections(s.sourceText ?? '');
-  return { key: s.id, id: s.id, section: s.section, name: s.name, savedBlockId: null, savedBlock: null, text: main, goals: s.goals, videoAssetId: s.videoAssetId, videoSeconds: s.hasVideo && !s.isGuided ? s.durationSeconds : null, mode: s.videoAssetId && !main.trim() ? 'video' : 'text', currentRevision: s.currentRevision };
+  return { key: s.id, id: s.id, section: 'main', name: s.name, savedBlockId: null, savedBlock: null, text: main, goals: s.goals, videoAssetId: s.videoAssetId, videoSeconds: s.hasVideo && !s.isGuided ? s.durationSeconds : null, mode: s.videoAssetId && !main.trim() ? 'video' : 'text', currentRevision: s.currentRevision };
 };
 
 export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
@@ -101,11 +99,11 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
   const payload = useMemo(() => {
     if (!ready) return null;
     const input = blockInput({ ...b, savedBlockId: null }, catalog);
-    return { name: b.name ?? '', section: b.section, sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals };
+    return { name: b.name ?? '', sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals };
   }, [b, catalog, ready]);
   const baseline = useMemo(() => {
     const input = blockInput(draftOf(saved), catalog);
-    return JSON.stringify({ name: saved.name, section: saved.section, sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals });
+    return JSON.stringify({ name: saved.name, sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals });
   }, [saved, catalog]);
   const dirty = !!payload && JSON.stringify(payload) !== baseline;
   const save = useMutation({
@@ -137,7 +135,6 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
         crumbs={[{ label: es.savedBlocks.title, href: '/bloques' }, { label: b.name || 'Bloque guardado', title: 'Ver las versiones', onClick: () => setHistoryOpen((v) => !v) }]}
-        status={<Badge tone="neutral">{SECTION_LABEL[b.section]}</Badge>}
         actions={[]}
         right={<IconButton label="Versiones" path={VERSIONS_ICON} onClick={() => setHistoryOpen((v) => !v)} />}
       />
@@ -175,21 +172,8 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
           </div>
           <Panel title="Detalles">
             <input aria-label="Nombre" value={b.name ?? ''} onChange={(e) => setB({ ...b, name: e.target.value })} placeholder="Nombre del bloque guardado" className={inputClass} />
-            <div className="flex items-center justify-between">
-              <span className="text-[13px] font-semibold text-ink">Sección</span>
-              <Seg
-                label="Sección"
-                value={b.section}
-                onChange={(section) => setB({ ...b, section })}
-                options={[
-                  { value: 'warmup', label: 'Calentamiento' },
-                  { value: 'main', label: 'Bloque' },
-                  { value: 'cooldown', label: 'Estiramiento' },
-                ]}
-              />
-            </div>
           </Panel>
-          <BlockEditor block={{ ...b, name: null, section: 'main' }} onChange={(p) => setB((x) => ({ ...x, ...p, name: x.name, section: x.section }))} catalog={catalog} exerciseMedia={exerciseMedia} onCatalogChanged={() => void refetch()} hideName />
+          <BlockEditor block={{ ...b, name: null }} onChange={(p) => setB((x) => ({ ...x, ...p, name: x.name }))} catalog={catalog} exerciseMedia={exerciseMedia} onCatalogChanged={() => void refetch()} hideName />
           <Button variant="outline" className="self-start text-accent-dark" onClick={() => void remove()}>
             Eliminar bloque guardado
           </Button>
@@ -205,7 +189,7 @@ export function NewSavedBlock() {
   const router = useRouter();
   const [failed, setFailed] = useState(false);
   const create = useMutation({
-    mutationFn: () => api.savedBlocks.create({ name: 'Nuevo bloque guardado', section: 'main', sourceText: '', groups: [], goals: [] }),
+    mutationFn: () => api.savedBlocks.create({ name: 'Nuevo bloque guardado', sourceText: '', groups: [], goals: [] }),
     onSuccess: (sb) => router.replace(`/bloques/${sb.id}`),
     onError: () => setFailed(true),
   });

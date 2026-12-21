@@ -1,13 +1,13 @@
-import type { BlockSection, CreateSavedBlockInput, PaginationQuery, SavedBlock, SavedBlockListItem, UpdateSavedBlockInput } from '@dmtx/schemas';
+import type { CreateSavedBlockInput, PaginationQuery, SavedBlock, SavedBlockListItem, UpdateSavedBlockInput } from '@dmtx/schemas';
 import { type Http, listQuery } from './http';
 import type { Paginated } from './exercises';
 
 /** Saved blocks («Bloques guardados»): blocks shared by many rutinas through a link. */
 export function savedBlocksApi(http: Http) {
   return {
-    list(query?: Partial<PaginationQuery> & { section?: BlockSection }): Promise<Paginated<SavedBlockListItem>> {
+    list(query?: Partial<PaginationQuery>): Promise<Paginated<SavedBlockListItem>> {
       const base = listQuery(query);
-      return http.request(`/api/saved-blocks${base}${query?.section ? `${base ? '&' : '?'}section=${query.section}` : ''}`);
+      return http.request(`/api/saved-blocks${base}`);
     },
     get(id: string): Promise<SavedBlock> {
       return http.request(`/api/saved-blocks/${id}`);

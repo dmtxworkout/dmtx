@@ -1,16 +1,16 @@
 import { z } from 'zod';
-import { blockSectionSchema } from '../enums';
 import { uuidSchema, updateSchemaOf } from '../common';
 import { blockContentInputSchema, blockContentSchema, revisionRefSchema } from './workout';
 
 /**
  * A saved block («Bloque guardado»): a block shared by many rutinas through a
  * link (`workout_blocks.saved_block_id`). Edited once, every rutina sees it;
- * «Desvincular» copies it into the rutina's own block.
+ * «Desvincular» copies it into the rutina's own block. It has no section of
+ * its own: each rutina's block decides whether it is its warm-up, its work or
+ * its stretch.
  */
 export const createSavedBlockSchema = blockContentInputSchema.extend({
   name: z.string().trim().min(1).max(200),
-  section: blockSectionSchema.default('main'),
 });
 export type CreateSavedBlockInput = z.infer<typeof createSavedBlockSchema>;
 
@@ -27,7 +27,6 @@ export type SavedBlockUsage = z.infer<typeof savedBlockUsageSchema>;
 export const savedBlockSchema = blockContentSchema.extend({
   id: uuidSchema,
   name: z.string(),
-  section: blockSectionSchema,
   /** What it works and needs, derived from its exercises. */
   muscleIds: z.array(uuidSchema),
   equipmentIds: z.array(uuidSchema),

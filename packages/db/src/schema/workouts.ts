@@ -107,12 +107,12 @@ export const workouts = pgTable('workouts', {
  * A saved block («Bloque guardado»): a block shared by many rutinas through
  * `workoutBlocks.savedBlockId`. Editing it rewrites its groups once; the
  * rutinas read them through the link. Deleting is refused while any block
- * links it.
+ * links it. It has no section: the rutina's block that links it says whether
+ * it is a warm-up, work or a stretch there.
  */
 export const savedBlocks = pgTable('saved_blocks', {
   id: primaryId(),
   name: text().notNull(),
-  section: blockSectionEnum().notNull().default('main'),
   ...blockContent,
   ...blockCaches,
   // What it works and needs, from its exercises: a rutina linking it adds these to its own.

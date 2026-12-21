@@ -4,7 +4,6 @@ import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import { savedBlocks, workoutBlocks } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import {
-  blockSectionSchema,
   createSavedBlockSchema,
   paginated,
   paginationQuerySchema,
@@ -40,15 +39,15 @@ savedBlocksRoute.openapi(
     method: 'get',
     path: '/',
     tags: ['saved-blocks'],
-    request: { query: paginationQuerySchema.extend({ section: blockSectionSchema.optional() }) },
+    request: { query: paginationQuerySchema },
     responses: {
       200: { description: 'Bloques guardados', content: { 'application/json': { schema: paginated(savedBlockListItemSchema) } } },
     },
   }),
   async (c) => {
     const db = c.get('db');
-    const { page, pageSize, search, section } = c.req.valid('query');
-    const where = and(isNull(savedBlocks.deletedAt), search ? ilike(savedBlocks.name, `%${search}%`) : undefined, section ? eq(savedBlocks.section, section) : undefined);
+    const { page, pageSize, search } = c.req.valid('query');
+    const where = and(isNull(savedBlocks.deletedAt), search ? ilike(savedBlocks.name, `%${search}%`) : undefined);
     const [rows, [totals]] = await Promise.all([
       db.select().from(savedBlocks).where(where).orderBy(desc(savedBlocks.updatedAt)).limit(pageSize).offset((page - 1) * pageSize),
       db.select({ value: count() }).from(savedBlocks).where(where),
@@ -98,7 +97,6 @@ savedBlocksRoute.openapi(
       .insert(savedBlocks)
       .values({
         name: input.name,
-        section: input.section,
         sourceText: content.sourceText,
         videoAssetId: content.videoAssetId,
         goals: content.goals,
@@ -137,7 +135,6 @@ savedBlocksRoute.openapi(
     if (!now) return c.json({ error: 'No encontrado' }, 404);
     const set: PgUpdateSetSource<typeof savedBlocks> = { updatedAt: new Date() };
     if (input.name !== undefined) set.name = input.name;
-    if (input.section !== undefined) set.section = input.section;
     // Content travels whole: the text, its groups, the goals and the video (the editor always sends them together).
     const hasContent = input.groups !== undefined || input.sourceText !== undefined || input.videoAssetId !== undefined || input.goals !== undefined;
     if (hasContent) {
@@ -170,7 +167,8 @@ savedBlocksRoute.openapi(
       c.executionCtx.waitUntil(
         (async () => {
           await refreshWorkoutCaches(db, linking);
-          if ((input.section ?? now.section) === 'main' && input.groups !== undefined) await syncWorkoutMuscles(db, linking);
+          // Each rutina counts the block by its own section there (only its main blocks work muscles).
+          if (input.groups !== undefined) await syncWorkoutMuscles(db, linking);
         })(),
       );
     }

@@ -322,10 +322,10 @@ async function writeContent(content: Content, owner: Owner, text: string) {
 
 // --- 5. Saved blocks ------------------------------------------------------------
 
-async function createSavedBlock(content: Content, admin: string, spec: { name: string; section: BlockSection; text: string; at: Date }) {
+async function createSavedBlock(content: Content, admin: string, spec: { name: string; text: string; at: Date }) {
   const [row] = await db
     .insert(t.savedBlocks)
-    .values({ name: spec.name, section: spec.section, sourceText: spec.text, createdAt: spec.at, updatedAt: spec.at })
+    .values({ name: spec.name, sourceText: spec.text, createdAt: spec.at, updatedAt: spec.at })
     .returning({ id: t.savedBlocks.id });
   const id = row!.id;
   const c = await writeContent(content, { savedBlockId: id }, spec.text);
@@ -339,7 +339,7 @@ async function createSavedBlock(content: Content, admin: string, spec: { name: s
     .update(t.savedBlocks)
     .set({ format: c.format, durationSeconds: c.durationSeconds, hasVideo: c.hasVideo, isGuided: c.isGuided, goals: c.goals, muscleIds, equipmentIds, currentRevisionId: rev!.id })
     .where(eq(t.savedBlocks.id, id));
-  return { id, name: spec.name, section: spec.section, revisionId: rev!.id };
+  return { id, name: spec.name, revisionId: rev!.id };
 }
 
 // --- 6. Rutinas -------------------------------------------------------------------
@@ -811,7 +811,6 @@ async function main() {
   const T0 = daysAgo(14, 10);
   const warmGeneral = await createSavedBlock(content, admin, {
     name: 'Calentamiento general',
-    section: 'warmup',
     at: T0,
     text: `AMRAP 5 min
   20 Jumping jacks
@@ -822,7 +821,6 @@ async function main() {
   });
   const warmShoulders = await createSavedBlock(content, admin, {
     name: 'Calentamiento de hombros',
-    section: 'warmup',
     at: T0,
     text: `3 rondas
   15 Círculos de brazos
@@ -832,7 +830,6 @@ async function main() {
   });
   const stretchGeneral = await createSavedBlock(content, admin, {
     name: 'Estiramiento general',
-    section: 'cooldown',
     at: T0,
     text: `Estiramiento de pectoral 30s c/lado
 Estiramiento de dorsal 30s c/lado
@@ -843,7 +840,6 @@ Postura del niño 1 min
   });
   const hipMobility = await createSavedBlock(content, admin, {
     name: 'Movilidad de cadera',
-    section: 'warmup',
     at: T0,
     text: `2 rondas
   10 Rotaciones de cadera c/lado

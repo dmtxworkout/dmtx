@@ -111,8 +111,8 @@ export function ActionsMenu({
                 setOpen(false);
                 it.onSelect();
               }}
-              className={cn(
-                'flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-[13px] font-semibold disabled:opacity-50',
+              className={cn('whitespace-nowrap', 
+                'flex w-full items-center whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left text-[13px] font-semibold disabled:opacity-50',
                 it.danger ? 'text-accent-dark hover:bg-red-50' : 'text-ink-2 hover:bg-surface-2',
               )}
             >
