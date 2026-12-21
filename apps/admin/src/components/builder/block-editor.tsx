@@ -32,13 +32,15 @@ export interface BlockEditorProps {
   onRemove?: () => void;
   /** For a linked block still read-only: the gate's «Desvincular» (once it is being edited, the card's «···» menu carries it: `blockMenu`). */
   onUnlink?: () => void;
+  /** An own block still empty may link a saved block instead of being written: a button beside the tabs (and the same entry in the «···» menu). */
+  onPickSaved?: () => void;
   /** The exercise catalog changed (one was created from the editor). */
   onCatalogChanged?: () => void;
   /** The name is edited elsewhere (a saved block's page). */
   hideName?: boolean;
 }
 
-export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exerciseMedia, goalsKind = 'rutina', isLastLevel = false, onRemove, onUnlink, onCatalogChanged, hideName = false }: BlockEditorProps) {
+export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exerciseMedia, goalsKind = 'rutina', isLastLevel = false, onRemove, onUnlink, onPickSaved, onCatalogChanged, hideName = false }: BlockEditorProps) {
   const [tab, setTab] = useState<'text' | 'video' | 'goal'>(block.mode === 'video' && !block.text.trim() ? 'video' : 'text');
   const [creating, setCreating] = useState<string | null>(null);
   const parsed = useMemo(() => parseBlock(block, catalog), [block, catalog]);
@@ -86,6 +88,12 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
           ]}
         />
         {parsed.diagnostics.some((d) => d.severity === 'error') && <span className="text-[12px] font-medium text-accent-dark">Hay errores en el texto</span>}
+        {/* Nothing written yet: the block may be a saved one instead. */}
+        {!linked && onPickSaved && !block.text.trim() && !block.videoAssetId && !block.goals.length && (
+          <Button variant="outline" size="sm" onClick={onPickSaved}>
+            Usar un bloque guardado…
+          </Button>
+        )}
       </div>
 
       {tab === 'text' && (

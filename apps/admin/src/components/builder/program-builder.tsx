@@ -568,6 +568,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                 exerciseMedia={exerciseMedia}
                 onRemove={() => void removeBlock(wk.key, b.key)}
                 onUnlink={b.savedBlockId ? () => unlinkBlock(wk.key, b.key) : undefined}
+                onPickSaved={!b.savedBlockId ? () => setPickingSaved({ w, d, blockKey: b.key }) : undefined}
                 onCatalogChanged={() => void refetch()}
               />
             </>

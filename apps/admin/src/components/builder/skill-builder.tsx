@@ -355,6 +355,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
               isLastLevel={isLast}
               onRemove={() => void removeBlock(l, b.key)}
               onUnlink={b.savedBlockId ? () => unlink(l, b.key) : undefined}
+              onPickSaved={!b.savedBlockId ? () => setPickingSaved({ l, blockKey: b.key }) : undefined}
               onCatalogChanged={() => void refetch()}
             />
           ),

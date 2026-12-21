@@ -283,6 +283,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
             exerciseMedia={exerciseMedia}
             onRemove={() => void removeBlock(b.key)}
             onUnlink={b.savedBlockId ? () => unlink(b.key) : undefined}
+            onPickSaved={!b.savedBlockId ? () => setPickingSaved(b.key) : undefined}
             onCatalogChanged={() => void refetch()}
           />
         ),
