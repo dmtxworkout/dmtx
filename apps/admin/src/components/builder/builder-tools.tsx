@@ -24,6 +24,9 @@ export function BuilderTools({ undo, redo, canUndo, canRedo, onVersions, onSetti
 
 export const VERSIONS_ICON = 'M12 8v4l2.5 2.5M3.5 12a8.5 8.5 0 1 0 2.5-6M3 3v4h4';
 
+/** Put this in a card's `menu` where «Historial de versiones» should sit; a menu without it gets the history first. */
+export const HISTORY_ITEM: ActionItem = { label: 'Historial de versiones', onSelect: () => {} };
+
 const TITLE: Record<RevisionKind, string> = { program: 'Versiones del programa', workout: 'Versiones de la rutina', skill: 'Versiones del skill', block: 'Versiones del bloque', saved_block: 'Versiones del bloque guardado' };
 
 /** What the builders' card shows for «Versiones»: the history, the draft in progress on top. */
@@ -53,7 +56,9 @@ export function EditorCard({ card, catalog, onClose, onRestored }: { card: CardS
   const owner = card.history?.ownerId ?? null;
   // Another thing selected: back to its editor.
   useEffect(() => setHistory(false), [owner, card.title]);
-  const menuItems: ActionItem[] = [...(card.history ? [{ label: 'Historial de versiones', onSelect: () => setHistory(true) }] : []), ...(card.menu ?? [])];
+  const historyItem: ActionItem = { label: 'Historial de versiones', onSelect: () => setHistory(true) };
+  const own = (card.menu ?? []).filter((it) => it !== HISTORY_ITEM || !!card.history).map((it) => (it === HISTORY_ITEM ? historyItem : it));
+  const menuItems: ActionItem[] = card.history && !card.menu?.includes(HISTORY_ITEM) ? [historyItem, ...own] : own;
   const dots = (items: ActionItem[]) => (
     <Tooltip label="Más acciones">
       <ActionsMenu label={<span aria-hidden className="text-[16px] leading-none tracking-wider">···</span>} ariaLabel="Más acciones" chevron={false} size="sm" items={items} menuClassName="w-max min-w-[11rem] max-w-[24rem]" className={cn(HEADER_BUTTON, 'justify-center border-0 bg-transparent px-0 shadow-none')} />

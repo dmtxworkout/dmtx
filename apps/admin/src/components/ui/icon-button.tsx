@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 
@@ -17,6 +17,24 @@ export function Tooltip({ label, description, children, className }: { label: st
     if (r) setTip({ x: r.left + r.width / 2, y: r.top });
   };
   const hide = () => setTip(null);
+  // Native listeners, not React's: a menu the wrapped button opens is portaled to the body, so in React's tree it is
+  // still "inside" and hovering its items would keep the tip up; in the DOM the pointer has left. A click hides it too.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.addEventListener('mouseenter', show);
+    el.addEventListener('mouseleave', hide);
+    el.addEventListener('mousedown', hide);
+    el.addEventListener('focusin', show);
+    el.addEventListener('focusout', hide);
+    return () => {
+      el.removeEventListener('mouseenter', show);
+      el.removeEventListener('mouseleave', hide);
+      el.removeEventListener('mousedown', hide);
+      el.removeEventListener('focusin', show);
+      el.removeEventListener('focusout', hide);
+    };
+  }, []);
   // Centred, but kept inside the viewport (the last column's tooltip would run off the right edge).
   const tipRef = useRef<HTMLSpanElement>(null);
   const [shift, setShift] = useState(0);
@@ -31,7 +49,7 @@ export function Tooltip({ label, description, children, className }: { label: st
   }, [tip]);
   return (
     <>
-      <span ref={ref} className={cn('inline-flex', className)} onMouseEnter={show} onMouseLeave={hide} onFocusCapture={show} onBlurCapture={hide}>
+      <span ref={ref} className={cn('inline-flex', className)}>
         {children}
       </span>
       {tip &&

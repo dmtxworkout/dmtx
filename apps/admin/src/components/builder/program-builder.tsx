@@ -35,7 +35,7 @@ import { blockFromApi, copyWorkoutDraft, fmtMinutes, linkedBlockDraft, newBlockD
 import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, SECTION_TONE, TOOL_PATHS, WeekNode, fanPos } from './nodes';
 import { useUndoable } from './use-undoable';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
-import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
+import { BuilderTools, EditorCard, versionsCard, type CardSpec, HISTORY_ITEM } from './builder-tools';
 import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
@@ -680,9 +680,10 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           history: wk.id ? { kind: 'workout', ownerId: wk.id } : null,
           // A rutina used elsewhere is edited globally by default: what changes here changes there too; «Desvincular» makes this day its own copy.
           menu: [
-            ...(shared ? [{ label: 'Desvincular', onSelect: () => editOnlyHere(w, d, wk) }] : []),
-            { label: 'Usar otra rutina', onSelect: () => setPicking({ w, d, mode: 'replace' }) },
             { label: 'Marcar como descanso', onSelect: () => patchDay(w, d, { isRestDay: true, workoutKeys: [] }) },
+            { label: 'Usar otra rutina', onSelect: () => setPicking({ w, d, mode: 'replace' }) },
+            HISTORY_ITEM,
+            ...(shared ? [{ label: 'Desvincular', onSelect: () => editOnlyHere(w, d, wk) }] : []),
             { label: 'Eliminar día', danger: true, onSelect: () => void removeDay(w, d) },
           ],
         };
