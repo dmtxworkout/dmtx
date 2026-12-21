@@ -218,22 +218,18 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
   /** The family's variants: this rutina and its siblings, each with its chips. */
   const familyPanel = (
     <Panel title="Variantes">
-      <p className="text-[12px] leading-relaxed text-ink-3">La misma rutina para otro lugar (Gym, Casa…). En la app se ofrecen juntas y el miembro elige.</p>
+      {(workout.siblings.length > 0 || w.variantIds.length > 0) && (
       <div className="flex flex-col gap-1">
         {[{ id: workout.id, name: w.name, variantIds: w.variantIds, here: true }, ...workout.siblings.map((s) => ({ id: s.id, name: s.name, variantIds: s.variants.map((v) => v.id), here: false }))].map((m) => {
           const chips = variantNamesOf(m.variantIds);
           const inner = (
             <>
               <span className="flex shrink-0 gap-1">
-                {chips.length ? (
-                  chips.map((n) => (
-                    <span key={n} className="rounded-full border border-line-2 bg-surface px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">
-                      {n}
-                    </span>
-                  ))
-                ) : (
-                  <span className="rounded-full border border-dashed border-line-2 px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">Sin variante</span>
-                )}
+                {chips.map((n) => (
+                  <span key={n} className="rounded-full border border-line-2 bg-surface px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">
+                    {n}
+                  </span>
+                ))}
               </span>
               <span className="truncate text-[13px] font-semibold text-ink">{m.name || 'Sin nombre'}</span>
               {m.here && <span className="ml-auto shrink-0 font-mono text-[10px] uppercase tracking-wider text-accent-dark">esta</span>}
@@ -250,7 +246,8 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
           );
         })}
       </div>
-      <NewVariantMenu options={variantList.filter((v) => !w.variantIds.includes(v.id) && !workout.siblings.some((s) => s.variants.some((x) => x.id === v.id)))} onPick={(id) => void duplicateFor(id)} onCreate={(name) => void duplicateForNew(name)} />
+      )}
+      <NewVariantMenu align="start" options={variantList.filter((v) => !w.variantIds.includes(v.id) && !workout.siblings.some((s) => s.variants.some((x) => x.id === v.id)))} onPick={(id) => void duplicateFor(id)} onCreate={(name) => void duplicateForNew(name)} />
     </Panel>
   );
   const remove = async () => {
@@ -310,9 +307,9 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
         ) : (
         <>
           {used.length > 0 && <Notice>Editando en todos: usada en {used.join(' y ')}.</Notice>}
-          {familyPanel}
           <WorkoutDetailsPanel w={w} onChange={patch} idPrefix="r" />
           <WorkoutMediaPanel w={w} onChange={patch} />
+          {familyPanel}
           <WorkoutAppPanel w={w} onChange={patch} catalog={catalog} inProgram={false} />
           <WorkoutMusclesPanel w={w} onChange={patch} catalog={catalog} exerciseMuscles={exerciseMuscles} />
           <div className="flex flex-wrap gap-2">

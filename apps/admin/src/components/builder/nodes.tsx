@@ -238,7 +238,7 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
  * so it scales with the zoom like everything around it. Closes on a click
  * outside or Escape.
  */
-function CanvasMenu({ anchor, onClose, children }: { anchor: React.RefObject<HTMLElement | null>; onClose: () => void; children: ReactNode }) {
+function CanvasMenu({ anchor, onClose, children, align = 'center' }: { anchor: React.RefObject<HTMLElement | null>; onClose: () => void; children: ReactNode; align?: 'center' | 'start' }) {
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       if (!anchor.current?.contains(e.target as Node)) onClose();
@@ -252,7 +252,7 @@ function CanvasMenu({ anchor, onClose, children }: { anchor: React.RefObject<HTM
     };
   }, [anchor, onClose]);
   return (
-    <div data-no-pan role="menu" className="absolute left-1/2 top-full z-30 mt-1.5 -translate-x-1/2 rounded-xl border border-line-2 bg-surface p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]">
+    <div data-no-pan role="menu" className={cn('absolute top-full z-30 mt-1.5 rounded-xl border border-line-2 bg-surface p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]', align === 'center' ? 'left-1/2 -translate-x-1/2' : 'left-0')}>
       {children}
     </div>
   );
@@ -296,7 +296,7 @@ export function AddBlockMenu({ onAdd, hasWarmup, hasCooldown }: { onAdd: (sectio
  * variants the day does not have yet («Casa», «Hotel»…) and «Nueva variante…»
  * (a name, created on the spot). Picking one adds that version at once.
  */
-export function NewVariantMenu({ options, onPick, onCreate }: { options: { id: string; name: string }[]; onPick: (id: string) => void; onCreate: (name: string) => void }) {
+export function NewVariantMenu({ options, onPick, onCreate, align = 'center' }: { options: { id: string; name: string }[]; onPick: (id: string) => void; onCreate: (name: string) => void; /** In a card: left-aligned and wider than on the canvas. */ align?: 'center' | 'start' }) {
   const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
@@ -307,10 +307,10 @@ export function NewVariantMenu({ options, onPick, onCreate }: { options: { id: s
     setName('');
   };
   return (
-    <div ref={anchor} className="relative flex flex-col items-center">
-      <DashedButton label="+ Nueva variante" title="Otra versión de este día para otro lugar (Casa, Hotel…)" onClick={() => (open ? close() : setOpen(true))} />
+    <div ref={anchor} className={cn('relative flex flex-col', align === 'center' ? 'items-center' : 'items-start')}>
+      <DashedButton label="+ Nueva variante" title="Otra versión de este día para otro lugar (Casa, Hotel…)" onClick={() => (open ? close() : setOpen(true))} className={align === 'start' ? 'w-full max-w-[280px] justify-center' : undefined} />
       {open && (
-        <CanvasMenu anchor={anchor} onClose={close}>
+        <CanvasMenu anchor={anchor} onClose={close} align={align}>
           <div className="flex min-w-[170px] flex-col">
             {options.map((v) => (
               <button

@@ -539,21 +539,18 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         // The day's alternatives (the rutina's versions for other places): behind the shared-rutina gate, like the rest of the rutina.
         const altPanel = (
           <Panel title="Variantes">
-            <p className="text-[12px] leading-relaxed text-ink-3">Una rutina por lugar (Gym, Casa…): el miembro elige la suya al llegar al día.</p>
+            {/* The versions of the day, when there is something to pick between; a click shows that version's own details (muscles, length…) below. */}
+            {(alts.length > 1 || alts.some((a) => a.variantIds.length > 0)) && (
             <div className="flex flex-col gap-1">
               {alts.map((a, i) => (
                 <div key={a.key} className={cn('flex items-center gap-2.5 rounded-lg px-2 py-1.5', i === altOf(day) && 'bg-line-4')}>
                   <button type="button" onClick={() => showAlternative(day, i)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
                     <span className="flex shrink-0 gap-1">
-                      {variantNamesOf(a).length ? (
-                        variantNamesOf(a).map((n) => (
-                          <span key={n} className="rounded-full border border-line-2 bg-surface px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">
-                            {n}
-                          </span>
-                        ))
-                      ) : (
-                        <span className="rounded-full border border-dashed border-line-2 px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">Sin variante</span>
-                      )}
+                      {variantNamesOf(a).map((n) => (
+                        <span key={n} className="rounded-full border border-line-2 bg-surface px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">
+                          {n}
+                        </span>
+                      ))}
                     </span>
                     <span className="truncate text-[13px] font-semibold text-ink">{a.name || 'Sin nombre'}</span>
                   </button>
@@ -565,7 +562,8 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                 </div>
               ))}
             </div>
-            <NewVariantMenu options={variantList.filter((v) => !alts.some((a) => a.variantIds.includes(v.id)))} onPick={(id) => addVersion(w, d, id)} onCreate={(name) => void addVersionForNew(w, d, name)} />
+            )}
+            <NewVariantMenu align="start" options={variantList.filter((v) => !alts.some((a) => a.variantIds.includes(v.id)))} onPick={(id) => addVersion(w, d, id)} onCreate={(name) => void addVersionForNew(w, d, name)} />
           </Panel>
         );
         card = {
@@ -581,9 +579,9 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                   <NoticeAction onClick={() => editOnlyHere(w, d, wk)}>Desvincular y editar independientemente</NoticeAction>
                 </Notice>
               )}
-              {altPanel}
               <WorkoutDetailsPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} idPrefix={`d-${day.key}`} />
               <WorkoutMediaPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} />
+              {altPanel}
               <WorkoutAppPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} inProgram />
               <WorkoutMusclesPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} exerciseMuscles={exerciseMuscles} />
             </>
