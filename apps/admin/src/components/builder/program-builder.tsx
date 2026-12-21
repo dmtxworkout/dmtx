@@ -347,11 +347,18 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   };
   /** «Desvincular y editar independientemente»: a copy of the day's rutina for this day alone (same saved blocks, copies of its own blocks). */
   const editOnlyHere = (w: number, d: number, src: WorkoutDraft) => placeWorkout(w, d, copyWorkoutDraft(src));
-  /** «+ Nueva variante» on the canvas: a version for that variant at once — a copy of the day's rutina (edit it, or «Usar otra rutina» from its card). */
+  /**
+   * «+ Nueva variante» on the canvas. A rutina with no variant yet simply takes it
+   * (blocks hang from a variant: that opens its branch). Otherwise a version for
+   * that variant is added at once — a copy of the day's rutina (edit it, or «Usar
+   * otra rutina» from its card).
+   */
   const addVersion = (w: number, d: number, variantId: string) => {
-    const src = workoutsOf(dayOf(w, d) ?? { key: '', isRestDay: false, workoutKeys: [] })[0];
+    const alts = workoutsOf(dayOf(w, d) ?? { key: '', isRestDay: false, workoutKeys: [] });
+    const src = alts[0];
     if (!src) return;
-    placeWorkout(w, d, { ...copyWorkoutDraft(src), variantIds: [variantId] }, 'add');
+    if (alts.length === 1 && !src.variantIds.length) patchWorkout(src.key, { variantIds: [variantId] });
+    else placeWorkout(w, d, { ...copyWorkoutDraft(src), variantIds: [variantId] }, 'add');
     select({ k: 'day', w, d });
   };
   const addVersionForNew = async (w: number, d: number, name: string) => {
@@ -829,8 +836,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                         target={!!placing}
                         kind={kind}
                         name={wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Día vacío'}
-                        meta={wk && !several && !wk.blocks.length ? 'Sin bloques' : ''}
-                        variants={several ? [] : variantNamesOf(wk)}
+                        meta=""
                         cover={wk?.thumbnailAssetId ?? null}
                         shared={!!wk && !!sharedWhere(wk, state, day.key)}
                         tools={[
@@ -850,8 +856,8 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                           />
                         </>
                       )}
-                      {wk && !several && blocksOf(wk, 0, true)}
-                      {wk && several && (
+                      {/* Blocks hang from a variant: a rutina with none yet shows only «+ Nueva variante»; with one or more, a branch per version. */}
+                      {wk && alts.some((a) => a.variantIds.length > 0) && (
                         <>
                           <Wire />
                           <div className="flex items-start gap-6">
@@ -864,7 +870,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                                   join
                                   pill={
                                     <button type="button" onClick={() => openAlt(i)} title={a.name || 'Sin nombre'} className={cn('rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors', active ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink-2 hover:border-ink-3')}>
-                                    {variantsLabel(a, `Versión ${i + 1}`)}
+                                    {variantsLabel(a, 'Sin variante')}
                                   </button>
                                   }
                                 >
