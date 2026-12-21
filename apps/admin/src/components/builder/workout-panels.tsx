@@ -77,9 +77,12 @@ export function WorkoutAppPanel({ w, onChange, catalog, inProgram }: { w: Workou
           </Row>
         </>
       )}
-      <Row label="Variantes" hint="Dónde o cómo se hace (Gym, Casa…): filtra el catálogo y distingue las alternativas de un día de programa.">
-        <VariantPicker size="sm" value={w.variantIds} onChange={(variantIds) => onChange({ variantIds })} />
-      </Row>
+      {/* In a program the variant is set when the rutina is added as an alternative of a day; here only on the rutina's own page. */}
+      {!inProgram && (
+        <Row label="Variantes" hint="Dónde o cómo se hace (Gym, Casa…): filtra el catálogo y distingue las alternativas de un día de programa.">
+          <VariantPicker size="sm" value={w.variantIds} onChange={(variantIds) => onChange({ variantIds })} />
+        </Row>
+      )}
       <Row label="Duración estimada">
         <span className="font-mono text-[13px] text-ink-2">{fmtMinutes(workoutDuration(w, catalog))}</span>
       </Row>

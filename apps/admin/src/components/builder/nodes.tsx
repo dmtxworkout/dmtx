@@ -116,59 +116,108 @@ function NodeShell({ on, width, tools, children }: { on: boolean; width: number;
   );
 }
 
+/** One of a day's rutinas, as its node lists them when the day has several. */
+export interface DayAlternative {
+  key: string;
+  name: string;
+  cover: string | null;
+  /** Its variants' names («Gym», «Casa»), the chips that tell the alternatives apart. */
+  variants: string[];
+  /** The one on the canvas: its blocks hang under the node. */
+  active: boolean;
+  onPick: () => void;
+}
+
+/** «Gym» · «Casa»: a rutina's variants as small chips. */
+function VariantChips({ names, className }: { names: string[]; className?: string }) {
+  if (!names.length) return null;
+  return (
+    <span className={cn('flex flex-wrap gap-1', className)}>
+      {names.map((n) => (
+        <span key={n} className="rounded-full border border-line-2 bg-surface px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">
+          {n}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /**
- * A day's node (240 px): cover, «Día N», the rutina's name and length; a moon
- * for a rest day; dashed orange when empty. `footer` goes under the button
- * inside the card (a day with alternatives puts its switch there).
+ * A day's node (240 px): cover, the rutina's name, its variants as chips; a
+ * moon for a rest day; dashed orange when empty. A day with ALTERNATIVES
+ * (several rutinas, one per place) lists them instead, one row each with its
+ * variants, the active one marked: a click on a row brings it to the front
+ * (its blocks hang under the node) and opens the day; «+ Añadir alternativa»
+ * opens the day too.
  */
-export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, tools, target = false, footer }: { on: boolean; onClick: () => void; kind: DayKind; name: string; meta: string; cover: string | null; shared?: boolean; label?: string; tools?: NodeTool[]; target?: boolean; footer?: ReactNode }) {
+export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, tools, target = false, variants = [], alternatives, onAdd }: { on: boolean; onClick: () => void; kind: DayKind; name: string; meta: string; cover: string | null; shared?: boolean; label?: string; tools?: NodeTool[]; target?: boolean; variants?: string[]; alternatives?: DayAlternative[]; onAdd?: () => void }) {
+  const frame = cn('flex w-full flex-col rounded-2xl text-ink', kind === 'rest' ? 'bg-surface-2' : 'bg-surface', target ? targetRing : kind === 'empty' && !on ? 'border-[1.5px] border-dashed border-[#e3a58f]' : ring(on));
+  if (alternatives && alternatives.length > 1) {
+    return (
+      <NodeShell on={on} width={DAY_W} tools={tools}>
+        <div className={cn(frame, 'gap-0.5 p-1.5')}>
+          {alternatives.map((a) => (
+            <button
+              key={a.key}
+              type="button"
+              onClick={a.onPick}
+              aria-pressed={a.active}
+              className={cn('flex w-full items-center gap-2 rounded-xl px-1.5 py-1.5 text-left', a.active ? 'bg-line-4' : 'hover:bg-surface-2')}
+            >
+              <span className={cn('relative block h-8 w-11 shrink-0 overflow-hidden rounded-md', a.cover ? 'bg-[#6b655a]' : 'bg-surface-2')}>
+                {a.cover && <MediaThumb assetId={a.cover} className="h-full w-full" />}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className={cn('truncate text-[12.5px] leading-tight', a.active ? 'font-bold text-ink' : 'font-semibold text-ink-2')}>{a.name}</span>
+                <VariantChips names={a.variants} />
+              </span>
+              <span aria-hidden className={cn('h-2 w-2 shrink-0 rounded-full', a.active ? 'bg-accent' : 'border border-line-2')} />
+            </button>
+          ))}
+          {onAdd && (
+            <button type="button" onClick={onAdd} className="mt-0.5 rounded-xl border border-dashed border-line-2 px-2 py-1 text-[11.5px] text-ink-3 hover:border-ink-3 hover:text-ink">
+              + Añadir alternativa
+            </button>
+          )}
+        </div>
+      </NodeShell>
+    );
+  }
   return (
     <NodeShell on={on} width={DAY_W} tools={tools}>
-      <div
-        className={cn(
-          'flex w-full flex-col rounded-2xl text-ink',
-          kind === 'rest' ? 'bg-surface-2' : 'bg-surface',
-          target ? targetRing : kind === 'empty' && !on ? 'border-[1.5px] border-dashed border-[#e3a58f]' : ring(on),
+      <button type="button" onClick={onClick} className={cn(frame, 'items-start gap-1 p-2.5 text-left')}>
+        {kind === 'rutina' && (
+          <span className={cn('relative block h-14 w-full overflow-hidden rounded-lg', cover ? 'bg-[#6b655a]' : 'bg-surface-2')}>
+            {cover ? (
+              <MediaThumb assetId={cover} className="h-full w-full" />
+            ) : (
+              <span title="Sin portada: agrégala en «Multimedia»" className="flex h-full w-full items-center justify-center">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#b5b0a6" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 6h16v12H4zM4 15l5-5 4 4 3-3 4 4M15 9h.01" />
+                </svg>
+              </span>
+            )}
+            {shared && (
+              <span title="Esta rutina está en más días o programas" className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-surface">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9c3618" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+                  <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" />
+                </svg>
+              </span>
+            )}
+          </span>
         )}
-      >
-        <button type="button" onClick={onClick} className="flex w-full flex-col items-start gap-1 rounded-2xl p-2.5 text-left">
-          {kind === 'rutina' && (
-            <span className={cn('relative block h-14 w-full overflow-hidden rounded-lg', cover ? 'bg-[#6b655a]' : 'bg-surface-2')}>
-              {cover ? (
-                <MediaThumb assetId={cover} className="h-full w-full" />
-              ) : (
-                <span title="Sin portada: agrégala en «Multimedia»" className="flex h-full w-full items-center justify-center">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#b5b0a6" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M4 6h16v12H4zM4 15l5-5 4 4 3-3 4 4M15 9h.01" />
-                  </svg>
-                </span>
-              )}
-              {shared && (
-                <span title="Esta rutina está en más días o programas" className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-surface">
-                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9c3618" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
-                    <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" />
-                  </svg>
-                </span>
-              )}
-            </span>
-          )}
-          {kind === 'rest' && (
-            <span className="flex h-14 w-full items-center justify-center rounded-lg bg-line-3">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#77746c" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-              </svg>
-            </span>
-          )}
-          {label && <span className="font-mono text-[10px] uppercase tracking-wider text-muted">{label}</span>}
-          <span className={cn('truncate text-[13px] leading-tight', kind === 'rutina' ? 'w-full font-bold text-ink' : kind === 'rest' ? 'font-medium text-ink-3' : 'font-bold text-accent-dark')}>{name}</span>
-          {meta && <span className="text-[11px] text-ink-3">{meta}</span>}
-        </button>
-        {footer && (
-          <div data-no-pan className="px-2.5 pb-2.5">
-            {footer}
-          </div>
+        {kind === 'rest' && (
+          <span className="flex h-14 w-full items-center justify-center rounded-lg bg-line-3">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#77746c" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </span>
         )}
-      </div>
+        {label && <span className="font-mono text-[10px] uppercase tracking-wider text-muted">{label}</span>}
+        <span className={cn('truncate text-[13px] leading-tight', kind === 'rutina' ? 'w-full font-bold text-ink' : kind === 'rest' ? 'font-medium text-ink-3' : 'font-bold text-accent-dark')}>{name}</span>
+        {meta && <span className="text-[11px] text-ink-3">{meta}</span>}
+        {kind === 'rutina' && <VariantChips names={variants} className="mt-0.5" />}
+      </button>
     </NodeShell>
   );
 }

@@ -71,6 +71,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   // A shared rutina's day opens on a gate; «Editar globalmente» lets the editor through until another node is clicked.
   const [editAll, setEditAll] = useState(false);
   const select = (s: Sel | null) => {
+    setAltForm(null);
     setEditAll(false);
     setVersionsOpen(false);
     setStats(null);
@@ -81,12 +82,15 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const weeks = state.weeks;
   const variantList = useVariants();
   /** The variants of a rutina as a short label («Gym · Casa»), to tell a day's alternatives apart. */
-  const variantsLabel = (wk: WorkoutDraft | null, fallback: string) => wk?.variantIds.map((id) => variantList.find((v) => v.id === id)?.name).filter(Boolean).join(' · ') || fallback;
+  const variantNamesOf = (wk: WorkoutDraft | null) => (wk?.variantIds ?? []).map((id) => variantList.find((v) => v.id === id)?.name).filter((n): n is string => !!n);
+  const variantsLabel = (wk: WorkoutDraft | null, fallback: string) => variantNamesOf(wk).join(' · ') || fallback;
   // Which of a day's alternatives is on the canvas (by the day's key; the first by default).
   const [shownAlt, setShownAlt] = useState<Record<string, number>>({});
   const [zoom, setZoom] = useState(0.7);
   // The rutina picker: for a day, replacing the alternative shown or adding one.
-  const [picking, setPicking] = useState<null | { w: number; d: number; mode: 'replace' | 'add' }>(null);
+  const [picking, setPicking] = useState<null | { w: number; d: number; mode: 'replace' | 'add'; variantId?: string }>(null);
+  // «Añadir alternativa» on a day: first the variant it is for (one that exists, or a new one), then where the rutina comes from.
+  const [altForm, setAltForm] = useState<null | { w: number; d: number; variant: string; newName: string }>(null);
   const [pickingSaved, setPickingSaved] = useState<null | { w: number; d: number }>(null);
   const [moveAsk, setMoveAsk] = useState<null | { preview: MovePreview; onlyOnce: boolean }>(null);
 
@@ -305,15 +309,39 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     }));
     setShownAlt((m) => ({ ...m, [day.key]: Math.min(at, [...new Set(keys)].length - 1) }));
   };
-  const newRutinaForDay = (w: number, d: number, mode: 'replace' | 'add' = 'replace') => placeWorkout(w, d, newWorkoutDraft(`${state.name} · ${dayLabel(w, d)}`, state.difficulty, state.status), mode);
-  const useExisting = async (w: number, d: number, picked: WorkoutListItem, mode: 'replace' | 'add' = 'replace') => {
+  /** A rutina with a variant added to the ones it carries (an alternative is placed for a variant). */
+  const withVariant = (draft: WorkoutDraft, variantId?: string): WorkoutDraft => (variantId && !draft.variantIds.includes(variantId) ? { ...draft, variantIds: [...draft.variantIds, variantId] } : draft);
+  const newRutinaForDay = (w: number, d: number, mode: 'replace' | 'add' = 'replace', variantId?: string) => placeWorkout(w, d, withVariant(newWorkoutDraft(`${state.name} · ${dayLabel(w, d)}`, state.difficulty, state.status), variantId), mode);
+  const useExisting = async (w: number, d: number, picked: WorkoutListItem, mode: 'replace' | 'add' = 'replace', variantId?: string) => {
     const full = await api.workouts.get(picked.id);
-    placeWorkout(w, d, workoutFromApi(full), mode);
+    placeWorkout(w, d, withVariant(workoutFromApi(full), variantId), mode);
+  };
+  /** The variant an alternative is for: the one picked, or a new one created now in the taxonomy. Null when the form is not ready. */
+  const resolveAltVariant = async (form: { variant: string; newName: string }): Promise<string | null> => {
+    if (form.variant !== 'new') return form.variant || null;
+    const name = form.newName.trim();
+    if (!name) return null;
+    try {
+      const created = await api.taxonomy.createVariant({ name });
+      qc.invalidateQueries({ queryKey: ['taxonomy'] });
+      return created.id;
+    } catch (e) {
+      toast(e instanceof Error ? e.message : es.app.error, 'error');
+      return null;
+    }
+  };
+  /** The three ways an alternative's rutina comes: picked from the portal, written new, or a copy of the one shown. */
+  const addAlternative = async (w: number, d: number, from: 'existing' | 'new' | 'copy', src: WorkoutDraft) => {
+    if (!altForm) return;
+    const variantId = await resolveAltVariant(altForm);
+    if (!variantId) return;
+    setAltForm(null);
+    if (from === 'existing') setPicking({ w, d, mode: 'add', variantId });
+    else if (from === 'new') newRutinaForDay(w, d, 'add', variantId);
+    else placeWorkout(w, d, { ...copyWorkoutDraft(src), variantIds: [variantId] }, 'add');
   };
   /** «Desvincular y editar independientemente»: a copy of the day's rutina for this day alone (same saved blocks, copies of its own blocks). */
   const editOnlyHere = (w: number, d: number, src: WorkoutDraft) => placeWorkout(w, d, copyWorkoutDraft(src));
-  /** «Añadir alternativa a partir de esta»: a copy of the rutina shown, as another option of the day (for another variant). */
-  const addAlternativeCopy = (w: number, d: number, src: WorkoutDraft) => placeWorkout(w, d, { ...copyWorkoutDraft(src), variantIds: [] }, 'add');
   /** Take the alternative shown off the day (the rutina stays if it is elsewhere; written only here, it is retired at publish). */
   const removeAlternative = (w: number, d: number) => {
     const day = dayOf(w, d);
@@ -501,13 +529,74 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     if (!card) {
       if (wk) {
         const shared = sharedWhere(wk, state, day.key);
+        // The day's alternatives: about the day, not the rutina, so it shows before the shared-rutina gate too.
+        const altPanel = (
+          <Panel title="Alternativas del día">
+            <p className="text-[12px] leading-relaxed text-ink-3">Un día puede tener una rutina por lugar (Gym, Casa…): el miembro elige la suya al llegar.</p>
+            <div className="flex flex-col gap-1">
+              {alts.map((a, i) => (
+                <div key={a.key} className={cn('flex items-center gap-2.5 rounded-lg px-2 py-1.5', i === altOf(day) && 'bg-line-4')}>
+                  <button type="button" onClick={() => showAlternative(day, i)} className="flex min-w-0 flex-1 items-baseline gap-2 text-left">
+                    <span className="truncate text-[13px] font-semibold text-ink">{a.name || 'Sin nombre'}</span>
+                    <span className="shrink-0 text-[12px] text-ink-3">{variantsLabel(a, alts.length > 1 ? 'sin variante' : '')}</span>
+                  </button>
+                  {alts.length > 1 && i === altOf(day) && (
+                    <button type="button" onClick={() => removeAlternative(w, d)} className="text-[12px] font-semibold text-accent-dark hover:underline">
+                      Quitar
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+            {altForm && altForm.w === w && altForm.d === d ? (
+              <div className="flex flex-col gap-3 rounded-[14px] border border-line p-3">
+                <Field label="Para qué variante">
+                  <Dropdown
+                    value={altForm.variant || null}
+                    options={[...variantList.filter((v) => !wk.variantIds.includes(v.id) || alts.length === 1).map((v) => ({ value: v.id, label: v.name })), { value: 'new', label: 'Nueva variante…' }]}
+                    onChange={(variant: string) => setAltForm({ ...altForm, variant })}
+                    placeholder="Elegir…"
+                    aria-label="Variante de la alternativa"
+                  />
+                </Field>
+                {altForm.variant === 'new' && (
+                  <Field label="Nombre de la variante" htmlFor="alt-variant-name">
+                    <input id="alt-variant-name" autoFocus value={altForm.newName} onChange={(e) => setAltForm({ ...altForm, newName: e.target.value })} placeholder="Hotel, Parque, Sin material…" className={inputClass} />
+                  </Field>
+                )}
+                <Field label="De dónde sale la rutina">
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" disabled={!altForm.variant || (altForm.variant === 'new' && !altForm.newName.trim())} onClick={() => void addAlternative(w, d, 'existing', wk)}>
+                      Una existente
+                    </Button>
+                    <Button variant="outline" size="sm" disabled={!altForm.variant || (altForm.variant === 'new' && !altForm.newName.trim())} onClick={() => void addAlternative(w, d, 'new', wk)}>
+                      Una nueva
+                    </Button>
+                    <Button variant="outline" size="sm" disabled={!altForm.variant || (altForm.variant === 'new' && !altForm.newName.trim())} onClick={() => void addAlternative(w, d, 'copy', wk)}>
+                      Copia de «{wk.name || 'esta'}»
+                    </Button>
+                  </div>
+                </Field>
+                <button type="button" onClick={() => setAltForm(null)} className="self-start text-[12px] font-semibold text-ink-3 hover:text-ink">
+                  Cancelar
+                </button>
+              </div>
+            ) : (
+              <Button variant="outline" size="sm" className="self-start" onClick={() => setAltForm({ w, d, variant: '', newName: '' })}>
+                + Añadir alternativa
+              </Button>
+            )}
+          </Panel>
+        );
         card = {
           icon: ICONS.day,
           title: wk.name || 'Rutina',
           help: dl,
           body:
             shared && !editAll ? (
-              <SharedGate
+              <>
+                {altPanel}
+                <SharedGate
                 primary={{ label: 'Editar globalmente', onClick: () => setEditAll(true) }}
                 secondary={{ label: 'Desvincular y editar independientemente', onClick: () => editOnlyHere(w, d, wk) }}
                 explain="Es una sola rutina: editarla globalmente la cambia en todos los días y programas que la usan y, si está en el catálogo, también como rutina suelta, al publicar. «Desvincular» deja en este día una copia propia, con los mismos bloques guardados, y lo que edites ya no toca la original. Las sesiones ya hechas no cambian."
@@ -518,6 +607,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                   Eliminar día
                 </GateLink>
               </SharedGate>
+              </>
             ) : (
             <>
               {shared && (
@@ -526,35 +616,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                   <NoticeAction onClick={() => editOnlyHere(w, d, wk)}>Desvincular y editar independientemente</NoticeAction>
                 </Notice>
               )}
-              <Panel title="Alternativas del día">
-                <p className="text-[12px] leading-relaxed text-ink-3">Un día puede tener una rutina por lugar (Gym, Casa…): el miembro elige la suya al llegar. Se distinguen por sus variantes, en «En la app».</p>
-                <div className="flex flex-col gap-1">
-                  {alts.map((a, i) => (
-                    <div key={a.key} className={cn('flex items-center gap-2.5 rounded-lg px-2 py-1.5', i === altOf(day) && 'bg-line-4')}>
-                      <button type="button" onClick={() => showAlternative(day, i)} className="flex min-w-0 flex-1 items-baseline gap-2 text-left">
-                        <span className="truncate text-[13px] font-semibold text-ink">{a.name || 'Sin nombre'}</span>
-                        <span className="shrink-0 text-[12px] text-ink-3">{variantsLabel(a, 'sin variante')}</span>
-                      </button>
-                      {alts.length > 1 && i === altOf(day) && (
-                        <button type="button" onClick={() => removeAlternative(w, d)} className="text-[12px] font-semibold text-accent-dark hover:underline">
-                          Quitar
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setPicking({ w, d, mode: 'add' })}>
-                    + Rutina existente
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => newRutinaForDay(w, d, 'add')}>
-                    + Rutina nueva
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => addAlternativeCopy(w, d, wk)}>
-                    + Copia de esta
-                  </Button>
-                </div>
-              </Panel>
+              {altPanel}
               <WorkoutDetailsPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} idPrefix={`d-${day.key}`} />
               <WorkoutMediaPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} />
               <WorkoutAppPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} inProgram />
@@ -707,8 +769,13 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                         kind={kind}
                         name={wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Vacío'}
                         meta={wk ? (wk.blocks.length ? '' : 'Sin bloques') : day.isRestDay ? '' : 'Elige qué va'}
-                        // A day with alternatives: a dropdown over them (by their variants) inside the card picks the one shown.
-                        footer={alts.length > 1 ? <Dropdown value={String(altOf(day))} options={alts.map((a, i) => ({ value: String(i), label: variantsLabel(a, `Opción ${i + 1}`) }))} onChange={(v) => showAlternative(day, Number(v))} aria-label="Alternativa del día" className="h-7 w-full text-[12px]" /> : undefined}
+                        variants={variantNamesOf(wk)}
+                        // A day with alternatives lists them in the node; a row brings that rutina to the front and opens the day.
+                        alternatives={alts.length > 1 ? alts.map((a, i) => ({ key: a.key, name: a.name || 'Sin nombre', cover: a.thumbnailAssetId, variants: variantNamesOf(a), active: i === altOf(day), onPick: () => { showAlternative(day, i); select({ k: 'day', w, d }); } })) : undefined}
+                        onAdd={() => {
+                          select({ k: 'day', w, d });
+                          setAltForm({ w, d, variant: '', newName: '' });
+                        }}
                         cover={wk?.thumbnailAssetId ?? null}
                         shared={!!wk && !!sharedWhere(wk, state, day.key)}
                         tools={[
@@ -750,7 +817,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         <DashedButton label="+ Nueva semana" onClick={() => addWeekAt(weeks.length)} />
       </CanvasFrame>
 
-      <RutinaPicker open={!!picking} onClose={() => setPicking(null)} onPick={(wl) => picking && void useExisting(picking.w, picking.d, wl, picking.mode)} current={picking ? (workoutOf(dayOf(picking.w, picking.d))?.id ?? null) : null} />
+      <RutinaPicker open={!!picking} onClose={() => setPicking(null)} onPick={(wl) => picking && void useExisting(picking.w, picking.d, wl, picking.mode, picking.variantId)} current={picking ? (workoutOf(dayOf(picking.w, picking.d))?.id ?? null) : null} />
       <SavedBlockPicker
         open={!!pickingSaved}
         onClose={() => setPickingSaved(null)}
