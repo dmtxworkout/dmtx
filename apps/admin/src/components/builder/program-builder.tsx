@@ -521,8 +521,8 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           title,
           // Where we are: the day › its rutina › the variant (when it has one) › this block.
           crumbs: [
-            { label: dl },
-            { label: wk.name || 'Rutina', onClick: toDay },
+            { label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) },
+            { label: `Día ${d + 1} · ${wk.name || 'Rutina'}`, onClick: toDay },
             ...(wk.variantIds.length
               ? [
                   {
@@ -599,7 +599,8 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         card = {
           icon: ICONS.day,
           title: wk.name || 'Rutina',
-          crumbs: [{ label: dl }, { label: wk.name || 'Rutina' }],
+          // Where we are: the week (a way to its card) › this day with its rutina.
+          crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${wk.name || 'Rutina'}` }],
           body: (
             <>
               {/* A rutina used elsewhere is edited globally by default: what changes here changes there too; «Desvincular» makes this day its own copy. */}
@@ -619,7 +620,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           screen:
             openAlt === day.key
               ? {
-                  crumbs: [{ label: dl }, { label: wk.name || 'Rutina', onClick: () => setOpenAlt(null) }, { label: variantsLabel(wk, 'Sin variante') }],
+                  crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${wk.name || 'Rutina'}`, onClick: () => setOpenAlt(null) }, { label: variantsLabel(wk, 'Sin variante') }],
                   onBack: () => setOpenAlt(null),
                   body: (
                     <>
