@@ -356,16 +356,16 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
       toast(e instanceof Error ? e.message : es.app.error, 'error');
     }
   };
-  /** «Eliminar variante» (a row's link or the variant screen's menu): the version goes after a confirm; the day keeps its others. */
-  const deleteVariant = async (w: number, d: number, which?: number) => {
+  /** «Archivar variante» (a row's link or the variant screen's menu): the version leaves the day after a confirm; nothing is destroyed (a rutina written only here is retired at publish). */
+  const archiveVariant = async (w: number, d: number, which?: number) => {
     const day = dayOf(w, d);
     const at = which ?? altOf(day ?? { key: '', isRestDay: false, workoutKeys: [] });
     const wk = day ? workoutsOf(day)[at] : undefined;
     if (!day || !wk || day.workoutKeys.length < 2) return;
     const ok = await confirm({
-      title: `Eliminar la variante ${variantsLabel(wk, 'sin nombre')}`,
-      message: 'La versión desaparece de este día. La rutina sigue existiendo si está en otro sitio; si solo era de aquí, se retira al publicar.',
-      confirmLabel: 'Eliminar variante',
+      title: `Archivar la variante ${variantsLabel(wk, 'sin nombre')}`,
+      message: 'La versión deja de estar en este día. Nada se borra: la rutina sigue existiendo si está en otro sitio y, si solo era de aquí, se retira al publicar; las sesiones ya hechas conservan su versión.',
+      confirmLabel: 'Archivar variante',
     });
     if (!ok) return;
     removeAlternative(w, d, at);
@@ -588,7 +588,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
             {(alts.length > 1 || alts.some((a) => a.variantIds.length > 0)) && (
             <div className="flex flex-col gap-1.5">
               {alts.map((a, i) => (
-                // One row per variant: its name, what it holds, «Eliminar» when there are two or more, and a way in.
+                // One row per variant: its name, what it holds, «Archivar» when there are two or more, and a way in.
                 <div key={a.key} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 hover:border-ink-3">
                   <button
                     type="button"
@@ -605,8 +605,8 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                     </span>
                   </button>
                   {alts.length > 1 && (
-                    <button type="button" onClick={() => void deleteVariant(w, d, i)} className="shrink-0 text-[12px] font-medium text-ink-3 hover:text-accent-dark">
-                      Eliminar
+                    <button type="button" onClick={() => void archiveVariant(w, d, i)} className="shrink-0 text-[12px] font-medium text-ink-3 hover:text-accent-dark">
+                      Archivar
                     </button>
                   )}
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-ink-3">
@@ -650,7 +650,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                   onBack: () => setOpenAlt(null),
                   menu: [
                     { label: 'Duplicar variante', onSelect: () => setDuplicating({ w, d }) },
-                    { label: 'Eliminar variante', danger: true, disabled: alts.length < 2, onSelect: () => void deleteVariant(w, d) },
+                    { label: 'Archivar variante', danger: true, disabled: alts.length < 2, onSelect: () => void archiveVariant(w, d) },
                   ],
                   body: (
                     <>
