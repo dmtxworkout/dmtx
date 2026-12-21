@@ -29,7 +29,7 @@ import { useVariants } from '@/components/ui/variant-picker';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
-import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
+import { BlockEditor, SaveBlockDialog, blockMenu, blockTools } from './block-editor';
 import { previewLines } from '@/components/rutina-preview';
 import { blockFromApi, copyWorkoutDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, viewOfBlock, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
 import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, SECTION_TONE, TOOL_PATHS, WeekNode, fanPos } from './nodes';
@@ -39,14 +39,12 @@ import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder
 import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, DashedButton, Field, ICONS, Panel, Row, TopBar, Wire, inputClass } from './ui';
+import { CanvasFrame, DashedButton, Field, ICONS, Panel, Row, TopBar, UNLINK_ICON, Wire, inputClass } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
 
 type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; b: string };
 
 const dayLabel = (w: number, d: number) => `Semana ${w + 1} · Día ${d + 1}`;
-/** A broken chain: «Desvincular». */
-const UNLINK_ICON = 'm18.84 12.25 1.72-1.71a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71M5.17 11.75l-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71M8 2v3M2 8h3M16 19v3M19 16h3';
 
 /** Blocks in the order the day plays them: warm-up, main blocks, stretch. */
 const orderBlocks = (blocks: BlockDraft[]) => [...blocks.filter((b) => b.section === 'warmup'), ...blocks.filter((b) => b.section === 'main'), ...blocks.filter((b) => b.section === 'cooldown')];
@@ -553,6 +551,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
             </>
           ),
           history: b.savedBlockId ? { kind: 'saved_block', ownerId: b.savedBlockId } : b.id ? { kind: 'block', ownerId: b.id } : null,
+          tools: blockTools(b, () => unlinkBlock(wk.key, b.key)),
           menu: blockMenu(b, { pickSaved: () => setPickingSaved({ w, d, blockKey: b.key }), saveAs: () => setNaming({ wkey: wk.key, bkey: b.key, name: b.name ?? '' }), remove: () => void removeBlock(wk.key, b.key) }),
         };
       }

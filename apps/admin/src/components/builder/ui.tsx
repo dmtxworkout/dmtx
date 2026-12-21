@@ -309,7 +309,10 @@ export function FloatingCard({ icon, title, help, crumbs, onClose, actions, scre
 }
 
 /** A round icon button for the top bar (undo, redo, versions). */
-/** The card header's buttons (history, «···», ×) share one look: 32 px, square corners, muted until hovered. */
+/** A broken chain: «Desvincular», in a card's header. */
+export const UNLINK_ICON = 'm18.84 12.25 1.72-1.71a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71M5.17 11.75l-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71M8 2v3M2 8h3M16 19v3M19 16h3';
+
+/** The card header's buttons («Desvincular», «···», ×) share one look: 32 px, square corners, muted until hovered. */
 export const HEADER_BUTTON = 'flex h-8 w-8 flex-none items-center justify-center rounded-lg text-ink-3 hover:bg-line-4 hover:text-ink';
 
 /** One of the card header's icon buttons, named (and explained) in a tooltip on hover. */

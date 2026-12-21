@@ -55,6 +55,7 @@ export function EditorCard({ card, catalog, onClose, onRestored }: { card: CardS
   const owner = card.history?.ownerId ?? null;
   // Another thing selected: back to its editor.
   useEffect(() => setHistory(false), [owner, card.title]);
+  const menuItems: ActionItem[] = [...(card.history ? [{ label: 'Historial de versiones', onSelect: () => setHistory(true) }] : []), ...(card.menu ?? [])];
   return (
     <FloatingCard
       icon={card.icon}
@@ -66,10 +67,10 @@ export function EditorCard({ card, catalog, onClose, onRestored }: { card: CardS
         card.history || card.menu?.length || card.tools?.length ? (
           <>
             {card.tools?.map((t) => <HeaderButton key={t.label} label={t.label} description={t.description} path={t.path} onClick={t.onClick} />)}
-            {card.history && <HeaderButton label="Historial de versiones" path={VERSIONS_ICON} onClick={() => setHistory(true)} />}
-            {card.menu?.length ? (
+            {/* The history is the menu's first entry; the card's own actions follow. */}
+            {menuItems.length ? (
               <Tooltip label="Más acciones">
-                <ActionsMenu label={<span aria-hidden className="text-[16px] leading-none tracking-wider">···</span>} ariaLabel="Más acciones" chevron={false} size="sm" items={card.menu} menuClassName="w-max min-w-[11rem] max-w-[24rem]" className={cn(HEADER_BUTTON, 'justify-center border-0 bg-transparent px-0 shadow-none')} />
+                <ActionsMenu label={<span aria-hidden className="text-[16px] leading-none tracking-wider">···</span>} ariaLabel="Más acciones" chevron={false} size="sm" items={menuItems} menuClassName="w-max min-w-[11rem] max-w-[24rem]" className={cn(HEADER_BUTTON, 'justify-center border-0 bg-transparent px-0 shadow-none')} />
               </Tooltip>
             ) : null}
           </>
