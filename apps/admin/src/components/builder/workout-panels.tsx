@@ -83,9 +83,12 @@ export function WorkoutAppPanel({ w, onChange, catalog, inProgram }: { w: Workou
           <VariantPicker size="sm" value={w.variantIds} onChange={(variantIds) => onChange({ variantIds })} />
         </Row>
       )}
+      {/* The length (like the muscles) belongs to a variant: nothing to say until the rutina has one. */}
+      {w.variantIds.length > 0 && (
       <Row label="Duración estimada">
         <span className="font-mono text-[13px] text-ink-2">{fmtMinutes(workoutDuration(w, catalog))}</span>
       </Row>
+      )}
     </Panel>
   );
 }

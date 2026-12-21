@@ -318,7 +318,7 @@ export function AddBlockMenu({ onAdd, hasWarmup, hasCooldown }: { onAdd: (sectio
  * variants the day does not have yet («Casa», «Hotel»…) and «Nueva variante…»
  * (a name, created on the spot). Picking one adds that version at once.
  */
-export function NewVariantMenu({ options, onPick, onCreate, align = 'center' }: { options: { id: string; name: string }[]; onPick: (id: string) => void; onCreate: (name: string) => void; /** In a card: left-aligned and wider than on the canvas. */ align?: 'center' | 'start' }) {
+export function NewVariantMenu({ options, onPick, onCreate, align = 'center', label = '+ Nueva variante', title = 'Otra versión de este día para otro lugar (Casa, Hotel…)' }: { options: { id: string; name: string }[]; onPick: (id: string) => void; onCreate: (name: string) => void; /** In a card: left-aligned and wider than on the canvas. */ align?: 'center' | 'start'; label?: string; title?: string }) {
   const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
@@ -330,7 +330,7 @@ export function NewVariantMenu({ options, onPick, onCreate, align = 'center' }: 
   };
   return (
     <div ref={anchor} className={cn('relative flex flex-col', align === 'center' ? 'items-center' : 'items-start')}>
-      <DashedButton label="+ Nueva variante" title="Otra versión de este día para otro lugar (Casa, Hotel…)" onClick={() => (open ? close() : setOpen(true))} className={align === 'start' ? 'h-9 w-full max-w-[280px] rounded-[10px] text-[13px]' : undefined} />
+      <DashedButton label={label} title={title} onClick={() => (open ? close() : setOpen(true))} className={align === 'start' ? 'h-9 w-full max-w-[280px] rounded-[10px] text-[13px]' : undefined} />
       {open && (
         <CanvasMenu anchor={anchor} onClose={close} align={align}>
           <div className="flex flex-col">

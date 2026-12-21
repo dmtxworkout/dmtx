@@ -311,7 +311,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
           <WorkoutMediaPanel w={w} onChange={patch} />
           {familyPanel}
           <WorkoutAppPanel w={w} onChange={patch} catalog={catalog} inProgram={false} />
-          <WorkoutMusclesPanel w={w} onChange={patch} catalog={catalog} exerciseMuscles={exerciseMuscles} />
+          {w.variantIds.length > 0 && <WorkoutMusclesPanel w={w} onChange={patch} catalog={catalog} exerciseMuscles={exerciseMuscles} />}
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" className="text-accent-dark" onClick={() => void remove()}>
               Eliminar rutina
@@ -421,6 +421,7 @@ export function NewRutina() {
     if (busy) return;
     const trimmed = name.trim();
     if (!trimmed) return setError('Escribe un nombre para la rutina.');
+    if (!variantIds.length) return setError('Elige al menos una variante.');
     setBusy(true);
     setError(null);
     api.workouts
@@ -457,7 +458,10 @@ export function NewRutina() {
             </div>
             <div>
               <Label>Variantes</Label>
-              <VariantPicker value={variantIds} onChange={setVariantIds} />
+              <VariantPicker value={variantIds} invalid={error !== null && variantIds.length === 0} onChange={(ids) => {
+                setVariantIds(ids);
+                setError(null);
+              }} />
             </div>
             {error && <p className="text-[13px] text-red-600">{error}</p>}
             <div className="flex items-center justify-end gap-2">

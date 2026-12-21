@@ -334,6 +334,16 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     else placeWorkout(w, d, { ...copyWorkoutDraft(src), variantIds: [variantId] }, 'add');
     select({ k: 'day', w, d });
   };
+  /** An empty day's «Crear una rutina nueva» with a variant that does not exist yet: the variant first, then the rutina for it. */
+  const newRutinaForNewVariant = async (w: number, d: number, name: string) => {
+    try {
+      const created = await api.taxonomy.createVariant({ name });
+      qc.invalidateQueries({ queryKey: ['taxonomy'] });
+      newRutinaForDay(w, d, 'replace', created.id);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : es.app.error, 'error');
+    }
+  };
   const addVersionForNew = async (w: number, d: number, name: string) => {
     try {
       const created = await api.taxonomy.createVariant({ name });
@@ -583,7 +593,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
               <WorkoutMediaPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} />
               {altPanel}
               <WorkoutAppPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} inProgram />
-              <WorkoutMusclesPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} exerciseMuscles={exerciseMuscles} />
+              {wk.variantIds.length > 0 && <WorkoutMusclesPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} exerciseMuscles={exerciseMuscles} />}
             </>
             ),
           history: wk.id ? { kind: 'workout', ownerId: wk.id } : null,
@@ -631,7 +641,19 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
             <>
               <p className="text-[13px] leading-relaxed text-ink-2">Ponle una rutina o márcalo como descanso: un día vacío no deja publicar el programa.</p>
               {choice('Usar una rutina existente', 'Cualquier rutina del portal; editarla la cambia en todos lados.', () => setPicking({ w, d, mode: 'replace' }))}
-              {choice('Crear una rutina nueva', `Se llama «${newName}»; la renombras en Detalles.`, () => newRutinaForDay(w, d))}
+              {/* A new rutina starts with its variant: the menu asks for it, then the rutina is written for it. */}
+              <div className="flex flex-col items-start gap-0.5 rounded-[14px] border border-line bg-surface px-4 py-3.5">
+                <span className="text-[14px] font-semibold text-ink">Crear una rutina nueva</span>
+                <span className="mb-2 text-[12px] text-ink-3">Se llama «{newName}»; la renombras en Detalles. Elige para qué variante es.</span>
+                <NewVariantMenu
+                  align="start"
+                  label="Elegir variante…"
+                  title="La variante de la rutina nueva"
+                  options={variantList}
+                  onPick={(id) => newRutinaForDay(w, d, 'replace', id)}
+                  onCreate={(name) => void newRutinaForNewVariant(w, d, name)}
+                />
+              </div>
               {choice('Día de descanso', 'Cuenta como un día de la semana.', () => patchDay(w, d, { isRestDay: true, workoutKeys: [] }))}
             </>
           ),
