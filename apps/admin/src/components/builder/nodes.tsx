@@ -2,7 +2,7 @@
 
 // The nodes on the canvas: the program (or rutina, or skill) at the top, the
 // weeks, the days (one branch each) and the blocks hanging under a day.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Catalog } from '@dmtx/core';
 import type { BlockSection } from '@dmtx/schemas';
 import { cn } from '@/lib/utils';
@@ -234,11 +234,27 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
 
 /** The «+» under a day's blocks: Calentamiento / Bloque / Estiramiento / Bloque guardado…. */
 /**
- * A small menu under a canvas button, drawn INSIDE the flow (not in a portal)
- * so it scales with the zoom like everything around it. Closes on a click
- * outside or Escape.
+ * A small menu by a canvas button, drawn INSIDE the flow (not in a portal) so
+ * it scales with the zoom like everything around it, as wide as its button.
+ * It opens where there is room: below by default, above when the bottom of
+ * the window is near, and slid left or right when a side would be cut off.
+ * Closes on a click outside or Escape.
  */
 function CanvasMenu({ anchor, onClose, children, align = 'center' }: { anchor: React.RefObject<HTMLElement | null>; onClose: () => void; children: ReactNode; align?: 'center' | 'start' }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<{ up: boolean; shift: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    const a = anchor.current?.querySelector('button')?.getBoundingClientRect() ?? anchor.current?.getBoundingClientRect();
+    const m = panel.current?.getBoundingClientRect();
+    if (!a || !m) return;
+    const width = a.width;
+    const up = a.bottom + m.height + 8 > window.innerHeight && a.top - m.height - 8 > 0;
+    // Where the menu would sit horizontally, nudged back inside the window (in screen pixels, scaled back below).
+    const left0 = align === 'center' ? a.left + (a.width - width) / 2 : a.left;
+    const shift = Math.min(0, window.innerWidth - 8 - (left0 + width)) + Math.max(0, 8 - left0);
+    const scale = m.width ? (panel.current?.offsetWidth ?? m.width) / m.width : 1;
+    setPlace({ up, shift: shift * scale, width: width * scale });
+  }, [anchor, align]);
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       if (!anchor.current?.contains(e.target as Node)) onClose();
@@ -252,7 +268,13 @@ function CanvasMenu({ anchor, onClose, children, align = 'center' }: { anchor: R
     };
   }, [anchor, onClose]);
   return (
-    <div data-no-pan role="menu" className={cn('absolute top-full z-30 mt-1.5 rounded-xl border border-line-2 bg-surface p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]', align === 'center' ? 'left-1/2 -translate-x-1/2' : 'left-0')}>
+    <div
+      ref={panel}
+      data-no-pan
+      role="menu"
+      className={cn('absolute z-30 rounded-xl border border-line-2 bg-surface p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]', place?.up ? 'bottom-full mb-1.5' : 'top-full mt-1.5', align === 'center' ? 'left-1/2' : 'left-0')}
+      style={{ width: place?.width, visibility: place ? 'visible' : 'hidden', transform: `translateX(${(align === 'center' ? -(place?.width ?? 0) / 2 : 0) + (place?.shift ?? 0)}px)` }}
+    >
       {children}
     </div>
   );
@@ -280,7 +302,7 @@ export function AddBlockMenu({ onAdd, hasWarmup, hasCooldown }: { onAdd: (sectio
       <DashedButton label="+ Nuevo bloque" title="Agregar un bloque" onClick={() => setOpen((o) => !o)} />
       {open && (
         <CanvasMenu anchor={anchor} onClose={() => setOpen(false)}>
-          <div className="flex min-w-[150px] flex-col">
+          <div className="flex flex-col">
             {item('Calentamiento', () => onAdd('warmup'), hasWarmup, SECTION_TONE.warmup.swatch)}
             {item('Bloque', () => onAdd('main'), false, SECTION_TONE.main.swatch)}
             {item('Estiramiento', () => onAdd('cooldown'), hasCooldown, SECTION_TONE.cooldown.swatch)}
@@ -308,10 +330,10 @@ export function NewVariantMenu({ options, onPick, onCreate, align = 'center' }: 
   };
   return (
     <div ref={anchor} className={cn('relative flex flex-col', align === 'center' ? 'items-center' : 'items-start')}>
-      <DashedButton label="+ Nueva variante" title="Otra versión de este día para otro lugar (Casa, Hotel…)" onClick={() => (open ? close() : setOpen(true))} className={align === 'start' ? 'w-full max-w-[280px] justify-center' : undefined} />
+      <DashedButton label="+ Nueva variante" title="Otra versión de este día para otro lugar (Casa, Hotel…)" onClick={() => (open ? close() : setOpen(true))} className={align === 'start' ? 'h-9 w-full max-w-[280px] rounded-[10px] text-[13px]' : undefined} />
       {open && (
         <CanvasMenu anchor={anchor} onClose={close} align={align}>
-          <div className="flex min-w-[170px] flex-col">
+          <div className="flex flex-col">
             {options.map((v) => (
               <button
                 key={v.id}
