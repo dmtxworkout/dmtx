@@ -56,7 +56,7 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
           </>
         }
         primary={{ label: 'Editar en todas las rutinas', onClick: () => onChange({ editingSaved: true }) }}
-        secondary={onUnlink ? { label: 'Desvincular y editar independientemente solo aquí', onClick: onUnlink } : undefined}
+        secondary={onUnlink ? { label: 'Desvincular y editar independientemente', onClick: onUnlink } : undefined}
         explain="Editar el bloque guardado cambia todas las rutinas, programas y skills que lo usan, al guardar. Desvincular hace una copia propia de esta rutina. Las sesiones ya hechas no cambian."
       >
         {onRemove && (
