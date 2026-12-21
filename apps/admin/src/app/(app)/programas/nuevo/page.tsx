@@ -8,9 +8,10 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { stampedName } from '@/lib/utils';
 
 /** The name offered to a new program, so two of them tell apart: «Programa 20/12/2026 19:05». */
-const defaultName = () => `Programa ${new Date().toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '')}`;
+const defaultName = () => stampedName('Programa');
 
 /**
  * «Nuevo programa»: the name, offered with the date and the time and free to

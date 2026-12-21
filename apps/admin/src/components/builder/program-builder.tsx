@@ -17,7 +17,7 @@ import { PROGRAM_WEEK_MAX_DAYS } from '@dmtx/schemas';
 import type { ContentStatus, Difficulty, Draft, MovePreview, Program, ProgramDraft, ProgramRevisionSnapshot, RevisionDetail, SavedBlockListItem, WorkoutListItem } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
-import { cn } from '@/lib/utils';
+import { cn, stampedName } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Dropdown } from '@/components/ui/dropdown';
@@ -321,7 +321,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   };
   /** A rutina with a variant added to the ones it carries (an alternative is placed for a variant). */
   const withVariant = (draft: WorkoutDraft, variantId?: string): WorkoutDraft => (variantId && !draft.variantIds.includes(variantId) ? { ...draft, variantIds: [...draft.variantIds, variantId] } : draft);
-  const newRutinaForDay = (w: number, d: number, mode: 'replace' | 'add' = 'replace', variantId?: string) => placeWorkout(w, d, withVariant(newWorkoutDraft(`${state.name} · ${dayLabel(w, d)}`, state.difficulty, state.status), variantId), mode);
+  const newRutinaForDay = (w: number, d: number, mode: 'replace' | 'add' = 'replace', variantId?: string) => placeWorkout(w, d, withVariant(newWorkoutDraft(stampedName('Rutina'), state.difficulty, state.status), variantId), mode);
   const useExisting = async (w: number, d: number, picked: WorkoutListItem, mode: 'replace' | 'add' = 'replace', variantId?: string) => {
     const full = await api.workouts.get(picked.id);
     placeWorkout(w, d, withVariant(workoutFromApi(full), variantId), mode);

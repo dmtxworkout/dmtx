@@ -30,6 +30,7 @@ import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, DashedButton, GateLink, ICONS, Notice, Panel, SharedGate, TopBar, Wire } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel } from './workout-panels';
+import { stampedName } from '@/lib/utils';
 
 type Sel = { k: 'rutina' } | { k: 'block'; b: string };
 
@@ -412,7 +413,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
 
 /** «Nueva rutina»: a draft is created on the server and the builder opens on it. */
 /** The name offered to a new rutina, so two of them tell apart: «Rutina 20/12/2026 19:05». */
-const defaultRutinaName = () => `Rutina ${new Date().toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '')}`;
+const defaultRutinaName = () => stampedName('Rutina');
 
 /**
  * «Nueva rutina»: the name, offered with the date and the time and free to

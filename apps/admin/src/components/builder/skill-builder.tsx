@@ -33,6 +33,7 @@ import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, DashedButton, Field, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
 import { difficultyOptions, statusOptions } from './workout-panels';
+import { stampedName } from '@/lib/utils';
 
 type Sel = { k: 'skill' } | { k: 'level'; l: number } | { k: 'block'; l: number; b: string };
 
@@ -538,7 +539,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
 
 /** «Nuevo skill»: a draft is created on the server and the builder opens on it. */
 /** The name offered to a new skill, so two of them tell apart: «Skill 20/12/2026 19:05». */
-const defaultSkillName = () => `Skill ${new Date().toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '')}`;
+const defaultSkillName = () => stampedName('Skill');
 
 export function NewSkill() {
   const router = useRouter();
