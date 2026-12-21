@@ -21,7 +21,7 @@ export const difficultyOptions = DIFFICULTY.map((d) => ({ value: d, label: es.di
 
 export function WorkoutDetailsPanel({ w, onChange, idPrefix = 'w' }: { w: WorkoutDraft; onChange: (patch: Partial<WorkoutDraft>) => void; idPrefix?: string }) {
   return (
-    <Panel title="Detalles">
+    <Panel>
       <Field label="Nombre" htmlFor={`${idPrefix}-name`}>
         <input id={`${idPrefix}-name`} value={w.name} onChange={(e) => onChange({ name: e.target.value })} className={inputClass} placeholder="Nombre de la rutina" />
       </Field>

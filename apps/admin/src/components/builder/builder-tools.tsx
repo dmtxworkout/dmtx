@@ -5,7 +5,7 @@
 import type { Catalog } from '@dmtx/core';
 import type { DraftRef, RevisionKind } from '@dmtx/schemas';
 import { RevisionHistory, type VersionSource, type VersionTarget } from './revision-history';
-import { FloatingCard, IconButton } from './ui';
+import { FloatingCard, IconButton, type CardCrumb } from './ui';
 import { ActionsMenu, type ActionItem } from '@/components/ui/actions-menu';
 import { useEffect, useState, type ReactNode } from 'react';
 
@@ -39,8 +39,10 @@ export interface CardSpec {
   history?: { kind: RevisionKind; ownerId: string } | null;
   /** Secondary actions of what the card edits («Usar otra rutina», «Eliminar día»…), under a «···» in the header. */
   menu?: ActionItem[];
+  /** Breadcrumbs in the title's place: where we are (the day, its rutina, a variant, a block), each level a way there. */
+  crumbs?: CardCrumb[];
   /** A second screen of the builder's own (a variant of the day's rutina), with a way back; the history wins while open. */
-  screen?: { title: ReactNode; body: ReactNode; onBack: () => void } | null;
+  screen?: { title?: ReactNode; crumbs?: CardCrumb[]; body: ReactNode; onBack: () => void } | null;
 }
 
 /** The floating card of the three builders: the editor, and its history on a second screen with a way back. */
@@ -54,6 +56,7 @@ export function EditorCard({ card, catalog, onClose, onRestored }: { card: CardS
       icon={card.icon}
       title={card.title}
       help={card.help}
+      crumbs={card.crumbs}
       onClose={onClose}
       actions={
         card.history || card.menu?.length ? (

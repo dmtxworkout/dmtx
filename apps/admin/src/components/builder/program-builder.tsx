@@ -515,10 +515,27 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
       const b = wk.blocks.find((x) => x.key === sel.b);
       if (b) {
         const title = b.savedBlock?.name || b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque');
+        const toDay = () => select({ k: 'day', w, d });
         card = {
           icon: ICONS.block,
           title,
-          help: `${dl} · ${wk.name}`,
+          // Where we are: the day › its rutina › the variant (when it has one) › this block.
+          crumbs: [
+            { label: dl },
+            { label: wk.name || 'Rutina', onClick: toDay },
+            ...(wk.variantIds.length
+              ? [
+                  {
+                    label: variantsLabel(wk, 'Sin variante'),
+                    onClick: () => {
+                      toDay();
+                      setOpenAlt(day.key);
+                    },
+                  },
+                ]
+              : []),
+            { label: title },
+          ],
           body: (
             <>
               <BlockEditor
@@ -546,31 +563,32 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           <Panel title="Variantes">
             {/* The versions of the day, when there is something to pick between; a click opens that version (length, muscles, blocks) on the card's second screen. */}
             {(alts.length > 1 || alts.some((a) => a.variantIds.length > 0)) && (
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1.5">
               {alts.map((a, i) => (
-                <div key={a.key} className={cn('flex items-center gap-2.5 rounded-lg px-2 py-1.5', i === altOf(day) && 'bg-line-4')}>
+                // One row per variant: its name, what it holds, «Quitar» when there are two or more, and a way in.
+                <div key={a.key} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 hover:border-ink-3">
                   <button
                     type="button"
                     onClick={() => {
                       showAlternative(day, i);
                       setOpenAlt(day.key);
                     }}
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    className="flex min-w-0 flex-1 flex-col text-left"
                   >
-                    <span className="flex shrink-0 gap-1">
-                      {variantNamesOf(a).map((n) => (
-                        <span key={n} className="rounded-full border border-line-2 bg-surface px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">
-                          {n}
-                        </span>
-                      ))}
+                    <span className="truncate text-[14px] font-semibold text-ink">{variantsLabel(a, 'Sin variante')}</span>
+                    <span className="truncate text-[12px] text-ink-3">
+                      {a.blocks.length === 0 ? 'Sin bloques' : a.blocks.length === 1 ? '1 bloque' : `${a.blocks.length} bloques`}
+                      {a.blocks.length > 0 && ` · ${fmtMinutes(workoutDuration(a, catalog))}`}
                     </span>
-                    <span className="truncate text-[13px] font-semibold text-ink">{a.name || 'Sin nombre'}</span>
                   </button>
                   {alts.length > 1 && (
-                    <button type="button" onClick={() => removeAlternative(w, d, i)} className="text-[12px] font-semibold text-accent-dark hover:underline">
+                    <button type="button" onClick={() => removeAlternative(w, d, i)} className="shrink-0 text-[12px] font-medium text-ink-3 hover:text-accent-dark">
                       Quitar
                     </button>
                   )}
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-ink-3">
+                    <path d="m9 18 6-6-6-6" />
+                  </svg>
                 </div>
               ))}
             </div>
@@ -581,7 +599,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         card = {
           icon: ICONS.day,
           title: wk.name || 'Rutina',
-          help: dl,
+          crumbs: [{ label: dl }, { label: wk.name || 'Rutina' }],
           body: (
             <>
               {/* A rutina used elsewhere is edited globally by default: what changes here changes there too; «Desvincular» makes this day its own copy. */}
@@ -601,25 +619,10 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           screen:
             openAlt === day.key
               ? {
-                  title: (
-                    <span className="inline-flex items-center gap-2">
-                      {variantNamesOf(wk).map((n) => (
-                        <span key={n} className="rounded-full border border-line-2 bg-surface px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3">
-                          {n}
-                        </span>
-                      ))}
-                      <span className="truncate">{wk.name || 'Sin nombre'}</span>
-                    </span>
-                  ),
+                  crumbs: [{ label: dl }, { label: wk.name || 'Rutina', onClick: () => setOpenAlt(null) }, { label: variantsLabel(wk, 'Sin variante') }],
                   onBack: () => setOpenAlt(null),
                   body: (
                     <>
-                      <Panel title="En la app">
-                        <Row label="Duración estimada">
-                          <span className="font-mono text-[13px] text-ink-2">{fmtMinutes(workoutDuration(wk, catalog))}</span>
-                        </Row>
-                      </Panel>
-                      <WorkoutMusclesPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} exerciseMuscles={exerciseMuscles} />
                       <Panel title="Bloques">
                         {wk.blocks.length === 0 ? (
                           <p className="text-[13px] text-ink-3">Agrega bloques desde el lienzo con «+ Nuevo bloque».</p>
@@ -644,6 +647,12 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                           </div>
                         )}
                       </Panel>
+                      <Panel title="En la app">
+                        <Row label="Duración estimada">
+                          <span className="font-mono text-[13px] text-ink-2">{fmtMinutes(workoutDuration(wk, catalog))}</span>
+                        </Row>
+                      </Panel>
+                      <WorkoutMusclesPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} catalog={catalog} exerciseMuscles={exerciseMuscles} />
                     </>
                   ),
                 }
