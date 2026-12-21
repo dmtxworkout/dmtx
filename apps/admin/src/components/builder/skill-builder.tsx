@@ -21,7 +21,7 @@ import { RichTextField } from '@/components/rich-text';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
-import { BlockEditor, SaveBlockDialog, blockMenu, blockTools } from './block-editor';
+import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, skillFromRevision, type BlockDraft, type LevelDraft, type SkillState } from './model';
 import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, fanPos } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
@@ -359,8 +359,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
             />
           ),
           history: b.savedBlockId ? { kind: 'saved_block', ownerId: b.savedBlockId } : b.id ? { kind: 'block', ownerId: b.id } : null,
-          tools: blockTools(b, () => unlink(l, b.key)),
-          menu: blockMenu(b, { pickSaved: () => setPickingSaved({ l, blockKey: b.key }), saveAs: () => setNaming({ l, bkey: b.key, name: b.name ?? '' }), remove: () => void removeBlock(l, b.key) }),
+          menu: blockMenu(b, { unlink: () => unlink(l, b.key), pickSaved: () => setPickingSaved({ l, blockKey: b.key }), saveAs: () => setNaming({ l, bkey: b.key, name: b.name ?? '' }), remove: () => void removeBlock(l, b.key) }),
         };
       }
     }

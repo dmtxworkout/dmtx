@@ -29,7 +29,7 @@ import { useVariants } from '@/components/ui/variant-picker';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
-import { BlockEditor, SaveBlockDialog, blockMenu, blockTools } from './block-editor';
+import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
 import { previewLines } from '@/components/rutina-preview';
 import { blockFromApi, copyWorkoutDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, viewOfBlock, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
 import { AddBlockMenu, BlockNode, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, SECTION_TONE, TOOL_PATHS, WeekNode, fanPos } from './nodes';
@@ -39,7 +39,7 @@ import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder
 import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, DashedButton, Field, ICONS, Panel, Row, TopBar, UNLINK_ICON, Wire, inputClass } from './ui';
+import { CanvasFrame, DashedButton, Field, ICONS, Panel, Row, TopBar, Wire, inputClass } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
 
 type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; b: string };
@@ -573,8 +573,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
             </>
           ),
           history: b.savedBlockId ? { kind: 'saved_block', ownerId: b.savedBlockId } : b.id ? { kind: 'block', ownerId: b.id } : null,
-          tools: blockTools(b, () => unlinkBlock(wk.key, b.key)),
-          menu: blockMenu(b, { pickSaved: () => setPickingSaved({ w, d, blockKey: b.key }), saveAs: () => setNaming({ wkey: wk.key, bkey: b.key, name: b.name ?? '' }), remove: () => void removeBlock(wk.key, b.key) }),
+          menu: blockMenu(b, { unlink: () => unlinkBlock(wk.key, b.key), pickSaved: () => setPickingSaved({ w, d, blockKey: b.key }), saveAs: () => setNaming({ wkey: wk.key, bkey: b.key, name: b.name ?? '' }), remove: () => void removeBlock(wk.key, b.key) }),
         };
       }
     }
@@ -624,16 +623,6 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           title: wk.name || 'Rutina',
           // Where we are: the week (a way to its card) › this day with its rutina.
           crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${wk.name || 'Rutina'}` }],
-          // A rutina used elsewhere is edited globally by default: what changes here changes there too; the header's «Desvincular» makes this day its own copy.
-          tools: shared
-            ? [
-                {
-                  label: 'Desvincular y editar independientemente',
-                  path: UNLINK_ICON,
-                  onClick: () => editOnlyHere(w, d, wk),
-                },
-              ]
-            : undefined,
           body: (
             <>
               <WorkoutDetailsPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} idPrefix={`d-${day.key}`} />
@@ -664,7 +653,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                               const summary = previewLines(view.parsed, 3).lines.map((l) => `${l.reps} ${l.name}`.trim()).join(' · ');
                               return (
                                 <button key={b.key} type="button" onClick={() => select({ k: 'block', w, d, b: b.key })} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-line-4">
-                                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: SECTION_TONE[b.section].swatch }} aria-hidden="true" />
+                                  <span className="h-8 w-1 shrink-0 self-stretch rounded-full" style={{ backgroundColor: SECTION_TONE[b.section].swatch }} aria-hidden="true" />
                                   <span className="flex min-w-0 flex-1 flex-col">
                                     <span className="truncate text-[13px] font-semibold text-ink">{view.title}</span>
                                     {summary && <span className="truncate text-[12px] text-ink-3">{summary}</span>}
@@ -689,7 +678,9 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                 }
               : null,
           history: wk.id ? { kind: 'workout', ownerId: wk.id } : null,
+          // A rutina used elsewhere is edited globally by default: what changes here changes there too; «Desvincular» makes this day its own copy.
           menu: [
+            ...(shared ? [{ label: 'Desvincular', onSelect: () => editOnlyHere(w, d, wk) }] : []),
             { label: 'Usar otra rutina', onSelect: () => setPicking({ w, d, mode: 'replace' }) },
             { label: 'Marcar como descanso', onSelect: () => patchDay(w, d, { isRestDay: true, workoutKeys: [] }) },
             { label: 'Eliminar día', danger: true, onSelect: () => void removeDay(w, d) },

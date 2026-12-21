@@ -17,7 +17,7 @@ import { useVariants } from '@/components/ui/variant-picker';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
-import { BlockEditor, SaveBlockDialog, blockMenu, blockTools } from './block-editor';
+import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
 import { blockFromApi, blockInput, copyBlockDraft, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, workoutFromApi, workoutFromRevision, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
 import { AddBlockMenu, BlockNode, DAY_W, DayBranch, DayNode, NewVariantMenu, Pill, TOOL_PATHS } from './nodes';
 import Link from 'next/link';
@@ -287,8 +287,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
           />
         ),
         history: b.savedBlockId ? { kind: 'saved_block', ownerId: b.savedBlockId } : b.id ? { kind: 'block', ownerId: b.id } : null,
-        tools: blockTools(b, () => unlink(b.key)),
-        menu: blockMenu(b, { pickSaved: () => setPickingSaved(b.key), saveAs: () => setNaming({ bkey: b.key, name: b.name ?? '' }), remove: () => void removeBlock(b.key) }),
+        menu: blockMenu(b, { unlink: () => unlink(b.key), pickSaved: () => setPickingSaved(b.key), saveAs: () => setNaming({ bkey: b.key, name: b.name ?? '' }), remove: () => void removeBlock(b.key) }),
       };
     }
   }

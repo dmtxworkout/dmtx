@@ -5,7 +5,7 @@
 import type { Catalog } from '@dmtx/core';
 import type { DraftRef, RevisionKind } from '@dmtx/schemas';
 import { RevisionHistory, type VersionSource, type VersionTarget } from './revision-history';
-import { FloatingCard, HEADER_BUTTON, HeaderButton, IconButton, type CardCrumb } from './ui';
+import { FloatingCard, HEADER_BUTTON, IconButton, type CardCrumb } from './ui';
 import { Tooltip } from '@/components/ui/icon-button';
 import { ActionsMenu, type ActionItem } from '@/components/ui/actions-menu';
 import { cn } from '@/lib/utils';
@@ -39,8 +39,6 @@ export interface CardSpec {
   body: ReactNode;
   /** The history of what the card edits, opened from a clock in the header on a second screen. */
   history?: { kind: RevisionKind; ownerId: string } | null;
-  /** Icon buttons in the header before the history («Desvincular»…), each named and explained in a tooltip. */
-  tools?: { label: string; description?: ReactNode; path: string; onClick: () => void }[];
   /** Secondary actions of what the card edits («Usar otra rutina», «Eliminar día»…), under a «···» in the header. */
   menu?: ActionItem[];
   /** Breadcrumbs in the title's place: where we are (the day, its rutina, a variant, a block), each level a way there. */
@@ -69,13 +67,8 @@ export function EditorCard({ card, catalog, onClose, onRestored }: { card: CardS
       crumbs={card.crumbs}
       onClose={onClose}
       actions={
-        card.history || card.menu?.length || card.tools?.length ? (
-          <>
-            {card.tools?.map((t) => <HeaderButton key={t.label} label={t.label} description={t.description} path={t.path} onClick={t.onClick} />)}
-            {/* The history is the menu's first entry; the card's own actions follow. */}
-            {menuItems.length ? dots(menuItems) : null}
-          </>
-        ) : undefined
+        // The history is the menu's first entry; the card's own actions follow.
+        menuItems.length ? dots(menuItems) : undefined
       }
       screen={history && card.history ? { title: 'Historial de versiones', onBack: () => setHistory(false), body: <RevisionHistory kind={card.history.kind} ownerId={card.history.ownerId} catalog={catalog} onRestored={onRestored} bare /> } : card.screen ? { ...card.screen, actions: card.screen.menu?.length ? dots(card.screen.menu) : undefined } : null}
     >

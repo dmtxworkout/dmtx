@@ -272,24 +272,8 @@ export function FloatingCard({ icon, title, help, crumbs, onClose, actions, scre
 }
 
 /** A round icon button for the top bar (undo, redo, versions). */
-/** A broken chain: «Desvincular», in a card's header. */
-export const UNLINK_ICON = 'm18.84 12.25 1.72-1.71a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71M5.17 11.75l-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71M8 2v3M2 8h3M16 19v3M19 16h3';
-
-/** The card header's buttons («Desvincular», «···», ×) share one look: 32 px, square corners, muted until hovered. */
+/** The card header's buttons («···», ×) share one look: 32 px, square corners, muted until hovered. */
 export const HEADER_BUTTON = 'flex h-8 w-8 flex-none items-center justify-center rounded-lg text-ink-3 hover:bg-line-4 hover:text-ink';
-
-/** One of the card header's icon buttons, named (and explained) in a tooltip on hover. */
-export function HeaderButton({ label, description, path, onClick }: { label: string; description?: ReactNode; path: string; onClick: () => void }) {
-  return (
-    <Tooltip label={label} description={description}>
-      <button type="button" aria-label={label} onClick={onClick} className={HEADER_BUTTON}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d={path} />
-        </svg>
-      </button>
-    </Tooltip>
-  );
-}
 
 export function IconButton({ label, path, onClick, disabled = false, size = 'default' }: { label: string; path: string; onClick: () => void; disabled?: boolean; /** `sm`: a card header's button. */ size?: 'default' | 'sm' }) {
   return (

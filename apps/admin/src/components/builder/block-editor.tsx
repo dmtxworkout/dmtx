@@ -5,7 +5,6 @@
 // preview and the saved-block notices («Editar en todas», «Desvincular»). Its
 // secondary actions («Usar un bloque guardado…», «Guardar como bloque guardado»,
 // «Quitar este bloque») go in the card's «···» menu: `blockMenu` builds them,
-// `blockTools` the header's «Desvincular» of a saved block being edited, and
 // `SaveBlockDialog` asks the saved block's name.
 import { useMemo, useState } from 'react';
 import type { Catalog } from '@dmtx/core';
@@ -18,7 +17,7 @@ import { RutinaTextEditor } from '@/components/rutina-text-editor';
 import type { ExerciseMedia } from '@/components/rutina-preview';
 import { SkillGoals } from '@/components/skill-goals';
 import { ExerciseForm } from '@/components/exercise-form';
-import { GateLink, Seg, SharedGate, UNLINK_ICON, inputClass } from './ui';
+import { GateLink, Seg, SharedGate, inputClass } from './ui';
 import { parseBlock, type BlockDraft } from './model';
 
 export interface BlockEditorProps {
@@ -31,7 +30,7 @@ export interface BlockEditorProps {
   isLastLevel?: boolean;
   /** The block's name is edited here for a main block (the warm-up and the stretch have none). */
   onRemove?: () => void;
-  /** For a linked block still read-only: the gate's «Desvincular» (once it is being edited, the card's header carries it: `blockTools`). */
+  /** For a linked block still read-only: the gate's «Desvincular» (once it is being edited, the card's «···» menu carries it: `blockMenu`). */
   onUnlink?: () => void;
   /** The exercise catalog changed (one was created from the editor). */
   onCatalogChanged?: () => void;
@@ -140,13 +139,16 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
 }
 
 /**
- * The block's secondary actions, for the card's «···» menu: an own block still empty may link a saved
- * block instead of being written, an own block may become a saved one, and any block may be removed.
+ * The block's secondary actions, for the card's «···» menu: a linked block being edited may be unlinked, an own
+ * block still empty may link a saved block instead of being written, an own block may become a saved one, and
+ * any block may be removed.
  */
-export function blockMenu(block: BlockDraft, on: { pickSaved?: () => void; saveAs?: () => void; remove: () => void }): ActionItem[] {
+export function blockMenu(block: BlockDraft, on: { unlink?: () => void; pickSaved?: () => void; saveAs?: () => void; remove: () => void }): ActionItem[] {
   const linked = !!block.savedBlockId;
   const empty = !block.text.trim() && !block.videoAssetId && !block.goals.length;
   const items: ActionItem[] = [];
+  // A linked saved block being edited: a copy of its own instead (the gate has its own «Desvincular» before that).
+  if (linked && block.editingSaved && on.unlink) items.push({ label: 'Desvincular', onSelect: on.unlink });
   if (!linked && on.pickSaved && empty) items.push({ label: 'Usar un bloque guardado…', onSelect: on.pickSaved });
   if (!linked && on.saveAs) items.push({ label: 'Guardar como bloque guardado', onSelect: on.saveAs });
   items.push({ label: 'Quitar este bloque', danger: true, onSelect: on.remove });
@@ -178,9 +180,4 @@ export function SaveBlockDialog({ initial, onClose, onSave }: { initial: string;
       </form>
     </Dialog>
   );
-}
-
-/** The card header's icon buttons for a block: «Desvincular» while a linked saved block is being edited (the gate has its own before that). */
-export function blockTools(block: BlockDraft, onUnlink: () => void): { label: string; path: string; onClick: () => void }[] {
-  return block.savedBlockId && block.editingSaved ? [{ label: 'Desvincular y editar independientemente', path: UNLINK_ICON, onClick: onUnlink }] : [];
 }
