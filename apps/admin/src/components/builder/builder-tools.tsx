@@ -5,8 +5,9 @@
 import type { Catalog } from '@dmtx/core';
 import type { DraftRef, RevisionKind } from '@dmtx/schemas';
 import { RevisionHistory, type VersionSource, type VersionTarget } from './revision-history';
-import { FloatingCard, IconButton, type CardCrumb } from './ui';
+import { FloatingCard, HEADER_BUTTON, IconButton, type CardCrumb } from './ui';
 import { ActionsMenu, type ActionItem } from '@/components/ui/actions-menu';
+import { cn } from '@/lib/utils';
 import { useEffect, useState, type ReactNode } from 'react';
 
 export function BuilderTools({ undo, redo, canUndo, canRedo, onVersions, onSettings }: { undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean; onVersions: () => void; /** Opens the entity's own card (its settings). */ onSettings?: () => void }) {
@@ -61,8 +62,8 @@ export function EditorCard({ card, catalog, onClose, onRestored }: { card: CardS
       actions={
         card.history || card.menu?.length ? (
           <>
-            {card.history && <IconButton label="Historial de versiones" path={VERSIONS_ICON} onClick={() => setHistory(true)} />}
-            {card.menu?.length ? <ActionsMenu label={<span aria-hidden className="text-[18px] leading-none tracking-wider">···</span>} ariaLabel="Más acciones" chevron={false} size="sm" items={card.menu} menuClassName="w-64" className="h-9 w-9 justify-center rounded-full border-0 bg-transparent px-0 text-ink-2 shadow-none hover:bg-line-4 hover:text-ink" /> : null}
+            {card.history && <IconButton size="sm" label="Historial de versiones" path={VERSIONS_ICON} onClick={() => setHistory(true)} />}
+            {card.menu?.length ? <ActionsMenu label={<span aria-hidden className="text-[16px] leading-none tracking-wider">···</span>} ariaLabel="Más acciones" chevron={false} size="sm" items={card.menu} menuClassName="w-64" className={cn(HEADER_BUTTON, 'justify-center border-0 bg-transparent px-0 shadow-none')} /> : null}
           </>
         ) : undefined
       }

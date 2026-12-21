@@ -251,12 +251,14 @@ export function FloatingCard({ icon, title, help, crumbs, onClose, actions, scre
           {screen ? screen.crumbs ? <CardCrumbs items={screen.crumbs} /> : <span className="truncate text-[16px] font-bold text-ink">{screen.title}</span> : crumbs ? <CardCrumbs items={crumbs} /> : <span className="truncate text-[16px] font-bold text-ink">{title}</span>}
           {sub && <span className="truncate text-[13px] text-ink-3">{sub}</span>}
         </span>
-        {!screen && actions}
-        <button type="button" aria-label="Cerrar" onClick={onClose} className="flex h-8 w-8 flex-none items-center justify-center rounded-lg text-ink-3 hover:bg-line-4 hover:text-ink">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-            <path d="M4 4l8 8M12 4l-8 8" />
-          </svg>
-        </button>
+        <span className="flex flex-none items-center gap-0.5 self-center">
+          {!screen && actions}
+          <button type="button" aria-label="Cerrar" onClick={onClose} className={HEADER_BUTTON}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </span>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-6 pt-4">{screen ? screen.body : children}</div>
     </section>
@@ -264,10 +266,13 @@ export function FloatingCard({ icon, title, help, crumbs, onClose, actions, scre
 }
 
 /** A round icon button for the top bar (undo, redo, versions). */
-export function IconButton({ label, path, onClick, disabled = false }: { label: string; path: string; onClick: () => void; disabled?: boolean }) {
+/** The card header's buttons (history, «···», ×) share one look: 32 px, square corners, muted until hovered. */
+export const HEADER_BUTTON = 'flex h-8 w-8 flex-none items-center justify-center rounded-lg text-ink-3 hover:bg-line-4 hover:text-ink';
+
+export function IconButton({ label, path, onClick, disabled = false, size = 'default' }: { label: string; path: string; onClick: () => void; disabled?: boolean; /** `sm`: a card header's button. */ size?: 'default' | 'sm' }) {
   return (
-    <button type="button" title={label} aria-label={label} onClick={onClick} disabled={disabled} className="flex h-9 w-9 items-center justify-center rounded-full text-ink-2 hover:bg-line-4 hover:text-ink disabled:pointer-events-none disabled:opacity-30">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <button type="button" title={label} aria-label={label} onClick={onClick} disabled={disabled} className={cn(size === 'sm' ? HEADER_BUTTON : 'flex h-9 w-9 items-center justify-center rounded-full text-ink-2 hover:bg-line-4 hover:text-ink', 'disabled:pointer-events-none disabled:opacity-30')}>
+      <svg width={size === 'sm' ? 16 : 18} height={size === 'sm' ? 16 : 18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d={path} />
       </svg>
     </button>
