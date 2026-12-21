@@ -518,15 +518,14 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
             <Button onClick={() => addDay(w)} disabled={week.length >= PROGRAM_WEEK_MAX_DAYS} className="bg-ink hover:bg-ink-2">
               {week.length < PROGRAM_WEEK_MAX_DAYS ? '+ Agregar día' : 'Semana completa (7 días)'}
             </Button>
-            <Button variant="outline" onClick={() => duplicateWeek(w)}>
-              Duplicar semana
-            </Button>
-            <Button variant="outline" className="text-accent-dark" onClick={() => void removeWeek(w)}>
-              Eliminar semana
-            </Button>
           </div>
         </>
       ),
+      // The week's secondary actions live in the header's «···», like a day's.
+      menu: [
+        { label: 'Duplicar semana', onSelect: () => duplicateWeek(w) },
+        { label: 'Eliminar semana', danger: true, onSelect: () => void removeWeek(w) },
+      ],
     };
   } else if ((sel?.k === 'day' || sel?.k === 'block') && dayOf(sel.w, sel.d)) {
     const { w, d } = sel;
