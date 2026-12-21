@@ -30,9 +30,10 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
-import { blockFromApi, copyWorkoutDraft, fmtMinutes, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
+import { blockFromApi, copyWorkoutDraft, fmtMinutes, insertBlock, insertBlockAfter, linkedBlockDraft, moveBlock, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
 import { BlockChain, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, TOOL_PATHS, WeekNode, fanPos } from './nodes';
-import { DuplicateVariantDialog, VariantRow, VariantScreenBody } from './variant-screen';
+import { VariantRow, VariantScreenBody } from './variant-screen';
+import { VariantDialog } from './variant-dialog';
 import { useUndoable } from './use-undoable';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec, HISTORY_ITEM } from './builder-tools';
@@ -47,23 +48,6 @@ type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; 
 const dayLabel = (w: number, d: number) => `Semana ${w + 1} · Día ${d + 1}`;
 
 /** Blocks in the order the day plays them: warm-up, main blocks, stretch. */
-const orderBlocks = (blocks: BlockDraft[]) => [...blocks.filter((b) => b.section === 'warmup'), ...blocks.filter((b) => b.section === 'main'), ...blocks.filter((b) => b.section === 'cooldown')];
-
-/** Where a new block of a section goes: a warm-up first, a stretch last, a main block before the stretch. */
-function insertBlock(blocks: BlockDraft[], b: BlockDraft): BlockDraft[] {
-  if (b.section === 'warmup') return [b, ...blocks];
-  if (b.section === 'cooldown') return [...blocks, b];
-  const at = blocks.findIndex((x) => x.section === 'cooldown');
-  return at < 0 ? [...blocks, b] : [...blocks.slice(0, at), b, ...blocks.slice(at)];
-}
-
-/** A new main block right after `afterKey`, in the order the day plays the blocks (so «+» between two blocks puts it there). */
-function insertBlockAfter(blocks: BlockDraft[], afterKey: string, b: BlockDraft): BlockDraft[] {
-  const ordered = orderBlocks(blocks);
-  const at = ordered.findIndex((x) => x.key === afterKey) + 1;
-  return [...ordered.slice(0, at), b, ...ordered.slice(at)];
-}
-
 export function ProgramBuilder({ program, draft, revision = null, openSettings = false }: { program: Program; /** Open on the program's settings (a program just created: `?nuevo`). */ openSettings?: boolean; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
   const draftPayload = (draft?.payload as ProgramDraft | undefined) ?? null;
   const revisionSnapshot = (revision?.snapshot as ProgramRevisionSnapshot | undefined) ?? null;
@@ -389,7 +373,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     select({ k: 'block', w, d, b: b.key });
   };
   /** «+» between two blocks: a new main block there. */
-  const addBlockAfter = (wkey: string, afterKey: string, w: number, d: number) => {
+  const addBlockAfter = (wkey: string, afterKey: string | null, w: number, d: number) => {
     const b = newBlockDraft('main');
     patchWorkout(wkey, { blocks: insertBlockAfter(state.workouts[wkey]!.blocks, afterKey, b) });
     select({ k: 'block', w, d, b: b.key });
@@ -602,7 +586,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
               ))}
             </div>
             )}
-            <NewVariantMenu align="start" options={variantList.filter((v) => !alts.some((a) => a.variantIds.includes(v.id)))} onPick={(id) => addVersion(w, d, id)} onCreate={(name) => void addVersionForNew(w, d, name)} />
+            <NewVariantMenu align="start" options={variantList.filter((v) => !alts.some((a) => a.variantIds.includes(v.id)))} onPick={(id) => addVersion(w, d, id)} onCreate={(name) => addVersionForNew(w, d, name)} />
           </Panel>
         );
         card = {
@@ -792,6 +776,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                         if (several) showAlternative(day, i);
                         addBlockAfter(a.key, key, w, d);
                       }}
+                      onMove={(key, dir) => patchWorkout(a.key, { blocks: moveBlock(state.workouts[a.key]!.blocks, key, dir) })}
                     />
                   );
                   return (
@@ -818,7 +803,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                           <NewVariantMenu
                             options={variantList.filter((v) => !alts.some((a) => a.variantIds.includes(v.id)))}
                             onPick={(id) => addVersion(w, d, id)}
-                            onCreate={(name) => void addVersionForNew(w, d, name)}
+                            onCreate={(name) => addVersionForNew(w, d, name)}
                           />
                         </>
                       )}
@@ -875,16 +860,17 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         if (!day || !wk) return null;
         const taken = workoutsOf(day).flatMap((a) => a.variantIds);
         return (
-          <DuplicateVariantDialog
-            source={variantsLabel(wk, wk.name || 'Rutina')}
+          <VariantDialog
+            title={`Duplicar ${variantsLabel(wk, wk.name || 'Rutina')}`}
+            intro="La copia nace con los mismos bloques. Elige para qué variante es."
             options={variantList.filter((v) => !taken.includes(v.id))}
             onClose={() => setDuplicating(null)}
             onPick={(id) => {
               addVersion(duplicating.w, duplicating.d, id, wk);
               setDuplicating(null);
             }}
-            onCreate={(name) => {
-              void addVersionForNew(duplicating.w, duplicating.d, name, wk);
+            onCreate={async (name) => {
+              await addVersionForNew(duplicating.w, duplicating.d, name, wk);
               setDuplicating(null);
             }}
           />

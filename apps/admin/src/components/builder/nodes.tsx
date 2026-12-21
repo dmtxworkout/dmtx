@@ -2,7 +2,7 @@
 
 // The nodes on the canvas: the program (or rutina, or skill) at the top, the
 // weeks, the days (one branch each) and the blocks hanging under a day.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Catalog } from '@dmtx/core';
 import type { BlockSection } from '@dmtx/schemas';
 import { cn } from '@/lib/utils';
@@ -10,6 +10,7 @@ import { MediaThumb } from '@/components/media-thumb';
 import { VideoPoster, previewLines } from '@/components/rutina-preview';
 import { DashedButton, GAP, Wire, ring } from './ui';
 import { viewOfBlock, type BlockDraft } from './model';
+import { VariantDialog } from './variant-dialog';
 
 export const DAY_W = 280;
 export const WIDE_W = 360;
@@ -83,6 +84,8 @@ export const TOOL_PATHS = {
   copy: 'M8 8h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1zM16 8V5a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h4',
   trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
   stats: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  up: 'M12 19V5M5 12l7-7 7 7',
+  down: 'M12 5v14M19 12l-7 7-7-7',
 };
 
 /** The node with its toolbar: the tools float above its right edge while the pointer is on it or it is selected. */
@@ -234,64 +237,30 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
 
 /** The «+» under a day's blocks: Calentamiento / Bloque / Estiramiento / Bloque guardado…. */
 /**
- * A small menu by a canvas button, drawn INSIDE the flow (not in a portal) so
- * it scales with the zoom like everything around it, as wide as its button.
- * It opens where there is room: below by default, above when the bottom of
- * the window is near, and slid left or right when a side would be cut off.
- * Closes on a click outside or Escape.
- */
-function CanvasMenu({ anchor, onClose, children, align = 'center' }: { anchor: React.RefObject<HTMLElement | null>; onClose: () => void; children: ReactNode; align?: 'center' | 'start' }) {
-  const panel = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<{ up: boolean; shift: number; width: number } | null>(null);
-  useLayoutEffect(() => {
-    const a = anchor.current?.querySelector('button')?.getBoundingClientRect() ?? anchor.current?.getBoundingClientRect();
-    const m = panel.current?.getBoundingClientRect();
-    if (!a || !m) return;
-    const width = a.width;
-    const up = a.bottom + m.height + 8 > window.innerHeight && a.top - m.height - 8 > 0;
-    // Where the menu would sit horizontally, nudged back inside the window (in screen pixels, scaled back below).
-    const left0 = align === 'center' ? a.left + (a.width - width) / 2 : a.left;
-    const shift = Math.min(0, window.innerWidth - 8 - (left0 + width)) + Math.max(0, 8 - left0);
-    const scale = m.width ? (panel.current?.offsetWidth ?? m.width) / m.width : 1;
-    setPlace({ up, shift: shift * scale, width: width * scale });
-  }, [anchor, align]);
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      if (!anchor.current?.contains(e.target as Node)) onClose();
-    };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [anchor, onClose]);
-  return (
-    <div
-      ref={panel}
-      data-no-pan
-      role="menu"
-      className={cn('absolute z-30 rounded-xl border border-line-2 bg-surface p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]', place?.up ? 'bottom-full mb-1.5' : 'top-full mt-1.5', align === 'center' ? 'left-1/2' : 'left-0')}
-      style={{ width: place?.width, visibility: place ? 'visible' : 'hidden', transform: `translateX(${(align === 'center' ? -(place?.width ?? 0) / 2 : 0) + (place?.shift ?? 0)}px)` }}
-    >
-      {children}
-    </div>
-  );
-}
-
-/**
  * A rutina's blocks chained on the canvas, in three fixed slots so every button
  * sits where its block will appear: the warm-up at the top (the node, or a
  * dashed «Calentamiento» to add it), the work blocks in the middle («Nuevo
- * bloque» between two and after the last one), and the stretch at the bottom
- * (the node, or a dashed «Estiramiento»); nothing goes after the stretch.
+ * bloque» under the warm-up, between two and after the last one), and the
+ * stretch at the bottom (the node, or a dashed «Estiramiento»); nothing goes
+ * after the stretch. A work block's tools take it up or down the chain.
  */
-export function BlockChain({ blocks, catalog, wired = true, isOn, onOpen, tools, onAdd, onInsertAfter }: { blocks: BlockDraft[]; catalog: Catalog; /** A wire before the first slot (a version branch draws its own). */ wired?: boolean; isOn: (b: BlockDraft) => boolean; onOpen: (b: BlockDraft) => void; tools: (b: BlockDraft) => NodeTool[]; onAdd: (section: BlockSection) => void; /** A work block right after that one. */ onInsertAfter: (afterKey: string) => void }) {
+export function BlockChain({ blocks, catalog, wired = true, isOn, onOpen, tools, onAdd, onInsertAfter, onMove }: { blocks: BlockDraft[]; catalog: Catalog; /** A wire before the first slot (a version branch draws its own). */ wired?: boolean; isOn: (b: BlockDraft) => boolean; onOpen: (b: BlockDraft) => void; tools: (b: BlockDraft) => NodeTool[]; onAdd: (section: BlockSection) => void; /** A work block right after that one, or first among them (`null`). */ onInsertAfter: (afterKey: string | null) => void; /** «Subir» / «Bajar» on a work block. */ onMove: (key: string, dir: -1 | 1) => void }) {
   const warm = blocks.find((b) => b.section === 'warmup');
   const cool = blocks.find((b) => b.section === 'cooldown');
   const mains = blocks.filter((b) => b.section === 'main');
-  const node = (b: BlockDraft) => <BlockNode block={b} catalog={catalog} on={isOn(b)} onClick={() => onOpen(b)} tools={tools(b)} />;
+  const node = (b: BlockDraft, k = -1) => (
+    <BlockNode
+      block={b}
+      catalog={catalog}
+      on={isOn(b)}
+      onClick={() => onOpen(b)}
+      tools={[
+        ...(k > 0 ? [{ label: 'Subir', path: TOOL_PATHS.up, onClick: () => onMove(b.key, -1) }] : []),
+        ...(k >= 0 && k < mains.length - 1 ? [{ label: 'Bajar', path: TOOL_PATHS.down, onClick: () => onMove(b.key, 1) }] : []),
+        ...tools(b),
+      ]}
+    />
+  );
   return (
     <>
       {wired && <Wire />}
@@ -299,13 +268,9 @@ export function BlockChain({ blocks, catalog, wired = true, isOn, onOpen, tools,
       {mains.map((b, k) => (
         <div key={b.key} className="flex flex-col items-center">
           <Wire />
-          {k > 0 && (
-            <>
-              <DashedButton label="Nuevo bloque" title="Insertar un bloque de trabajo aquí" onClick={() => onInsertAfter(mains[k - 1]!.key)} />
-              <Wire />
-            </>
-          )}
-          {node(b)}
+          <DashedButton label="Nuevo bloque" title="Insertar un bloque de trabajo aquí" onClick={() => onInsertAfter(k > 0 ? mains[k - 1]!.key : null)} />
+          <Wire />
+          {node(b, k)}
         </div>
       ))}
       <Wire />
@@ -317,63 +282,30 @@ export function BlockChain({ blocks, catalog, wired = true, isOn, onOpen, tools,
 }
 
 /**
- * «Nueva variante» under a day's rutina: a dashed button that opens the
- * variants the day does not have yet («Casa», «Hotel»…) and «Nueva variante…»
- * (a name, created on the spot). Picking one adds that version at once.
+ * «Nueva variante» under a day's rutina: a dashed button that opens the variant
+ * dialog — the variants the day does not have yet («Casa», «Hotel»…) and a name
+ * for a new one. Picking one adds that version at once.
  */
-export function NewVariantMenu({ options, onPick, onCreate, align = 'center', label = 'Nueva variante', title = 'Otra versión de este día para otro lugar (Casa, Hotel…)' }: { options: { id: string; name: string }[]; onPick: (id: string) => void; onCreate: (name: string) => void; /** In a card: left-aligned and wider than on the canvas. */ align?: 'center' | 'start'; label?: string; title?: string }) {
+export function NewVariantMenu({ options, onPick, onCreate, align = 'center', label = 'Nueva variante', title = 'Otra versión de este día para otro lugar (Casa, Hotel…)' }: { options: { id: string; name: string }[]; onPick: (id: string) => void; onCreate: (name: string) => void | Promise<void>; /** In a card: left-aligned and wider than on the canvas. */ align?: 'center' | 'start'; label?: string; title?: string }) {
   const [open, setOpen] = useState(false);
-  const [naming, setNaming] = useState(false);
-  const [name, setName] = useState('');
-  const anchor = useRef<HTMLDivElement>(null);
-  const close = () => {
-    setOpen(false);
-    setNaming(false);
-    setName('');
-  };
   return (
-    <div ref={anchor} className={cn('relative flex flex-col', align === 'center' ? 'items-center' : 'items-start')}>
-      <DashedButton label={label} title={title} onClick={() => (open ? close() : setOpen(true))} className={align === 'start' ? 'h-9 w-full max-w-[280px] rounded-[10px] text-[13px]' : undefined} />
+    <div className={cn('flex flex-col', align === 'center' ? 'items-center' : 'items-start')}>
+      <DashedButton label={label} title={title} onClick={() => setOpen(true)} className={align === 'start' ? 'h-9 w-full max-w-[280px] rounded-[10px] text-[13px]' : undefined} />
       {open && (
-        <CanvasMenu anchor={anchor} onClose={close} align={align}>
-          <div className="flex flex-col">
-            {options.map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => {
-                  close();
-                  onPick(v.id);
-                }}
-                className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left text-[13px] font-semibold text-ink hover:bg-line-4"
-              >
-                {v.name}
-              </button>
-            ))}
-            {options.length > 0 && <div className="my-1 h-px bg-line-3" />}
-            {naming ? (
-              <form
-                className="flex items-center gap-1.5 px-1.5 py-1"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const n = name.trim();
-                  if (!n) return;
-                  close();
-                  onCreate(n);
-                }}
-              >
-                <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Hotel, Parque…" aria-label="Nombre de la variante" className="h-7 w-32 rounded-md border border-line-2 bg-surface px-2 text-[13px] focus:border-accent focus:outline-none" />
-                <button type="submit" disabled={!name.trim()} className="h-7 rounded-md bg-ink px-2.5 text-[12px] font-semibold text-white disabled:opacity-40">
-                  Crear
-                </button>
-              </form>
-            ) : (
-              <button type="button" onClick={() => setNaming(true)} className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink-2 hover:bg-line-4">
-                Nueva variante…
-              </button>
-            )}
-          </div>
-        </CanvasMenu>
+        <VariantDialog
+          title="Nueva variante"
+          intro="Otra versión de la rutina para otro lugar o forma de hacerla. Elige una variante, o crea una nueva."
+          options={options}
+          onClose={() => setOpen(false)}
+          onPick={(id) => {
+            setOpen(false);
+            onPick(id);
+          }}
+          onCreate={async (name) => {
+            await onCreate(name);
+            setOpen(false);
+          }}
+        />
       )}
     </div>
   );

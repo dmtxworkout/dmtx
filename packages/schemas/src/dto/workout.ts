@@ -126,8 +126,15 @@ export const updateWorkoutSchema = updateSchemaOf(createWorkoutSchema).extend({
 });
 export type UpdateWorkoutInput = z.infer<typeof updateWorkoutSchema>;
 
-/** The builder's autosave: the whole rutina as the admin left it (what «Guardar» would send). */
-export const workoutDraftSchema = createWorkoutSchema;
+/**
+ * A version in progress of a rutina: the whole rutina as the admin left it (what
+ * «Guardar» would send) and, when its page edits the family together, the other
+ * rutinas of the family as left there («Casa» beside «Gym»): each by its `key`,
+ * with its `id` when it already exists (one without is created at publish).
+ */
+export const workoutDraftSchema = createWorkoutSchema.extend({
+  siblings: z.array(createWorkoutSchema.extend({ key: z.string().min(1).max(100), id: uuidSchema.optional() })).optional(),
+});
 export type WorkoutDraftInput = z.infer<typeof workoutDraftSchema>;
 
 /** «Duplicar para otra variante»: a copy of the rutina with those variants, the same saved-block links and copies of its own blocks. */

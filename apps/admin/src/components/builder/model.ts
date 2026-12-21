@@ -269,6 +269,37 @@ export function newWorkoutDraft(name: string, difficulty: Difficulty, status: Co
   };
 }
 
+// --- The order of a rutina's blocks --------------------------------------------------
+
+/** The blocks in the order the rutina plays them: the warm-up, the work blocks, the stretch. */
+export const orderBlocks = (blocks: BlockDraft[]) => [...blocks.filter((b) => b.section === 'warmup'), ...blocks.filter((b) => b.section === 'main'), ...blocks.filter((b) => b.section === 'cooldown')];
+
+/** A new block in its slot: the warm-up first, the stretch last, a work block after the other work blocks. */
+export function insertBlock(blocks: BlockDraft[], b: BlockDraft): BlockDraft[] {
+  if (b.section === 'warmup') return [b, ...blocks];
+  if (b.section === 'cooldown') return [...blocks, b];
+  const at = blocks.findIndex((x) => x.section === 'cooldown');
+  return at < 0 ? [...blocks, b] : [...blocks.slice(0, at), b, ...blocks.slice(at)];
+}
+
+/** A new work block right after `afterKey` («Nuevo bloque» between two blocks), or first among the work blocks (`null`: the one under the warm-up). */
+export function insertBlockAfter(blocks: BlockDraft[], afterKey: string | null, b: BlockDraft): BlockDraft[] {
+  const ordered = orderBlocks(blocks);
+  const at = afterKey === null ? ordered.filter((x) => x.section === 'warmup').length : ordered.findIndex((x) => x.key === afterKey) + 1;
+  return [...ordered.slice(0, at), b, ...ordered.slice(at)];
+}
+
+/** A work block one place up or down among the work blocks («Subir» / «Bajar»); the warm-up and the stretch stay where they are. */
+export function moveBlock(blocks: BlockDraft[], key: string, dir: -1 | 1): BlockDraft[] {
+  const ordered = orderBlocks(blocks);
+  const mains = ordered.filter((b) => b.section === 'main');
+  const i = mains.findIndex((b) => b.key === key);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= mains.length) return blocks;
+  [mains[i], mains[j]] = [mains[j]!, mains[i]!];
+  return [...ordered.filter((b) => b.section === 'warmup'), ...mains, ...ordered.filter((b) => b.section === 'cooldown')];
+}
+
 /** A copy of a block for the same rutina: its own content copied; a linked block keeps its link. */
 export function copyBlockDraft(b: BlockDraft): BlockDraft {
   return { ...b, key: newKey('blk'), id: undefined, currentRevision: null, editingSaved: false };

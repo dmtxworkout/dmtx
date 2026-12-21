@@ -22,10 +22,11 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
-import { blockFromApi, blockInput, copyBlockDraft, hydrateLinkedBlocks, isOrphanLinked, linkedBlockDraft, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, skillFromRevision, type BlockDraft, type LevelDraft, type SkillState } from './model';
+import { blockFromApi, blockInput, copyBlockDraft, hydrateLinkedBlocks, insertBlock, insertBlockAfter, isOrphanLinked, linkedBlockDraft, moveBlock, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, skillFromRevision, type BlockDraft, type LevelDraft, type SkillState } from './model';
 import { BlockChain, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, fanPos } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
-import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
+import { BuilderTools, EditorCard, HISTORY_ITEM, versionsCard, type CardSpec } from './builder-tools';
+import { VariantRow, VariantScreenBody } from './variant-screen';
 import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
@@ -36,21 +37,6 @@ import { difficultyOptions, statusOptions } from './workout-panels';
 import { stampedName } from '@/lib/utils';
 
 type Sel = { k: 'skill' } | { k: 'level'; l: number } | { k: 'block'; l: number; b: string };
-
-const orderBlocks = (blocks: BlockDraft[]) => [...blocks.filter((b) => b.section === 'warmup'), ...blocks.filter((b) => b.section === 'main'), ...blocks.filter((b) => b.section === 'cooldown')];
-function insertBlock(blocks: BlockDraft[], b: BlockDraft): BlockDraft[] {
-  if (b.section === 'warmup') return [b, ...blocks];
-  if (b.section === 'cooldown') return [...blocks, b];
-  const at = blocks.findIndex((x) => x.section === 'cooldown');
-  return at < 0 ? [...blocks, b] : [...blocks.slice(0, at), b, ...blocks.slice(at)];
-}
-
-/** A new main block right after `afterKey`, in the order the day plays the blocks (so «+» between two blocks puts it there). */
-function insertBlockAfter(blocks: BlockDraft[], afterKey: string, b: BlockDraft): BlockDraft[] {
-  const ordered = orderBlocks(blocks);
-  const at = ordered.findIndex((x) => x.key === afterKey) + 1;
-  return [...ordered.slice(0, at), b, ...ordered.slice(at)];
-}
 
 const skillInput = (s: SkillState, catalog: Parameters<typeof blockInput>[1]) => ({
   name: s.name,
@@ -73,7 +59,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   const initialState = () => (draftPayload ? skillFromApi(skill, draftPayload) : revisionSnapshot ? skillFromRevision(skill, revisionSnapshot) : skillFromApi(skill, null));
   const router = useRouter();
   const qc = useQueryClient();
-  const { catalog, exerciseMedia, ready, refetch } = useCatalog();
+  const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
   const { state: s, setState: setS, reset, undo, redo, canUndo, canRedo } = useUndoable<SkillState>(initialState);
   const [sel, setSel] = useState<Sel | null>(openSettings ? { k: 'skill' } : null);
   const [zoom, setZoom] = useState(0.7);
@@ -85,10 +71,20 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   const [versionsOpen, setVersionsOpen] = useState(false);
   // «Estadísticas» of a level: shown in the card in the editor's place until a node is clicked.
   const [stats, setStats] = useState<StatsTarget | null>(null);
+  // The level's rutina open on the card's second screen (its blocks and length).
+  const [openAlt, setOpenAlt] = useState(false);
   const select = (s: Sel | null) => {
+    setOpenAlt(false);
     setVersionsOpen(false);
     setStats(null);
     setSel(s);
+  };
+  /** The rutina screen of level `l`, from the panel's row or a crumb. */
+  const openRutina = (l: number) => {
+    setVersionsOpen(false);
+    setStats(null);
+    setSel({ k: 'level', l });
+    setOpenAlt(true);
   };
 
   // What is live and what the draft holds, to know when there is something to save; see use-versioning.
@@ -234,7 +230,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     patchBlocks(l, (blocks) => insertBlock(blocks, b));
     select({ k: 'block', l, b: b.key });
   };
-  const addBlockAfter = (l: number, afterKey: string) => {
+  const addBlockAfter = (l: number, afterKey: string | null) => {
     const b = newBlockDraft('main');
     patchBlocks(l, (blocks) => insertBlockAfter(blocks, afterKey, b));
     select({ k: 'block', l, b: b.key });
@@ -297,10 +293,10 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     card = {
       icon: ICONS.skill,
       title: s.name || 'Skill',
-      help: 'Ajustes del skill',
+      crumbs: [{ label: s.name || 'Skill' }],
       body: (
         <>
-          <Panel title="Detalles">
+          <Panel>
             <Field label="Nombre" htmlFor="s-name">
               <input id="s-name" value={s.name} onChange={(e) => patch({ name: e.target.value })} className={inputClass} />
             </Field>
@@ -327,11 +323,10 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
               </p>
             )}
           </Panel>
-          <Button variant="outline" className="self-start text-accent-dark" onClick={() => void remove()}>
-            Eliminar skill
-          </Button>
         </>
       ),
+      history: { kind: 'skill', ownerId: skill.id },
+      menu: [HISTORY_ITEM, { label: 'Eliminar skill', danger: true, onSelect: () => void remove() }],
     };
   } else if ((sel?.k === 'level' || sel?.k === 'block') && s.levels[sel.l]) {
     const l = sel.l;
@@ -340,10 +335,12 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     if (sel.k === 'block') {
       const b = lv.workout.blocks.find((x) => x.key === sel.b);
       if (b) {
+        const title = b.savedBlock?.name || b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque');
         card = {
           icon: ICONS.block,
-          title: b.savedBlock?.name || b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque'),
-          help: `Nivel ${l + 1} · ${lv.name}`,
+          title,
+          // Where we are: the level › its rutina › this block.
+          crumbs: [{ label: `Nivel ${l + 1} · ${lv.name}`, onClick: () => select({ k: 'level', l }) }, { label: 'Rutina', onClick: () => openRutina(l) }, { label: title }],
           body: (
             <BlockEditor
               key={b.key}
@@ -366,19 +363,24 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     }
     if (!card) {
       const goals = lv.workout.blocks.flatMap((b) => b.goals);
+      const levelLabel = `Nivel ${l + 1} · ${lv.name}`;
       card = {
         icon: ICONS.level,
         title: lv.name,
-        help: `Nivel ${l + 1} de ${s.levels.length}`,
+        crumbs: [{ label: levelLabel }],
         body: (
           <>
-            <Panel title="Detalles">
+            <Panel>
               <Field label="Nombre del nivel" htmlFor={`l-${lv.key}`}>
                 <input id={`l-${lv.key}`} value={lv.name} onChange={(e) => patchLevel(l, { name: e.target.value, workout: { ...lv.workout, name: `${s.name} · ${e.target.value}` } })} className={inputClass} />
               </Field>
               <Field label="Descripción">
                 <RichTextField value={lv.description} onChange={(description) => patchLevel(l, { description })} placeholder="Qué se trabaja en este nivel…" />
               </Field>
+            </Panel>
+            {/* The level's rutina: its blocks and length on the card's second screen, like a variant on the program's day. */}
+            <Panel>
+              <VariantRow label="Rutina" blocks={lv.workout.blocks} catalog={catalog} onOpen={() => setOpenAlt(true)} />
             </Panel>
             <Panel title={isLast ? 'Meta final del skill' : 'Para pasar al siguiente nivel'}>
               {goals.length ? (
@@ -393,19 +395,21 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                 <p className="text-[12.5px] text-ink-3">{isLast ? 'Opcional: el último nivel no desbloquea otro.' : 'Sin objetivo todavía: ábrelo en un bloque, pestaña «Objetivo». Un nivel sin objetivo no deja publicar.'}</p>
               )}
             </Panel>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => moveLevel(l, -1)} disabled={l === 0}>
-                Subir
-              </Button>
-              <Button variant="outline" onClick={() => moveLevel(l, 1)} disabled={isLast}>
-                Bajar
-              </Button>
-              <Button variant="outline" className="text-accent-dark" onClick={() => void removeLevel(l)}>
-                Eliminar nivel
-              </Button>
-            </div>
           </>
         ),
+        screen: openAlt
+          ? {
+              crumbs: [{ label: levelLabel, onClick: () => setOpenAlt(false) }, { label: 'Rutina' }],
+              onBack: () => setOpenAlt(false),
+              body: <VariantScreenBody w={lv.workout} catalog={catalog} exerciseMuscles={exerciseMuscles} muscles={false} onPatch={(p) => patchLevel(l, { workout: { ...lv.workout, ...p } })} onOpenBlock={(b) => select({ k: 'block', l, b: b.key })} />,
+            }
+          : null,
+        menu: [
+          { label: 'Subir', disabled: l === 0, onSelect: () => moveLevel(l, -1) },
+          { label: 'Bajar', disabled: isLast, onSelect: () => moveLevel(l, 1) },
+          { label: 'Copiar nivel a…', onSelect: () => setPlacing(l) },
+          { label: 'Eliminar nivel', danger: true, onSelect: () => void removeLevel(l) },
+        ],
       };
     }
   }
@@ -481,6 +485,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                 ]}
                 onAdd={(section) => addBlock(l, section)}
                 onInsertAfter={(key) => addBlockAfter(l, key)}
+                onMove={(key, dir) => patchBlocks(l, (blocks) => moveBlock(blocks, key, dir))}
               />
             </DayBranch>
           ))}
