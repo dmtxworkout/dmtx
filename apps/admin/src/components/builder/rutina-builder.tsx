@@ -196,7 +196,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
       toast(e instanceof Error ? e.message : es.app.error, 'error');
     }
   };
-  /** «+ Nueva variante»: a copy of this rutina for that variant — the same saved blocks, copies of its own blocks — in the same family, opened at once. */
+  /** «Nueva variante»: a copy of this rutina for that variant — the same saved blocks, copies of its own blocks — in the same family, opened at once. */
   const variantList = useVariants();
   const variantNamesOf = (ids: string[]) => ids.map((id) => variantList.find((v) => v.id === id)?.name).filter((n): n is string => !!n);
   const duplicateFor = async (variantId: string) => {
@@ -379,7 +379,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
                 </>
               ) : k > 0 ? (
                 <>
-                  <DashedButton label="+ Nuevo bloque" title="Insertar un bloque aquí" onClick={() => addBlockAfter(all[k - 1]!.key)} />
+                  <DashedButton label="Nuevo bloque" title="Insertar un bloque aquí" onClick={() => addBlockAfter(all[k - 1]!.key)} />
                   <Wire />
                 </>
               ) : null}

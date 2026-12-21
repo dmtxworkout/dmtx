@@ -186,7 +186,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   };
   // «Copiar nivel a…»: a mode (like the program's day copy). The copy — a new level with a copy of the
   // level's rutina, its own blocks copied and its saved blocks linked — goes after the level clicked, or
-  // at the end through «+ Copiar aquí». Escape or «Cancelar» leaves the mode.
+  // at the end through «Copiar aquí». Escape or «Cancelar» leaves the mode.
   const [placing, setPlacing] = useState<number | null>(null);
   useEffect(() => {
     if (placing === null) return;
@@ -440,7 +440,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
           placing !== null && (
             <>
               <span className="min-w-0 truncate">
-                Copiando <span className="font-semibold">{s.levels[placing]?.name ?? 'el nivel'}</span>: haz clic en el nivel tras el que va, o en «+ Copiar aquí» para ponerlo al final
+                Copiando <span className="font-semibold">{s.levels[placing]?.name ?? 'el nivel'}</span>: haz clic en el nivel tras el que va, o en «Copiar aquí» para ponerlo al final
               </span>
               <button type="button" onClick={() => setPlacing(null)} className="shrink-0 rounded-full bg-white/15 px-3 py-1 text-[12px] font-semibold hover:bg-white/25">
                 Cancelar
@@ -451,7 +451,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
       >
         <HeadNode on={sel?.k === 'skill'} onClick={() => select({ k: 'skill' })} name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} />
         <Wire />
-        {/* The skill's wire splits into one branch per level, plus a dashed one to «+ Nuevo nivel». */}
+        {/* The skill's wire splits into one branch per level, plus a dashed one to «Nuevo nivel». */}
         <div className="flex items-start gap-6">
           {s.levels.map((lv, l) => (
             <DayBranch key={lv.key} fan={fanPos(l, s.levels.length + 1)} pill={<Pill>Nivel {l + 1}</Pill>}>
@@ -480,7 +480,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                     </>
                   ) : k > 0 ? (
                     <>
-                      <DashedButton label="+ Nuevo bloque" title="Insertar un bloque aquí" onClick={() => addBlockAfter(l, all[k - 1]!.key)} />
+                      <DashedButton label="Nuevo bloque" title="Insertar un bloque aquí" onClick={() => addBlockAfter(l, all[k - 1]!.key)} />
                       <Wire />
                     </>
                   ) : null}
@@ -514,7 +514,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
               </span>
             }
           >
-            <DashedButton label={placing !== null ? '+ Copiar aquí' : '+ Nuevo nivel'} onClick={() => (placing !== null ? placeCopy(null) : addLevel(s.levels.length))} />
+            <DashedButton label={placing !== null ? 'Copiar aquí' : 'Nuevo nivel'} onClick={() => (placing !== null ? placeCopy(null) : addLevel(s.levels.length))} />
           </DayBranch>
         </div>
       </CanvasFrame>

@@ -329,7 +329,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   /** «Desvincular y editar independientemente»: a copy of the day's rutina for this day alone (same saved blocks, copies of its own blocks). */
   const editOnlyHere = (w: number, d: number, src: WorkoutDraft) => placeWorkout(w, d, copyWorkoutDraft(src));
   /**
-   * «+ Nueva variante» on the canvas. A rutina with no variant yet simply takes it
+   * «Nueva variante» on the canvas. A rutina with no variant yet simply takes it
    * (blocks hang from a variant: that opens its branch). Otherwise a version for
    * that variant is added at once — a copy of the day's rutina (edit it, or «Usar
    * otra rutina» from its card).
@@ -516,7 +516,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           <WeekDays week={week} w={w} state={state} catalog={catalog} onPick={(d) => select({ k: 'day', w, d })} onMove={(from, to) => moveDay(w, from, to)} />
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => addDay(w)} disabled={week.length >= PROGRAM_WEEK_MAX_DAYS} className="bg-ink hover:bg-ink-2">
-              {week.length < PROGRAM_WEEK_MAX_DAYS ? '+ Agregar día' : 'Semana completa (7 días)'}
+              {week.length < PROGRAM_WEEK_MAX_DAYS ? 'Agregar día' : 'Semana completa (7 días)'}
             </Button>
           </div>
         </>
@@ -645,7 +645,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                     <>
                       <Panel title="Bloques">
                         {wk.blocks.length === 0 ? (
-                          <p className="text-[13px] text-ink-3">Agrega bloques desde el lienzo con «+ Nuevo bloque».</p>
+                          <p className="text-[13px] text-ink-3">Agrega bloques desde el lienzo con «Nuevo bloque».</p>
                         ) : (
                           <div className="flex flex-col gap-1">
                             {wk.blocks.map((b) => {
@@ -779,7 +779,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           return (
             <div key={w} className="flex flex-col items-center">
               <Wire />
-              <DashedButton label="+ Nueva semana" title="Insertar una semana aquí" onClick={() => addWeekAt(w)} />
+              <DashedButton label="Nueva semana" title="Insertar una semana aquí" onClick={() => addWeekAt(w)} />
               <Wire />
               <WeekNode on={sel?.k === 'week' && sel.w === w} onClick={() => (placing ? placeCopy(w, null) : select({ k: 'week', w }))} target={!!placing} label={`Semana ${w + 1}`}
                 counts={`${week.length} días · ${f.rut} rutinas · ${f.rest} descansos`}
@@ -790,9 +790,9 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                 ]}
               />
               <Wire />
-              {/* «+ Nuevo día» at the end of the week; off once it has its 7 days. */}
+              {/* «Nuevo día» at the end of the week; off once it has its 7 days. */}
               <DashedButton
-                label="+ Nuevo día"
+                label="Nuevo día"
                 title={week.length < PROGRAM_WEEK_MAX_DAYS ? 'Agregar un día al final de la semana' : `Una semana tiene como mucho ${PROGRAM_WEEK_MAX_DAYS} días`}
                 disabled={week.length >= PROGRAM_WEEK_MAX_DAYS}
                 onClick={() => addDay(w)}
@@ -818,7 +818,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   /** A version's blocks chained under it, and the «+» to add one (`wired`: a wire before the first block; a version branch draws its own). */
                   const blocksOf = (a: WorkoutDraft, i: number, wired: boolean) => {
                     const hasCooldown = a.blocks.some((b) => b.section === 'cooldown');
-                    // Nothing goes after the stretch: with one, the full «+ Nuevo bloque» menu sits right before it instead of at the end.
+                    // Nothing goes after the stretch: with one, the full «Nuevo bloque» menu sits right before it instead of at the end.
                     const addMenu = (
                       <AddBlockMenu
                         onAdd={(section) => {
@@ -842,7 +842,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                             </>
                           ) : k > 0 ? (
                             <>
-                              <DashedButton label="+ Nuevo bloque" title="Insertar un bloque aquí"
+                              <DashedButton label="Nuevo bloque" title="Insertar un bloque aquí"
                                 onClick={() => {
                                   if (several) showAlternative(day, i);
                                   addBlockAfter(a.key, all[k - 1]!.key, w, d);
@@ -892,7 +892,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                           { label: 'Eliminar día', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeDay(w, d) },
                         ]}
                       />
-                      {/* «+ Nueva variante» under the rutina, like «+ Nuevo día» under the week: another version of this day for another place. */}
+                      {/* «Nueva variante» under the rutina, like «Nuevo día» under the week: another version of this day for another place. */}
                       {wk && (
                         <>
                           <Wire />
@@ -903,7 +903,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                           />
                         </>
                       )}
-                      {/* Blocks hang from a variant: a rutina with none yet shows only «+ Nueva variante»; with one or more, a branch per version. */}
+                      {/* Blocks hang from a variant: a rutina with none yet shows only «Nueva variante»; with one or more, a branch per version. */}
                       {wk && alts.some((a) => a.variantIds.length > 0) && (
                         <>
                           <Wire />
@@ -936,7 +936,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           );
         })}
         <Wire />
-        <DashedButton label="+ Nueva semana" onClick={() => addWeekAt(weeks.length)} />
+        <DashedButton label="Nueva semana" onClick={() => addWeekAt(weeks.length)} />
       </CanvasFrame>
 
       <RutinaPicker open={!!picking} onClose={() => setPicking(null)} onPick={(wl) => picking && void useExisting(picking.w, picking.d, wl, picking.mode, picking.variantId)} current={picking ? (workoutOf(dayOf(picking.w, picking.d))?.id ?? null) : null} />
