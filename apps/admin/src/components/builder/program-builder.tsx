@@ -30,8 +30,8 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
-import { blockFromApi, copyWorkoutDraft, fmtMinutes, insertBlock, insertBlockAfter, linkedBlockDraft, moveBlock, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
-import { BlockChain, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, TOOL_PATHS, WeekNode, fanPos } from './nodes';
+import { blockFromApi, copyWorkoutDraft, fmtMinutes, insertBlock, insertBlockAfter, linkedBlockDraft, listNames, moveBlock, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type WorkoutDraft, copyBlockDraft } from './model';
+import { BlockChain, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, TOOL_PATHS, VariantNames, VariantPill, WeekNode, fanPos } from './nodes';
 import { VariantRow, VariantScreenBody } from './variant-screen';
 import { VariantDialog } from './variant-dialog';
 import { useUndoable } from './use-undoable';
@@ -72,7 +72,9 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const variantList = useVariants();
   /** The variants of a rutina as a short label («Gym · Casa»), to tell a day's alternatives apart. */
   const variantNamesOf = (wk: WorkoutDraft | null) => (wk?.variantIds ?? []).map((id) => variantList.find((v) => v.id === id)?.name).filter((n): n is string => !!n);
-  const variantsLabel = (wk: WorkoutDraft | null, fallback: string) => variantNamesOf(wk).join(' · ') || fallback;
+  /** The variants as a sentence, for a title or a confirm; on screen they are chips (`VariantNames`, `VariantPill`). */
+  const variantsLabel = (wk: WorkoutDraft | null, fallback: string) => listNames(variantNamesOf(wk)) || fallback;
+  const chips = (wk: WorkoutDraft | null, size: 'sm' | 'md' = 'md') => <VariantNames names={variantNamesOf(wk)} size={size} />;
   // Which of a day's alternatives is on the canvas (by the day's key; the first by default).
   const [shownAlt, setShownAlt] = useState<Record<string, number>>({});
   const [zoom, setZoom] = useState(0.7);
@@ -532,7 +534,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
             ...(wk.variantIds.length
               ? [
                   {
-                    label: variantsLabel(wk, 'Sin variante'),
+                    label: chips(wk, 'sm'),
                     onClick: () => {
                       toDay();
                       setOpenAlt(day.key);
@@ -574,7 +576,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
               {alts.map((a, i) => (
                 <VariantRow
                   key={a.key}
-                  label={variantsLabel(a, 'Sin variante')}
+                  label={chips(a)}
                   blocks={a.blocks}
                   catalog={catalog}
                   onOpen={() => {
@@ -606,7 +608,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           screen:
             openAlt === day.key
               ? {
-                  crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${wk.name || 'Rutina'}`, onClick: () => setOpenAlt(null) }, { label: variantsLabel(wk, 'Sin variante') }],
+                  crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${wk.name || 'Rutina'}`, onClick: () => setOpenAlt(null) }, { label: chips(wk, 'sm') }],
                   onBack: () => setOpenAlt(null),
                   menu: [
                     { label: 'Duplicar variante', onSelect: () => setDuplicating({ w, d }) },
@@ -819,11 +821,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                                   key={a.key}
                                   fan={fanPos(i, alts.length)}
                                   join
-                                  pill={
-                                    <button type="button" onClick={() => openVariant(i)} title={a.name || 'Sin nombre'} className={cn('rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors', active ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink-2 hover:border-ink-3')}>
-                                    {variantsLabel(a, 'Sin variante')}
-                                  </button>
-                                  }
+                                  pill={<VariantPill names={variantNamesOf(a)} on={active} onClick={() => openVariant(i)} title={a.name || 'Sin nombre'} />}
                                 >
                                   {blocksOf(a, i, false)}
                                 </DayBranch>

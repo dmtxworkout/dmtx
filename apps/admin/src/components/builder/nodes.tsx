@@ -311,6 +311,34 @@ export function NewVariantMenu({ options, onPick, onCreate, align = 'center', la
   );
 }
 
+/**
+ * A rutina's variants as separate chips («Gym» «Casa» «Hotel»), so a rutina
+ * that serves several places reads as one rutina with several variants, never
+ * as a variant with a compound name; the fallback as plain text when it has none.
+ */
+export function VariantNames({ names, fallback = 'Sin variante', size = 'md', className }: { names: string[]; fallback?: string; /** `sm` inside a crumb. */ size?: 'sm' | 'md'; className?: string }) {
+  if (!names.length) return <span className={className}>{fallback}</span>;
+  return (
+    <span className={cn('inline-flex flex-wrap items-center gap-1 align-middle', className)}>
+      {names.map((n) => (
+        <span key={n} className={cn('rounded-full border border-line-2 bg-surface font-semibold text-ink-2', size === 'sm' ? 'px-1.5 text-[11px] leading-[18px]' : 'px-2 text-[12px] leading-5')}>
+          {n}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** The pill heading a branch of the fan (a version of the day, a rutina of the family): one chip per variant, all filled while that branch is the active one. */
+export function VariantPill({ names, fallback = 'Sin variante', on, onClick, title }: { names: string[]; fallback?: string; on: boolean; onClick: () => void; title?: string }) {
+  const chip = cn('rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors', on ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink-2 group-hover:border-ink-3');
+  return (
+    <button type="button" onClick={onClick} title={title} className="group flex items-center gap-1">
+      {names.length ? names.map((n) => <span key={n} className={chip}>{n}</span>) : <span className={chip}>{fallback}</span>}
+    </button>
+  );
+}
+
 /** A day's branch: its pill, the day node, its blocks chained under it and the «+». */
 /** Where a column sits on the fan that splits one wire into the branches: it draws its stretch of the bus and the drop to its pill. */
 export type FanPos = 'only' | 'first' | 'mid' | 'last';

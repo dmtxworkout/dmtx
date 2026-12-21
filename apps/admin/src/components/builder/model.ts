@@ -575,6 +575,9 @@ export function viewOfBlock(b: BlockDraft, catalog: Catalog): BlockView {
 
 export const workoutDuration = (w: WorkoutDraft, catalog: Catalog) => w.blocks.reduce((s, b) => s + (viewOfBlock(b, catalog).durationSeconds ?? 0), 0);
 
+/** Names as a sentence for a title or a confirm: «Gym», «Gym y Casa», «Gym, Casa y Hotel». */
+export const listNames = (names: string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`);
+
 /** «38 min», «1 h 05». */
 export const fmtMinutes = (seconds: number | null | undefined) => {
   if (!seconds) return '—';

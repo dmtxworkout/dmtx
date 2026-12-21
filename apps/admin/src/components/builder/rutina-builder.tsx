@@ -22,11 +22,10 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
-import { blockFromApi, blockInput, copyBlockDraft, copyWorkoutDraft, hydrateLinkedBlocks, insertBlock, insertBlockAfter, isOrphanLinked, linkedBlockDraft, moveBlock, newBlockDraft, workoutFromApi, workoutFromInput, workoutFromRevision, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
-import { BlockChain, DAY_W, DayBranch, DayNode, NewVariantMenu, TOOL_PATHS, fanPos } from './nodes';
+import { blockFromApi, blockInput, copyBlockDraft, copyWorkoutDraft, hydrateLinkedBlocks, insertBlock, insertBlockAfter, isOrphanLinked, linkedBlockDraft, listNames, moveBlock, newBlockDraft, workoutFromApi, workoutFromInput, workoutFromRevision, workoutInput, type BlockDraft, type WorkoutDraft } from './model';
+import { BlockChain, DAY_W, DayBranch, DayNode, NewVariantMenu, TOOL_PATHS, VariantNames, VariantPill, fanPos } from './nodes';
 import { VariantRow, VariantScreenBody } from './variant-screen';
 import { VariantDialog } from './variant-dialog';
-import { cn } from '@/lib/utils';
 import { applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
 import type { VersionSource } from './revision-history';
@@ -155,7 +154,7 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
       const extra = status ? { status } : {};
       await Promise.all(
         ms.slice(1).map(async (m) => {
-          const input = { ...workoutInput(m, catalog), ...extra };
+          const input = { ...workoutInput(m, catalog), ...(m.status === 'archived' ? {} : extra) };
           if (!m.id) {
             const copy = await api.workouts.duplicate(workout.id, { variantIds: m.variantIds, name: m.name });
             await api.workouts.update(copy.id, input);
@@ -191,8 +190,8 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
 
   const patchMember = (mkey: string, p: Partial<WorkoutDraft>) => setMs((cur) => cur.map((m) => (m.key === mkey ? { ...m, ...p } : m)));
   const patch = (p: Partial<WorkoutDraft>) => patchMember(w.key, p);
-  /** The whole family at once (its status: variants publish together). */
-  const patchAll = (p: Partial<WorkoutDraft>) => setMs((cur) => cur.map((m) => ({ ...m, ...p })));
+  /** The whole family at once (its status: variants publish together); an archived sibling stays archived. */
+  const patchAll = (p: Partial<WorkoutDraft>) => setMs((cur) => cur.map((m) => (m.key !== cur[0]!.key && m.status === 'archived' ? m : { ...m, ...p })));
   const patchBlocks = (mkey: string, fn: (blocks: BlockDraft[]) => BlockDraft[]) => setMs((cur) => cur.map((m) => (m.key === mkey ? { ...m, blocks: fn(m.blocks) } : m)));
   // An edit on a linked block's content edits the saved block: every block of the family linking it shows it too.
   const patchBlock = (mkey: string, bkey: string, p: Partial<BlockDraft>) =>
@@ -253,7 +252,9 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
 
   const variantList = useVariants();
   const variantNamesOf = (ids: string[]) => ids.map((id) => variantList.find((v) => v.id === id)?.name).filter((n): n is string => !!n);
-  const variantsLabel = (ids: string[], fallback: string) => variantNamesOf(ids).join(' · ') || fallback;
+  /** The variants as a sentence, for a title; on screen they are chips (`VariantNames`, `VariantPill`). */
+  const variantsLabel = (ids: string[], fallback: string) => listNames(variantNamesOf(ids)) || fallback;
+  const chips = (ids: string[], size: 'sm' | 'md' = 'md') => <VariantNames names={variantNamesOf(ids)} size={size} />;
   /**
    * «Nueva variante» / «Duplicar variante»: another rutina of the family for that
    * variant, at once and here — a copy of `from` (this rutina unless told otherwise:
@@ -285,15 +286,31 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
     if (openAlt === mkey) setOpenAlt(null);
     if (sel?.k === 'block' && sel.m === mkey) select({ k: 'rutina' });
   };
-  const family = ms.length > 1 || w.variantIds.length > 0;
+  /** «Archivar variante» on a saved sibling: its status becomes Archivado at save (out of the app and off this page; nothing is deleted — the Rutinas list brings it back). */
+  const archiveMember = async (mkey: string) => {
+    const m = memberOf(mkey);
+    if (!m || m.key === w.key) return;
+    const ok = await confirm({
+      title: `Archivar la variante ${variantsLabel(m.variantIds, 'sin nombre')}`,
+      message: 'Al guardar, la variante pasa a Archivado: desaparece de la app y de esta página. Nada se borra: desde la lista de Rutinas puedes volver a publicarla; las sesiones ya hechas conservan su versión.',
+      confirmLabel: 'Archivar variante',
+    });
+    if (!ok) return;
+    patchMember(mkey, { status: 'archived' });
+    if (openAlt === mkey) setOpenAlt(null);
+    if (sel?.k === 'block' && sel.m === mkey) select({ k: 'rutina' });
+  };
+  /** The members on the page: an archived sibling is kept in the state (and saved as such) but not shown. */
+  const visible = ms.filter((m) => m.key === w.key || m.status !== 'archived');
+  const family = visible.length > 1 || w.variantIds.length > 0;
   const freeVariants = variantList.filter((v) => !ms.some((m) => m.variantIds.includes(v.id)));
   /** «Variantes»: one row per rutina of the family, each opening its screen, and «Nueva variante». */
   const familyPanel = (
     <Panel title="Variantes">
       {family && (
         <div className="flex flex-col gap-1.5">
-          {ms.map((m) => (
-            <VariantRow key={m.key} label={variantsLabel(m.variantIds, 'Sin variante')} blocks={m.blocks} catalog={catalog} onOpen={() => openVariant(m.key)} action={m.id ? undefined : { label: 'Quitar', onClick: () => dropMember(m.key) }} />
+          {visible.map((m) => (
+            <VariantRow key={m.key} label={chips(m.variantIds)} blocks={m.blocks} catalog={catalog} onOpen={() => openVariant(m.key)} action={m.key === w.key ? undefined : m.id ? { label: 'Archivar', onClick: () => void archiveMember(m.key) } : { label: 'Quitar', onClick: () => dropMember(m.key) }} />
           ))}
         </div>
       )}
@@ -323,7 +340,7 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
         icon: ICONS.block,
         title,
         // Where we are: the rutina › the variant the block belongs to (when the family has any) › this block.
-        crumbs: [{ label: w.name || 'Rutina', onClick: () => select({ k: 'rutina' }) }, ...(family ? [{ label: variantsLabel(bm.variantIds, 'Sin variante'), onClick: () => openVariant(bm.key) }] : []), { label: title }],
+        crumbs: [{ label: w.name || 'Rutina', onClick: () => select({ k: 'rutina' }) }, ...(family ? [{ label: chips(bm.variantIds, 'sm'), onClick: () => openVariant(bm.key) }] : []), { label: title }],
         body: (
           <BlockEditor
             key={b.key}
@@ -361,12 +378,12 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
       // A member of the family on the second screen: its blocks, length and muscles, with «Duplicar variante».
       screen: vm
         ? {
-            crumbs: [{ label: w.name || 'Rutina', onClick: () => setOpenAlt(null) }, { label: variantsLabel(vm.variantIds, 'Sin variante') }],
+            crumbs: [{ label: w.name || 'Rutina', onClick: () => setOpenAlt(null) }, { label: chips(vm.variantIds, 'sm') }],
             onBack: () => setOpenAlt(null),
+            // «Archivar» as on the program's day: a sibling's status becomes Archivado; one added and not saved yet just goes; this rutina itself is archived from its Estado.
             menu: [
               { label: 'Duplicar variante', onSelect: () => setDuplicating(vm.key) },
-              ...(vm.key !== w.key && vm.id ? [{ label: 'Abrir su página', onSelect: () => leave.go(`/rutinas/${vm.id}`) }] : []),
-              ...(vm.id ? [] : [{ label: 'Quitar variante', danger: true, onSelect: () => dropMember(vm.key) }]),
+              vm.id ? { label: 'Archivar variante', danger: true, disabled: vm.key === w.key, onSelect: () => void archiveMember(vm.key) } : { label: 'Quitar variante', danger: true, onSelect: () => dropMember(vm.key) },
             ],
             body: <VariantScreenBody w={vm} catalog={catalog} exerciseMuscles={exerciseMuscles} onPatch={(p) => patchMember(vm.key, p)} onOpenBlock={(b) => select({ k: 'block', m: vm.key, b: b.key })} />,
           }
@@ -441,20 +458,11 @@ export function RutinaBuilder({ workout, siblings, draft, revision = null, openS
             <>
               <Wire />
               <div className="flex items-start gap-6">
-                {ms.map((m, i) => (
+                {visible.map((m, i) => (
                   <DayBranch
                     key={m.key}
-                    fan={fanPos(i, ms.length)}
-                    pill={
-                      <button
-                        type="button"
-                        onClick={() => openVariant(m.key)}
-                        title={m.name || 'Sin nombre'}
-                        className={cn('rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors', openAlt === m.key || (sel?.k === 'block' && sel.m === m.key) ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink-2 hover:border-ink-3')}
-                      >
-                        {variantsLabel(m.variantIds, 'Sin variante')}
-                      </button>
-                    }
+                    fan={fanPos(i, visible.length)}
+                    pill={<VariantPill names={variantNamesOf(m.variantIds)} on={openAlt === m.key || (sel?.k === 'block' && sel.m === m.key)} onClick={() => openVariant(m.key)} title={m.name || 'Sin nombre'} />}
                   >
                     {chainOf(m, false)}
                   </DayBranch>

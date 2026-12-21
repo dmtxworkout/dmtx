@@ -5,6 +5,7 @@
 // editor), its length and the muscles it works; and the «Variantes» rows that
 // open it. The variant dialog («Nueva variante», «Duplicar variante») is in
 // variant-dialog.tsx.
+import type { ReactNode } from 'react';
 import type { Catalog } from '@dmtx/core';
 import { previewLines } from '@/components/rutina-preview';
 import { SECTION_TONE } from './nodes';
@@ -55,12 +56,12 @@ export function VariantScreenBody({ w, catalog, exerciseMuscles, onPatch, onOpen
 }
 
 /** One row of the «Variantes» panel: the variant's name, what it holds, an optional action link and a way in. */
-export function VariantRow({ label, blocks, catalog, onOpen, action }: { label: string; blocks: BlockDraft[]; catalog: Catalog; onOpen: () => void; action?: { label: string; onClick: () => void } }) {
+export function VariantRow({ label, blocks, catalog, onOpen, action }: { label: ReactNode; blocks: BlockDraft[]; catalog: Catalog; onOpen: () => void; action?: { label: string; onClick: () => void } }) {
   const n = blocks.length;
   return (
     <div className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 hover:border-ink-3">
       <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 flex-col text-left">
-        <span className="truncate text-[14px] font-semibold text-ink">{label}</span>
+        <span className="flex min-w-0 items-center text-[14px] font-semibold text-ink">{label}</span>
         <span className="truncate text-[12px] text-ink-3">
           {n === 0 ? 'Sin bloques' : n === 1 ? '1 bloque' : `${n} bloques`}
           {n > 0 && ` · ${fmtMinutes(blocks.reduce((s, b) => s + (viewOfBlock(b, catalog).durationSeconds ?? 0), 0))}`}
