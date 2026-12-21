@@ -518,6 +518,8 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     const day = dayOf(w, d)!;
     const wk = workoutOf(day);
     const alts = workoutsOf(day);
+    // The day's first rutina: its name, description and covers are the day's, every alternative takes them at save.
+    const lead = alts[0] ?? wk;
     const dl = dayLabel(w, d);
     if (sel.k === 'block' && wk) {
       const b = wk.blocks.find((x) => x.key === sel.b);
@@ -530,7 +532,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           // Where we are: the day › its rutina › the variant (when it has one) › this block.
           crumbs: [
             { label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) },
-            { label: `Día ${d + 1} · ${wk.name || 'Rutina'}`, onClick: toDay },
+            { label: `Día ${d + 1} · ${lead!.name || 'Rutina'}`, onClick: toDay },
             ...(wk.variantIds.length
               ? [
                   {
@@ -566,7 +568,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     }
     if (!card) {
       if (wk) {
-        const shared = sharedWhere(wk, state, day.key);
+        const shared = sharedWhere(lead!, state, day.key);
         // The day's alternatives (the rutina's versions for other places): behind the shared-rutina gate, like the rest of the rutina.
         const altPanel = (
           <Panel title="Variantes">
@@ -591,24 +593,26 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
             <NewVariantMenu align="start" options={variantList.filter((v) => !alts.some((a) => a.variantIds.includes(v.id)))} onPick={(id) => addVersion(w, d, id)} onCreate={(name) => addVersionForNew(w, d, name)} />
           </Panel>
         );
+        const ld = lead!;
         card = {
           icon: ICONS.day,
-          title: wk.name || 'Rutina',
+          title: ld.name || 'Rutina',
           // Where we are: the week (a way to its card) › this day with its rutina.
-          crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${wk.name || 'Rutina'}` }],
+          crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${ld.name || 'Rutina'}` }],
+          // The name, description and covers are the day's (its first rutina's: the alternatives share them); the app settings are the rutina shown.
           body: (
             <>
-              <WorkoutDetailsPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} idPrefix={`d-${day.key}`} />
-              <WorkoutMediaPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} />
+              <WorkoutDetailsPanel w={ld} onChange={(p) => patchWorkout(ld.key, p)} idPrefix={`d-${day.key}`} />
+              <WorkoutMediaPanel w={ld} onChange={(p) => patchWorkout(ld.key, p)} />
               {altPanel}
-              <WorkoutAppPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} inProgram />
+              <WorkoutAppPanel w={ld} onChange={(p) => patchWorkout(ld.key, p)} inProgram />
             </>
           ),
           // A variant opened from the panel: what is its own (its length, the muscles it works, its blocks), with a way back.
           screen:
             openAlt === day.key
               ? {
-                  crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${wk.name || 'Rutina'}`, onClick: () => setOpenAlt(null) }, { label: chips(wk, 'sm') }],
+                  crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${ld.name || 'Rutina'}`, onClick: () => setOpenAlt(null) }, { label: chips(wk, 'sm') }],
                   onBack: () => setOpenAlt(null),
                   menu: [
                     { label: 'Duplicar variante', onSelect: () => setDuplicating({ w, d }) },
@@ -617,13 +621,13 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                   body: <VariantScreenBody w={wk} catalog={catalog} exerciseMuscles={exerciseMuscles} onPatch={(p) => patchWorkout(wk.key, p)} onOpenBlock={(b) => select({ k: 'block', w, d, b: b.key })} />,
                 }
               : null,
-          history: wk.id ? { kind: 'workout', ownerId: wk.id } : null,
+          history: ld.id ? { kind: 'workout', ownerId: ld.id } : null,
           // A rutina used elsewhere is edited globally by default: what changes here changes there too; «Desvincular» makes this day its own copy.
           menu: [
             { label: 'Marcar como descanso', onSelect: () => patchDay(w, d, { isRestDay: true, workoutKeys: [] }) },
             { label: 'Usar otra rutina', onSelect: () => setPicking({ w, d, mode: 'replace' }) },
             HISTORY_ITEM,
-            ...(shared ? [{ label: 'Desvincular', onSelect: () => editOnlyHere(w, d, wk) }] : []),
+            ...(shared ? [{ label: 'Desvincular', onSelect: () => editOnlyHere(w, d, ld) }] : []),
             { label: 'Eliminar día', danger: true, onSelect: () => void removeDay(w, d) },
           ],
         };
@@ -859,7 +863,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         const taken = workoutsOf(day).flatMap((a) => a.variantIds);
         return (
           <VariantDialog
-            title={`Duplicar ${variantsLabel(wk, wk.name || 'Rutina')}`}
+            title={`Duplicar ${variantsLabel(wk, workoutsOf(day)[0]?.name || 'Rutina')}`}
             intro="La copia nace con los mismos bloques. Elige para qué variante es."
             options={variantList.filter((v) => !taken.includes(v.id))}
             onClose={() => setDuplicating(null)}
@@ -942,7 +946,8 @@ function WeekDays({ week, w, state, catalog, onPick, onMove }: { week: DayDraft[
               <circle cx="7" cy="11" r="1.2" />
             </svg>
             <span className="w-11 text-[13px] text-ink-3">Día {d + 1}</span>
-            <span className={cn('flex-1 truncate text-[13px]', wk ? 'font-semibold text-ink' : day.isRestDay ? 'text-ink-3' : 'font-semibold text-accent-dark')}>{wk ? wks.map((x) => x.name || 'Sin nombre').join(' / ') : day.isRestDay ? 'Descanso' : 'Vacío'}</span>
+            <span className={cn('flex-1 truncate text-[13px]', wk ? 'font-semibold text-ink' : day.isRestDay ? 'text-ink-3' : 'font-semibold text-accent-dark')}>{wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Vacío'}</span>
+            {wks.length > 1 && <span className="text-[12px] text-ink-3">{wks.length} variantes</span>}
             <span className="font-mono text-[12px] text-ink-3">{wk ? fmtMinutes(workoutDuration(wk, catalog)) : ''}</span>
           </button>
         );

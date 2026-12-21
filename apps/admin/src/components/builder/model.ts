@@ -501,10 +501,25 @@ const daysInput = (weeks: DayDraft[][]) =>
   // Empty weeks exist only in the editor: the saved numbering skips them.
   weeks.filter((week) => week.length).flatMap((week, w) => week.map((d) => ({ id: d.id, week: w, isRestDay: d.isRestDay, workoutKeys: d.isRestDay ? [] : d.workoutKeys })));
 
+/**
+ * What the rutinas of a family share: the name, the description and the covers. A day's
+ * alternatives («Gym», «Casa») take them from the day's first rutina, like a rutina's
+ * variants take them from the rutina on its page.
+ */
+export const sharedFields = (w: WorkoutDraft) => ({ name: w.name, description: w.description || null, thumbnailAssetId: w.thumbnailAssetId, posterAssetId: w.posterAssetId, thumbnailCrop: w.thumbnailCrop, posterCrop: w.posterCrop });
+
+/** For every rutina that is a day's alternative, the key of that day's first rutina (the first day it is in decides). */
+const dayLeads = (days: { workoutKeys: string[] }[]) => {
+  const lead = new Map<string, string>();
+  for (const d of days) d.workoutKeys.forEach((k, i) => i > 0 && !lead.has(k) && lead.set(k, d.workoutKeys[0]!));
+  return lead;
+};
+
 /** The publish payload of a program (also what a draft version holds). */
 export function programInput(s: ProgramState, catalog: Catalog): ProgramDraft {
   const days = daysInput(s.weeks);
   const linked = new Set(days.flatMap((d) => d.workoutKeys));
+  const lead = dayLeads(days);
   return {
     name: s.name,
     description: s.description || null,
@@ -522,12 +537,7 @@ export function programInput(s: ProgramState, catalog: Catalog): ProgramDraft {
       .map((w) => ({
         key: w.key,
         id: w.id,
-        name: w.name,
-        description: w.description || null,
-        thumbnailAssetId: w.thumbnailAssetId,
-        posterAssetId: w.posterAssetId,
-        thumbnailCrop: w.thumbnailCrop,
-        posterCrop: w.posterCrop,
+        ...sharedFields(s.workouts[lead.get(w.key) ?? w.key] ?? w),
         listed: w.listed,
         status: w.listed ? w.status : undefined,
         difficulty: w.listed ? w.difficulty : undefined,

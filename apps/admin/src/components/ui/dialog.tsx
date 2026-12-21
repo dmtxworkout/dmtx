@@ -1,6 +1,7 @@
 'use client';
 
 import { type ReactNode, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 
 export function Dialog({
@@ -29,7 +30,8 @@ export function Dialog({
 
   if (!open) return null;
 
-  return (
+  // On the body: a dialog opened from inside a zoomed canvas (a CSS transform) would otherwise be fixed to the canvas, not the window.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="absolute inset-0 bg-ink/40" aria-hidden="true" />
       <div
@@ -51,6 +53,7 @@ export function Dialog({
         )}
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

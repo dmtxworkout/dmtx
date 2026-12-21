@@ -19,11 +19,15 @@ import { ListBody, SelectionBar, TableHead, TableLabels, rowClass } from '@/comp
 import { Checkbox } from '@/components/ui/checkbox';
 import { MediaThumb } from '@/components/media-thumb';
 import { UsageCell, workoutUsageGroups } from '@/components/ui/usage-cell';
+import { VariantChips } from '@/components/ui/variant-chips';
 import { Loader } from '@/components/ui/gorilla-loader';
 import { Pager } from '@/components/ui/pager';
 import { toast } from '@/components/ui/toast';
 
-const COLS = 'grid-cols-[34px_58px_minmax(0,2fr)_110px_120px_130px_34px] items-center gap-3 px-4';
+const COLS = 'grid-cols-[34px_58px_minmax(0,2fr)_minmax(140px,1fr)_110px_120px_130px_34px] items-center gap-3 px-4';
+
+/** The variants of a rutina and of its family, each once, in the taxonomy's order (the rutina's first). */
+const familyVariants = (w: WorkoutListItem) => [...new Map([...w.variants, ...w.siblings.flatMap((s) => s.variants)].map((v) => [v.id, v.name])).values()];
 
 /** Where a rutina is used: the programs and the skills that link it. */
 /** The rutinas list. */
@@ -151,7 +155,7 @@ export function WorkoutList({
                   allSelected={allSelected}
                   onSelectPage={() => setSelected(new Set(items.map((w) => w.id)))}
                   onClear={() => setSelected(new Set())}
-                  span={6}
+                  span={7}
                   actions={
                     <>
                       <ActionsMenu
@@ -166,11 +170,11 @@ export function WorkoutList({
                   }
                 />
               ) : (
-                <TableLabels labels={['', 'Nombre', 'Estado', 'Usos', 'Actualizado', '']} />
+                <TableLabels labels={['', 'Nombre', 'Variantes', 'Estado', 'Usos', 'Actualizado', '']} />
               )}
             </TableHead>
             <div>
-              {/* One row per rutina: a family (a rutina and its variants) is one row, its page offers the variants. */}
+              {/* One row per rutina: a family (a rutina and its variants) is one row, its page edits the variants. */}
               {items.map((w: WorkoutListItem) => (
                 <div key={w.id} onClick={() => router.push(`${basePath}/${w.id}`)} className={rowClass(COLS, { on: selected.has(w.id) })}>
                   <Checkbox checked={selected.has(w.id)} onChange={() => toggle(w.id)} label={`Seleccionar ${w.name}`} />
@@ -179,22 +183,9 @@ export function WorkoutList({
                   ) : (
                     <div className="h-9 w-[52px] rounded-md" style={{ background: 'repeating-linear-gradient(135deg,#eeeae2 0 5px,#e4dfd5 5px 10px)' }} />
                   )}
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="truncate font-semibold text-ink">{w.name}</span>
-                    {w.siblings.length > 0 && <span className="shrink-0 text-[12px] text-ink-3">{w.siblings.length + 1} variantes</span>}
-                    {!w.listed && (
-                      <span
-                        className="shrink-0 rounded border border-line-2 bg-surface-2 px-1.5 font-mono text-[9.5px] uppercase leading-4 tracking-wider text-ink-3"
-                        title={
-                          w.createdInProgram
-                            ? `Escrita en el programa «${w.createdInProgram.name}». No aparece en la app por sí sola.`
-                            : 'No aparece en la app por sí sola: solo dentro de los programas que la usan.'
-                        }
-                      >
-                        Solo en programas
-                      </span>
-                    )}
-                  </span>
+                  <span className="truncate font-semibold text-ink">{w.name}</span>
+                  {/* The family's variants («Gym» «Casa» «+2»): where the rutina is done, whichever member it is. */}
+                  <VariantChips names={familyVariants(w)} />
                   <span>
                     <Badge tone={w.status}>{es.status[w.status]}</Badge>
                   </span>
