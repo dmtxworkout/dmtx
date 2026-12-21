@@ -5,7 +5,8 @@
 import type { Catalog } from '@dmtx/core';
 import type { DraftRef, RevisionKind } from '@dmtx/schemas';
 import { RevisionHistory, type VersionSource, type VersionTarget } from './revision-history';
-import { FloatingCard, HEADER_BUTTON, IconButton, type CardCrumb } from './ui';
+import { FloatingCard, HEADER_BUTTON, HeaderButton, IconButton, type CardCrumb } from './ui';
+import { Tooltip } from '@/components/ui/icon-button';
 import { ActionsMenu, type ActionItem } from '@/components/ui/actions-menu';
 import { cn } from '@/lib/utils';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -38,6 +39,8 @@ export interface CardSpec {
   body: ReactNode;
   /** The history of what the card edits, opened from a clock in the header on a second screen. */
   history?: { kind: RevisionKind; ownerId: string } | null;
+  /** Icon buttons in the header before the history («Desvincular»…), each named and explained in a tooltip. */
+  tools?: { label: string; description?: ReactNode; path: string; onClick: () => void }[];
   /** Secondary actions of what the card edits («Usar otra rutina», «Eliminar día»…), under a «···» in the header. */
   menu?: ActionItem[];
   /** Breadcrumbs in the title's place: where we are (the day, its rutina, a variant, a block), each level a way there. */
@@ -60,10 +63,15 @@ export function EditorCard({ card, catalog, onClose, onRestored }: { card: CardS
       crumbs={card.crumbs}
       onClose={onClose}
       actions={
-        card.history || card.menu?.length ? (
+        card.history || card.menu?.length || card.tools?.length ? (
           <>
-            {card.history && <IconButton size="sm" label="Historial de versiones" path={VERSIONS_ICON} onClick={() => setHistory(true)} />}
-            {card.menu?.length ? <ActionsMenu label={<span aria-hidden className="text-[16px] leading-none tracking-wider">···</span>} ariaLabel="Más acciones" chevron={false} size="sm" items={card.menu} menuClassName="w-64" className={cn(HEADER_BUTTON, 'justify-center border-0 bg-transparent px-0 shadow-none')} /> : null}
+            {card.tools?.map((t) => <HeaderButton key={t.label} label={t.label} description={t.description} path={t.path} onClick={t.onClick} />)}
+            {card.history && <HeaderButton label="Historial de versiones" path={VERSIONS_ICON} onClick={() => setHistory(true)} />}
+            {card.menu?.length ? (
+              <Tooltip label="Más acciones">
+                <ActionsMenu label={<span aria-hidden className="text-[16px] leading-none tracking-wider">···</span>} ariaLabel="Más acciones" chevron={false} size="sm" items={card.menu} menuClassName="w-64" className={cn(HEADER_BUTTON, 'justify-center border-0 bg-transparent px-0 shadow-none')} />
+              </Tooltip>
+            ) : null}
           </>
         ) : undefined
       }

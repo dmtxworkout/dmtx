@@ -7,6 +7,7 @@ import { Popover } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import type { ActionItem } from '@/components/ui/actions-menu';
+import { Tooltip } from '@/components/ui/icon-button';
 
 /** A rounded white section inside the floating card. */
 export function Panel({ title, children, className, dashed = false }: { title?: ReactNode; children: ReactNode; className?: string; dashed?: boolean }) {
@@ -253,11 +254,13 @@ export function FloatingCard({ icon, title, help, crumbs, onClose, actions, scre
         </span>
         <span className="flex flex-none items-center gap-0.5 self-center">
           {!screen && actions}
-          <button type="button" aria-label="Cerrar" onClick={onClose} className={HEADER_BUTTON}>
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-              <path d="M4 4l8 8M12 4l-8 8" />
-            </svg>
-          </button>
+          <Tooltip label="Cerrar">
+            <button type="button" aria-label="Cerrar" onClick={onClose} className={HEADER_BUTTON}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          </Tooltip>
         </span>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-6 pt-4">{screen ? screen.body : children}</div>
@@ -268,6 +271,19 @@ export function FloatingCard({ icon, title, help, crumbs, onClose, actions, scre
 /** A round icon button for the top bar (undo, redo, versions). */
 /** The card header's buttons (history, «···», ×) share one look: 32 px, square corners, muted until hovered. */
 export const HEADER_BUTTON = 'flex h-8 w-8 flex-none items-center justify-center rounded-lg text-ink-3 hover:bg-line-4 hover:text-ink';
+
+/** One of the card header's icon buttons, named (and explained) in a tooltip on hover. */
+export function HeaderButton({ label, description, path, onClick }: { label: string; description?: ReactNode; path: string; onClick: () => void }) {
+  return (
+    <Tooltip label={label} description={description}>
+      <button type="button" aria-label={label} onClick={onClick} className={HEADER_BUTTON}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d={path} />
+        </svg>
+      </button>
+    </Tooltip>
+  );
+}
 
 export function IconButton({ label, path, onClick, disabled = false, size = 'default' }: { label: string; path: string; onClick: () => void; disabled?: boolean; /** `sm`: a card header's button. */ size?: 'default' | 'sm' }) {
   return (

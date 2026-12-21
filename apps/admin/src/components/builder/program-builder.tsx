@@ -39,12 +39,14 @@ import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder
 import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
-import { CanvasFrame, DashedButton, Field, ICONS, Notice, NoticeAction, Panel, Row, TopBar, Wire, inputClass } from './ui';
+import { CanvasFrame, DashedButton, Field, ICONS, Panel, Row, TopBar, Wire, inputClass } from './ui';
 import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, WorkoutMusclesPanel, difficultyOptions, statusOptions } from './workout-panels';
 
 type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; b: string };
 
 const dayLabel = (w: number, d: number) => `Semana ${w + 1} · Día ${d + 1}`;
+/** A broken chain: «Desvincular». */
+const UNLINK_ICON = 'm18.84 12.25 1.72-1.71a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71M5.17 11.75l-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71M8 2v3M2 8h3M16 19v3M19 16h3';
 
 /** Blocks in the order the day plays them: warm-up, main blocks, stretch. */
 const orderBlocks = (blocks: BlockDraft[]) => [...blocks.filter((b) => b.section === 'warmup'), ...blocks.filter((b) => b.section === 'main'), ...blocks.filter((b) => b.section === 'cooldown')];
@@ -601,15 +603,23 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           title: wk.name || 'Rutina',
           // Where we are: the week (a way to its card) › this day with its rutina.
           crumbs: [{ label: `Semana ${w + 1}`, onClick: () => select({ k: 'week', w }) }, { label: `Día ${d + 1} · ${wk.name || 'Rutina'}` }],
+          // A rutina used elsewhere is edited globally by default: what changes here changes there too; the header's «Desvincular» makes this day its own copy.
+          tools: shared
+            ? [
+                {
+                  label: 'Desvincular y editar independientemente',
+                  description: (
+                    <>
+                      Edición global: también cambia en <strong className="font-medium text-white">{shared}</strong>.
+                    </>
+                  ),
+                  path: UNLINK_ICON,
+                  onClick: () => editOnlyHere(w, d, wk),
+                },
+              ]
+            : undefined,
           body: (
             <>
-              {/* A rutina used elsewhere is edited globally by default: what changes here changes there too; «Desvincular» makes this day its own copy. */}
-              {shared && (
-                <Notice>
-                  Edición global: también cambia en <strong className="font-semibold text-ink">{shared}</strong>.
-                  <NoticeAction onClick={() => editOnlyHere(w, d, wk)}>Desvincular y editar independientemente</NoticeAction>
-                </Notice>
-              )}
               <WorkoutDetailsPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} idPrefix={`d-${day.key}`} />
               <WorkoutMediaPanel w={wk} onChange={(p) => patchWorkout(wk.key, p)} />
               {altPanel}
