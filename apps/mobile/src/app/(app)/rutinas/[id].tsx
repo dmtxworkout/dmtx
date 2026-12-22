@@ -500,7 +500,7 @@ export default function RutinaDetalle() {
                 ? [
                     {
                       key: 'log',
-                      label: 'Registrar resultado',
+                      label: 'Registrar sesión',
                       icon: <CheckCircleIcon size={20} color={colors.ink} />,
                       go: () => router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: w.id, block: sheet.block.id, new: '1', ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}) } }),
                     },
