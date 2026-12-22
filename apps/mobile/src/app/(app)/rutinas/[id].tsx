@@ -23,6 +23,7 @@ import type { BlockGroup, PlayerExercise, WorkoutBlock, WorkoutDetail, WorkoutIt
 import { swapExercise, useSwaps } from '../../../lib/swaps';
 import { blockDone, blockTitle, flattenGroups, hasSeveralBlocks, mainBlocks, nextBlock } from '../../../lib/blocks';
 import { AlternativesSheet, ExerciseSheet } from '../../../components/exercise-sheet';
+import { Sheet } from '../../../components/sheet';
 import { CheckCircleIcon, CheckIcon, ChevronRightIcon, PlayIcon, SwapIcon } from '../../../components/icons';
 import { useSubscribe } from '../../../lib/subscribe';
 import { useColors } from '../../../theme';
@@ -153,6 +154,8 @@ export default function RutinaDetalle() {
   const [sheet, setSheet] = useState<
     | { kind: 'exercise'; exercise: PlayerExercise; lines: string[]; notes: string | null }
     | { kind: 'alternatives'; item: WorkoutItem; target: string }
+    // A main block, tapped: play it, or log its results.
+    | { kind: 'block'; block: WorkoutBlock }
     | null
   >(null);
 
@@ -204,7 +207,8 @@ export default function RutinaDetalle() {
     const bDone = isDone(b);
     return (
       <View key={b.id} className="gap-2.5 pt-2">
-        <View className="flex-row items-center gap-3">
+        {/* The heading: a main block opens its choices (play it, or log its results) */}
+        <Pressable disabled={locked || !isMain} onPress={() => setSheet({ kind: 'block', block: b })} accessibilityRole={isMain && !locked ? 'button' : undefined} accessibilityLabel={isMain ? `${title}: empezar o registrar` : undefined} className="flex-row items-center gap-3 active:opacity-70">
           <View className={`h-8 w-8 items-center justify-center rounded-full ${isMain && bDone ? 'bg-accent' : 'bg-surface-2'}`}>
             {isMain && bDone ? (
               <CheckIcon size={16} color={colors.white} />
@@ -218,42 +222,14 @@ export default function RutinaDetalle() {
             <Text numberOfLines={1} className="font-bold text-[18px] text-ink">
               {title}
             </Text>
-            <Text className="font-mono text-[11px] text-ink-3">
-              {isMain
-                ? bDone
-                  ? 'Hecho'
-                  : several
-                    ? `Bloque ${index + 1} de ${main.length}${b.durationSeconds ? ` · ${durationLabel(b.durationSeconds)}` : ''}`
-                    : b.durationSeconds
-                      ? durationLabel(b.durationSeconds)
-                      : 'Rutina'
-                : b.section === 'warmup'
-                  ? 'Opcional · con el primer bloque del día'
-                  : 'Opcional · con el último bloque'}
-            </Text>
+            {(() => {
+              // Under the name: done, or how long it takes; the warm-up and the stretch say when they come.
+              const line = isMain ? (bDone ? `Hecho${b.durationSeconds ? ` · ${durationLabel(b.durationSeconds)}` : ''}` : b.durationSeconds ? durationLabel(b.durationSeconds) : '') : b.section === 'warmup' ? 'Opcional · con el primer bloque del día' : 'Opcional · con el último bloque';
+              return line ? <Text className="font-mono text-[11px] text-ink-3">{line}</Text> : null;
+            })()}
           </View>
-          {!locked && isMain ? (
-            <>
-              {/* «Registrar»: the block's results without playing it (done at the gym, or a class); the form opens on this block. */}
-              <Pressable
-                onPress={() => router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: w.id, block: b.id, new: '1', ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}) } })}
-                accessibilityRole="button"
-                accessibilityLabel={`Registrar ${title}`}
-                className="h-10 w-10 items-center justify-center rounded-full bg-surface-2 active:opacity-80"
-              >
-                <CheckCircleIcon size={20} color={bDone ? colors.accent : colors.ink} filled={bDone} />
-              </Pressable>
-              <Pressable
-                onPress={() => play(b)}
-                accessibilityRole="button"
-                accessibilityLabel={`Empezar ${title}`}
-                className="h-10 w-10 items-center justify-center rounded-full bg-ink active:opacity-80"
-              >
-                <PlayIcon size={16} color={colors.bg} />
-              </Pressable>
-            </>
-          ) : null}
-        </View>
+          {!locked && isMain ? <ChevronRightIcon size={18} color={colors.ink4} /> : null}
+        </Pressable>
         {/* The block's class video, above its exercises: with both, the member picks one when starting. */}
         {b.video ? (
           <Pressable
@@ -486,6 +462,40 @@ export default function RutinaDetalle() {
 
       {dialog}
       {sheet?.kind === 'exercise' ? <ExerciseSheet exercise={sheet.exercise} lines={sheet.lines} notes={sheet.notes} onClose={() => setSheet(null)} /> : null}
+      {sheet?.kind === 'block' ? (
+        <Sheet title={blockTitle(sheet.block)} onClose={() => setSheet(null)}>
+          <View className="pb-2">
+            {[
+              { key: 'play', label: sheet.block.video && sheet.block.groups.length ? 'Empezar guiado' : 'Empezar', hint: sheet.block.durationSeconds ? durationLabel(sheet.block.durationSeconds) : null, icon: <PlayIcon size={18} color={colors.ink} />, go: () => play(sheet.block) },
+              ...(sheet.block.video && sheet.block.groups.length ? [{ key: 'class', label: 'Ver la clase en video', hint: durationLabel(sheet.block.video.durationSeconds), icon: <PlayIcon size={18} color={colors.ink} />, go: () => play(sheet.block, 'class') }] : []),
+              {
+                key: 'log',
+                label: 'Registrar resultado',
+                hint: 'Sin reproducirlo: lo que hiciste, a mano',
+                icon: <CheckCircleIcon size={20} color={colors.ink} />,
+                go: () => router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: w.id, block: sheet.block.id, new: '1', ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}) } }),
+              },
+            ].map((o, i) => (
+              <Pressable
+                key={o.key}
+                onPress={() => {
+                  setSheet(null);
+                  o.go();
+                }}
+                accessibilityRole="button"
+                className={`flex-row items-center gap-3.5 py-3.5 active:opacity-70 ${i ? 'border-t border-line-2' : ''}`}
+              >
+                <View className="h-10 w-10 items-center justify-center rounded-full bg-surface-2">{o.icon}</View>
+                <View className="min-w-0 flex-1">
+                  <Text className="font-semibold text-[16px] text-ink">{o.label}</Text>
+                  {o.hint ? <Text className="font-mono text-[11px] text-ink-3">{o.hint}</Text> : null}
+                </View>
+                <ChevronRightIcon size={16} color={colors.ink4} />
+              </Pressable>
+            ))}
+          </View>
+        </Sheet>
+      ) : null}
       {sheetItem?.exercise ? (
         <AlternativesSheet
           original={sheetItem.exercise}
