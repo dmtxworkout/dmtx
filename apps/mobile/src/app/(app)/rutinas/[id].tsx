@@ -219,43 +219,13 @@ export default function RutinaDetalle() {
     // Done at least once (from this program day, when opened from one): the check turns green.
     const everDone = !!lastLogOf(w, b)?.completedAt;
     return (
-      <View key={b.id} className={`gap-2.5 pt-5 ${i ? 'border-t border-line-2' : ''}`}>
-        {/* The heading is the block's action bar: its name (a green check before the duration once done), then
-            «···» for its choices (the class, its history, logging a session) and «Empezar» (or «Reanudar»). */}
-        <View className="flex-row items-center gap-2.5">
-          <View className="min-w-0 flex-1">
-            <Text numberOfLines={1} className="font-bold text-[18px] text-ink">
-              {title}
-            </Text>
-            {everDone || b.durationSeconds ? (
-              <View className="flex-row items-center gap-1">
-                {everDone ? <CheckIcon size={12} color={colors.success} /> : null}
-                {b.durationSeconds ? <Text className="font-mono text-[11px] text-ink-3">{durationLabel(b.durationSeconds)}</Text> : null}
-              </View>
-            ) : null}
-          </View>
-          {!locked ? (
-            <Pressable
-              onPress={() => setSheet({ kind: 'block', block: b })}
-              accessibilityRole="button"
-              accessibilityLabel={`${title}: más opciones`}
-              hitSlop={6}
-              className="h-9 w-9 flex-row items-center justify-center gap-[3px] rounded-full bg-surface-2 active:opacity-70"
-            >
-              {[0, 1, 2].map((k) => (
-                <View key={k} className="h-[4px] w-[4px] rounded-full bg-ink" />
-              ))}
-            </Pressable>
-          ) : null}
-          {several && !locked ? (
-            <Pressable
-              onPress={() => (keptHere?.blockId === b.id ? setAskResume(true) : play(b))}
-              accessibilityRole="button"
-              className="h-9 items-center justify-center rounded-full bg-accent px-4 active:opacity-85"
-            >
-              <Text className="font-bold text-[14px] text-white">{keptHere?.blockId === b.id ? 'Reanudar' : es.common.start}</Text>
-            </Pressable>
-          ) : null}
+      <View key={`${b.id}-${i}`} className="gap-2.5 rounded-[20px] bg-surface p-4">
+        {/* The block as a card: its name and duration on top, its exercises, and a foot with its state and its actions. */}
+        <View className="min-w-0">
+          <Text numberOfLines={1} className="font-bold text-[18px] text-ink">
+            {title}
+          </Text>
+          {b.durationSeconds ? <Text className="font-mono text-[11px] text-ink-3">{durationLabel(b.durationSeconds)}</Text> : null}
         </View>
         {/* The block's class video, above its exercises: with both, the member picks one when starting. */}
         {b.video ? (
@@ -387,6 +357,39 @@ export default function RutinaDetalle() {
             })}
           </View>
         ))}
+        {/* The foot: done or not on the left; «···» (the class, its history, logging a session) and «Empezar» on the right */}
+        {!locked ? (
+          <View className="flex-row items-center gap-2.5 pt-1">
+            <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+              {everDone ? (
+                <>
+                  <CheckIcon size={14} color={colors.success} />
+                  <Text className="font-semibold text-[13px] text-success">Hecho</Text>
+                </>
+              ) : null}
+            </View>
+            <Pressable
+              onPress={() => setSheet({ kind: 'block', block: b })}
+              accessibilityRole="button"
+              accessibilityLabel={`${title}: más opciones`}
+              hitSlop={6}
+              className="h-10 w-10 flex-row items-center justify-center gap-[3px] rounded-full bg-bg active:opacity-70"
+            >
+              {[0, 1, 2].map((k) => (
+                <View key={k} className="h-[4px] w-[4px] rounded-full bg-ink" />
+              ))}
+            </Pressable>
+            {several ? (
+              <Pressable
+                onPress={() => (keptHere?.blockId === b.id ? setAskResume(true) : play(b))}
+                accessibilityRole="button"
+                className="h-10 items-center justify-center rounded-full bg-accent px-5 active:opacity-85"
+              >
+                <Text className="font-bold text-[15px] text-white">{keptHere?.blockId === b.id ? 'Reanudar' : es.common.start}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
     );
   };
@@ -461,7 +464,7 @@ export default function RutinaDetalle() {
           </View>
 
           {/* The blocks, in order: the warm-up, each main block, the stretch */}
-          <View className="gap-5 border-t border-line-2">
+          <View className="gap-3 pt-1">
             {w.blocks.map((b, i) => renderBlock(b, i))}
             {locked ? <Text className="font-sans text-[13px] leading-6 text-ink-3">Los ejercicios se ven con tu suscripción.</Text> : null}
             {download?.status === 'done' ? <Text className="font-sans text-[13px] leading-6 text-ink-3">Disponible sin conexión</Text> : null}
