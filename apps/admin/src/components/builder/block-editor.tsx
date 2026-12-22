@@ -7,7 +7,8 @@
 // «Eliminar bloque») go in the card's «···» menu: `blockMenu` builds them,
 // `SaveBlockDialog` asks the saved block's name.
 import { useMemo, useState } from 'react';
-import type { Catalog } from '@dmtx/core';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { fold, type Catalog } from '@dmtx/core';
 import type { SkillGoal } from '@dmtx/schemas';
 import type { ActionItem } from '@/components/ui/actions-menu';
 import { Button } from '@/components/ui/button';
@@ -17,6 +18,8 @@ import { RutinaTextEditor } from '@/components/rutina-text-editor';
 import type { ExerciseMedia } from '@/components/rutina-preview';
 import { SkillGoals } from '@/components/skill-goals';
 import { ExerciseForm } from '@/components/exercise-form';
+import { toast } from '@/components/ui/toast';
+import { api } from '@/lib/api';
 import { GateLink, Seg, SharedGate, inputClass } from './ui';
 import { parseBlock, type BlockDraft } from './model';
 
@@ -43,6 +46,10 @@ export interface BlockEditorProps {
 export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exerciseMedia, goalsKind = 'rutina', isLastLevel = false, onRemove, onUnlink, onPickSaved, onCatalogChanged, hideName = false }: BlockEditorProps) {
   const [tab, setTab] = useState<'text' | 'video' | 'goal'>(block.mode === 'video' && !block.text.trim() ? 'video' : 'text');
   const [creating, setCreating] = useState<string | null>(null);
+  // A recognised exercise is edited from the text (a click on its name) with the full form.
+  const [editing, setEditing] = useState<string | null>(null);
+  const qc = useQueryClient();
+  const editingQ = useQuery({ queryKey: ['exercise', editing], queryFn: () => api.exercises.get(editing!), enabled: !!editing });
   const parsed = useMemo(() => parseBlock(block, catalog), [block, catalog]);
   const linked = !!block.savedBlockId;
   const readOnly = linked && !block.editingSaved;
@@ -104,6 +111,7 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
             catalog={catalog}
             parsed={parsed}
             onCreateExercise={(name) => setCreating(name)}
+            onEditExercise={setEditing}
             placeholder="Escribe el bloque como en papel: un formato (AMRAP 12 min), rondas, un ejercicio por línea…"
             className="min-h-[320px] overflow-hidden rounded-[14px]"
           />
@@ -127,6 +135,44 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
         </div>
       )}
 
+      {editing !== null && (
+        <Dialog open onClose={() => setEditing(null)} title="Editar ejercicio" className="max-w-3xl">
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            {!editingQ.data ? (
+              <div className="p-8 text-center text-sm text-ink-3">Cargando…</div>
+            ) : (
+              <ExerciseForm
+                key={editingQ.data.id}
+                embedded
+                exercise={editingQ.data}
+                onCancel={() => setEditing(null)}
+                onSaved={(saved) => {
+                  const previous = editingQ.data!;
+                  setEditing(null);
+                  qc.invalidateQueries({ queryKey: ['exercises'] });
+                  onCatalogChanged?.();
+                  if (saved.name.trim() === previous.name.trim()) return;
+                  // Renamed: the block still says the old name. Rewrite it here, and keep
+                  // the old name as an alias so other blocks and rutinas keep resolving.
+                  const n = renameInText(block.text, previous.name, saved.name);
+                  if (n.changed) onChange({ text: n.text });
+                  if (!saved.aliases.map(fold).includes(fold(previous.name))) {
+                    api.exercises
+                      .update(saved.id, { aliases: [...saved.aliases, previous.name] })
+                      .then(() => qc.invalidateQueries({ queryKey: ['exercises'] }))
+                      .catch(() => undefined);
+                  }
+                  toast(
+                    <>
+                      Renombrado{n.changed ? ` en ${n.changed} línea${n.changed === 1 ? '' : 's'}` : ''} · <strong>{previous.name}</strong> queda como alias
+                    </>,
+                  );
+                }}
+              />
+            )}
+          </div>
+        </Dialog>
+      )}
       {creating !== null && (
         <Dialog open onClose={() => setCreating(null)} title="Nuevo ejercicio" className="max-w-3xl">
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
@@ -144,6 +190,36 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
       )}
     </>
   );
+}
+
+/** Replace an exercise name in a block's text (as a whole word, accents and case ignored); how many lines changed. */
+function renameInText(text: string, oldName: string, newName: string): { text: string; changed: number } {
+  let changed = 0;
+  const target = [...fold(oldName.trim())];
+  const isWord = (ch: string | undefined) => !!ch && /[\p{L}\p{N}]/u.test(ch);
+  const renameLine = (line: string): string => {
+    // Walk the folded line for the name; splice the raw line at the same offsets
+    // (folding keeps the length, since it only strips combining marks per char).
+    const raw = [...line];
+    const folded = raw.map((ch) => fold(ch) || ch);
+    let out = '';
+    let i = 0;
+    let hit = false;
+    while (i < raw.length) {
+      const slice = folded.slice(i, i + target.length).join('');
+      if (slice === target.join('') && !isWord(folded[i - 1]) && !isWord(folded[i + target.length])) {
+        out += newName;
+        i += target.length;
+        hit = true;
+      } else {
+        out += raw[i];
+        i += 1;
+      }
+    }
+    if (hit) changed += 1;
+    return out;
+  };
+  return { text: text.split('\n').map(renameLine).join('\n'), changed };
 }
 
 /**
