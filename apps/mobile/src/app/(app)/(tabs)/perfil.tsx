@@ -24,7 +24,7 @@ function accessLine(entitlement: NonNullable<Awaited<ReturnType<typeof api.me>>>
     );
     return `Prueba gratis · ${days} día${days === 1 ? '' : 's'} restantes`;
   }
-  if (entitlement.source === 'grant') return 'Acceso de cortesía';
+  if (entitlement.source === 'grant') return 'Acceso gratis';
   return 'Suscripción activa';
 }
 
