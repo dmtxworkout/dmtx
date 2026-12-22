@@ -26,7 +26,7 @@ import { swapExercise, useSwaps } from '../../../lib/swaps';
 import { blockDone, blockTitle, flattenGroups, mainBlocks, nextBlock } from '../../../lib/blocks';
 import { AlternativesSheet, ExerciseSheet } from '../../../components/exercise-sheet';
 import { Sheet } from '../../../components/sheet';
-import { CheckCircleIcon, CheckIcon, ChevronRightIcon, PlayIcon, SwapIcon } from '../../../components/icons';
+import { CheckCircleIcon, CheckIcon, ChevronRightIcon, ListIcon, PlayIcon, SwapIcon } from '../../../components/icons';
 import { useSubscribe } from '../../../lib/subscribe';
 import { useColors } from '../../../theme';
 
@@ -187,6 +187,8 @@ export default function RutinaDetalle() {
   // The blocks of the rutina: each main block is done, and logged, on its own.
   const main = mainBlocks(w);
   const next = nextBlock(w, day ?? null);
+  // Several main blocks: each carries its own button, and the bottom bar goes (it stays for one block, or without access).
+  const several = main.length > 1;
   const isDone = (b: WorkoutBlock) => blockDone(w, b, day ?? null);
   /** Start a block; `mode` when the row says which way (a block with a class and exercises asks). */
   const keptHere = kept && kept.workoutId === w.id ? kept : null;
@@ -366,6 +368,15 @@ export default function RutinaDetalle() {
             })}
           </View>
         ))}
+        {/* Its own button (with several main blocks): «Empezar», even when done again; «Reanudar» when it was left half-way. */}
+        {isMain && several && !locked ? (
+          <Button
+            label={keptHere?.blockId === b.id ? 'Reanudar' : es.common.start}
+            variant={bDone && keptHere?.blockId !== b.id ? 'surface' : 'primary'}
+            className="mt-1"
+            onPress={() => (keptHere?.blockId === b.id ? setAskResume(true) : play(b))}
+          />
+        ) : null}
       </View>
     );
   };
@@ -373,7 +384,7 @@ export default function RutinaDetalle() {
   return (
     <View className="flex-1 bg-bg">
       {stickyHeader}
-      <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false} contentContainerClassName="pb-32">
+      <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false} contentContainerClassName={several && !locked ? 'pb-12' : 'pb-32'}>
         {/* The cover: the vertical one cut square when the rutina has it; else the horizontal one, taller than its 16:9 (cut a little at the sides). */}
         <View className={`relative w-full ${w.posterUrl ? 'aspect-square' : 'aspect-[4/3]'}`}>
           <Thumb uri={w.posterUrl ?? w.thumbnailUrl} className="absolute inset-0 h-full w-full" radius={0} />
@@ -448,20 +459,21 @@ export default function RutinaDetalle() {
         </View>
       </Animated.ScrollView>
 
-      {/* Bottom bar: start, full width (like, done and download sit on the cover). */}
-      <View className="absolute inset-x-0 bottom-0 flex-row gap-2.5 bg-bg px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
-        {locked ? (
-          <Button label={opening ? 'Cargando…' : 'Suscríbete para empezar'} className="flex-1" onPress={() => void subscribe()} disabled={opening} />
-        ) : (
-          <Button
-            // A session left half-way asks first (resume, or start that block over); else the topmost block not done yet:
-            // «Empezar» fresh, «Continuar» with some done, «Repetir» (the first again) with all done.
-            label={keptHere || main.some(isDone) ? (main.every(isDone) && !keptHere ? 'Repetir' : 'Continuar') : es.common.start}
-            className="flex-1"
-            onPress={() => (keptHere ? setAskResume(true) : play(next))}
-          />
-        )}
-      </View>
+      {/* Bottom bar, only without access or with a single block: with several, each block has its button. */}
+      {locked || !several ? (
+        <View className="absolute inset-x-0 bottom-0 flex-row gap-2.5 bg-bg px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
+          {locked ? (
+            <Button label={opening ? 'Cargando…' : 'Suscríbete para empezar'} className="flex-1" onPress={() => void subscribe()} disabled={opening} />
+          ) : (
+            <Button
+              // The one block: «Empezar» (done or not); «Reanudar» when it was left half-way, which asks first (resume, or start over).
+              label={keptHere ? 'Reanudar' : es.common.start}
+              className="flex-1"
+              onPress={() => (keptHere ? setAskResume(true) : play(next))}
+            />
+          )}
+        </View>
+      ) : null}
 
       {dialog}
       {keptHere ? (
@@ -487,8 +499,13 @@ export default function RutinaDetalle() {
         <Sheet title={blockTitle(sheet.block)} onClose={() => setSheet(null)}>
           <View className="pb-2">
             {[
-              { key: 'play', label: sheet.block.video && sheet.block.groups.length ? 'Empezar guiado' : 'Empezar', icon: <PlayIcon size={18} color={colors.ink} />, go: () => play(sheet.block) },
               ...(sheet.block.video && sheet.block.groups.length ? [{ key: 'class', label: 'Ver la clase en video', icon: <PlayIcon size={18} color={colors.ink} />, go: () => play(sheet.block, 'class') }] : []),
+              {
+                key: 'history',
+                label: 'Ver historial',
+                icon: <ListIcon size={20} color={colors.ink} />,
+                go: () => router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: w.id, block: sheet.block.id, ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}) } }),
+              },
               {
                 key: 'log',
                 label: 'Registrar resultado',

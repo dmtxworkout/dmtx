@@ -185,7 +185,12 @@ function SessionsScreen({
     queryFn: () => api.workoutLogs(workout.id),
     enabled: hasSessions,
   });
-  const list = useMemo(() => sessions.data?.data ?? [], [sessions.data]);
+  // Opened from a block's «Ver historial» (`?block=` without `new`): only that block's sessions.
+  const onlyBlock = openBlock && !startNew ? (blockOf(workout, openBlock) ?? null) : null;
+  const list = useMemo(() => {
+    const all = sessions.data?.data ?? [];
+    return onlyBlock ? all.filter((x) => x.workoutBlockId === onlyBlock.id) : all;
+  }, [sessions.data, onlyBlock]);
   // The list of sessions, or the form (for one of them, or a new one).
   const [view, setView] = useState<'list' | { session: SessionLog | null }>(hasSessions && !startNew ? 'list' : { session: null });
   // Opened on one session (`?session=`): its form once the list has it.
@@ -239,7 +244,7 @@ function SessionsScreen({
           showsVerticalScrollIndicator={false}
         >
           <View className="pb-4" onLayout={listTitle.onNameLayout}>
-            <RutinaName workout={workout} blockName={null} />
+            <RutinaName workout={workout} blockName={onlyBlock ? blockTitle(onlyBlock) : null} />
           </View>
           {sessions.isPending ? (
             <Text className="py-10 text-center font-sans text-[14px] text-ink-3">Cargando…</Text>
@@ -249,12 +254,12 @@ function SessionsScreen({
             // The sessions as a card of rows, like the rutina's above: the day, and the time it started.
             <View className="gap-3">
               <Text className="font-bold text-[17px] tracking-tight text-ink">
-                {list.length === 1 ? 'Una sesión' : `${list.length} sesiones`}
+                {list.length === 0 ? 'Sin sesiones de este bloque' : list.length === 1 ? 'Una sesión' : `${list.length} sesiones`}
               </Text>
               <Card>
                 {list.map((s, i) => {
                   const at = startOf(s);
-                  const name = several ? (s.blockName ?? (s.workoutBlockId ? blockTitle(blockOf(workout, s.workoutBlockId) ?? workout.blocks[0]!) : null)) : null;
+                  const name = several && !onlyBlock ? (s.blockName ?? (s.workoutBlockId ? blockTitle(blockOf(workout, s.workoutBlockId) ?? workout.blocks[0]!) : null)) : null;
                   return (
                     <CardRow
                       key={s.id}
