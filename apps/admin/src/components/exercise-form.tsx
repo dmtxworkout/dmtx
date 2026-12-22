@@ -264,7 +264,7 @@ export function ExerciseForm({
     setServerError(null);
     save.mutate(values);
   });
-  const { bar: unsavedBar, guardNav } = useUnsavedChanges({
+  const { bar: unsavedBar, spacer: unsavedSpacer, guardNav } = useUnsavedChanges({
     dirty: !embedded && dirty,
     saving: save.isPending,
     onSave: () => void onSubmit(),
@@ -379,6 +379,7 @@ export function ExerciseForm({
             </CardSection>
           </div>
         </div>
+        {unsavedSpacer}
       </div>
 
       {embedded && <div className="flex justify-end border-t border-line-3 bg-surface px-5 py-3">{dialogActions}</div>}

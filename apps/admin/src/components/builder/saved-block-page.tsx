@@ -117,7 +117,7 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
     },
     onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
   });
-  const { bar } = useUnsavedChanges({ dirty, saving: save.isPending, onSave: () => save.mutate(), onDiscard: () => setB(draftOf(saved)), canSave: !!b.name?.trim() });
+  const { bar, spacer } = useUnsavedChanges({ dirty, saving: save.isPending, onSave: () => save.mutate(), onDiscard: () => setB(draftOf(saved)), canSave: !!b.name?.trim() });
   const [historyOpen, setHistoryOpen] = useState(false);
   const remove = async () => {
     if (!(await confirm({ title: 'Eliminar el bloque guardado', message: 'Se rechaza mientras alguna rutina lo use: desvincúlalo ahí primero.', confirmLabel: 'Eliminar' }))) return;
@@ -177,6 +177,7 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
           <Button variant="outline" className="self-start text-accent-dark" onClick={() => void remove()}>
             Eliminar bloque guardado
           </Button>
+          {spacer}
         </div>
         )}
       </div>

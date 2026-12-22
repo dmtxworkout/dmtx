@@ -6,10 +6,11 @@ import { es } from '@/i18n/es';
 
 /**
  * Shopify-style unsaved changes: a floating "Cambios sin guardar · Descartar ·
- * Guardar" bar while `dirty`, ⌘S to save, the browser prompt on reload/close,
- * and in-app navigation blocked with a shake of the bar. The host renders
- * `bar` inside a `relative` container and routes its own back actions through
- * `guardNav`.
+ * Guardar" bar at the bottom while `dirty`, ⌘S to save, the browser prompt on
+ * reload/close, and in-app navigation blocked with a shake of the bar. The host
+ * renders `bar` inside a `relative` container, puts `spacer` at the end of its
+ * scrolling content (so the bar covers nothing once scrolled to the bottom)
+ * and routes its own back actions through `guardNav`.
  */
 export function useUnsavedChanges({
   dirty,
@@ -32,7 +33,7 @@ export function useUnsavedChanges({
   note?: ReactNode;
   /** Off when leaving loses nothing (the work is autosaved elsewhere): no link blocking, no reload prompt. */
   blockNavigation?: boolean;
-}): { bar: ReactNode; guardNav: (go: () => void) => void; shake: () => void } {
+}): { bar: ReactNode; spacer: ReactNode; guardNav: (go: () => void) => void; shake: () => void } {
   const [shake, setShake] = useState(0);
   const hold = dirty && blockNavigation;
   const dirtyRef = useRef(hold);
@@ -87,7 +88,7 @@ export function useUnsavedChanges({
   }, [hold]);
 
   const bar = dirty ? (
-    <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center">
+    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center">
       <div
         key={shake}
         className={cn(
@@ -117,5 +118,8 @@ export function useUnsavedChanges({
     </div>
   ) : null;
 
-  return { bar, guardNav, shake: () => setShake((n) => n + 1) };
+  // The bar's height plus its margin, so the last of the content scrolls clear of it.
+  const spacer = dirty ? <div aria-hidden className="h-[72px] shrink-0" /> : null;
+
+  return { bar, spacer, guardNav, shake: () => setShake((n) => n + 1) };
 }
