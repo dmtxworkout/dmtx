@@ -624,10 +624,11 @@ function SessionForm({
         visible={confirmLeave}
         title="Cambios sin guardar"
         message="Si sales ahora, se pierden."
+        stacked
         onClose={() => setConfirmLeave(false)}
         actions={[
-          { label: 'Seguir editando', style: 'cancel', onPress: () => (held.current = null) },
-          { label: 'Salir sin guardar', style: 'destructive', onPress: leaveAnyway },
+          { label: 'Descartar y salir', style: 'destructive', onPress: leaveAnyway },
+          { label: 'Seguir editando', style: 'primary', onPress: () => (held.current = null) },
         ]}
       />
       {sub === 'date' ? (
