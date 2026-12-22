@@ -453,9 +453,9 @@ export default function RutinaDetalle() {
           <Button label={opening ? 'Cargando…' : 'Suscríbete para empezar'} className="flex-1" onPress={() => void subscribe()} disabled={opening} />
         ) : (
           <Button
-            // A session left half-way picks up where it was; else the topmost block not done yet:
-            // «Empezar» fresh, «Reanudar» with some done, «Repetir» (the first again) with all done.
-            label={keptHere || main.some(isDone) ? (main.every(isDone) && !keptHere ? 'Repetir' : 'Reanudar') : es.common.start}
+            // A session left half-way picks up where it was («Reanudar»); else the topmost block not done yet:
+            // «Empezar» fresh, «Continuar» with some done, «Repetir» (the first again) with all done.
+            label={keptHere ? 'Reanudar' : main.every(isDone) ? 'Repetir' : main.some(isDone) ? 'Continuar' : es.common.start}
             className="flex-1"
             onPress={() => (keptHere ? resumeKept(keptHere) : play(next))}
           />

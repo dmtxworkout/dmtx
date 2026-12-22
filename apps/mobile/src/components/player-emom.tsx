@@ -45,7 +45,6 @@ export function EmomPlayer({
   workout,
   programDayId,
   keep,
-  next = null,
   onFinish,
   renderCooldown,
   onPartDone,
@@ -58,8 +57,6 @@ export function EmomPlayer({
   /** What is kept on the phone about the session, and where to pick it up. */
   keep: Keep;
   onFinish?: () => void;
-  /** The next block to do after this one, offered on the summary. */
-  next?: { label: string; onPress: () => void } | null;
   renderCooldown?: (onDone: () => void) => ReactNode;
   /** Multi-part session: report the result instead of showing the summary. */
   onPartDone?: (r: PartResult) => void;
@@ -263,8 +260,7 @@ export function EmomPlayer({
         save={saveState}
         onRetry={retry}
         onDone={leaveNow}
-        next={next}
-      />
+        />
     );
   }
 

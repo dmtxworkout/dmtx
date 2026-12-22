@@ -30,7 +30,6 @@ export function SummaryScreen({
   save,
   onRetry,
   onDone,
-  next = null,
 }: {
   /** «AMRAP completado», «EMOM completado»… */
   title?: string;
@@ -45,13 +44,11 @@ export function SummaryScreen({
   save: SaveState;
   onRetry: () => void;
   onDone: () => void;
-  /** The next block of the rutina, when there is one left to do: the main button; «Listo» stays beside it. */
-  next?: { label: string; onPress: () => void } | null;
 }) {
   const insets = useSafeAreaInsets();
   const { units } = useUnits();
   const [taking, setTaking] = useState(false);
-  // «Listo» (or the next block) after a session that opened a skill level shows it first; one that reached goals of the rutina, those.
+  // «Listo» after a session that opened a skill level shows it first; one that reached goals of the rutina, those.
   const [celebrating, setCelebrating] = useState<{ kind: 'level' | 'goals'; then: () => void } | null>(null);
   // The list reads the results as stored; a correction becomes the new results at once.
   const entries = entriesOfParts(parts, units);
@@ -96,41 +93,19 @@ export function SummaryScreen({
       <View className="gap-2.5 px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
         {editor.bar ?? (
           <>
-            {next && !save.error ? (
-              // «Tomar foto» and the next block side by side; leaving is a line under them.
-              <>
-                <View className="flex-row gap-2.5">
-                  {photo ? (
-                    <Pressable onPress={() => setTaking(true)} className="h-12 flex-1 items-center justify-center rounded-xl bg-surface-2 active:opacity-80">
-                      <Text className="font-bold text-[15px] text-ink">Tomar foto</Text>
-                    </Pressable>
-                  ) : null}
-                  <Pressable onPress={() => finish(next.onPress)} disabled={save.saving} className={`h-12 flex-1 items-center justify-center rounded-xl bg-accent ${save.saving ? 'opacity-60' : 'active:opacity-80'}`}>
-                    <Text numberOfLines={1} className="font-bold text-[15px] text-white">
-                      {next.label}
-                    </Text>
-                  </Pressable>
-                </View>
-                <Pressable onPress={done} disabled={save.saving} hitSlop={8} className={`h-10 items-center justify-center ${save.saving ? 'opacity-60' : 'active:opacity-70'}`}>
-                  <Text className="font-semibold text-[15px] text-ink-2">{save.saving ? saveLabel(save) : 'Salir'}</Text>
-                </Pressable>
-              </>
-            ) : (
-              <>
-                {photo ? (
-                  <Pressable onPress={() => setTaking(true)} className="h-12 items-center justify-center rounded-xl bg-surface-2 active:opacity-80">
-                    <Text className="font-bold text-[15px] text-ink">Tomar foto</Text>
-                  </Pressable>
-                ) : null}
-                <Pressable
-                  onPress={save.error ? onRetry : done}
-                  disabled={save.saving}
-                  className={`h-12 items-center justify-center rounded-xl bg-accent ${save.saving ? 'opacity-60' : 'active:opacity-80'}`}
-                >
-                  <Text className="font-bold text-[15px] text-white">{saveLabel(save)}</Text>
-                </Pressable>
-              </>
-            )}
+            {/* «Listo» goes back to the rutina, where the next block to do is offered. */}
+            {photo ? (
+              <Pressable onPress={() => setTaking(true)} className="h-12 items-center justify-center rounded-xl bg-surface-2 active:opacity-80">
+                <Text className="font-bold text-[15px] text-ink">Tomar foto</Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={save.error ? onRetry : done}
+              disabled={save.saving}
+              className={`h-12 items-center justify-center rounded-xl bg-accent ${save.saving ? 'opacity-60' : 'active:opacity-80'}`}
+            >
+              <Text className="font-bold text-[15px] text-white">{saveLabel(save)}</Text>
+            </Pressable>
           </>
         )}
       </View>

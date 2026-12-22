@@ -268,18 +268,6 @@ function Session({
   // When the session started (kept when picked up where it was).
   const [startedAt] = useState(() => resume?.startedAt ?? Date.now());
   const exit = () => leave(router, workout.id);
-  // The next main block left to do after this one («Siguiente»): the summary offers it; this screen is replaced by it.
-  const after = mainBlocks(workout).slice(mainBlocks(workout).indexOf(block) + 1).find((b) => !blockDone(workout, b, programDayId)) ?? null;
-  const next = after
-    ? {
-        label: 'Siguiente',
-        onPress: () =>
-          router.replace({
-            pathname: '/(app)/entrenar/[id]',
-            params: { id: workout.id, block: after.id, ...(view.variantId ? { variant: view.variantId } : {}), ...(programDayId ? { day: programDayId } : {}), ...(initialMode ? { mode: initialMode } : {}) },
-          }),
-      }
-    : null;
   /** What the players keep on the phone about this session (its identity and, for several parts, where it is). */
   const keep = (partIndex: number, partResults: PartResult[], resumed: boolean): Keep => ({
     base: { workoutId: workout.id, variantId: view.variantId ?? null, blockId: block.id, programDayId, title: workout.partOf?.name ?? workout.name, startedAt },
@@ -426,9 +414,9 @@ function Session({
   if (!mainIsVideo && mainParts.length <= 1) {
     const main = mainParts[0] ?? { ...view, blocks: [] };
     const k = keep(0, [], !!resume);
-    if (main.format === 'amrap') return <AmrapPlayer workout={main} programDayId={programDayId} keep={k} next={next} onFinish={exit} renderCooldown={renderCooldown} />;
-    if (main.format === 'emom') return <EmomPlayer workout={main} programDayId={programDayId} keep={k} next={next} onFinish={exit} renderCooldown={renderCooldown} />;
-    return <Player workout={main} title={title} photo={photo} programDayId={programDayId} keep={k} next={next} onFinish={exit} renderCooldown={renderCooldown} />;
+    if (main.format === 'amrap') return <AmrapPlayer workout={main} programDayId={programDayId} keep={k} onFinish={exit} renderCooldown={renderCooldown} />;
+    if (main.format === 'emom') return <EmomPlayer workout={main} programDayId={programDayId} keep={k} onFinish={exit} renderCooldown={renderCooldown} />;
+    return <Player workout={main} title={title} photo={photo} programDayId={programDayId} keep={k} onFinish={exit} renderCooldown={renderCooldown} />;
   }
 
   // Several parts: each player reports its result; one combined summary + log.
@@ -478,7 +466,6 @@ function Session({
       save={combinedSave.state}
       onRetry={combinedSave.retry}
       onDone={exit}
-      next={next}
     />
   );
 }
@@ -489,7 +476,6 @@ function Player({
   photo,
   programDayId = null,
   keep,
-  next = null,
   onFinish,
   renderCooldown,
   onPartDone,
@@ -504,8 +490,6 @@ function Player({
   programDayId?: string | null;
   /** What is kept on the phone about the session, and where to pick it up. */
   keep: Keep;
-  /** The next block to do after this one, offered on the summary. */
-  next?: { label: string; onPress: () => void } | null;
   onFinish?: () => void;
   renderCooldown?: (onDone: () => void) => ReactNode;
   /** Multi-part session: report instead of showing the summary. */
@@ -671,7 +655,6 @@ function Player({
         save={saveState}
         onRetry={retry}
         onDone={done}
-        next={next}
       />
     );
   }
