@@ -26,7 +26,7 @@ import { swapExercise, useSwaps } from '../../../lib/swaps';
 import { blockTitle, flattenGroups, lastLogOf, nextBlock } from '../../../lib/blocks';
 import { AlternativesSheet, ExerciseSheet } from '../../../components/exercise-sheet';
 import { Sheet } from '../../../components/sheet';
-import { CheckCircleIcon, ChevronRightIcon, ListIcon, PlayIcon, SwapIcon } from '../../../components/icons';
+import { CheckCircleIcon, CheckIcon, ChevronRightIcon, ListIcon, PlayIcon, SwapIcon } from '../../../components/icons';
 import { useSubscribe } from '../../../lib/subscribe';
 import { useColors } from '../../../theme';
 
@@ -220,18 +220,43 @@ export default function RutinaDetalle() {
     const everDone = !!lastLogOf(w, b)?.completedAt;
     return (
       <View key={b.id} className={`gap-2.5 pt-5 ${i ? 'border-t border-line-2' : ''}`}>
-        {/* The heading opens the block's choices (its class, its history, logging a result) */}
-        <Pressable disabled={locked} onPress={() => setSheet({ kind: 'block', block: b })} accessibilityRole={!locked ? 'button' : undefined} accessibilityLabel={`${title}: opciones`} className="flex-row items-center gap-3 active:opacity-70">
+        {/* The heading is the block's action bar: its name (a green check before the duration once done), then
+            «···» for its choices (the class, its history, logging a session) and «Empezar» (or «Reanudar»). */}
+        <View className="flex-row items-center gap-2.5">
           <View className="min-w-0 flex-1">
             <Text numberOfLines={1} className="font-bold text-[18px] text-ink">
               {title}
             </Text>
-            {b.durationSeconds ? <Text className="font-mono text-[11px] text-ink-3">{durationLabel(b.durationSeconds)}</Text> : null}
+            {everDone || b.durationSeconds ? (
+              <View className="flex-row items-center gap-1">
+                {everDone ? <CheckIcon size={12} color={colors.success} /> : null}
+                {b.durationSeconds ? <Text className="font-mono text-[11px] text-ink-3">{durationLabel(b.durationSeconds)}</Text> : null}
+              </View>
+            ) : null}
           </View>
-          {/* Done at least once: a green check; never: a grey one */}
-          <CheckCircleIcon size={24} color={everDone ? colors.success : colors.ink4} filled={everDone} />
-          {!locked ? <ChevronRightIcon size={18} color={colors.ink4} /> : null}
-        </Pressable>
+          {!locked ? (
+            <Pressable
+              onPress={() => setSheet({ kind: 'block', block: b })}
+              accessibilityRole="button"
+              accessibilityLabel={`${title}: más opciones`}
+              hitSlop={6}
+              className="h-9 w-9 flex-row items-center justify-center gap-[3px] rounded-full bg-surface-2 active:opacity-70"
+            >
+              {[0, 1, 2].map((k) => (
+                <View key={k} className="h-[4px] w-[4px] rounded-full bg-ink" />
+              ))}
+            </Pressable>
+          ) : null}
+          {several && !locked ? (
+            <Pressable
+              onPress={() => (keptHere?.blockId === b.id ? setAskResume(true) : play(b))}
+              accessibilityRole="button"
+              className="h-9 items-center justify-center rounded-full bg-accent px-4 active:opacity-85"
+            >
+              <Text className="font-bold text-[14px] text-white">{keptHere?.blockId === b.id ? 'Reanudar' : es.common.start}</Text>
+            </Pressable>
+          ) : null}
+        </View>
         {/* The block's class video, above its exercises: with both, the member picks one when starting. */}
         {b.video ? (
           <Pressable
@@ -362,10 +387,6 @@ export default function RutinaDetalle() {
             })}
           </View>
         ))}
-        {/* Its own button (with several blocks): «Empezar», done or not; «Reanudar» when it was left half-way. */}
-        {several && !locked ? (
-          <Button label={keptHere?.blockId === b.id ? 'Reanudar' : es.common.start} className="mt-1" onPress={() => (keptHere?.blockId === b.id ? setAskResume(true) : play(b))} />
-        ) : null}
       </View>
     );
   };
