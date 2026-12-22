@@ -16,7 +16,7 @@ import { amrapTotal, splitTotal } from '../../../components/amrap-score';
 import { blockDone, blockFields, blockOf, blockTitle, mainBlocks, nextBlock, playView } from '../../../lib/blocks';
 import { ScreenHeader } from '../../../components/settings';
 import { Button, Loading } from '../../../components/ui';
-import { BackIcon, ChevronRightIcon, TrashIcon } from '../../../components/icons';
+import { BackIcon, CheckIcon, ChevronRightIcon, TrashIcon } from '../../../components/icons';
 import { api } from '../../../lib/api';
 import { saveLog } from '../../../lib/pending-logs';
 import { useDownload } from '../../../lib/downloads';
@@ -365,7 +365,8 @@ function SessionsScreen({
       onSaved={() => {
         markDone(true);
         refresh();
-        leave();
+        // A new session joins the list; a corrected one stays open (the header's back leaves).
+        if (!view.session) setView('list');
       }}
       onDeleted={() => {
         const remaining = Math.max(0, list.length - 1);
@@ -437,6 +438,15 @@ function SessionForm({
   const entries = entriesOfParts(parts, units);
   const [values, setValues] = useState<Record<string, MarkValues>>({});
   const editor = useResultsEditor({ entries, values, onChange: setValues, stored });
+  // What the form holds, to know whether anything changed since it opened (or was last saved).
+  const snapshot = JSON.stringify({ d: date.getTime(), minutes, startMin, notes, values });
+  const [baseline, setBaseline] = useState(snapshot);
+  const snapshotRef = useRef(snapshot);
+  useEffect(() => {
+    snapshotRef.current = snapshot;
+  });
+  const dirty = snapshot !== baseline;
+  const [confirmLeave, setConfirmLeave] = useState(false);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -468,8 +478,23 @@ function SessionForm({
       };
       return saveLog(payload);
     },
-    onSuccess: onSaved,
+    onSuccess: () => {
+      setSaved(true);
+      setBaseline(snapshotRef.current);
+      if (session) onSaved();
+      // «Guardado» stays a moment; a new session then hands over to the list.
+      savedTimer.current = setTimeout(() => {
+        setSaved(false);
+        if (!session) onSaved();
+      }, session ? 2000 : 1200);
+    },
   });
+  // Just saved: the button says so for a moment.
+  const [saved, setSaved] = useState(false);
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (savedTimer.current) clearTimeout(savedTimer.current);
+  }, []);
   const remove = useMutation({
     mutationFn: () => api.deleteLog(session!.id),
     onSuccess: onDeleted,
@@ -482,7 +507,7 @@ function SessionForm({
         center={formTitle.center}
         start={
           <Pressable
-            onPress={onBack}
+            onPress={() => (dirty ? setConfirmLeave(true) : onBack())}
             hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel="Volver"
@@ -558,14 +583,28 @@ function SessionForm({
 
       <View className="px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
         {editor.bar ?? (
-          <View className="flex-row gap-2.5">
-            <Button label="Cancelar" variant="surface" className="flex-1" onPress={onBack} />
-            <Button label="Guardar" variant="primary" className="flex-1" loading={save.isPending} onPress={() => save.mutate()} />
-          </View>
+          <Button
+            label={saved ? 'Guardado' : 'Guardar'}
+            variant="primary"
+            icon={saved ? <CheckIcon size={18} color={colors.white} /> : undefined}
+            loading={save.isPending}
+            disabled={saved}
+            onPress={() => save.mutate()}
+          />
         )}
       </View>
 
       {editor.overlays}
+      <ConfirmDialog
+        visible={confirmLeave}
+        title="Cambios sin guardar"
+        message="Si sales ahora, se pierden."
+        onClose={() => setConfirmLeave(false)}
+        actions={[
+          { label: 'Seguir editando', style: 'cancel' },
+          { label: 'Salir sin guardar', style: 'destructive', onPress: onBack },
+        ]}
+      />
       {sub === 'date' ? (
         <Sheet onClose={() => setSub(null)} onDone={() => setSub(null)}>
           {/* As iOS's date wheels: the day and the month wrap around, the year lists those within the last year. */}
