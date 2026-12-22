@@ -71,22 +71,18 @@ export default function CalendarioTab() {
   const ofDay = sessions.filter((l) => daysBetween(selected, logDay(l)) === 0);
   return (
     <View className="flex-1 bg-bg" style={{ paddingTop: insets.top }}>
-      {/* No heading: the week strip says where we are. «Hoy» jumps back when another day is picked; its
-          row keeps its height when hidden, so nothing shifts. */}
-      <View className="h-11 flex-row items-center px-5 pt-2">
-        <Pressable
-          onPress={() => setSelected(today())}
-          hitSlop={8}
-          disabled={isToday}
-          accessibilityElementsHidden={isToday}
-          className={`ml-auto rounded-full bg-surface-2 px-3 py-1.5 ${isToday ? 'opacity-0' : ''}`}
-        >
-          <Text className="font-semibold text-[13px] text-ink">Hoy</Text>
-        </Pressable>
-      </View>
-
+      {/* No heading: the month row says where we are, with the week's arrows; «Hoy» appears beside them
+          when another day is picked (the month stays put on the left, so nothing shifts). */}
       <View className="gap-3 border-b border-line-2 px-5 pb-4 pt-3">
-        <View className="flex-row items-center">
+        <View className="flex-row items-center gap-1">
+          <Text numberOfLines={1} className="min-w-0 flex-1 font-bold text-[22px] tracking-tight capitalize text-ink">
+            {monthLabel(start)}
+          </Text>
+          {!isToday ? (
+            <Pressable onPress={() => setSelected(today())} hitSlop={8} className="mr-1 rounded-full bg-surface-2 px-3 py-1.5">
+              <Text className="font-semibold text-[13px] text-ink">Hoy</Text>
+            </Pressable>
+          ) : null}
           <Pressable
             onPress={() => setSelected(addDays(selected, -7))}
             hitSlop={10}
@@ -94,9 +90,6 @@ export default function CalendarioTab() {
           >
             <ChevronLeftIcon color={colors.ink2} />
           </Pressable>
-          <Text className="flex-1 text-center font-bold text-[20px] tracking-tight capitalize text-ink">
-            {monthLabel(start)}
-          </Text>
           <Pressable
             onPress={() => setSelected(addDays(selected, 7))}
             hitSlop={10}

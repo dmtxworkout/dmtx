@@ -53,11 +53,14 @@ export function WeekStrip({
             key={i}
             onPress={() => onSelect(d)}
             hitSlop={4}
-            className={`w-[44px] items-center gap-1 rounded-full border py-2.5 ${isSelected ? 'border-accent bg-surface-3' : 'border-line bg-surface'}`}
+            className={`relative w-[44px] items-center gap-1 rounded-full border py-2.5 ${isSelected ? 'border-accent bg-surface-3' : 'border-line bg-surface'}`}
           >
-            <View className="h-3 items-center justify-center">
-              {trained.has(isoDay(d)) && !isSelected ? <View className="h-[5px] w-[5px] rounded-full bg-accent" /> : null}
-            </View>
+            {/* Trained that day: a dot in the pill's top, over its padding (no room of its own) */}
+            {trained.has(isoDay(d)) && !isSelected ? (
+              <View pointerEvents="none" className="absolute left-0 right-0 top-[5px] items-center">
+                <View className="h-[4px] w-[4px] rounded-full bg-accent" />
+              </View>
+            ) : null}
             <Text className={`font-semibold text-[13px] ${isToday ? 'text-accent' : past ? 'text-ink-3' : 'text-ink'}`}>{weekdayLetter(d)}</Text>
             <Text className={`font-mono text-[12px] ${isToday ? 'text-accent' : 'text-ink-3'}`}>{d.getDate()}</Text>
           </Pressable>
