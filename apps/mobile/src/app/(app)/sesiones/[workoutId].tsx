@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CreateWorkoutLogInput } from '@dmtx/schemas';
@@ -447,6 +447,31 @@ function SessionForm({
   });
   const dirty = snapshot !== baseline;
   const [confirmLeave, setConfirmLeave] = useState(false);
+  // Leaving the screen with changes (the back gesture, a link) asks the same as the header's back: the
+  // navigation is held and dispatched only on «Salir sin guardar».
+  const navigation = useNavigation();
+  const dirtyRef = useRef(dirty);
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  });
+  const held = useRef<Parameters<typeof navigation.dispatch>[0] | null>(null);
+  useEffect(
+    () =>
+      navigation.addListener('beforeRemove', (e) => {
+        if (!dirtyRef.current) return;
+        e.preventDefault();
+        held.current = e.data.action;
+        setConfirmLeave(true);
+      }),
+    [navigation],
+  );
+  const leaveAnyway = () => {
+    dirtyRef.current = false;
+    const action = held.current;
+    held.current = null;
+    if (action) navigation.dispatch(action);
+    else onBack();
+  };
 
   const save = useMutation({
     mutationFn: async () => {
@@ -601,8 +626,8 @@ function SessionForm({
         message="Si sales ahora, se pierden."
         onClose={() => setConfirmLeave(false)}
         actions={[
-          { label: 'Seguir editando', style: 'cancel' },
-          { label: 'Salir sin guardar', style: 'destructive', onPress: onBack },
+          { label: 'Seguir editando', style: 'cancel', onPress: () => (held.current = null) },
+          { label: 'Salir sin guardar', style: 'destructive', onPress: leaveAnyway },
         ]}
       />
       {sub === 'date' ? (
