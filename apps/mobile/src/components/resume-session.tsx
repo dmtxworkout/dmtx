@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { Text } from 'react-native';
 import { ConfirmDialog } from './confirm';
 import { clearInProgress, useLeftover } from '../lib/in-progress';
 
@@ -21,7 +22,7 @@ export function ResumeSessionPrompt() {
     <ConfirmDialog
       visible
       title="Dejaste una sesión a medias"
-      message={left.title}
+      message={<Text className="font-bold text-[20px] leading-7 text-ink">{left.title}</Text>}
       onClose={() => undefined}
       actions={[
         { label: 'Cancelar', onPress: () => clearInProgress() },

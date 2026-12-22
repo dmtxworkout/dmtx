@@ -45,7 +45,7 @@ export interface InProgress {
   variantId: string | null;
   blockId: string;
   programDayId: string | null;
-  /** For the prompt: «Piernas A · Fuerza». */
+  /** For the prompt: the program, skill or rutina it belongs to («Fuerza base», «Core en casa»). */
   title: string;
   startedAt: number;
   updatedAt: number;

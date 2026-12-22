@@ -282,7 +282,7 @@ function Session({
     : null;
   /** What the players keep on the phone about this session (its identity and, for several parts, where it is). */
   const keep = (partIndex: number, partResults: PartResult[], resumed: boolean): Keep => ({
-    base: { workoutId: workout.id, variantId: view.variantId ?? null, blockId: block.id, programDayId, title: block.name ? `${workout.name} · ${block.name}` : workout.name, startedAt },
+    base: { workoutId: workout.id, variantId: view.variantId ?? null, blockId: block.id, programDayId, title: workout.partOf?.name ?? workout.name, startedAt },
     partIndex,
     partResults,
     resume: resumed ? (resume?.player ?? null) : null,
