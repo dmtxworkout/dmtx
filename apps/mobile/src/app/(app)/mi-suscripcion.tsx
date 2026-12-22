@@ -78,7 +78,7 @@ function headline(e: Entitlement): {
     };
   if (e.source === 'grant')
     return {
-      title: 'Acceso de cortesía',
+      title: 'Acceso gratis',
       line: 'Tienes acceso a todo el contenido',
       tone: 'success',
     };
@@ -176,7 +176,7 @@ export default function MiSuscripcion() {
 
         {e.source === 'grant' ? (
           <Group>
-            <Row label="Hasta" value={fmtDate(e.currentPeriodEnd) ?? 'Sin fecha de fin'} />
+            <Row label="Hasta" value="Para siempre" />
             {e.startedAt ? <Row label="Desde" value={fmtDate(e.startedAt) ?? ''} /> : null}
           </Group>
         ) : null}

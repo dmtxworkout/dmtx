@@ -99,7 +99,7 @@ Rules:
 - **`profiles`** (1:1) also holds what the app asks after sign-up: `dateOfBirth`, `gender`, `weightKg`, `heightCm`, `activityLevel` (`onboardingCompletedAt` is set once all are there), and `bodyFigure`.
 - **`activity_events`**: what a member opened (`view_workout`, `view_program`, `view_skill`), started (`start_workout`) and searched for (`search`), for the admin's user page. **`activity_daily`** / **`activity_daily_users`**: the same added up by day (Ecuador time) for the reports; `rollupActivity` runs on the cron `10 5 * * *`.
 - New members prove their email with a six-digit code (Better Auth `emailOTP`); `requireAccess` answers 403 `email_unverified` until then.
-- **`subscriptions`** (our own billing record), **`discounts`**, **`payments`** (ledger), **`webhook_events`**. See [billing.md](billing.md).
+- **`subscriptions`** (our own billing record; `kind` trial | paid | free), **`discounts`**, **`invoices`** + **`invoice_lines`** + **`invoice_counters`** (one invoice per period that came due, numbered by year), **`payments`** (one row per charge attempt against an invoice), **`webhook_events`**. See [billing.md](billing.md).
 - **`content_likes`**: a member's hearts on rutinas, programs and skills (`kind` + `content_id`, no FK).
 
 ## Cascade rules

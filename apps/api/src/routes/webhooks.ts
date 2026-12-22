@@ -1,7 +1,7 @@
 // Inbound webhooks (no session: each one is verified with its own secret).
 import { and, eq, isNull } from 'drizzle-orm';
 import type Stripe from 'stripe';
-import { mediaAssets, payments, webhookEvents } from '@dmtx/db';
+import { invoices, mediaAssets, payments, webhookEvents } from '@dmtx/db';
 import { stripeOf, subscribeWithSetupIntent } from '../lib/billing';
 import { settleRenewal } from '../lib/charges';
 import { verifyStreamWebhook } from '../lib/cloudflare';
@@ -102,7 +102,10 @@ webhooksRoute.post('/stripe', async (c) => {
       case 'charge.refunded': {
         const charge = event.data.object;
         const pi = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id;
-        if (pi && charge.refunded) await db.update(payments).set({ status: 'refunded' }).where(eq(payments.stripePaymentIntentId, pi));
+        if (pi && charge.refunded) {
+          const [paid] = await db.update(payments).set({ status: 'refunded' }).where(eq(payments.stripePaymentIntentId, pi)).returning({ invoiceId: payments.invoiceId });
+          if (paid?.invoiceId) await db.update(invoices).set({ amountRefunded: charge.amount_refunded, updatedAt: new Date() }).where(eq(invoices.id, paid.invoiceId));
+        }
         break;
       }
       case 'charge.dispute.created': {

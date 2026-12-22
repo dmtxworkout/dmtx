@@ -10,12 +10,11 @@ import { Logo } from '@/components/ui/logo';
 import { returnToApp } from '../pagar/return-url';
 import { CardForm, billingCall, longDate, money, priceLine, type Billing } from '../pagar/billing';
 
-const PAYMENT_STATUS: Record<string, { label: string; tone: string }> = {
-  succeeded: { label: 'Pagado', tone: 'text-ink-3' },
-  failed: { label: 'Rechazado', tone: 'text-accent-dark' },
-  requires_action: { label: 'Sin confirmar', tone: 'text-accent-dark' },
-  refunded: { label: 'Reembolsado', tone: 'text-ink-3' },
-  pending: { label: 'En proceso', tone: 'text-ink-3' },
+const INVOICE_STATUS: Record<string, { label: string; tone: string }> = {
+  paid: { label: 'Pagada', tone: 'text-ink-3' },
+  open: { label: 'Pendiente de cobro', tone: 'text-accent-dark' },
+  uncollectible: { label: 'No se pudo cobrar', tone: 'text-accent-dark' },
+  void: { label: 'Anulada', tone: 'text-ink-3' },
 };
 
 /**
@@ -157,20 +156,24 @@ export default function Cuenta() {
         </Card>
       ) : null}
 
-      {b.payments.length ? (
+      {b.invoices.length ? (
         <Card className="px-6 py-5">
-          <p className="mb-2 font-mono text-[11px] uppercase tracking-wider text-ink-3">Cobros</p>
+          <p className="mb-2 font-mono text-[11px] uppercase tracking-wider text-ink-3">Facturas</p>
           <ul className="divide-y divide-line">
-            {b.payments.map((p) => {
-              const s = PAYMENT_STATUS[p.status] ?? { label: p.status, tone: 'text-ink-3' };
+            {b.invoices.map((i) => {
+              const s = i.amountRefunded > 0 ? { label: 'Reembolsada', tone: 'text-ink-3' } : (INVOICE_STATUS[i.status] ?? { label: i.status, tone: 'text-ink-3' });
               return (
-                <li key={p.id} className="flex items-center justify-between py-2.5 text-sm">
-                  <span>{longDate(p.at)}</span>
-                  <span className="flex items-baseline gap-3">
-                    <span className={`text-xs ${s.tone}`}>{s.label}</span>
-                    <span className="font-semibold tabular-nums">
-                      {money(p.amount, p.currency)}
+                <li key={i.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <span className="min-w-0">
+                    <span className="block">{longDate(i.paidAt ?? i.issuedAt)}</span>
+                    <span className="block font-mono text-[11px] text-ink-3">
+                      Nº {i.number}
+                      {i.periodEnd ? ` · cubre hasta el ${longDate(i.periodEnd)}` : ''}
                     </span>
+                  </span>
+                  <span className="flex shrink-0 items-baseline gap-3">
+                    <span className={`text-xs ${s.tone}`}>{s.label}</span>
+                    <span className="font-semibold tabular-nums">{money(i.total, i.currency)}</span>
                   </span>
                 </li>
               );

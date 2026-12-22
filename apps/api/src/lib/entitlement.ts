@@ -67,6 +67,7 @@ export async function resolveEntitlement(
       .insert(subscriptions)
       .values({
         userId,
+        kind: 'trial',
         stripeCustomerId: '',
         // The price is set when they subscribe (from the plan then).
         unitAmount: 0,
@@ -120,7 +121,7 @@ export async function resolveEntitlement(
   } else if (sub.status === 'active' && (paid || periodEnd === null || periodEnd > now)) {
     // A paid subscription lasts until the charge run renews or ends it; a grant until its date.
     active = true;
-    source = sub.unitAmount === 0 ? 'grant' : 'subscription';
+    source = sub.kind === 'free' ? 'grant' : 'subscription';
   } else if (sub.status === 'past_due' && paid) {
     // Access stays while a failed charge is retried (charges.ts).
     active = true;

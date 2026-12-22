@@ -1,9 +1,10 @@
-import type { ActivityLevel, Gender, UpdateProfileInput } from '@dmtx/schemas';
+import type { ActivityLevel, Gender, InvoiceStatus, PaymentStatus, SubscriptionKind, UpdateProfileInput } from '@dmtx/schemas';
 import type { Http } from './http';
 
 export interface UserSubscription {
   status: string;
-  comp: boolean;
+  /** A free period with an end (`trial`), a paid one, or free for good. */
+  kind: SubscriptionKind;
   unitAmount: number;
   currency: string;
   intervalUnit: string;
@@ -17,7 +18,7 @@ export interface UserSubscription {
 export interface SubscriptionHistoryItem {
   id: string;
   status: string;
-  comp: boolean;
+  kind: SubscriptionKind;
   unitAmount: number;
   currency: string;
   intervalUnit: string;
@@ -85,25 +86,58 @@ export interface EntitlementResult {
   currentPeriodEnd: string | null;
 }
 
-/** One charge attempt (amount in cents). */
-export interface Payment {
+/** One charge attempt against an invoice (amount in cents). */
+export interface InvoiceAttempt {
   id: string;
-  userId: string;
-  amount: number;
-  currency: string;
-  status: 'pending' | 'succeeded' | 'failed' | 'requires_action' | 'refunded';
   attempt: number;
+  status: PaymentStatus;
+  amount: number;
+  failureCode: string | null;
   failureReason: string | null;
-  periodStart: string | null;
-  periodEnd: string | null;
+  chargedAt: string | null;
   createdAt: string;
 }
 
-export interface PaymentsPage {
-  data: (Payment & { name: string; email: string })[];
+export interface InvoiceLine {
+  id: string;
+  kind: 'subscription' | 'proration' | 'adjustment';
+  description: string;
+  quantity: number;
+  unitAmount: number;
+  amount: number;
+  periodStart: string | null;
+  periodEnd: string | null;
+}
+
+/** What a member was billed for one period (amounts in cents), with its lines and the attempts to collect it. */
+export interface Invoice {
+  id: string;
+  number: string;
+  status: InvoiceStatus;
+  currency: string;
+  subtotal: number;
+  discountAmount: number;
+  taxAmount: number;
+  total: number;
+  amountPaid: number;
+  amountRefunded: number;
+  periodStart: string | null;
+  periodEnd: string | null;
+  issuedAt: string;
+  paidAt: string | null;
+  closedAt: string | null;
+  billingName: string | null;
+  billingEmail: string | null;
+  subscriptionId: string | null;
+  lines: InvoiceLine[];
+  attempts: InvoiceAttempt[];
+}
+
+export interface InvoicesPage {
+  data: (Invoice & { userId: string; name: string; email: string })[];
   hasMore: boolean;
   /** This month so far (cents and counts). */
-  month: { revenue: number; refunded: number; failed: number; from: string };
+  month: { revenue: number; refunded: number; failed: number; open: number; from: string };
   subscribers: { paying: number; pastDue: number; trialWithCard: number };
 }
 
@@ -128,15 +162,15 @@ export interface PlanSettings {
 
 export function subscriptionsApi(http: Http) {
   return {
-    payments(opts?: { status?: string; before?: string }): Promise<PaymentsPage> {
+    invoices(opts?: { status?: string; before?: string }): Promise<InvoicesPage> {
       const p = new URLSearchParams();
       if (opts?.status) p.set('status', opts.status);
       if (opts?.before) p.set('before', opts.before);
       const qs = p.toString();
-      return http.request(`/api/subscriptions/payments${qs ? `?${qs}` : ''}`);
+      return http.request(`/api/subscriptions/invoices${qs ? `?${qs}` : ''}`);
     },
-    userPayments(id: string): Promise<{ data: Payment[] }> {
-      return http.request(`/api/subscriptions/users/${id}/payments`);
+    userInvoices(id: string): Promise<{ data: Invoice[] }> {
+      return http.request(`/api/subscriptions/users/${id}/invoices`);
     },
     chargeDue(): Promise<ChargeRun> {
       return http.request('/api/subscriptions/charge-due', { method: 'POST' });
@@ -168,21 +202,15 @@ export function subscriptionsApi(http: Http) {
         body: JSON.stringify(patch),
       });
     },
-    /** Comp free access. Pass `until` (ISO date) or `days`; both omitted → forever. */
-    grant(
-      userId: string,
-      opts?: { days?: number | null; until?: string | null },
-    ): Promise<{ ok: true; entitlement: EntitlementResult }> {
-      return http.request(`/api/subscriptions/${userId}/grant`, {
-        method: 'POST',
-        body: JSON.stringify({ days: opts?.days ?? null, until: opts?.until ?? null }),
-      });
+    /** Free for good: never charged, no end. */
+    grant(userId: string): Promise<{ ok: true; entitlement: EntitlementResult }> {
+      return http.request(`/api/subscriptions/${userId}/grant`, { method: 'POST', body: JSON.stringify({}) });
     },
-    /** (Re)start a free trial of `days` days. */
-    trial(userId: string, days: number): Promise<{ ok: true; entitlement: EntitlementResult }> {
+    /** Free until a date: a trial, like the sign-up one. `until` (ISO date) wins, else `days`, else the plan's trial days. */
+    trial(userId: string, opts?: { days?: number | null; until?: string | null }): Promise<{ ok: true; entitlement: EntitlementResult }> {
       return http.request(`/api/subscriptions/${userId}/trial`, {
         method: 'POST',
-        body: JSON.stringify({ days }),
+        body: JSON.stringify({ days: opts?.days ?? null, until: opts?.until ?? null }),
       });
     },
     revoke(userId: string): Promise<{ ok: true; entitlement: EntitlementResult }> {

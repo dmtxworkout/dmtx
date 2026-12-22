@@ -207,6 +207,13 @@ export const LIVE_SUBSCRIPTION_STATUS = ['active', 'trialing', 'past_due', 'paus
 export const subscriptionStatusSchema = enumOf(SUBSCRIPTION_STATUS);
 export type SubscriptionStatus = z.infer<typeof subscriptionStatusSchema>;
 
+// What a subscription episode is: a free period with an end (the sign-up trial,
+// or one the admin gives by days or until a date; a card added during it is
+// charged when it ends), a paid one, or free for good (never charged).
+export const SUBSCRIPTION_KIND = ['trial', 'paid', 'free'] as const;
+export const subscriptionKindSchema = enumOf(SUBSCRIPTION_KIND);
+export type SubscriptionKind = z.infer<typeof subscriptionKindSchema>;
+
 export const PAYMENT_STATUS = [
   'pending',
   'succeeded',
@@ -216,6 +223,17 @@ export const PAYMENT_STATUS = [
 ] as const;
 export const paymentStatusSchema = enumOf(PAYMENT_STATUS);
 export type PaymentStatus = z.infer<typeof paymentStatusSchema>;
+
+// An invoice is issued when a period comes due and stays open until a charge
+// attempt pays it; one nobody will pay is void (a first charge refused: nothing
+// was owed) or uncollectible (a renewal given up after the retries).
+export const INVOICE_STATUS = ['open', 'paid', 'void', 'uncollectible'] as const;
+export const invoiceStatusSchema = enumOf(INVOICE_STATUS);
+export type InvoiceStatus = z.infer<typeof invoiceStatusSchema>;
+
+export const INVOICE_LINE_KIND = ['subscription', 'proration', 'adjustment'] as const;
+export const invoiceLineKindSchema = enumOf(INVOICE_LINE_KIND);
+export type InvoiceLineKind = z.infer<typeof invoiceLineKindSchema>;
 
 export const DISCOUNT_TYPE = ['percent', 'fixed'] as const;
 export const discountTypeSchema = enumOf(DISCOUNT_TYPE);

@@ -3,7 +3,7 @@
 // subscribe, /cuenta to see it, change the card, cancel or resume.
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { payments, subscriptions } from '@dmtx/db';
+import { invoices, subscriptions } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import { LIVE_SUBSCRIPTION_STATUS } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
@@ -33,17 +33,10 @@ billingRoute.get('/', async (c) => {
     getPlan(db, c.env),
     liveOf(db, userId),
     db
-      .select({
-        id: payments.id,
-        amount: payments.amount,
-        currency: payments.currency,
-        status: payments.status,
-        at: payments.createdAt,
-        periodEnd: payments.periodEnd,
-      })
-      .from(payments)
-      .where(eq(payments.userId, userId))
-      .orderBy(desc(payments.createdAt))
+      .select()
+      .from(invoices)
+      .where(and(eq(invoices.userId, userId), inArray(invoices.status, ['paid', 'open', 'uncollectible'])))
+      .orderBy(desc(invoices.issuedAt))
       .limit(24),
   ]);
   // Who's subscribed sees their own price; everyone else, the plan's.
@@ -61,7 +54,19 @@ billingRoute.get('/', async (c) => {
     card: live?.cardLast4
       ? { brand: live.cardBrand, last4: live.cardLast4, expMonth: live.cardExpMonth, expYear: live.cardExpYear }
       : null,
-    payments: history.map((p) => ({ ...p, at: p.at.toISOString(), periodEnd: p.periodEnd?.toISOString() ?? null })),
+    // What they were billed: paid ones, one being retried, one given up on (a refused first charge is not a bill).
+    invoices: history.map((i) => ({
+      id: i.id,
+      number: i.number,
+      status: i.status,
+      total: i.total,
+      amountRefunded: i.amountRefunded,
+      currency: i.currency,
+      issuedAt: i.issuedAt.toISOString(),
+      paidAt: i.paidAt?.toISOString() ?? null,
+      periodStart: i.periodStart?.toISOString() ?? null,
+      periodEnd: i.periodEnd?.toISOString() ?? null,
+    })),
   });
 });
 

@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { authClient } from '@/lib/auth-client';
 import { access, formatMoney, planLabel } from '@/lib/user-access';
-import { formatDateEs } from '@/lib/utils';
+import { cn, formatDateEs } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -19,7 +19,7 @@ import type { MemberProfile, UserSubscription } from '@dmtx/api-client';
 import { metabolicRates } from '@dmtx/core';
 import { UserActivity, useUserActivity, useUserActivityLoading } from './user-activity';
 import { Loader } from '@/components/ui/gorilla-loader';
-import { PAYMENT_STATUS, money } from '@/lib/payments';
+import { PAYMENT_STATUS, invoiceBadge, money } from '@/lib/payments';
 
 function Fact({ label, value }: { label: string; value: ReactNode }) {
   return (
@@ -106,9 +106,16 @@ function standing(sub: UserSubscription | null): { tone: ReturnType<typeof acces
   if (!sub) return { tone: a.tone, title: 'Sin acceso', detail: 'Nunca ha tenido suscripción.', facts: [], forever: false, paying: false };
   const since = sub.startedAt ? [{ label: 'Desde', value: date(sub.startedAt) }] : [];
   const live = a.tone === 'active' || a.tone === 'trialing';
-  if (a.tone === 'trialing') return { tone: a.tone, title: 'Prueba gratis', detail: a.ends ? `Hasta el ${date(a.ends)}. Después tendrá que suscribirse.` : null, facts: [...since, ...(a.ends ? [{ label: 'Hasta', value: date(a.ends) }] : [])], forever: false, paying: false };
-  if (live && sub.comp && !sub.currentPeriodEnd) return { tone: a.tone, title: 'Gratis para siempre', detail: 'Nunca se le cobra.', facts: since, forever: true, paying: false };
-  if (live && sub.comp) return { tone: a.tone, title: 'Cortesía', detail: a.ends ? `Gratis hasta el ${date(a.ends)}.` : null, facts: [...since, ...(a.ends ? [{ label: 'Hasta', value: date(a.ends) }] : [])], forever: false, paying: false };
+  if (a.tone === 'trialing')
+    return {
+      tone: a.tone,
+      title: 'Prueba gratis',
+      detail: a.ends ? (sub.nextChargeDate ? `Hasta el ${date(a.ends)}. Ya puso tarjeta: ese día se le hace el primer cobro.` : `Hasta el ${date(a.ends)}. Si pone tarjeta antes, el primer cobro cae ese día; si no, pierde el acceso.`) : null,
+      facts: [...since, ...(a.ends ? [{ label: 'Hasta', value: date(a.ends) }] : [])],
+      forever: false,
+      paying: false,
+    };
+  if (live && sub.kind === 'free') return { tone: a.tone, title: 'Gratis para siempre', detail: 'Nunca se le cobra.', facts: since, forever: true, paying: false };
   if (live)
     return {
       tone: a.tone,
@@ -125,10 +132,9 @@ function standing(sub: UserSubscription | null): { tone: ReturnType<typeof acces
   return { tone: a.tone, title: 'Sin acceso', detail: why, facts: since, forever: false, paying: false };
 }
 
-type Grant = 'trial' | 'until' | 'forever';
+type Grant = 'trial' | 'forever';
 const GRANT_LABEL: Record<Grant, { label: string; hint: string }> = {
-  trial: { label: 'Prueba gratis', hint: 'Unos días; después debe suscribirse' },
-  until: { label: 'Cortesía hasta una fecha', hint: 'Gratis hasta ese día' },
+  trial: { label: 'Gratis hasta una fecha', hint: 'Una prueba: la app le ofrece suscribirse y el primer cobro cae al terminar' },
   forever: { label: 'Gratis para siempre', hint: 'Nunca se le cobra' },
 };
 
@@ -138,13 +144,15 @@ export function UserDetail({ id }: { id: string }) {
   const plan = useQuery({ queryKey: ['plan'], queryFn: () => api.subscriptions.plan() });
   const activity = useUserActivity(id);
   const activityLoading = useUserActivityLoading(id);
-  const pay = useQuery({
-    queryKey: ['admin-user-payments', id],
-    queryFn: () => api.subscriptions.userPayments(id),
+  const inv = useQuery({
+    queryKey: ['admin-user-invoices', id],
+    queryFn: () => api.subscriptions.userInvoices(id),
   });
 
   const [form, setForm] = useState<Form>(formOf({ name: '', email: '' }));
   const [grant, setGrant] = useState<Grant>('trial');
+  // The trial's end: so many days from today, or a date.
+  const [trialBy, setTrialBy] = useState<'days' | 'date'>('days');
   const [trialDays, setTrialDays] = useState('');
   const [untilDate, setUntilDate] = useState('');
   const [confirmRevoke, setConfirmRevoke] = useState(false);
@@ -167,6 +175,7 @@ export function UserDetail({ id }: { id: string }) {
     qc.invalidateQueries({ queryKey: ['admin-user', id] });
     qc.invalidateQueries({ queryKey: ['admin-users'] });
     qc.invalidateQueries({ queryKey: ['admin-user-activity', id] });
+    qc.invalidateQueries({ queryKey: ['admin-user-invoices', id] });
   };
 
   const saveUser = useMutation({
@@ -182,13 +191,13 @@ export function UserDetail({ id }: { id: string }) {
     mutationFn: (
       v:
         | { t: 'trial'; days: number }
-        | { t: 'forever' }
         | { t: 'until'; until: string }
+        | { t: 'forever' }
         | { t: 'revoke' },
     ) => {
-      if (v.t === 'trial') return api.subscriptions.trial(id, v.days);
-      if (v.t === 'forever') return api.subscriptions.grant(id, {});
-      if (v.t === 'until') return api.subscriptions.grant(id, { until: v.until });
+      if (v.t === 'trial') return api.subscriptions.trial(id, { days: v.days });
+      if (v.t === 'until') return api.subscriptions.trial(id, { until: v.until });
+      if (v.t === 'forever') return api.subscriptions.grant(id);
       return api.subscriptions.revoke(id);
     },
     onSuccess: () => {
@@ -214,19 +223,20 @@ export function UserDetail({ id }: { id: string }) {
   const sub = q.data?.subscription ?? null;
   const a = q.data ? access(q.data.subscription) : null;
   const st = standing(sub);
-  // What can be done from here: nothing to give to someone free for good; no trial over a paid subscription.
-  const grants: Grant[] = st.forever ? [] : st.paying ? ['until', 'forever'] : ['trial', 'until', 'forever'];
+  // What can be done from here: nothing to give to someone free for good; no free period over a paid subscription.
+  const grants: Grant[] = st.forever ? [] : st.paying ? ['forever'] : ['trial', 'forever'];
   const grantChoice = grants.includes(grant) ? grant : (grants[0] ?? 'trial');
   const grantOptions: DropdownOption<Grant>[] = grants.map((g) => ({ value: g, ...GRANT_LABEL[g] }));
   const days = Number(trialDays || plan.data?.trialDays || 7);
+  const trialReady = grantChoice !== 'trial' || (trialBy === 'days' ? days > 0 : !!untilDate);
   const applyGrant = () => {
-    if (grantChoice === 'trial') act.mutate({ t: 'trial', days });
-    else if (grantChoice === 'forever') act.mutate({ t: 'forever' });
+    if (grantChoice === 'forever') act.mutate({ t: 'forever' });
+    else if (trialBy === 'days') act.mutate({ t: 'trial', days });
     else act.mutate({ t: 'until', until: new Date(`${untilDate}T23:59:59`).toISOString() });
   };
 
   // One loader until the user and their whole activity column are in, then the page at once.
-  if (q.isLoading || activityLoading || pay.isLoading) return <Loader className="flex-1" />;
+  if (q.isLoading || activityLoading || inv.isLoading) return <Loader className="flex-1" />;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -345,28 +355,45 @@ export function UserDetail({ id }: { id: string }) {
                         <div className="flex items-center gap-2">
                           {grantChoice === 'trial' && (
                             <>
-                              <Input
-                                inputMode="numeric"
-                                value={trialDays}
-                                placeholder={String(plan.data?.trialDays ?? 7)}
-                                onChange={(e) => setTrialDays(e.target.value.replace(/[^0-9]/g, ''))}
-                                className="w-20 text-center"
-                                aria-label="Días de prueba"
-                              />
-                              <span className="text-[13px] text-muted">días</span>
+                              <div role="radiogroup" aria-label="Cómo termina" className="inline-flex gap-0.5 rounded-[10px] bg-line-3 p-[3px]">
+                                {(['days', 'date'] as const).map((m) => (
+                                  <button
+                                    key={m}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={trialBy === m}
+                                    onClick={() => setTrialBy(m)}
+                                    className={cn('h-7 rounded-lg px-2.5 text-[12px] transition-colors', trialBy === m ? 'bg-surface font-semibold text-ink shadow-[0_1px_2px_rgba(26,26,26,0.08)]' : 'text-ink-2 hover:text-ink')}
+                                  >
+                                    {m === 'days' ? 'Días' : 'Fecha'}
+                                  </button>
+                                ))}
+                              </div>
+                              {trialBy === 'days' ? (
+                                <>
+                                  <Input
+                                    inputMode="numeric"
+                                    value={trialDays}
+                                    placeholder={String(plan.data?.trialDays ?? 7)}
+                                    onChange={(e) => setTrialDays(e.target.value.replace(/[^0-9]/g, ''))}
+                                    className="w-16 text-center"
+                                    aria-label="Días gratis"
+                                  />
+                                  <span className="text-[13px] text-muted">días</span>
+                                </>
+                              ) : (
+                                <input
+                                  type="date"
+                                  value={untilDate}
+                                  min={new Date().toISOString().slice(0, 10)}
+                                  onChange={(e) => setUntilDate(e.target.value)}
+                                  aria-label="Gratis hasta"
+                                  className="h-9 rounded-lg border border-line-2 bg-surface px-3 text-sm text-ink focus:border-accent/40 focus:outline-none"
+                                />
+                              )}
                             </>
                           )}
-                          {grantChoice === 'until' && (
-                            <input
-                              type="date"
-                              value={untilDate}
-                              min={new Date().toISOString().slice(0, 10)}
-                              onChange={(e) => setUntilDate(e.target.value)}
-                              aria-label="Gratis hasta"
-                              className="h-9 rounded-lg border border-line-2 bg-surface px-3 text-sm text-ink focus:border-accent/40 focus:outline-none"
-                            />
-                          )}
-                          <Button variant="outline" className="ml-auto" disabled={act.isPending || (grantChoice === 'trial' && !(days > 0)) || (grantChoice === 'until' && !untilDate)} onClick={applyGrant}>
+                          <Button variant="outline" className="ml-auto" disabled={act.isPending || !trialReady} onClick={applyGrant}>
                             {act.isPending ? 'Aplicando…' : 'Aplicar'}
                           </Button>
                         </div>
@@ -389,36 +416,40 @@ export function UserDetail({ id }: { id: string }) {
                 </div>
               </section>
 
-              {/* Cobros */}
+              {/* Facturas: what they were billed, each with how collecting it went */}
               <section className="flex flex-col gap-3 rounded-xl border border-line-2 bg-surface shadow-card p-5">
-                <MonoLabel>Cobros</MonoLabel>
-                {pay.data?.data.length ? (
+                <MonoLabel>Facturas</MonoLabel>
+                {inv.data?.data.length ? (
                   <ul className="divide-y divide-line-3">
-                    {pay.data.data.map((p) => {
-                      const s = PAYMENT_STATUS[p.status] ?? {
-                        label: p.status,
-                        tone: 'neutral' as const,
-                      };
+                    {inv.data.data.map((i) => {
+                      const s = invoiceBadge(i);
+                      const last = i.attempts[0];
+                      const lastLabel = last ? (PAYMENT_STATUS[last.status]?.label ?? last.status) : null;
+                      const note =
+                        i.status === 'paid' && i.periodEnd
+                          ? `Cubre hasta el ${formatDateEs(i.periodEnd)}`
+                          : last && last.status !== 'succeeded'
+                            ? `${i.attempts.length > 1 ? `${i.attempts.length} intentos · ` : ''}${lastLabel}${last.failureReason ? `: ${last.failureReason}` : ''}`
+                            : '';
                       return (
-                        <li key={p.id} className="flex items-center gap-3 py-2 text-[13px]">
-                          <span className="w-24 shrink-0 font-mono text-[12px] text-muted">
-                            {formatDateEs(p.createdAt)}
-                          </span>
-                          <Badge tone={s.tone}>{s.label}</Badge>
-                          <span className="min-w-0 flex-1 truncate text-[12px] text-muted">
-                            {p.status === 'succeeded' && p.periodEnd
-                              ? `cubre hasta ${formatDateEs(p.periodEnd)}`
-                              : (p.failureReason ?? '')}
-                          </span>
-                          <span className="font-semibold tabular-nums">
-                            {money(p.amount, p.currency)}
-                          </span>
+                        <li key={i.id} className="flex items-start gap-3 py-2.5 text-[13px]">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[12px] text-ink-2">Nº {i.number}</span>
+                              <Badge tone={s.tone}>{s.label}</Badge>
+                            </div>
+                            <div className="mt-0.5 truncate font-mono text-[11px] text-muted">
+                              {formatDateEs(i.paidAt ?? i.issuedAt)}
+                              {note ? ` · ${note}` : ''}
+                            </div>
+                          </div>
+                          <span className="font-semibold tabular-nums">{money(i.total, i.currency)}</span>
                         </li>
                       );
                     })}
                   </ul>
                 ) : (
-                  <p className="text-[13px] text-muted">Todavía no se le ha cobrado.</p>
+                  <p className="text-[13px] text-muted">Todavía no se le ha facturado nada.</p>
                 )}
               </section>
 

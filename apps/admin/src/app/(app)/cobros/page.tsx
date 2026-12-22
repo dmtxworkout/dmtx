@@ -10,7 +10,7 @@ import {
 } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { formatDateEs } from '@/lib/utils';
-import { PAYMENT_STATUS, money } from '@/lib/payments';
+import { PAYMENT_STATUS, invoiceBadge, money } from '@/lib/payments';
 import { PageHeader } from '@/components/ui/page-header';
 import { ListBody, TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
 import { StatCard } from '@/components/ui/stat-card';
@@ -20,31 +20,32 @@ import { Chip } from '@/components/ui/chip';
 import { Loader } from '@/components/ui/gorilla-loader';
 import { toast } from '@/components/ui/toast';
 
-const COLS = 'grid-cols-[110px_minmax(0,2fr)_100px_120px_minmax(0,1.5fr)] items-center gap-3 px-4';
+const COLS = 'grid-cols-[110px_110px_minmax(0,2fr)_100px_120px_minmax(0,1.5fr)] items-center gap-3 px-4';
 const FILTERS = [
-  { key: '', label: 'Todos' },
-  { key: 'succeeded', label: 'Pagados' },
-  { key: 'failed', label: 'Rechazados' },
-  { key: 'pending', label: 'En proceso' },
-  { key: 'refunded', label: 'Reembolsados' },
+  { key: '', label: 'Todas' },
+  { key: 'paid', label: 'Pagadas' },
+  { key: 'open', label: 'Pendientes' },
+  { key: 'uncollectible', label: 'Incobrables' },
+  { key: 'refunded', label: 'Reembolsadas' },
+  { key: 'void', label: 'Anuladas' },
 ];
 
 /**
- * «Cobros»: every charge we've made (or tried) with Stripe, newest first, and
- * this month's numbers. Charges run by themselves each day; «Cobrar ahora» runs
- * today's at once.
+ * «Cobros»: every invoice issued (a period that came due: the first charge, each
+ * renewal), newest first, with how collecting it went, and this month's numbers.
+ * Charges run by themselves each day; «Cobrar ahora» runs today's at once.
  */
 export default function CobrosPage() {
   const router = useRouter();
   const qc = useQueryClient();
   const [status, setStatus] = useState('');
   const q = useInfiniteQuery({
-    queryKey: ['payments', status],
+    queryKey: ['invoices', status],
     queryFn: ({ pageParam }) =>
-      api.subscriptions.payments({ status: status || undefined, before: pageParam }),
+      api.subscriptions.invoices({ status: status || undefined, before: pageParam }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) =>
-      last.hasMore ? last.data[last.data.length - 1]?.createdAt : undefined,
+      last.hasMore ? last.data[last.data.length - 1]?.issuedAt : undefined,
     placeholderData: keepPreviousData,
   });
   const run = useMutation({
@@ -55,7 +56,7 @@ export default function CobrosPage() {
           ? `${r.charged} cobrados, ${r.failed} rechazados${r.pending ? `, ${r.pending} en proceso` : ''}${r.canceled ? `, ${r.canceled} cancelados` : ''}`
           : 'No hay cobros pendientes hoy',
       );
-      void qc.invalidateQueries({ queryKey: ['payments'] });
+      void qc.invalidateQueries({ queryKey: ['invoices'] });
     },
     onError: (e) => toast(e instanceof Error ? e.message : 'No se pudo cobrar', 'error'),
   });
@@ -82,8 +83,8 @@ export default function CobrosPage() {
           <StatCard label="Suscriptores que pagan" value={String(first.subscribers.paying)} />
           <StatCard label="En prueba con tarjeta" value={String(first.subscribers.trialWithCard)} />
           <StatCard
-            label="Con cobro pendiente"
-            value={String(first.subscribers.pastDue)}
+            label="Facturas pendientes"
+            value={String(first.month.open)}
             delta={first.month.failed ? `${first.month.failed} rechazos este mes` : undefined}
             deltaTone="neg"
           />
@@ -99,41 +100,41 @@ export default function CobrosPage() {
 
         <div>
           <TableHead cols={COLS}>
-            <TableLabels labels={['Fecha', 'Usuario', 'Monto', 'Estado', 'Detalle']} right={[2]} />
+            <TableLabels labels={['Fecha', 'Factura', 'Usuario', 'Total', 'Estado', 'Detalle']} right={[3]} />
           </TableHead>
           {rows.length === 0 ? (
-            <div className="p-10 text-center text-sm text-muted">Todavía no hay cobros.</div>
+            <div className="p-10 text-center text-sm text-muted">Todavía no hay facturas.</div>
           ) : (
-            rows.map((p) => {
-              const s = PAYMENT_STATUS[p.status] ?? { label: p.status, tone: 'neutral' as const };
+            rows.map((i) => {
+              const s = invoiceBadge(i);
+              const last = i.attempts[0];
+              const detail =
+                i.status === 'paid' && i.periodEnd
+                  ? `Cubre hasta ${formatDateEs(i.periodEnd)}`
+                  : last && last.status !== 'succeeded'
+                    ? `${i.attempts.length > 1 ? `${i.attempts.length} intentos · ` : ''}${PAYMENT_STATUS[last.status]?.label ?? last.status}${last.failureReason ? `: ${last.failureReason}` : ''}`
+                    : '';
               return (
                 <div
-                  key={p.id}
-                  onClick={() => router.push(`/usuarios/${p.userId}`)}
+                  key={i.id}
+                  onClick={() => router.push(`/usuarios/${i.userId}`)}
                   className={rowClass(COLS)}
                 >
                   <span className="font-mono text-[12px] text-muted">
-                    {formatDateEs(p.createdAt)}
+                    {formatDateEs(i.paidAt ?? i.issuedAt)}
                   </span>
+                  <span className="font-mono text-[12px] text-ink-2">{i.number}</span>
                   <div className="min-w-0">
-                    <div className="truncate font-semibold text-ink">{p.name || '—'}</div>
-                    <div className="truncate font-mono text-[11px] text-muted">{p.email}</div>
+                    <div className="truncate font-semibold text-ink">{i.name || '—'}</div>
+                    <div className="truncate font-mono text-[11px] text-muted">{i.email}</div>
                   </div>
                   <span className="text-right font-semibold tabular-nums">
-                    {money(p.amount, p.currency)}
+                    {money(i.total, i.currency)}
                   </span>
                   <span>
                     <Badge tone={s.tone}>{s.label}</Badge>
                   </span>
-                  <span className="truncate text-[12px] text-muted">
-                    {p.status === 'succeeded' && p.periodEnd
-                      ? `Cubre hasta ${formatDateEs(p.periodEnd)}`
-                      : p.failureReason
-                        ? `Intento ${p.attempt} · ${p.failureReason}`
-                        : p.attempt > 1
-                          ? `Intento ${p.attempt}`
-                          : ''}
-                  </span>
+                  <span className="truncate text-[12px] text-muted">{detail}</span>
                 </div>
               );
             })

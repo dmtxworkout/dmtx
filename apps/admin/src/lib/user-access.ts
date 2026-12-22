@@ -12,7 +12,7 @@ export function access(sub: UserSubscription | null): { tone: BadgeTone; label: 
   if (sub.status === 'active' && (periodEnd === null || periodEnd > now))
     return {
       tone: 'active',
-      label: sub.comp ? (periodEnd ? 'Cortesía' : 'Gratis') : 'Activa',
+      label: sub.kind === 'free' ? 'Gratis' : 'Activa',
       ends: sub.currentPeriodEnd,
     };
   if (sub.status === 'trialing') return { tone: 'canceled', label: 'Prueba vencida', ends: sub.trialEnd };
@@ -28,13 +28,13 @@ export function formatMoney(cents: number, currency = 'usd'): string {
 /** Human plan label for a subscription card or history episode. */
 export function planLabel(sub: {
   status: string;
-  comp: boolean;
+  kind: 'trial' | 'paid' | 'free';
   currentPeriodEnd: string | null;
   intervalUnit: string;
   intervalCount: number;
 }): string {
-  if (sub.status === 'trialing') return 'Prueba';
-  if (sub.comp) return sub.currentPeriodEnd ? 'Cortesía' : 'Gratis';
+  if (sub.kind === 'trial' || sub.status === 'trialing') return 'Prueba gratis';
+  if (sub.kind === 'free') return 'Gratis para siempre';
   const unit =
     sub.intervalUnit === 'year'
       ? 'Anual'
@@ -50,7 +50,7 @@ export function planLabel(sub: {
 export function historyLabel(item: SubscriptionHistoryItem): { tone: BadgeTone; label: string } {
   switch (item.status) {
     case 'active':
-      return { tone: 'active', label: item.comp ? (item.currentPeriodEnd ? 'Cortesía' : 'Gratis') : 'Activa' };
+      return { tone: 'active', label: item.kind === 'free' ? 'Gratis' : 'Activa' };
     case 'trialing':
       return { tone: 'trialing', label: 'Prueba' };
     case 'past_due':

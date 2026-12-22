@@ -6,6 +6,7 @@ import { payments, planSettings, profiles, subscriptions, user } from '@dmtx/db'
 import type { Database } from '@dmtx/db';
 import { LIVE_SUBSCRIPTION_STATUS } from '@dmtx/schemas';
 import type { Env } from '../env';
+import { closeInvoice, issueInvoice, markInvoicePaid, pendingAttempt, recordAttempt } from './invoices';
 
 const LIVE = [...LIVE_SUBSCRIPTION_STATUS];
 
@@ -172,20 +173,35 @@ export async function subscribeWithSetupIntent(db: Database, env: Env, userId: s
     return { kind: 'trial', firstChargeDate: live.trialEnd.toISOString() };
   }
 
-  // No trial left: the first period now.
+  // No trial left: the first period now. Its invoice is issued first (under the
+  // SetupIntent's key, so the page asking again and the webhook find the same
+  // one), then the card is charged.
   const periodEnd = addInterval(now, plan.intervalUnit, plan.intervalCount);
-  const key = `subscribe-${setupIntentId}`;
+  const invoice = await issueInvoice(db, {
+    key: `subscribe-${setupIntentId}`,
+    userId,
+    subscriptionId: null,
+    currency: plan.currency,
+    unitAmount: plan.amountCents,
+    discountAmount: 0,
+    intervalUnit: plan.intervalUnit,
+    intervalCount: plan.intervalCount,
+    periodStart: now,
+    periodEnd,
+    now,
+  });
+  // Refused before: that invoice is closed; a new card means a new SetupIntent and a new one.
+  if (invoice.status === 'void' || invoice.status === 'uncollectible') return { kind: 'failed', message: 'El cobro no se completó. Prueba de nuevo o usa otra tarjeta.' };
+  const period = { start: invoice.periodStart ?? now, end: invoice.periodEnd ?? periodEnd };
   let intent: Stripe.PaymentIntent;
   // The charge for this card is already with Stripe («processing», rare with
   // cards): ask how it went rather than charge again. The webhook for its
   // outcome and the page asking again both land here.
-  const [inFlight] = await db
-    .select({ id: payments.id, intentId: payments.stripePaymentIntentId })
-    .from(payments)
-    .where(and(eq(payments.idempotencyKey, key), eq(payments.status, 'pending')))
-    .limit(1);
-  if (inFlight?.intentId) {
-    intent = await stripe.paymentIntents.retrieve(inFlight.intentId);
+  const inFlight = invoice.status === 'open' ? await pendingAttempt(db, invoice.id) : undefined;
+  if (invoice.status === 'paid') {
+    intent = { id: invoice.stripePaymentIntentId ?? '', status: 'succeeded' } as Stripe.PaymentIntent;
+  } else if (inFlight?.stripePaymentIntentId) {
+    intent = await stripe.paymentIntents.retrieve(inFlight.stripePaymentIntentId);
     if (intent.status === 'processing') return { kind: 'processing' };
     if (intent.status !== 'succeeded') {
       await db
@@ -196,39 +212,39 @@ export async function subscribeWithSetupIntent(db: Database, env: Env, userId: s
           failureReason: intent.last_payment_error?.message ?? null,
         })
         .where(eq(payments.id, inFlight.id));
+      await closeInvoice(db, invoice.id, 'void', now);
       return { kind: 'failed', message: 'El cobro no se completó. Prueba de nuevo o usa otra tarjeta.' };
     }
+    await db.update(payments).set({ status: 'succeeded', chargedAt: now }).where(eq(payments.id, inFlight.id));
   } else {
     try {
       intent = await stripe.paymentIntents.create(
         {
-          amount: plan.amountCents,
-          currency: plan.currency,
+          amount: invoice.total,
+          currency: invoice.currency,
           customer,
           payment_method: pm.id,
           off_session: true,
           confirm: true,
-          description: 'Suscripción DMTX',
+          description: `Suscripción DMTX · Factura ${invoice.number}`,
           // `setupIntentId`: the webhook comes back here with it should the charge finish later.
-          metadata: { userId, purpose: 'subscription', setupIntentId },
+          metadata: { userId, purpose: 'subscription', setupIntentId, invoiceId: invoice.id },
         },
-        { idempotencyKey: key },
+        { idempotencyKey: `${invoice.key}:1` },
       );
     } catch (e) {
       const err = e as Stripe.errors.StripeError;
-      await db
-        .insert(payments)
-        .values({
-          userId,
-          amount: plan.amountCents,
-          currency: plan.currency,
-          status: err.code === 'authentication_required' ? 'requires_action' : 'failed',
-          stripePaymentIntentId: (err.raw as { payment_intent?: { id?: string } } | undefined)?.payment_intent?.id ?? null,
-          idempotencyKey: key,
-          failureCode: err.decline_code ?? err.code ?? null,
-          failureReason: err.message,
-        })
-        .onConflictDoNothing();
+      await recordAttempt(db, {
+        invoice,
+        attempt: 1,
+        intentId: (err.raw as { payment_intent?: { id?: string } } | undefined)?.payment_intent?.id ?? null,
+        status: err.code === 'authentication_required' ? 'requires_action' : 'failed',
+        failureCode: err.decline_code ?? err.code ?? null,
+        failureReason: err.message,
+        now,
+      });
+      // Nothing is owed: the member is not subscribed.
+      await closeInvoice(db, invoice.id, 'void', now);
       return {
         kind: 'failed',
         message:
@@ -239,13 +255,15 @@ export async function subscribeWithSetupIntent(db: Database, env: Env, userId: s
     }
     // Neither paid nor refused yet: kept as pending; the webhook finishes this when it lands.
     if (intent.status === 'processing') {
-      await db
-        .insert(payments)
-        .values({ userId, stripePaymentIntentId: intent.id, amount: plan.amountCents, currency: plan.currency, status: 'pending', idempotencyKey: key })
-        .onConflictDoNothing();
+      await recordAttempt(db, { invoice, attempt: 1, intentId: intent.id, status: 'pending', now });
       return { kind: 'processing' };
     }
-    if (intent.status !== 'succeeded') return { kind: 'failed', message: 'El cobro no se completó. Intenta de nuevo.' };
+    if (intent.status !== 'succeeded') {
+      await recordAttempt(db, { invoice, attempt: 1, intentId: intent.id, status: 'failed', failureCode: intent.status, now });
+      await closeInvoice(db, invoice.id, 'void', now);
+      return { kind: 'failed', message: 'El cobro no se completó. Intenta de nuevo.' };
+    }
+    await recordAttempt(db, { invoice, attempt: 1, intentId: intent.id, status: 'succeeded', now });
   }
 
   // A lapsed episode (expired trial, past due) ends; the paid one begins. Should
@@ -258,37 +276,22 @@ export async function subscribeWithSetupIntent(db: Database, env: Env, userId: s
       .insert(subscriptions)
       .values({
         userId,
+        kind: 'paid',
         ...card,
         ...price,
         status: 'active',
         startedAt: now,
-        currentPeriodStart: now,
-        currentPeriodEnd: periodEnd,
-        nextChargeDate: day(periodEnd),
+        currentPeriodStart: period.start,
+        currentPeriodEnd: period.end,
+        nextChargeDate: day(period.end),
       })
       .returning({ id: subscriptions.id });
   } catch (e) {
     if (!String((e as { cause?: unknown }).cause ?? e).includes('subscriptions_one_live_per_user')) throw e;
-    return { kind: 'charged', periodEnd: periodEnd.toISOString() };
+    return { kind: 'charged', periodEnd: period.end.toISOString() };
   }
-  await db
-    .insert(payments)
-    .values({
-      userId,
-      subscriptionId: sub!.id,
-      stripePaymentIntentId: intent.id,
-      amount: plan.amountCents,
-      currency: plan.currency,
-      status: 'succeeded',
-      periodStart: now,
-      periodEnd,
-      idempotencyKey: key,
-      chargedAt: now,
-    })
-    // The row kept while the charge was processing becomes the paid one.
-    .onConflictDoUpdate({
-      target: payments.idempotencyKey,
-      set: { subscriptionId: sub!.id, status: 'succeeded', periodStart: now, periodEnd, chargedAt: now, failureCode: null, failureReason: null },
-    });
-  return { kind: 'charged', periodEnd: periodEnd.toISOString() };
+  // The invoice and its attempt now belong to the subscription they opened.
+  await markInvoicePaid(db, invoice.id, intent.id, invoice.total, now, sub!.id);
+  await db.update(payments).set({ subscriptionId: sub!.id }).where(eq(payments.invoiceId, invoice.id));
+  return { kind: 'charged', periodEnd: period.end.toISOString() };
 }

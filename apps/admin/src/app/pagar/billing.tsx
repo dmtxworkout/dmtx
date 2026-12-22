@@ -26,12 +26,17 @@ export interface Billing {
     expMonth: number | null;
     expYear: number | null;
   } | null;
-  payments: {
+  /** What they were billed, newest first. */
+  invoices: {
     id: string;
-    amount: number;
+    number: string;
+    status: 'open' | 'paid' | 'void' | 'uncollectible';
+    total: number;
+    amountRefunded: number;
     currency: string;
-    status: string;
-    at: string;
+    issuedAt: string;
+    paidAt: string | null;
+    periodStart: string | null;
     periodEnd: string | null;
   }[];
 }

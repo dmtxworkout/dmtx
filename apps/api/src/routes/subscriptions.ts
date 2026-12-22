@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, ilike, inArray, lt, or, sql } from 'drizzle-orm';
-import { payments, profiles, subscriptions, user } from '@dmtx/db';
+import { invoices, payments, profiles, subscriptions, user } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import { LIVE_SUBSCRIPTION_STATUS, updateProfileSchema } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
@@ -8,6 +8,7 @@ import { HISTORY_TYPES, loadUserActivity, loadUserHistory, type HistoryType } fr
 import { requireAdmin } from '../middleware/auth';
 import { getPlan, savePlan } from '../lib/billing';
 import { chargeDue } from '../lib/charges';
+import { invoiceViews } from '../lib/invoices';
 import { BILLING_INTERVAL_UNIT } from '@dmtx/schemas';
 import { z } from 'zod';
 
@@ -18,6 +19,7 @@ const iso = (d: Date | null) => (d ? d.toISOString() : null);
 /** The compact subscription "card" shape shared by the list + detail. */
 const subCard = (s: {
   status: string;
+  kind: 'trial' | 'paid' | 'free';
   unitAmount: number;
   currency: string;
   intervalUnit: string;
@@ -28,7 +30,7 @@ const subCard = (s: {
   startedAt: Date | null;
 }) => ({
   status: s.status,
-  comp: s.unitAmount === 0,
+  kind: s.kind,
   unitAmount: s.unitAmount,
   currency: s.currency,
   intervalUnit: s.intervalUnit,
@@ -64,85 +66,67 @@ subscriptionsRoute.use('*', requireAdmin);
 /** POST /api/subscriptions/charge-due — run today's charges now (the daily cron does it by itself). */
 subscriptionsRoute.post('/charge-due', async (c) => c.json(await chargeDue(c.get('db'), c.env)));
 
-const paymentRow = {
-  id: payments.id,
-  userId: payments.userId,
-  amount: payments.amount,
-  currency: payments.currency,
-  status: payments.status,
-  attempt: payments.attempt,
-  failureReason: payments.failureReason,
-  periodStart: payments.periodStart,
-  periodEnd: payments.periodEnd,
-  createdAt: payments.createdAt,
-};
-const paymentDto = <T extends { periodStart: Date | null; periodEnd: Date | null; createdAt: Date }>(p: T) => ({
-  ...p,
-  periodStart: iso(p.periodStart),
-  periodEnd: iso(p.periodEnd),
-  createdAt: p.createdAt.toISOString(),
-});
+const INVOICE_FILTERS = ['paid', 'open', 'void', 'uncollectible', 'refunded'] as const;
 
 /**
- * GET /api/subscriptions/payments?status=&before= — every charge attempt, newest
- * first (50 a page; `before` is the last row's createdAt), with who it was for,
- * and this month's numbers.
+ * GET /api/subscriptions/invoices?status=&before= — what members were billed,
+ * newest first (50 a page; `before` is the last row's issuedAt), each with its
+ * attempts and who it was for, and this month's numbers.
  */
-subscriptionsRoute.get('/payments', async (c) => {
+subscriptionsRoute.get('/invoices', async (c) => {
   const db = c.get('db');
   const status = c.req.query('status');
   const before = c.req.query('before');
+  const filter = (INVOICE_FILTERS as readonly string[]).includes(status ?? '') ? (status as (typeof INVOICE_FILTERS)[number]) : null;
   const where = and(
-    status && ['succeeded', 'failed', 'requires_action', 'refunded', 'pending'].includes(status)
-      ? eq(payments.status, status as 'succeeded')
-      : undefined,
-    before && !Number.isNaN(Date.parse(before)) ? lt(payments.createdAt, new Date(before)) : undefined,
+    filter === 'refunded' ? sql`${invoices.amountRefunded} > 0` : filter ? eq(invoices.status, filter) : undefined,
+    before && !Number.isNaN(Date.parse(before)) ? lt(invoices.issuedAt, new Date(before)) : undefined,
   );
   const monthStart = new Date();
   monthStart.setUTCDate(1);
   monthStart.setUTCHours(0, 0, 0, 0);
-  const [rows, [month], [subs]] = await Promise.all([
+  const [rows, [month], [failed], [subs]] = await Promise.all([
     db
-      .select({ ...paymentRow, name: user.name, email: user.email })
-      .from(payments)
-      .innerJoin(user, eq(user.id, payments.userId))
+      .select({ invoice: invoices, name: user.name, email: user.email })
+      .from(invoices)
+      .innerJoin(user, eq(user.id, invoices.userId))
       .where(where)
-      .orderBy(desc(payments.createdAt))
+      .orderBy(desc(invoices.issuedAt))
       .limit(51),
     db
       .select({
-        revenue: sql<number>`coalesce(sum(${payments.amount}) filter (where ${payments.status} = 'succeeded'), 0)::int`,
-        refunded: sql<number>`coalesce(sum(${payments.amount}) filter (where ${payments.status} = 'refunded'), 0)::int`,
-        failed: sql<number>`count(*) filter (where ${payments.status} in ('failed', 'requires_action'))::int`,
+        revenue: sql<number>`coalesce(sum(${invoices.amountPaid}) filter (where ${invoices.paidAt} >= ${monthStart}), 0)::int`,
+        refunded: sql<number>`coalesce(sum(${invoices.amountRefunded}) filter (where ${invoices.updatedAt} >= ${monthStart}), 0)::int`,
+        open: sql<number>`count(*) filter (where ${invoices.status} = 'open')::int`,
       })
+      .from(invoices),
+    db
+      .select({ n: sql<number>`count(*) filter (where ${payments.status} in ('failed', 'requires_action'))::int` })
       .from(payments)
       .where(gte(payments.createdAt, monthStart)),
     db
       .select({
-        paying: sql<number>`count(*) filter (where ${subscriptions.status} = 'active' and ${subscriptions.unitAmount} > 0)::int`,
+        paying: sql<number>`count(*) filter (where ${subscriptions.status} = 'active' and ${subscriptions.kind} = 'paid')::int`,
         pastDue: sql<number>`count(*) filter (where ${subscriptions.status} = 'past_due')::int`,
         trialWithCard: sql<number>`count(*) filter (where ${subscriptions.status} = 'trialing' and ${subscriptions.defaultPaymentMethodId} is not null)::int`,
       })
       .from(subscriptions),
   ]);
+  const page = rows.slice(0, 50);
+  const views = await invoiceViews(db, page.map((r) => r.invoice));
   return c.json({
-    data: rows.slice(0, 50).map((r) => ({ ...paymentDto(r), name: r.name, email: r.email })),
+    data: views.map((v, i) => ({ ...v, userId: page[i]!.invoice.userId, name: page[i]!.name, email: page[i]!.email })),
     hasMore: rows.length > 50,
-    month: { ...month!, from: monthStart.toISOString() },
+    month: { revenue: month!.revenue, refunded: month!.refunded, failed: failed!.n, open: month!.open, from: monthStart.toISOString() },
     subscribers: subs!,
   });
 });
 
-/** GET /api/subscriptions/users/:id/payments — one member's charges, newest first. */
-subscriptionsRoute.get('/users/:id/payments', async (c) => {
-  const rows = await c
-    .get('db')
-    .select(paymentRow)
-    .from(payments)
-    .where(eq(payments.userId, c.req.param('id')))
-    .orderBy(desc(payments.createdAt))
-    .limit(100);
-  return c.json({ data: rows.map(paymentDto) });
+/** GET /api/subscriptions/users/:id/invoices — one member's invoices, newest first, with their attempts. */
+subscriptionsRoute.get('/users/:id/invoices', async (c) => {
+  const db = c.get('db');
+  const rows = await db.select().from(invoices).where(eq(invoices.userId, c.req.param('id'))).orderBy(desc(invoices.issuedAt)).limit(100);
+  return c.json({ data: await invoiceViews(db, rows) });
 });
 
 /** GET /api/subscriptions/plan — the plan new subscribers get. */
@@ -177,6 +161,7 @@ subscriptionsRoute.get('/users', async (c) => {
     .selectDistinctOn([subscriptions.userId], {
       userId: subscriptions.userId,
       status: subscriptions.status,
+      kind: subscriptions.kind,
       unitAmount: subscriptions.unitAmount,
       currency: subscriptions.currency,
       intervalUnit: subscriptions.intervalUnit,
@@ -197,6 +182,7 @@ subscriptionsRoute.get('/users', async (c) => {
       role: user.role,
       createdAt: user.createdAt,
       status: latest.status,
+      kind: latest.kind,
       unitAmount: latest.unitAmount,
       currency: latest.currency,
       intervalUnit: latest.intervalUnit,
@@ -222,6 +208,7 @@ subscriptionsRoute.get('/users', async (c) => {
         r.status && r.unitAmount !== null
           ? subCard({
               status: r.status,
+              kind: r.kind!,
               unitAmount: r.unitAmount,
               currency: r.currency!,
               intervalUnit: r.intervalUnit!,
@@ -273,7 +260,7 @@ subscriptionsRoute.get('/users/:id', async (c) => {
     history: subs.map((s) => ({
       id: s.id,
       status: s.status,
-      comp: s.unitAmount === 0,
+      kind: s.kind,
       unitAmount: s.unitAmount,
       currency: s.currency,
       intervalUnit: s.intervalUnit,
@@ -339,65 +326,43 @@ subscriptionsRoute.patch('/users/:id', async (c) => {
 });
 
 /**
- * POST /api/subscriptions/:userId/grant — comp a user free access.
- * Body: { days?: number|null, until?: string|null }. `until` (ISO date) wins;
- * otherwise `days`; both omitted = indefinite.
- */
-subscriptionsRoute.post('/:userId/grant', async (c) => {
-  const db = c.get('db');
-  const userId = c.req.param('userId');
-  const body = (await c.req.json<{ days?: number | null; until?: string | null }>().catch(() => ({}))) as {
-    days?: number | null;
-    until?: string | null;
-  };
-  const days = typeof body.days === 'number' && body.days > 0 ? Math.floor(body.days) : null;
-
-  const [exists] = await db.select({ id: user.id }).from(user).where(eq(user.id, userId)).limit(1);
-  if (!exists) return c.json({ error: 'Usuario no encontrado' }, 404);
-
-  const now = new Date();
-  let end: Date | null = null;
-  if (body.until) {
-    const d = new Date(body.until);
-    if (!Number.isNaN(d.getTime())) end = d;
-  } else if (days) {
-    end = new Date(now.getTime() + days * DAY_MS);
-  }
-  // End the current episode, then start a fresh comp episode (keeps history).
-  await terminateLive(db, userId, 'expired', now);
-  await db.insert(subscriptions).values({
-    userId,
-    stripeCustomerId: '',
-    unitAmount: 0,
-    status: 'active',
-    currentPeriodStart: now,
-    currentPeriodEnd: end,
-    startedAt: now,
-  });
-
-  return c.json({ ok: true, entitlement: await resolveEntitlement(db, c.env, userId) });
-});
-
-/**
- * POST /api/subscriptions/:userId/trial — (re)start a free trial of `days` days.
- * Body: { days: number } (defaults to 7).
+ * POST /api/subscriptions/:userId/trial — free until a date: a trial, the same
+ * as the sign-up one (the app offers to subscribe; a card added during it is
+ * charged when it ends). Body: { days?: number, until?: string }; `until` wins,
+ * else `days`, else the plan's trial days.
  */
 subscriptionsRoute.post('/:userId/trial', async (c) => {
   const db = c.get('db');
   const userId = c.req.param('userId');
-  const body = (await c.req.json<{ days?: number }>().catch(() => ({}))) as { days?: number };
-  const days = typeof body.days === 'number' && body.days > 0 ? Math.floor(body.days) : 7;
-
+  const body = (await c.req.json<{ days?: number; until?: string | null }>().catch(() => ({}))) as { days?: number; until?: string | null };
   const [exists] = await db.select({ id: user.id }).from(user).where(eq(user.id, userId)).limit(1);
   if (!exists) return c.json({ error: 'Usuario no encontrado' }, 404);
 
   const now = new Date();
-  const trialEnd = new Date(now.getTime() + days * DAY_MS);
+  let trialEnd: Date | null = null;
+  if (body.until) {
+    const d = new Date(body.until);
+    if (!Number.isNaN(d.getTime()) && d > now) trialEnd = d;
+  }
+  if (!trialEnd) {
+    const days = typeof body.days === 'number' && body.days > 0 ? Math.floor(body.days) : (await getPlan(db, c.env)).trialDays;
+    trialEnd = new Date(now.getTime() + days * DAY_MS);
+  }
+  // End the current episode, then start the trial (keeps history).
   await terminateLive(db, userId, 'expired', now);
-  await db
-    .insert(subscriptions)
-    .values({ userId, stripeCustomerId: '', unitAmount: 0, status: 'trialing', trialEnd, startedAt: now });
+  await db.insert(subscriptions).values({ userId, kind: 'trial', stripeCustomerId: '', unitAmount: 0, status: 'trialing', trialEnd, startedAt: now });
+  return c.json({ ok: true, entitlement: await resolveEntitlement(db, c.env, userId) });
+});
 
+/** POST /api/subscriptions/:userId/grant — free for good: never charged, no end. */
+subscriptionsRoute.post('/:userId/grant', async (c) => {
+  const db = c.get('db');
+  const userId = c.req.param('userId');
+  const [exists] = await db.select({ id: user.id }).from(user).where(eq(user.id, userId)).limit(1);
+  if (!exists) return c.json({ error: 'Usuario no encontrado' }, 404);
+  const now = new Date();
+  await terminateLive(db, userId, 'expired', now);
+  await db.insert(subscriptions).values({ userId, kind: 'free', stripeCustomerId: '', unitAmount: 0, status: 'active', currentPeriodStart: now, currentPeriodEnd: null, startedAt: now });
   return c.json({ ok: true, entitlement: await resolveEntitlement(db, c.env, userId) });
 });
 

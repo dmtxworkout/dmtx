@@ -1,16 +1,18 @@
 // The daily charge run (docs/billing.md, «The charge loop»): every live
-// subscription whose `next_charge_date` has come is charged with its saved card
-// — the first charge when a trial with a card ends, then each renewal. A failed
-// charge is retried 1, 3, 5 and 7 days after the first failure (access stays
-// while it retries: a week to sort the card out); when the fourth retry fails
-// too, the subscription is canceled.
+// subscription whose `next_charge_date` has come gets its period's invoice
+// issued and charged to its saved card — the first charge when a trial with a
+// card ends, then each renewal. A failed charge is retried 1, 3, 5 and 7 days
+// after the first failure (access stays while it retries: a week to sort the
+// card out); when the fourth retry fails too, the subscription is canceled and
+// the invoice is left uncollectible.
 import { and, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import type Stripe from 'stripe';
 import { Resend } from 'resend';
-import { payments, subscriptions, user } from '@dmtx/db';
+import { invoices, payments, subscriptions, user } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import type { Env } from '../env';
-import { addInterval, stripeOf, type Plan } from './billing';
+import { stripeOf } from './billing';
+import { closeInvoice, invoiceForPeriod, markInvoicePaid, pendingAttempt, periodFrom, recordAttempt, type Invoice } from './invoices';
 
 type Sub = typeof subscriptions.$inferSelect;
 
@@ -63,16 +65,7 @@ export async function chargeNow(db: Database, env: Env, subscriptionId: string) 
 }
 
 /** The period a charge pays for: from the trial's end, or from where the last paid one ended. */
-function periodOf(s: Sub, now: Date) {
-  const start = s.currentPeriodEnd ?? s.trialEnd ?? now;
-  return { start, end: addInterval(start, s.intervalUnit as Plan['intervalUnit'], s.intervalCount) };
-}
-
-function amountOf(s: Sub): number {
-  if (!s.discountType || !s.discountValue) return s.unitAmount;
-  const off = s.discountType === 'percent' ? Math.round((s.unitAmount * s.discountValue) / 100) : s.discountValue;
-  return Math.max(0, s.unitAmount - off);
-}
+const periodOf = (s: Sub, now: Date) => periodFrom(s.currentPeriodEnd ?? s.trialEnd ?? now, s.intervalUnit, s.intervalCount);
 
 type Outcome = 'charged' | 'failed' | 'canceled' | 'ended' | 'waiting' | 'pending';
 
@@ -86,36 +79,27 @@ async function chargeOne(db: Database, env: Env, s: Sub, now: Date): Promise<Out
   }
 
   const period = periodOf(s, now);
-  const amount = amountOf(s);
   const attempt = s.failedAttempts + 1;
-  const key = `${s.id}:${period.start.toISOString()}:${attempt}`;
+  // The period's invoice: issued now, or the one a run that died (or the webhook) left.
+  const invoice = await invoiceForPeriod(db, s, period, now);
 
   // This period already paid (a run that died after charging): just catch up.
-  const [paid] = await db
-    .select({ id: payments.id })
-    .from(payments)
-    .where(and(eq(payments.subscriptionId, s.id), eq(payments.periodStart, period.start), eq(payments.status, 'succeeded')))
-    .limit(1);
-  if (paid) {
+  if (invoice.status === 'paid') {
     await advance(db, s, period);
     return 'charged';
   }
+  if (invoice.status !== 'open') return 'waiting';
 
   const [u] = await db.select({ email: user.email, name: user.name }).from(user).where(eq(user.id, s.userId)).limit(1);
   const stripe = stripeOf(env);
 
-  // A charge for this period is still with Stripe («processing»): never a second
+  // A charge for this invoice is still with Stripe («processing»): never a second
   // one. Ask how it went; the webhook usually settles it before we get here.
-  const [inFlight] = await db
-    .select({ id: payments.id, intentId: payments.stripePaymentIntentId })
-    .from(payments)
-    .where(and(eq(payments.subscriptionId, s.id), eq(payments.periodStart, period.start), eq(payments.status, 'pending')))
-    .limit(1);
-  if (inFlight?.intentId) {
-    const pi = await stripe.paymentIntents.retrieve(inFlight.intentId);
+  const inFlight = await pendingAttempt(db, invoice.id);
+  if (inFlight?.stripePaymentIntentId) {
+    const pi = await stripe.paymentIntents.retrieve(inFlight.stripePaymentIntentId);
     if (pi.status === 'succeeded') {
-      await db.update(payments).set({ status: 'succeeded', chargedAt: now }).where(eq(payments.id, inFlight.id));
-      await advance(db, s, period);
+      await settlePaid(db, s, invoice, inFlight.id, pi.id, period, now);
       return 'charged';
     }
     if (pi.status === 'processing') {
@@ -127,7 +111,7 @@ async function chargeOne(db: Database, env: Env, s: Sub, now: Date): Promise<Out
       .update(payments)
       .set({ status: 'failed', failureCode: pi.last_payment_error?.decline_code ?? pi.last_payment_error?.code ?? pi.status, failureReason: pi.last_payment_error?.message ?? null })
       .where(eq(payments.id, inFlight.id));
-    return scheduleRetry(db, env, s, u, now, false);
+    return scheduleRetry(db, env, s, invoice, u, now, false);
   }
 
   let intent: Stripe.PaymentIntent | null = null;
@@ -135,40 +119,25 @@ async function chargeOne(db: Database, env: Env, s: Sub, now: Date): Promise<Out
   try {
     intent = await stripe.paymentIntents.create(
       {
-        amount,
-        currency: s.currency,
+        amount: invoice.total,
+        currency: invoice.currency,
         customer: s.stripeCustomerId,
         payment_method: s.defaultPaymentMethodId!,
         off_session: true,
         confirm: true,
-        description: 'Suscripción DMTX',
+        description: `Suscripción DMTX · Factura ${invoice.number}`,
         receipt_email: u?.email,
-        metadata: { userId: s.userId, subscriptionId: s.id, purpose: 'renewal' },
+        metadata: { userId: s.userId, subscriptionId: s.id, invoiceId: invoice.id, purpose: 'renewal' },
       },
-      { idempotencyKey: key },
+      { idempotencyKey: `${invoice.key}:${attempt}` },
     );
   } catch (e) {
     failure = e as Stripe.errors.StripeError;
   }
 
   if (intent?.status === 'succeeded') {
-    await db
-      .insert(payments)
-      .values({
-        userId: s.userId,
-        subscriptionId: s.id,
-        stripePaymentIntentId: intent.id,
-        amount,
-        currency: s.currency,
-        status: 'succeeded',
-        discountAmount: s.unitAmount - amount,
-        periodStart: period.start,
-        periodEnd: period.end,
-        attempt,
-        idempotencyKey: key,
-        chargedAt: now,
-      })
-      .onConflictDoNothing();
+    await recordAttempt(db, { invoice, attempt, intentId: intent.id, status: 'succeeded', now });
+    await markInvoicePaid(db, invoice.id, intent.id, invoice.total, now);
     await advance(db, s, period);
     return 'charged';
   }
@@ -177,47 +146,30 @@ async function chargeOne(db: Database, env: Env, s: Sub, now: Date): Promise<Out
   // pending, nothing counted against the member; the webhook settles it, and
   // tomorrow's run asks again if it hasn't.
   if (intent?.status === 'processing') {
-    await db
-      .insert(payments)
-      .values({
-        userId: s.userId,
-        subscriptionId: s.id,
-        stripePaymentIntentId: intent.id,
-        amount,
-        currency: s.currency,
-        status: 'pending',
-        discountAmount: s.unitAmount - amount,
-        periodStart: period.start,
-        periodEnd: period.end,
-        attempt,
-        idempotencyKey: key,
-      })
-      .onConflictDoNothing();
+    await recordAttempt(db, { invoice, attempt, intentId: intent.id, status: 'pending', now });
     await lookAgainTomorrow(db, s, now);
     return 'pending';
   }
 
   // Declined, needs the bank's confirmation, or didn't go through.
   const requiresAction = failure?.code === 'authentication_required' || intent?.status === 'requires_action';
-  await db
-    .insert(payments)
-    .values({
-      userId: s.userId,
-      subscriptionId: s.id,
-      stripePaymentIntentId: intent?.id ?? (failure?.raw as { payment_intent?: { id?: string } } | undefined)?.payment_intent?.id ?? null,
-      amount,
-      currency: s.currency,
-      status: requiresAction ? 'requires_action' : 'failed',
-      discountAmount: s.unitAmount - amount,
-      periodStart: period.start,
-      periodEnd: period.end,
-      attempt,
-      idempotencyKey: key,
-      failureCode: failure?.decline_code ?? failure?.code ?? intent?.status ?? null,
-      failureReason: failure?.message ?? null,
-    })
-    .onConflictDoNothing();
-  return scheduleRetry(db, env, s, u, now, requiresAction);
+  await recordAttempt(db, {
+    invoice,
+    attempt,
+    intentId: intent?.id ?? (failure?.raw as { payment_intent?: { id?: string } } | undefined)?.payment_intent?.id ?? null,
+    status: requiresAction ? 'requires_action' : 'failed',
+    failureCode: failure?.decline_code ?? failure?.code ?? intent?.status ?? null,
+    failureReason: failure?.message ?? null,
+    now,
+  });
+  return scheduleRetry(db, env, s, invoice, u, now, requiresAction);
+}
+
+/** A pending attempt turned out paid: the attempt, the invoice and the subscription all move on. */
+async function settlePaid(db: Database, s: Sub, invoice: Invoice, paymentId: string, intentId: string, period: { start: Date; end: Date }, now: Date) {
+  await db.update(payments).set({ status: 'succeeded', chargedAt: now, failureCode: null, failureReason: null }).where(eq(payments.id, paymentId));
+  await markInvoicePaid(db, invoice.id, intentId, invoice.total, now);
+  await advance(db, s, period);
 }
 
 /** A charge is in flight: the run comes back to it tomorrow (status and attempts untouched). */
@@ -231,12 +183,14 @@ async function lookAgainTomorrow(db: Database, s: Sub, now: Date) {
 /**
  * A charge was refused: the subscription goes (or stays) past due and the next
  * retry is scheduled, 1, 3, 5 and 7 days after the first failure, with an email
- * each time; when the last one fails too, it's canceled.
+ * each time; when the last one fails too, it's canceled and the invoice is
+ * left uncollectible.
  */
 async function scheduleRetry(
   db: Database,
   env: Env,
   s: Sub,
+  invoice: Invoice,
   u: { email: string; name: string } | undefined,
   now: Date,
   requiresAction: boolean,
@@ -248,6 +202,7 @@ async function scheduleRetry(
       .update(subscriptions)
       .set({ status: 'canceled', failedAttempts: attempt, canceledAt: now, endedAt: now, nextChargeDate: null })
       .where(eq(subscriptions.id, s.id));
+    await closeInvoice(db, invoice.id, 'uncollectible', now);
     if (u) await notify(env, u, 'canceled');
     return 'canceled';
   }
@@ -264,20 +219,23 @@ async function scheduleRetry(
 /**
  * A renewal's outcome arriving from Stripe (the webhook): the same as the run
  * would do on seeing it, so a charge that was still processing lands — the
- * period advances, or the refusal goes into the retries. For a charge the run
- * already settled, only the details are kept.
+ * invoice is paid and the period advances, or the refusal goes into the
+ * retries. For a charge the run already settled, only the details are kept.
  */
 export async function settleRenewal(db: Database, env: Env, pi: Stripe.PaymentIntent) {
   const [row] = await db.select().from(payments).where(eq(payments.stripePaymentIntentId, pi.id)).limit(1);
-  if (!row) return;
+  if (!row?.invoiceId) return;
   const now = new Date();
+  const [invoice] = await db.select().from(invoices).where(eq(invoices.id, row.invoiceId)).limit(1);
+  if (!invoice) return;
   if (pi.status === 'succeeded') {
     if (row.status === 'succeeded') return;
     await db.update(payments).set({ status: 'succeeded', chargedAt: now, failureCode: null, failureReason: null }).where(eq(payments.id, row.id));
-    if (!row.subscriptionId || !row.periodStart || !row.periodEnd) return;
-    const [s] = await db.select().from(subscriptions).where(eq(subscriptions.id, row.subscriptionId)).limit(1);
+    await markInvoicePaid(db, invoice.id, pi.id, invoice.total, now);
+    if (!invoice.subscriptionId || !invoice.periodStart || !invoice.periodEnd) return;
+    const [s] = await db.select().from(subscriptions).where(eq(subscriptions.id, invoice.subscriptionId)).limit(1);
     // The run has not seen it paid yet: move on to the period it pays for.
-    if (s && (!s.currentPeriodEnd || s.currentPeriodEnd < row.periodEnd)) await advance(db, s, { start: row.periodStart, end: row.periodEnd });
+    if (s && (!s.currentPeriodEnd || s.currentPeriodEnd < invoice.periodEnd)) await advance(db, s, { start: invoice.periodStart, end: invoice.periodEnd });
     return;
   }
   const details = {
@@ -291,18 +249,19 @@ export async function settleRenewal(db: Database, env: Env, pi: Stripe.PaymentIn
   }
   const requiresAction = pi.status === 'requires_action';
   await db.update(payments).set({ status: requiresAction ? 'requires_action' : 'failed', ...details }).where(eq(payments.id, row.id));
-  if (!row.subscriptionId) return;
-  const [s] = await db.select().from(subscriptions).where(eq(subscriptions.id, row.subscriptionId)).limit(1);
+  if (!invoice.subscriptionId) return;
+  const [s] = await db.select().from(subscriptions).where(eq(subscriptions.id, invoice.subscriptionId)).limit(1);
   if (!s || !['trialing', 'active', 'past_due'].includes(s.status)) return;
   const [u] = await db.select({ email: user.email, name: user.name }).from(user).where(eq(user.id, s.userId)).limit(1);
-  await scheduleRetry(db, env, s, u, now, requiresAction);
+  await scheduleRetry(db, env, s, invoice, u, now, requiresAction);
 }
 
-/** Paid: the subscription moves on to the next period. */
+/** Paid: the subscription moves on to the next period (a trial that paid its first period is paid from here on). */
 async function advance(db: Database, s: Sub, period: { start: Date; end: Date }) {
   await db
     .update(subscriptions)
     .set({
+      kind: 'paid',
       status: 'active',
       currentPeriodStart: period.start,
       currentPeriodEnd: period.end,
