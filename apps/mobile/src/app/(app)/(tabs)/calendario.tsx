@@ -3,15 +3,17 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Loading } from '../../../components/ui';
-import { NextSection, WeekStrip } from '../../../components/calendar';
+import { WeekStrip } from '../../../components/calendar';
 import { RefreshSpinner, usePullRefresh } from '../../../components/pull-refresh';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from '../../../components/icons';
 import {
   addDays,
+  dayLabel,
   daysBetween,
   isoDay,
   logDay,
   monthLabel,
+  projectedDay,
   relativeDay,
   today,
   useMyPrograms,
@@ -69,6 +71,11 @@ export default function CalendarioTab() {
   const rel = relativeDay(selected);
   const dayTitle = rel.charAt(0).toUpperCase() + rel.slice(1);
   const ofDay = sessions.filter((l) => daysBetween(selected, logDay(l)) === 0);
+  // What each program puts on this date (today and on): its next day left, then the ones after, one per date.
+  const planned = (programs.data ?? []).flatMap((p) => {
+    const d = projectedDay(p, selected);
+    return d ? [{ program: p, day: d }] : [];
+  });
   return (
     <View className="flex-1 bg-bg" style={{ paddingTop: insets.top }}>
       {/* No heading: the month row says where we are, with the week's arrows; «Hoy» appears beside them
@@ -105,6 +112,30 @@ export default function CalendarioTab() {
         <ScrollView contentContainerClassName="gap-6 pb-8 pt-5" refreshControl={pull.control}>
           <View className="gap-3 px-5">
             <Text className="font-bold text-[16px] tracking-tight text-ink">{dayTitle}</Text>
+            {/* The program's day for this date: the rutina to do (opens it), or a rest day */}
+            {planned.length ? (
+              <View className="overflow-hidden rounded-2xl border border-line bg-surface">
+                {planned.map(({ program, day }, i) => (
+                  <Pressable
+                    key={program.id}
+                    disabled={day.isRestDay || !day.workout}
+                    onPress={() => day.workout && router.push({ pathname: '/(app)/rutinas/[id]', params: { id: day.workout.id, day: day.id } })}
+                    className={`flex-row items-center gap-3 px-4 py-3 ${i ? 'border-t border-line-2' : ''}`}
+                  >
+                    <View className="min-w-0 flex-1 gap-0.5">
+                      <Text numberOfLines={1} className="font-mono-semibold text-[10px] uppercase tracking-widest text-accent">
+                        {program.name}
+                      </Text>
+                      <Text numberOfLines={1} className="font-semibold text-[15px] text-ink">
+                        {day.isRestDay ? 'Descanso' : (day.workout?.name ?? 'Rutina')}
+                      </Text>
+                      <Text className="font-mono text-[11px] text-ink-3">{dayLabel(program.days, day)}</Text>
+                    </View>
+                    {!day.isRestDay && day.workout ? <ChevronRightIcon size={18} color={colors.ink4} /> : null}
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
             {ofDay.length ? (
               <View className="overflow-hidden rounded-2xl border border-line bg-surface">
                 {ofDay.map((l, i) => (
@@ -152,17 +183,14 @@ export default function CalendarioTab() {
                   </Pressable>
                 ))}
               </View>
-            ) : (
+            ) : planned.length ? null : (
               <View className="gap-1 rounded-2xl border border-line bg-surface px-4 py-4">
                 <Text className="font-sans text-[13px] leading-5 text-ink-3">
-                  {daysBetween(today(), selected) > 0 ? 'Aún no llega este día.' : 'No entrenaste este día.'}
+                  {daysBetween(today(), selected) > 0 ? 'Nada programado para este día.' : 'No entrenaste este día.'}
                 </Text>
               </View>
             )}
           </View>
-          {(programs.data ?? []).map((p, i) => (
-            <NextSection key={p.id} program={p} title={i === 0 ? 'Te toca' : null} />
-          ))}
         </ScrollView>
         <RefreshSpinner visible={pull.refreshing} />
       </View>

@@ -76,6 +76,20 @@ export function nextDay(p: MyProgram): ProgramDay | null {
 }
 
 /**
+ * The program laid over the calendar from today on: the days left (from the next one to do,
+ * rest days included) take one date each, today first. Nothing for a past date, or past the end.
+ * Skipping a day shifts everything by one: the projection always starts from what is left.
+ */
+export function projectedDay(p: MyProgram, date: Date): ProgramDay | null {
+  const offset = daysBetween(today(), date);
+  if (offset < 0) return null;
+  const next = nextDay(p);
+  if (!next) return null;
+  const left = p.days.filter((d) => d.position >= next.position).sort((a, b) => a.position - b.position);
+  return left[offset] ?? null;
+}
+
+/**
  * A rest day right before the next day (after the start): what to suggest
  * between the last day done and the next one. Guidance only — the next day
  * stays playable.
