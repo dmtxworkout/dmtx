@@ -203,6 +203,24 @@ export function resultsOfParts(parts: ResultsPart[], entries: Entry[], values: R
 }
 
 /** The parts of a new session of a block, each on its prescription. */
+/** A part as written, to read: its title («Tabata 8 × 20/10»), its exercises one per line, and a last line about it. */
+export function partText(part: PlayView, units: Units): { title: string; lines: string[]; foot: string | null } {
+  const title = partTitle(part);
+  if (part.format === 'amrap') {
+    const items = amrapItems(part);
+    return { title, lines: amrapLines(items, units), foot: amrapPerRound(items) };
+  }
+  if (part.format === 'emom' || part.format === 'tabata') {
+    const h = part.format === 'emom' ? emomHeading(part, units) : tabataHeading(part, units);
+    return { title, lines: h.note.split('\n').filter(Boolean), foot: h.foot };
+  }
+  const lines = flattenGroups(part.blocks).flatMap((b) => {
+    const items = b.items.filter((it) => it.kind === 'exercise' && it.exercise).map((it) => itemLine(it, units));
+    return b.rounds && b.rounds > 1 && items.length ? [`${b.rounds} rondas`, ...items.map((l) => `  ${l}`)] : items;
+  });
+  return { title, lines, foot: null };
+}
+
 export function partsOfWorkout(workout: PlayView, units: Units): ResultsPart[] {
   return partsOf(workout).map((part) => {
     const title = partTitle(part);

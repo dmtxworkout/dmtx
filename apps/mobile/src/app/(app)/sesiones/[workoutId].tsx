@@ -11,7 +11,7 @@ import { Card, CardRow } from '../../../components/card';
 import { longDay } from '../../../components/month-calendar';
 import { WheelPicker } from '../../../components/wheel-picker';
 import type { MarkValues } from '../../../components/marks-sheet';
-import { entriesOfParts, partsOfSession, partsOfWorkout, resultsOfParts, useResultsEditor } from '../../../components/results-editor';
+import { entriesOfParts, partText, partsOfSession, partsOfWorkout, resultsOfParts, useResultsEditor } from '../../../components/results-editor';
 import { amrapTotal, splitTotal } from '../../../components/amrap-score';
 import { blockDone, blockFields, blockOf, blockTitle, mainBlocks, nextBlock, playView } from '../../../lib/blocks';
 import { ScreenHeader } from '../../../components/settings';
@@ -21,6 +21,9 @@ import { api } from '../../../lib/api';
 import { saveLog } from '../../../lib/pending-logs';
 import { useDownload } from '../../../lib/downloads';
 import { addDays, relativeDay, today } from '../../../lib/program';
+import { partsOf } from '../../../lib/parts';
+import { mmss } from '../../../lib/format';
+import { formatWeight, type Units } from '../../../lib/units';
 import { useUnits } from '../../../lib/units-context';
 import { es } from '../../../i18n';
 import { useColors } from '../../../theme';
@@ -39,6 +42,22 @@ const clampDate = (d: Date, min: Date, max: Date) => (d < min ? min : d > max ? 
 const HOURS12 = Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: String(i + 1) }));
 const MINUTES60 = Array.from({ length: 60 }, (_, i) => ({ value: i, label: String(i).padStart(2, '0') }));
 const startOf = (s: SessionLog) => (s.startedAt ? new Date(s.startedAt) : s.completedAt ? new Date(s.completedAt) : null);
+
+/** A session's marks in a line: «3 rondas · 86 reps · 2:40 · 540 kg», or how long it took when it carries none. */
+function sessionScore(s: SessionLog, units: Units): string {
+  const reps = s.results.reduce((n, r) => n + (r.reps ?? 0), 0);
+  const seconds = s.results.reduce((n, r) => n + (r.seconds ?? 0), 0);
+  const meters = s.results.reduce((n, r) => n + (r.distanceMeters ?? 0), 0);
+  const parts = [
+    s.roundsCompleted != null ? `${s.roundsCompleted} ${s.roundsCompleted === 1 ? 'ronda' : 'rondas'}` : null,
+    reps ? `${reps} reps` : null,
+    seconds ? mmss(seconds) : null,
+    meters ? `${Math.round(meters)} m` : null,
+    s.totalVolume ? formatWeight(s.totalVolume, units.weight) : null,
+  ].filter(Boolean);
+  if (parts.length) return parts.join(' · ');
+  return s.durationSeconds ? mmss(s.durationSeconds) : 'Sin marcas';
+}
 
 /**
  * Which rutina the sessions are of, under the screen's title: its name (a skill
@@ -165,6 +184,7 @@ function SessionsScreen({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useColors();
+  const { units } = useUnits();
   const hasSessions = !!workout.lastLog;
   // The blocks of the rutina: a session is of one of them.
   const several = workout.blocks.length > 1;
@@ -244,10 +264,27 @@ function SessionsScreen({
           contentContainerClassName="px-5 pb-6 pt-2"
           showsVerticalScrollIndicator={false}
         >
-          {/* What the sessions are of: the rutina (its program or skill before it), and the block when it is one block's history. */}
-          <View className="gap-0.5 pb-5" onLayout={listTitle.onNameLayout}>
-            <Text className="font-bold text-[22px] leading-7 tracking-tight text-ink">{onlyBlock ? blockTitle(onlyBlock) : workout.name}</Text>
-            <Text className="font-sans text-[14px] text-ink-3">{[workout.partOf?.name, workout.partOf?.label, onlyBlock ? workout.name : null].filter(Boolean).join(' · ')}</Text>
+          {/* What the sessions are of, as written: the block (or each block of the rutina), its format and its exercises. */}
+          <View className="gap-4 pb-5" onLayout={listTitle.onNameLayout}>
+            {(onlyBlock ? [onlyBlock] : workout.blocks).map((b) => (
+              <View key={b.id} className="gap-2">
+                {!onlyBlock && workout.blocks.length > 1 ? <Text className="font-bold text-[16px] text-ink">{blockTitle(b)}</Text> : null}
+                {partsOf(playView(workout, b)).map((part, i) => {
+                  const t = partText(part, units);
+                  return (
+                    <View key={i} className="gap-0.5">
+                      <Text className="font-mono-semibold text-[11px] uppercase tracking-wider text-accent">{t.title}</Text>
+                      {t.lines.map((l, j) => (
+                        <Text key={j} className="font-sans text-[13px] leading-5 text-ink-3">
+                          {l}
+                        </Text>
+                      ))}
+                      {t.foot ? <Text className="pt-0.5 font-sans text-[13px] leading-5 text-ink-4">{t.foot}</Text> : null}
+                    </View>
+                  );
+                })}
+              </View>
+            ))}
           </View>
           {sessions.isPending ? (
             <Text className="py-10 text-center font-sans text-[14px] text-ink-3">Cargando…</Text>
@@ -267,11 +304,9 @@ function SessionsScreen({
                       <Text numberOfLines={1} className="font-semibold text-[16px] text-ink">
                         {at ? longDay(at) : 'Sin fecha'}
                       </Text>
-                      {name || !s.completedAt ? (
-                        <Text numberOfLines={1} className="font-sans text-[13px] text-ink-3">
-                          {[name, s.completedAt ? null : 'Incompleta'].filter(Boolean).join(' · ')}
-                        </Text>
-                      ) : null}
+                      <Text numberOfLines={1} className="font-sans text-[13px] text-ink-3">
+                        {[name, sessionScore(s, units), s.completedAt ? null : 'Incompleta'].filter(Boolean).join(' · ')}
+                      </Text>
                     </View>
                     <Text className="font-mono text-[13px] text-ink-3">{at ? hhmm(at.getHours() * 60 + at.getMinutes()) : ''}</Text>
                     <ChevronRightIcon size={16} color={colors.ink4} />
