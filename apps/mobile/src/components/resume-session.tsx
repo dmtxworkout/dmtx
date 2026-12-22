@@ -6,8 +6,10 @@ import { saveLog } from '../lib/pending-logs';
 /**
  * «Dejaste una sesión a medias»: the session kept on the phone when the app
  * closed (or the player was left without answering), offered once the app is
- * open again — pick it up where it was, keep what was done as an incomplete
- * session, or drop it. Quiet while a player has it on screen.
+ * open again — pick it up where it was, or not. Cancelling loses nothing: what
+ * was marked stays as an incomplete session (it can be removed from «Tus
+ * sesiones»); with no marks yet there is nothing to keep. Quiet while a player
+ * has it on screen.
  */
 export function ResumeSessionPrompt() {
   const router = useRouter();
@@ -18,6 +20,10 @@ export function ResumeSessionPrompt() {
       pathname: '/(app)/entrenar/[id]',
       params: { id: left.workoutId, block: left.blockId, resume: '1', ...(left.variantId ? { variant: left.variantId } : {}), ...(left.programDayId ? { day: left.programDayId } : {}) },
     });
+  const cancel = () => {
+    if (left.partial.results.length) void saveLog(left.partial).catch(() => undefined);
+    clearInProgress();
+  };
   return (
     <ConfirmDialog
       visible
@@ -26,15 +32,8 @@ export function ResumeSessionPrompt() {
       stacked
       onClose={() => undefined}
       actions={[
-        { label: 'Continuar donde iba', onPress: resume },
-        {
-          label: 'Guardar lo que llevaba',
-          onPress: () => {
-            void saveLog(left.partial).catch(() => undefined);
-            clearInProgress();
-          },
-        },
-        { label: 'Descartar', style: 'destructive', onPress: () => clearInProgress() },
+        { label: 'Continuar', onPress: resume },
+        { label: 'Cancelar', onPress: cancel },
       ]}
     />
   );
