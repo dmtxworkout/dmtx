@@ -466,12 +466,11 @@ export default function RutinaDetalle() {
         <Sheet title={blockTitle(sheet.block)} onClose={() => setSheet(null)}>
           <View className="pb-2">
             {[
-              { key: 'play', label: sheet.block.video && sheet.block.groups.length ? 'Empezar guiado' : 'Empezar', hint: sheet.block.durationSeconds ? durationLabel(sheet.block.durationSeconds) : null, icon: <PlayIcon size={18} color={colors.ink} />, go: () => play(sheet.block) },
-              ...(sheet.block.video && sheet.block.groups.length ? [{ key: 'class', label: 'Ver la clase en video', hint: durationLabel(sheet.block.video.durationSeconds), icon: <PlayIcon size={18} color={colors.ink} />, go: () => play(sheet.block, 'class') }] : []),
+              { key: 'play', label: sheet.block.video && sheet.block.groups.length ? 'Empezar guiado' : 'Empezar', icon: <PlayIcon size={18} color={colors.ink} />, go: () => play(sheet.block) },
+              ...(sheet.block.video && sheet.block.groups.length ? [{ key: 'class', label: 'Ver la clase en video', icon: <PlayIcon size={18} color={colors.ink} />, go: () => play(sheet.block, 'class') }] : []),
               {
                 key: 'log',
                 label: 'Registrar resultado',
-                hint: 'Sin reproducirlo: lo que hiciste, a mano',
                 icon: <CheckCircleIcon size={20} color={colors.ink} />,
                 go: () => router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: w.id, block: sheet.block.id, new: '1', ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}) } }),
               },
@@ -486,10 +485,7 @@ export default function RutinaDetalle() {
                 className={`flex-row items-center gap-3.5 py-3.5 active:opacity-70 ${i ? 'border-t border-line-2' : ''}`}
               >
                 <View className="h-10 w-10 items-center justify-center rounded-full bg-surface-2">{o.icon}</View>
-                <View className="min-w-0 flex-1">
-                  <Text className="font-semibold text-[16px] text-ink">{o.label}</Text>
-                  {o.hint ? <Text className="font-mono text-[11px] text-ink-3">{o.hint}</Text> : null}
-                </View>
+                <Text className="min-w-0 flex-1 font-semibold text-[16px] text-ink">{o.label}</Text>
                 <ChevronRightIcon size={16} color={colors.ink4} />
               </Pressable>
             ))}
