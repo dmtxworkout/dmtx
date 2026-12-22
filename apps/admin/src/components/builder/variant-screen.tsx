@@ -50,7 +50,7 @@ export function VariantScreenBody({ v, extraMuscleIds = [], catalog, exerciseMus
           </DndContext>
         )}
       </Panel>
-      <Panel title="En la app">
+      <Panel>
         <Row label="Duración estimada">
           <span className="font-mono text-[13px] text-ink-2">{fmtMinutes(blocksDuration(v.blocks, catalog))}</span>
         </Row>

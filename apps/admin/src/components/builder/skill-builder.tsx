@@ -456,7 +456,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
           )
         }
       >
-        <HeadNode on={sel?.k === 'skill'} onClick={() => select({ k: 'skill' })} name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} />
+        <HeadNode on={sel?.k === 'skill'} onClick={() => select({ k: 'skill' })} name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} coverCrop={s.thumbnailCrop} />
         <Wire />
         {/* The skill's wire splits into one branch per level, plus a dashed one to «Nuevo nivel». */}
         <div className="flex items-start gap-6">

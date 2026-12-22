@@ -314,10 +314,10 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
       crumbs: [{ label: w.name || 'Rutina' }],
       body: (
         <>
+          <WorkoutAppPanel w={w} onChange={patch} inProgram={false} />
           <WorkoutDetailsPanel w={w} onChange={patch} idPrefix="r" />
           <WorkoutMediaPanel w={w} onChange={patch} />
           {variantsPanel}
-          <WorkoutAppPanel w={w} onChange={patch} inProgram={false} />
         </>
       ),
       menu: [{ label: 'Eliminar rutina', danger: true, onSelect: () => void remove() }],
@@ -391,6 +391,8 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
             name={w.name || 'Sin nombre'}
             meta=""
             cover={w.thumbnailAssetId}
+            coverCrop={w.thumbnailCrop}
+            wideCover
             tools={[{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStatsOpen(true) }]}
           />
           <Wire />

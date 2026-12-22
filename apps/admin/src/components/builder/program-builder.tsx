@@ -698,7 +698,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           )
         }
       >
-        <HeadNode on={sel?.k === 'program'} onClick={() => select({ k: 'program' })} name={state.name} meta={`${es.difficulty[state.difficulty]} · ${weeks.length} semanas · ${dayCount} días`} cover={state.thumbnailAssetId} />
+        <HeadNode on={sel?.k === 'program'} onClick={() => select({ k: 'program' })} name={state.name} meta={`${es.difficulty[state.difficulty]} · ${weeks.length} semanas · ${dayCount} días`} cover={state.thumbnailAssetId} coverCrop={state.thumbnailCrop} />
         {weeks.map((week, w) => {
           const f = weekFacts(w);
           return (
@@ -763,6 +763,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
                         name={wk ? wk.name || 'Sin nombre' : day.isRestDay ? 'Descanso' : 'Día vacío'}
                         meta=""
                         cover={wk?.thumbnailAssetId ?? null}
+                        coverCrop={wk?.thumbnailCrop ?? null}
                         shared={!!wk && !!sharedWhere(wk, state, day.key)}
                         tools={[
                           ...(wk?.id ? [{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStats({ workoutId: wk.id!, programDayId: day.id, title: wk.name || 'Rutina', help: `${dayLabel(w, d)}${day.id ? '' : ' (día sin publicar: se cuenta la rutina entera)'}` }) }] : []),

@@ -1,7 +1,7 @@
 'use client';
 
 // The floating card's panels for a rutina (a program's day, the rutina page):
-// Detalles, Multimedia, «En la app» (listed → status, difficulty), Variantes,
+// Detalles, Multimedia, the status card (listed → status, difficulty), Variantes,
 // Duración, Músculos and Zonas. Shared by the program builder and the rutina page.
 import type { ReactNode } from 'react';
 import type { Catalog } from '@dmtx/core';
@@ -68,9 +68,10 @@ export function WorkoutMediaPanel({ w, onChange }: { w: WorkoutDraft; onChange: 
 }
 
 /**
- * «Estado» on the rutina's page: status and difficulty side by side, then
+ * The status card on the rutina's page (no title, first in the card: the
+ * fields name themselves): status and difficulty side by side, then
  * «Destacar en Inicio» and «Mostrar en la app como rutina suelta». On a
- * program's day it is «En la app»: the listing switch and, once listed, the
+ * program's day it is the listing switch (no title either) and, once listed, the
  * rutina's own status and difficulty. Its variants and length live in the
  * «Variantes» panel and the variant's screen.
  */
@@ -78,7 +79,7 @@ export function WorkoutAppPanel({ w, onChange, inProgram }: { w: WorkoutDraft; o
   const fields = <StatusFields idPrefix={`w-${w.key}`} status={w.status} onStatus={(status) => onChange({ status })} difficulty={w.difficulty} onDifficulty={(difficulty) => onChange({ difficulty })} />;
   if (inProgram) {
     return (
-      <Panel title="En la app">
+      <Panel>
         <Row label="Mostrar también como rutina suelta" hint="Apagado, el alumno solo la encuentra dentro del programa.">
           <Switch checked={w.listed} onChange={(listed) => onChange({ listed })} label="Mostrar también como rutina suelta" />
         </Row>
@@ -87,7 +88,7 @@ export function WorkoutAppPanel({ w, onChange, inProgram }: { w: WorkoutDraft; o
     );
   }
   return (
-    <Panel title="Estado">
+    <Panel>
       {fields}
       <SwitchRows>
         <Row label={es.fields.featured} hint={FEATURED_HINT}>

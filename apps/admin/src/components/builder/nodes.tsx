@@ -2,6 +2,7 @@
 
 // The nodes on the canvas: the program (or rutina, or skill) at the top, the
 // weeks, the days (one branch each) and the blocks hanging under a day.
+import type { CoverCrop } from '@dmtx/schemas';
 import { useState, type ReactNode } from 'react';
 import type { Catalog } from '@dmtx/core';
 import type { BlockSection } from '@dmtx/schemas';
@@ -16,12 +17,12 @@ export const DAY_W = 280;
 export const WIDE_W = 360;
 
 /** The top node: a cover, a kind label, the name and a line of facts. */
-export function HeadNode({ on, onClick, name, meta, cover }: { on: boolean; onClick: () => void; name: string; meta: string; cover: string | null }) {
+export function HeadNode({ on, onClick, name, meta, cover, coverCrop = null }: { on: boolean; onClick: () => void; name: string; meta: string; cover: string | null; /** The cover's framing in «Multimedia». */ coverCrop?: CoverCrop | null }) {
   return (
     <button type="button" data-node onClick={onClick} style={{ width: WIDE_W }} className={cn('flex flex-col gap-2.5 rounded-[18px] bg-surface p-3 text-left text-ink', ring(on))}>
       {/* The trailer (or its stand-in) on top, like a block's video; the name under it. */}
       {cover ? (
-        <MediaThumb assetId={cover} className="aspect-video w-full rounded-[12px]" />
+        <MediaThumb assetId={cover} crop={coverCrop} className="aspect-video w-full rounded-[12px]" />
       ) : (
         <span className="flex aspect-video w-full items-center justify-center rounded-[12px] bg-[#2b2a26]">
           <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15">
@@ -124,15 +125,15 @@ function VariantChips({ names, className }: { names: string[]; className?: strin
  * (alternatives, one per place) is drawn as one branch per rutina, each with
  * its own node.
  */
-export function DayNode({ on, onClick, kind, name, meta, cover, shared, label, tools, target = false, variants = [] }: { on: boolean; onClick: () => void; kind: DayKind; name: string; meta: string; cover: string | null; shared?: boolean; label?: string; tools?: NodeTool[]; target?: boolean; variants?: string[] }) {
+export function DayNode({ on, onClick, kind, name, meta, cover, coverCrop = null, wideCover = false, shared, label, tools, target = false, variants = [] }: { on: boolean; onClick: () => void; kind: DayKind; name: string; meta: string; cover: string | null; /** The cover's framing in «Multimedia». */ coverCrop?: CoverCrop | null; /** The whole 16:9 cover (the rutina page's top node), instead of the day rows' short strip. */ wideCover?: boolean; shared?: boolean; label?: string; tools?: NodeTool[]; target?: boolean; variants?: string[] }) {
   const frame = cn('flex w-full flex-col rounded-2xl text-ink', kind === 'rest' ? 'bg-surface-2' : 'bg-surface', target ? targetRing : kind === 'empty' && !on ? 'border-[1.5px] border-dashed border-[#e3a58f]' : ring(on));
   return (
     <NodeShell on={on} width={DAY_W} tools={tools}>
       <button type="button" onClick={onClick} className={cn(frame, 'items-start gap-1 p-2.5 text-left')}>
         {kind === 'rutina' && (
-          <span className={cn('relative block h-14 w-full overflow-hidden rounded-lg', cover ? 'bg-[#6b655a]' : 'bg-surface-2')}>
+          <span className={cn('relative block w-full overflow-hidden rounded-lg', wideCover ? 'aspect-video' : 'h-14', cover ? 'bg-[#6b655a]' : 'bg-surface-2')}>
             {cover ? (
-              <MediaThumb assetId={cover} className="h-full w-full" />
+              <MediaThumb assetId={cover} crop={coverCrop} className="h-full w-full" />
             ) : (
               <span title="Sin portada: agrégala en «Multimedia»" className="flex h-full w-full items-center justify-center">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#b5b0a6" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
