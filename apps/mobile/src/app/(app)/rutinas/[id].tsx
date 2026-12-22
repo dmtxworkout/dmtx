@@ -198,26 +198,16 @@ export default function RutinaDetalle() {
   const goalsOf = (b: WorkoutBlock, it: WorkoutItem) => goals.filter((g) => g.exerciseId === it.exerciseId && (!g.workoutBlockId || g.workoutBlockId === b.id));
   const sheetItem = sheet?.kind === 'alternatives' ? sheet.item : null;
 
-  /** One block of the list: its heading (a number or check for a main block, a dot for the warm-up and the stretch), its class and its exercises. */
-  const renderBlock = (b: WorkoutBlock) => {
+  /** One block of the list: its heading (the name, and under it «Hecho» or how long it takes), its class and its exercises; a line separates it from the one before. */
+  const renderBlock = (b: WorkoutBlock, i: number) => {
     const isMain = b.section === 'main';
-    const index = main.indexOf(b);
     const secs = sectionsOf(b);
     const title = blockTitle(b);
     const bDone = isDone(b);
     return (
-      <View key={b.id} className="gap-2.5 pt-2">
+      <View key={b.id} className={`gap-2.5 ${i ? 'border-t border-line-2 pt-5' : 'pt-2'}`}>
         {/* The heading: a main block opens its choices (play it, or log its results) */}
         <Pressable disabled={locked || !isMain} onPress={() => setSheet({ kind: 'block', block: b })} accessibilityRole={isMain && !locked ? 'button' : undefined} accessibilityLabel={isMain ? `${title}: empezar o registrar` : undefined} className="flex-row items-center gap-3 active:opacity-70">
-          <View className={`h-8 w-8 items-center justify-center rounded-full ${isMain && bDone ? 'bg-accent' : 'bg-surface-2'}`}>
-            {isMain && bDone ? (
-              <CheckIcon size={16} color={colors.white} />
-            ) : isMain ? (
-              <Text className="font-bold text-[14px] text-ink">{index + 1}</Text>
-            ) : (
-              <View className="h-2 w-2 rounded-full bg-ink-3" />
-            )}
-          </View>
           <View className="min-w-0 flex-1">
             <Text numberOfLines={1} className="font-bold text-[18px] text-ink">
               {title}
@@ -225,7 +215,13 @@ export default function RutinaDetalle() {
             {(() => {
               // Under the name: done, or how long it takes; the warm-up and the stretch say when they come.
               const line = isMain ? (bDone ? `Hecho${b.durationSeconds ? ` · ${durationLabel(b.durationSeconds)}` : ''}` : b.durationSeconds ? durationLabel(b.durationSeconds) : '') : b.section === 'warmup' ? 'Opcional · con el primer bloque del día' : 'Opcional · con el último bloque';
-              return line ? <Text className="font-mono text-[11px] text-ink-3">{line}</Text> : null;
+              if (!line) return null;
+              return (
+                <View className="flex-row items-center gap-1">
+                  {isMain && bDone ? <CheckIcon size={12} color={colors.accent} /> : null}
+                  <Text className="font-mono text-[11px] text-ink-3">{line}</Text>
+                </View>
+              );
             })()}
           </View>
           {!locked && isMain ? <ChevronRightIcon size={18} color={colors.ink4} /> : null}
@@ -237,7 +233,7 @@ export default function RutinaDetalle() {
             onPress={() => play(b, 'class')}
             accessibilityRole={isMain ? 'button' : undefined}
             accessibilityLabel={isMain ? 'Ver la clase en video' : undefined}
-            className="flex-row items-center gap-3 pl-11 active:opacity-70"
+            className="flex-row items-center gap-3 active:opacity-70"
           >
             <View className="h-14 w-14 items-center justify-center rounded-full bg-surface-2">
               <PlayIcon size={18} color={colors.ink} />
@@ -249,7 +245,7 @@ export default function RutinaDetalle() {
           </Pressable>
         ) : null}
         {secs.map((sec) => (
-          <View key={sec.key} className="gap-2.5 pl-11">
+          <View key={sec.key} className="gap-2.5">
             {sec.label ? <Text className="font-bold text-[16px] text-accent">{sec.label}</Text> : null}
             {sec.units.map((u, ui) => {
               const multi = u.rounds != null && u.rounds > 1;
@@ -435,7 +431,7 @@ export default function RutinaDetalle() {
 
           {/* The blocks, in order: the warm-up, each main block, the stretch */}
           <View className="gap-5 pt-1">
-            {w.blocks.map(renderBlock)}
+            {w.blocks.map((b, i) => renderBlock(b, i))}
             {locked ? <Text className="font-sans text-[13px] leading-6 text-ink-3">Los ejercicios se ven con tu suscripción.</Text> : null}
             {download?.status === 'done' ? <Text className="font-sans text-[13px] leading-6 text-ink-3">Disponible sin conexión</Text> : null}
           </View>
