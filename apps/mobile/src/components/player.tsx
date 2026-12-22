@@ -102,16 +102,17 @@ export function SummaryScreen({
               </Pressable>
             ) : null}
             {next && !save.error ? (
-              <View className="flex-row gap-2.5">
-                <Pressable onPress={done} disabled={save.saving} className={`h-12 flex-1 items-center justify-center rounded-xl bg-surface-2 ${save.saving ? 'opacity-60' : 'active:opacity-80'}`}>
-                  <Text className="font-bold text-[15px] text-ink">{saveLabel(save)}</Text>
-                </Pressable>
-                <Pressable onPress={() => finish(next.onPress)} disabled={save.saving} className={`h-12 flex-[1.4] items-center justify-center rounded-xl bg-accent ${save.saving ? 'opacity-60' : 'active:opacity-80'}`}>
+              // The next block is the button; leaving is a line under it.
+              <>
+                <Pressable onPress={() => finish(next.onPress)} disabled={save.saving} className={`h-12 items-center justify-center rounded-xl bg-accent ${save.saving ? 'opacity-60' : 'active:opacity-80'}`}>
                   <Text numberOfLines={1} className="font-bold text-[15px] text-white">
                     {next.label}
                   </Text>
                 </Pressable>
-              </View>
+                <Pressable onPress={done} disabled={save.saving} hitSlop={8} className={`h-10 items-center justify-center ${save.saving ? 'opacity-60' : 'active:opacity-70'}`}>
+                  <Text className="font-semibold text-[15px] text-ink-2">{save.saving ? saveLabel(save) : 'Salir'}</Text>
+                </Pressable>
+              </>
             ) : (
               <Pressable
                 onPress={save.error ? onRetry : done}
