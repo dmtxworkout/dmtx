@@ -2,7 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useKeptSession } from '../../../lib/in-progress';
+import { clearInProgress, useKeptSession } from '../../../lib/in-progress';
+import { ConfirmDialog } from '../../../components/confirm';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Loading, Fade, Rail, Segmented, Thumb } from '../../../components/ui';
@@ -132,8 +133,9 @@ export default function RutinaDetalle() {
   // `day`: opened from a program's day; it goes on to the session, which marks that day done.
   // `variant`: the variant to show («Gym», «Casa»); the first without it. Picked on the screen, it goes on to the session too.
   const { id, day, variant } = useLocalSearchParams<{ id: string; day?: string; variant?: string }>();
-  // A session of this rutina left half-way: the bottom button picks it up («Reanudar») instead of starting anew.
+  // A session of this rutina left half-way: «Continuar» asks whether to pick it up or start the block over.
   const kept = useKeptSession();
+  const [askResume, setAskResume] = useState(false);
   const router = useRouter();
   const { subscribe, opening, dialog } = useSubscribe();
   const insets = useSafeAreaInsets();
@@ -180,7 +182,6 @@ export default function RutinaDetalle() {
     { k: 'Formato', v: w.isGuided ? formatLabel(w.format) || 'Guiada' : 'Video' },
     { k: 'Duración', v: w.estimatedDurationSeconds ? mmss(w.estimatedDurationSeconds) : '—' },
     { k: 'Nivel', v: difficultyLabel(w.difficulty, true) || '—' },
-    ...(w.tags?.length ? [{ k: 'Lugar', v: w.tags.map((t) => t.name).join(' · ') }] : []),
   ];
 
   // The blocks of the rutina: each main block is done, and logged, on its own.
@@ -453,16 +454,34 @@ export default function RutinaDetalle() {
           <Button label={opening ? 'Cargando…' : 'Suscríbete para empezar'} className="flex-1" onPress={() => void subscribe()} disabled={opening} />
         ) : (
           <Button
-            // A session left half-way picks up where it was («Reanudar»); else the topmost block not done yet:
+            // A session left half-way asks first (resume, or start that block over); else the topmost block not done yet:
             // «Empezar» fresh, «Continuar» with some done, «Repetir» (the first again) with all done.
-            label={keptHere ? 'Reanudar' : main.every(isDone) ? 'Repetir' : main.some(isDone) ? 'Continuar' : es.common.start}
+            label={keptHere || main.some(isDone) ? (main.every(isDone) && !keptHere ? 'Repetir' : 'Continuar') : es.common.start}
             className="flex-1"
-            onPress={() => (keptHere ? resumeKept(keptHere) : play(next))}
+            onPress={() => (keptHere ? setAskResume(true) : play(next))}
           />
         )}
       </View>
 
       {dialog}
+      {keptHere ? (
+        <ConfirmDialog
+          visible={askResume}
+          title="Dejaste este bloque a medias"
+          message={blockTitle(w.blocks.find((b) => b.id === keptHere.blockId) ?? next ?? w.blocks[0]!)}
+          onClose={() => setAskResume(false)}
+          actions={[
+            {
+              label: 'Empezar de nuevo',
+              onPress: () => {
+                clearInProgress();
+                play(w.blocks.find((b) => b.id === keptHere.blockId) ?? next);
+              },
+            },
+            { label: 'Reanudar', style: 'primary', onPress: () => resumeKept(keptHere) },
+          ]}
+        />
+      ) : null}
       {sheet?.kind === 'exercise' ? <ExerciseSheet exercise={sheet.exercise} lines={sheet.lines} notes={sheet.notes} onClose={() => setSheet(null)} /> : null}
       {sheet?.kind === 'block' ? (
         <Sheet title={blockTitle(sheet.block)} onClose={() => setSheet(null)}>
