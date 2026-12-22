@@ -22,11 +22,10 @@ export function ResumeSessionPrompt() {
       visible
       title="Dejaste una sesión a medias"
       message={left.title}
-      stacked
       onClose={() => undefined}
       actions={[
-        { label: 'Continuar', style: 'primary', onPress: resume },
         { label: 'Cancelar', onPress: () => clearInProgress() },
+        { label: 'Continuar', style: 'primary', onPress: resume },
       ]}
     />
   );
