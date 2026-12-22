@@ -10,7 +10,6 @@ import {
   addDays,
   dayLabel,
   daysBetween,
-  isoDay,
   logDay,
   monthLabel,
   projectedDay,
@@ -42,7 +41,6 @@ export default function CalendarioTab() {
   const [selected, setSelected] = useState(() => today());
   const start = weekStart(selected);
   const sessions = useMemo(() => logs.data ?? [], [logs.data]);
-  const trained = useMemo(() => new Set(sessions.map((l) => isoDay(logDay(l)))), [sessions]);
 
   if (programs.isLoading || logs.isLoading) return <Loading />;
 
@@ -105,7 +103,7 @@ export default function CalendarioTab() {
             <ChevronRightIcon color={colors.ink2} />
           </Pressable>
         </View>
-        <WeekStrip start={start} selected={selected} trained={trained} onSelect={setSelected} />
+        <WeekStrip start={start} selected={selected} onSelect={setSelected} />
       </View>
 
       <View className="flex-1">

@@ -11,7 +11,6 @@ import {
   dayLabel,
   dayWorkouts,
   daysBetween,
-  isoDay,
   logDay,
   nextDay,
   progressOf,
@@ -26,18 +25,16 @@ import {
 
 /**
  * A calendar week, Monday to Sunday, as seven pills: the weekday letter and
- * the date, and a dot above the days the member trained (`trained` holds
+ * the date (no mark for trained days: the day's list says so)
  * their YYYY-MM-DD). Program days are not placed on dates: only what was done.
  */
 export function WeekStrip({
   start,
   selected,
-  trained,
   onSelect,
 }: {
   start: Date;
   selected: Date | null;
-  trained: Set<string>;
   onSelect: (d: Date) => void;
 }) {
   const now = today();
@@ -55,12 +52,6 @@ export function WeekStrip({
             hitSlop={4}
             className={`relative w-[44px] items-center gap-1 rounded-full border py-2.5 ${isSelected ? 'border-accent bg-surface-3' : 'border-line bg-surface'}`}
           >
-            {/* Trained that day: a dot in the pill's top, over its padding (no room of its own) */}
-            {trained.has(isoDay(d)) && !isSelected ? (
-              <View pointerEvents="none" className="absolute left-0 right-0 top-[5px] items-center">
-                <View className="h-[4px] w-[4px] rounded-full bg-accent" />
-              </View>
-            ) : null}
             <Text className={`font-semibold text-[13px] ${isToday ? 'text-accent' : past ? 'text-ink-3' : 'text-ink'}`}>{weekdayLetter(d)}</Text>
             <Text className={`font-mono text-[12px] ${isToday ? 'text-accent' : 'text-ink-3'}`}>{d.getDate()}</Text>
           </Pressable>
