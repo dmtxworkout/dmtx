@@ -288,6 +288,22 @@ export function MarksSheet({
     <BottomSheet ref={ref} onClose={onSkip} panelClassName="rounded-t-3xl bg-surface px-5 pt-3" backdropClassName={timer ? 'bg-black/25' : 'bg-black/60'}>
       {(close) => (
         <View>
+          {timer ? (
+            // The session going on behind, as the player draws a rest: the label, the clock large, and what comes next.
+            <View className="items-center gap-0.5 pb-4 pt-2">
+              <Text className="font-mono-semibold text-[12px] uppercase tracking-[0.2em] text-ink-3">{timer.label}</Text>
+              <Text className="font-extrabold text-[56px] leading-[60px] tracking-tight text-ink">{mmss(timer.seconds)}</Text>
+              {timer.next ? (
+                <View className="items-center gap-0.5 pt-1">
+                  <Text className="font-mono-medium text-[10px] uppercase tracking-widest text-ink-3">{timer.label === 'Descanso' ? 'Siguiente ejercicio' : 'Ahora'}</Text>
+                  <Text numberOfLines={1} className="font-bold text-[17px] text-ink">
+                    {timer.next}
+                  </Text>
+                </View>
+              ) : null}
+              <View className="mt-4 h-px w-full bg-line-2" />
+            </View>
+          ) : null}
           {/* The heading: where and which exercise, with «Saltar» beside it */}
           <View className="flex-row items-start gap-4 pt-1">
             <View className="min-w-0 flex-1 gap-0.5">
@@ -303,17 +319,6 @@ export function MarksSheet({
               <Text className="font-semibold text-[15px] text-accent">Saltar</Text>
             </Pressable>
           </View>
-          {timer ? (
-            // The session going on behind, in one line: its clock, what is running and what comes next («0:07 Descanso · luego Flexiones»).
-            <View className="mt-3 flex-row items-center gap-2">
-              <View className="h-2 w-2 rounded-full bg-accent" />
-              <Text className="font-mono-semibold text-[14px] text-accent">{mmss(timer.seconds)}</Text>
-              <Text numberOfLines={1} className="min-w-0 flex-1 font-sans text-[14px] text-ink-3">
-                {timer.label}
-                {timer.next ? ` · luego ${timer.next}` : ''}
-              </Text>
-            </View>
-          ) : null}
           <MarkEditor
             spec={{ measure: step.scoreMeasure, perSide: step.perSide, withWeight }}
             initial={initial}
