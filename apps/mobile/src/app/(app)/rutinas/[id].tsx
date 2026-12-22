@@ -205,7 +205,7 @@ export default function RutinaDetalle() {
     const title = blockTitle(b);
     const bDone = isDone(b);
     return (
-      <View key={b.id} className={`gap-2.5 ${i ? 'border-t border-line-2 pt-5' : 'pt-2'}`}>
+      <View key={b.id} className={`gap-2.5 pt-5 ${i ? 'border-t border-line-2' : ''}`}>
         {/* The heading: a main block opens its choices (play it, or log its results) */}
         <Pressable disabled={locked || !isMain} onPress={() => setSheet({ kind: 'block', block: b })} accessibilityRole={isMain && !locked ? 'button' : undefined} accessibilityLabel={isMain ? `${title}: empezar o registrar` : undefined} className="flex-row items-center gap-3 active:opacity-70">
           <View className="min-w-0 flex-1">
@@ -430,7 +430,7 @@ export default function RutinaDetalle() {
           </View>
 
           {/* The blocks, in order: the warm-up, each main block, the stretch */}
-          <View className="gap-5 pt-1">
+          <View className="gap-5 border-t border-line-2">
             {w.blocks.map((b, i) => renderBlock(b, i))}
             {locked ? <Text className="font-sans text-[13px] leading-6 text-ink-3">Los ejercicios se ven con tu suscripción.</Text> : null}
             {download?.status === 'done' ? <Text className="font-sans text-[13px] leading-6 text-ink-3">Disponible sin conexión</Text> : null}
