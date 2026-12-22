@@ -57,36 +57,4 @@ export const goalPlace = (g: SkillGoal, blocks: BlockNames = []): string | null 
   return blocks.find((b) => b.id === g.workoutBlockId)?.name ?? null;
 };
 
-/**
- * Under a block on the rutina's screen: its goals («Objetivo», or «Para pasar de nivel» on a skill level),
- * each with the member's best so far or a check once reached. Nothing when the block has none.
- */
-export function BlockGoals({ goals, title = 'Objetivo' }: { goals: LevelGoal[]; title?: string }) {
-  const { units } = useUnits();
-  if (!goals.length) return null;
-  const reached = goals.filter((g) => g.met).length;
-  return (
-    <View className="gap-1.5 rounded-xl bg-surface px-3.5 py-3">
-      <View className="flex-row items-baseline justify-between">
-        <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-accent">{title}</Text>
-        {goals.length > 1 ? (
-          <Text className="font-mono-medium text-[11px] text-ink-3">
-            {reached} de {goals.length}
-          </Text>
-        ) : null}
-      </View>
-      {goals.map((g, i) => (
-        <View key={i} className="flex-row items-center gap-2.5">
-          <View className={`h-5 w-5 items-center justify-center rounded-full ${g.met ? 'bg-accent' : 'border-2 border-line-2'}`}>
-            {g.met ? <Text className="font-bold text-[11px] leading-none text-white">✓</Text> : null}
-          </View>
-          <Text numberOfLines={1} className={`min-w-0 flex-1 font-sans text-[15px] ${g.met ? 'text-ink-3' : 'text-ink'}`}>
-            {g.exerciseName} <Text className="font-semibold">{goalTarget(g, units)}</Text>
-          </Text>
-          {!g.met && g.best != null ? <Text className="font-mono text-[11px] text-ink-3">Mejor: {goalMark(g, g.best, units)}</Text> : null}
-        </View>
-      ))}
-    </View>
-  );
-}
 

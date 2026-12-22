@@ -10,7 +10,7 @@ import { BodyMap } from '../../../components/body-map';
 import { useTrackActivity } from '../../../lib/activity';
 import { DownloadButton } from '../../../components/download-button';
 import { LikeButton } from '../../../components/like-button';
-import { BlockGoals, goalTarget, listOf } from '../../../components/level-goal';
+import { goalMark, goalTarget, listOf } from '../../../components/level-goal';
 import { useStickyHeader } from '../../../components/sticky-header';
 import { api } from '../../../lib/api';
 import { canDownload, useDownload } from '../../../lib/downloads';
@@ -207,10 +207,7 @@ export default function RutinaDetalle() {
   }
   // Its goals (a skill level's, or its blocks' own): next to the reps of the exercise that counts («objetivo 12 reps»).
   const goals = w.partOf?.kind === 'skill' ? (w.partOf.goals ?? []) : w.blocks.flatMap((b) => b.goals);
-  const goalOf = (b: WorkoutBlock, it: WorkoutItem) => {
-    const mine = goals.filter((g) => g.exerciseId === it.exerciseId && (!g.workoutBlockId || g.workoutBlockId === b.id));
-    return mine.length ? listOf(mine.map((g) => goalTarget(g, units))) : '';
-  };
+  const goalsOf = (b: WorkoutBlock, it: WorkoutItem) => goals.filter((g) => g.exerciseId === it.exerciseId && (!g.workoutBlockId || g.workoutBlockId === b.id));
   const sheetItem = sheet?.kind === 'alternatives' ? sheet.item : null;
 
   /** One block of the list: its heading (a number or check for a main block, a dot for the warm-up and the stretch), its class and its exercises. */
@@ -261,12 +258,6 @@ export default function RutinaDetalle() {
             </Pressable>
           ) : null}
         </View>
-        {/* What this block works towards (its goals are reached in a session of it), with the member's best so far. */}
-        {isMain ? (
-          <View className="pl-11">
-            <BlockGoals goals={goals.filter((g) => (g.workoutBlockId ? g.workoutBlockId === b.id : index === 0))} title={w.partOf?.kind === 'skill' && !w.partOf.lastLevel ? 'Para pasar de nivel' : 'Objetivo'} />
-          </View>
-        ) : null}
         {/* The block's class video, above its exercises: with both, the member picks one when starting. */}
         {b.video ? (
           <Pressable
@@ -323,6 +314,11 @@ export default function RutinaDetalle() {
                     const sub = itemSub(it);
                     const lines = [multi ? `${u.rounds} rondas` : ownRounds ? `${ownRounds} rondas` : '', target, sub].filter(Boolean);
                     const restAfter = it.restBetweenSeconds && (ownRounds || multi) ? it.restBetweenSeconds : null;
+                    // Under the name: what to do, and the goal on this exercise (reached, or the best so far).
+                    const meta = [target, sub].filter(Boolean).join(' · ') + (swaps[it.id] ? '  ·  alternativa' : '');
+                    const itGoals = goalsOf(b, it);
+                    const goalMet = itGoals.length > 0 && itGoals.every((g) => g.met);
+                    const goalBest = itGoals.find((g) => !g.met && g.best != null);
                     // The next exercise starting its own rounds stands apart (a gap, no line through).
                     const nextIt = u.items[ii + 1];
                     const nextOwn = !multi && !!nextIt && nextIt.kind === 'exercise' && !!nextIt.sets && nextIt.sets > 1;
@@ -347,15 +343,17 @@ export default function RutinaDetalle() {
                             <Text numberOfLines={2} className="font-semibold text-[16px] text-ink">
                               {ex?.name ?? 'Ejercicio'}
                             </Text>
-                            <Text numberOfLines={1} className="font-mono text-[12px] text-ink-3">
-                              {[target, sub].filter(Boolean).join(' · ')}
-                              {swaps[it.id] ? '  ·  alternativa' : ''}
-                            </Text>
-                            {/* A goal on this exercise, on its own line (like the player's score) */}
-                            {goalOf(b, it) ? (
+                            {meta ? (
+                              <Text numberOfLines={1} className="font-mono text-[12px] text-ink-3">
+                                {meta}
+                              </Text>
+                            ) : null}
+                            {/* A goal on this exercise, on its own line: the mark to reach, and a check once reached or the best so far */}
+                            {itGoals.length ? (
                               <View className="flex-row items-baseline gap-1.5">
-                                <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-accent">Objetivo</Text>
-                                <Text className="font-mono-semibold text-[13px] text-ink">{goalOf(b, it)}</Text>
+                                <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-accent">{w.partOf?.kind === 'skill' && !w.partOf.lastLevel ? 'Para pasar de nivel' : 'Objetivo'}</Text>
+                                <Text className={`font-mono-semibold text-[13px] ${goalMet ? 'text-ink-3' : 'text-ink'}`}>{listOf(itGoals.map((g) => goalTarget(g, units)))}</Text>
+                                {goalMet ? <Text className="font-mono-semibold text-[12px] text-accent">✓</Text> : goalBest ? <Text className="font-mono text-[11px] text-ink-3">· mejor {goalMark(goalBest, goalBest.best!, units)}</Text> : null}
                               </View>
                             ) : null}
                           </View>
