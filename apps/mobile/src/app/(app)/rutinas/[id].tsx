@@ -21,7 +21,7 @@ import { useUnits } from '../../../lib/units-context';
 import { formatDistance, formatWeight, weightToKg, type Units } from '../../../lib/units';
 import type { BlockGroup, PlayerExercise, WorkoutBlock, WorkoutDetail, WorkoutItem } from '../../../lib/types';
 import { swapExercise, useSwaps } from '../../../lib/swaps';
-import { blockDone, blockTitle, flattenGroups, hasSeveralBlocks, mainBlocks, nextBlock } from '../../../lib/blocks';
+import { blockDone, blockTitle, flattenGroups, mainBlocks, nextBlock } from '../../../lib/blocks';
 import { AlternativesSheet, ExerciseSheet } from '../../../components/exercise-sheet';
 import { Sheet } from '../../../components/sheet';
 import { CheckCircleIcon, CheckIcon, ChevronRightIcon, PlayIcon, SwapIcon } from '../../../components/icons';
@@ -182,7 +182,6 @@ export default function RutinaDetalle() {
 
   // The blocks of the rutina: each main block is done, and logged, on its own.
   const main = mainBlocks(w);
-  const several = hasSeveralBlocks(w);
   const next = nextBlock(w, day ?? null);
   const isDone = (b: WorkoutBlock) => blockDone(w, b, day ?? null);
   /** Start a block; `mode` when the row says which way (a block with a class and exercises asks). */
@@ -444,12 +443,8 @@ export default function RutinaDetalle() {
           <Button label={opening ? 'Cargando…' : 'Suscríbete para empezar'} className="flex-1" onPress={() => void subscribe()} disabled={opening} />
         ) : (
           <Button
-            // With several blocks, the next one to do («Empezar · Fuerza», «Seguir · Metcon»), or the first again when all are done.
-            label={
-              several && next
-                ? `${main.every(isDone) ? 'Repetir' : main.some(isDone) ? 'Seguir' : 'Empezar'} · ${blockTitle(next)}`
-                : es.common.start
-            }
+            // Plays the topmost block not done yet: «Empezar» fresh, «Reanudar» with some done, «Repetir» (the first again) with all done.
+            label={main.every(isDone) ? 'Repetir' : main.some(isDone) ? 'Reanudar' : es.common.start}
             className="flex-1"
             onPress={() => play(next)}
           />
