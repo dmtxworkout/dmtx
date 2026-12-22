@@ -1,25 +1,27 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { authClient } from '@/lib/auth-client';
 import { access, formatMoney, planLabel } from '@/lib/user-access';
-import { cn, formatDateEs } from '@/lib/utils';
+import { formatDateEs } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { MonoLabel } from '@/components/ui/mono-label';
 import { Dialog } from '@/components/ui/dialog';
+import { Dropdown, type DropdownOption } from '@/components/ui/dropdown';
 import { toast } from '@/components/ui/toast';
-import { ACTIVITY_LEVEL_LABEL, ageOn } from '@dmtx/schemas';
+import { ACTIVITY_LEVEL, ACTIVITY_LEVEL_LABEL, GENDER, MIN_AGE, ageOn, type ActivityLevel, type Gender, type UpdateProfileInput } from '@dmtx/schemas';
+import type { MemberProfile, UserSubscription } from '@dmtx/api-client';
 import { metabolicRates } from '@dmtx/core';
 import { UserActivity, useUserActivity, useUserActivityLoading } from './user-activity';
 import { Loader } from '@/components/ui/gorilla-loader';
 import { PAYMENT_STATUS, money } from '@/lib/payments';
 
-function Fact({ label, value }: { label: string; value: string }) {
+function Fact({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-4 text-[13px]">
       <span className="text-ink-3">{label}</span>
@@ -28,40 +30,147 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** A labelled field of the Datos card; `error` shows under it in the accent. */
+function Field({ label, htmlFor, error, children }: { label: string; htmlFor?: string; error?: string | null; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={htmlFor} className="text-[13px] font-semibold text-ink-2">
+        {label}
+      </label>
+      {children}
+      {error && <span className="text-[12px] text-accent-dark">{error}</span>}
+    </div>
+  );
+}
+
+const GENDER_LABEL: Record<Gender, string> = { male: 'Hombre', female: 'Mujer' };
+const genderOptions: DropdownOption<Gender>[] = GENDER.map((g) => ({ value: g, label: GENDER_LABEL[g] }));
+const activityOptions: DropdownOption<ActivityLevel>[] = ACTIVITY_LEVEL.map((a) => ({ value: a, label: ACTIVITY_LEVEL_LABEL[a].label, hint: ACTIVITY_LEVEL_LABEL[a].hint }));
+
+/** The Datos form: the account and the profile as text, to compare with what is saved. */
+interface Form {
+  name: string;
+  email: string;
+  dateOfBirth: string;
+  gender: Gender | null;
+  weightKg: string;
+  heightCm: string;
+  activityLevel: ActivityLevel | null;
+}
+const formOf = (u: { name: string; email: string; profile?: MemberProfile }): Form => ({
+  name: u.name ?? '',
+  email: u.email ?? '',
+  dateOfBirth: u.profile?.dateOfBirth ?? '',
+  gender: u.profile?.gender ?? null,
+  weightKg: u.profile?.weightKg != null ? String(Math.round(u.profile.weightKg * 10) / 10) : '',
+  heightCm: u.profile?.heightCm != null ? String(u.profile.heightCm) : '',
+  activityLevel: u.profile?.activityLevel ?? null,
+});
+const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')));
+
+/** What is wrong with each field as typed (the same limits as the app's form), or nothing. */
+function formErrors(f: Form) {
+  const e: Partial<Record<keyof Form, string>> = {};
+  if (!f.name.trim()) e.name = 'Falta el nombre.';
+  if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) e.email = 'Correo no válido.';
+  if (f.dateOfBirth) {
+    const age = ageOn(f.dateOfBirth);
+    if (!(age >= MIN_AGE && age <= 120)) e.dateOfBirth = `Debe tener entre ${MIN_AGE} y 120 años.`;
+  }
+  const w = num(f.weightKg);
+  if (w != null && !(w >= 30 && w <= 300)) e.weightKg = 'Entre 30 y 300 kg.';
+  const h = num(f.heightCm);
+  if (h != null && !(Number.isInteger(h) && h >= 100 && h <= 250)) e.heightCm = 'Entre 100 y 250 cm, sin decimales.';
+  return e;
+}
+
+/** What to send: only what changed, in the API's shape. */
+function patchOf(f: Form, saved: Form): { name?: string; email?: string; profile?: UpdateProfileInput } | null {
+  const out: { name?: string; email?: string; profile?: UpdateProfileInput } = {};
+  if (f.name.trim() !== saved.name) out.name = f.name.trim();
+  if (f.email.trim() !== saved.email) out.email = f.email.trim();
+  const p: UpdateProfileInput = {};
+  if (f.dateOfBirth && f.dateOfBirth !== saved.dateOfBirth) p.dateOfBirth = f.dateOfBirth;
+  if (f.gender && f.gender !== saved.gender) p.gender = f.gender;
+  if (f.weightKg !== saved.weightKg && num(f.weightKg) != null) p.weightKg = num(f.weightKg)!;
+  if (f.heightCm !== saved.heightCm && num(f.heightCm) != null) p.heightCm = num(f.heightCm)!;
+  if (f.activityLevel && f.activityLevel !== saved.activityLevel) p.activityLevel = f.activityLevel;
+  if (Object.keys(p).length) out.profile = p;
+  return Object.keys(out).length ? out : null;
+}
+
+/** How the member stands: the badge, a plain sentence, and the dates that matter. */
+function standing(sub: UserSubscription | null): { tone: ReturnType<typeof access>['tone']; title: string; detail: string | null; facts: { label: string; value: string }[]; forever: boolean; paying: boolean } {
+  const a = access(sub);
+  const date = (iso: string) => formatDateEs(iso);
+  if (!sub) return { tone: a.tone, title: 'Sin acceso', detail: 'Nunca ha tenido suscripción.', facts: [], forever: false, paying: false };
+  const since = sub.startedAt ? [{ label: 'Desde', value: date(sub.startedAt) }] : [];
+  const live = a.tone === 'active' || a.tone === 'trialing';
+  if (a.tone === 'trialing') return { tone: a.tone, title: 'Prueba gratis', detail: a.ends ? `Hasta el ${date(a.ends)}. Después tendrá que suscribirse.` : null, facts: [...since, ...(a.ends ? [{ label: 'Hasta', value: date(a.ends) }] : [])], forever: false, paying: false };
+  if (live && sub.comp && !sub.currentPeriodEnd) return { tone: a.tone, title: 'Gratis para siempre', detail: 'Nunca se le cobra.', facts: since, forever: true, paying: false };
+  if (live && sub.comp) return { tone: a.tone, title: 'Cortesía', detail: a.ends ? `Gratis hasta el ${date(a.ends)}.` : null, facts: [...since, ...(a.ends ? [{ label: 'Hasta', value: date(a.ends) }] : [])], forever: false, paying: false };
+  if (live)
+    return {
+      tone: a.tone,
+      title: 'Suscripción activa',
+      detail: `${planLabel(sub)} · ${formatMoney(sub.unitAmount, sub.currency)}`,
+      facts: [...since, ...(sub.currentPeriodEnd ? [{ label: 'Periodo pagado hasta', value: date(sub.currentPeriodEnd) }] : []), ...(sub.nextChargeDate ? [{ label: 'Próximo cobro', value: date(`${sub.nextChargeDate}T12:00:00`) }] : [])],
+      forever: false,
+      paying: true,
+    };
+  if (sub.status === 'past_due') return { tone: 'past_due', title: 'Pago pendiente', detail: 'El último cobro no pasó; se reintenta.', facts: since, forever: false, paying: true };
+  // Nothing live: what lapsed, and when.
+  const when = a.ends ? ` el ${date(a.ends)}` : '';
+  const why = sub.status === 'canceled' ? `Se canceló${when}.` : sub.status === 'trialing' ? `La prueba venció${when}.` : `Venció${when}.`;
+  return { tone: a.tone, title: 'Sin acceso', detail: why, facts: since, forever: false, paying: false };
+}
+
+type Grant = 'trial' | 'until' | 'forever';
+const GRANT_LABEL: Record<Grant, { label: string; hint: string }> = {
+  trial: { label: 'Prueba gratis', hint: 'Unos días; después debe suscribirse' },
+  until: { label: 'Cortesía hasta una fecha', hint: 'Gratis hasta ese día' },
+  forever: { label: 'Gratis para siempre', hint: 'Nunca se le cobra' },
+};
+
 export function UserDetail({ id }: { id: string }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['admin-user', id], queryFn: () => api.subscriptions.user(id) });
+  const plan = useQuery({ queryKey: ['plan'], queryFn: () => api.subscriptions.plan() });
   const activity = useUserActivity(id);
   const activityLoading = useUserActivityLoading(id);
   const pay = useQuery({
     queryKey: ['admin-user-payments', id],
     queryFn: () => api.subscriptions.userPayments(id),
   });
-  const profile = activity.data?.profile;
-  const rates = profile ? metabolicRates(profile) : null;
 
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [trialDays, setTrialDays] = useState('30');
-  const [compMode, setCompMode] = useState<'forever' | 'until'>('forever');
+  const [form, setForm] = useState<Form>(formOf({ name: '', email: '' }));
+  const [grant, setGrant] = useState<Grant>('trial');
+  const [trialDays, setTrialDays] = useState('');
   const [untilDate, setUntilDate] = useState('');
   const [confirmRevoke, setConfirmRevoke] = useState(false);
 
-  // Re-seed the form only when a different user loads, while rendering so it never shows empty first.
-  const [seededId, setSeededId] = useState<string>();
-  if (q.data && q.data.id !== seededId) {
-    setSeededId(q.data.id);
-    setName(q.data.name ?? '');
-    setEmail(q.data.email ?? '');
+  // Re-seed the form only when a different user loads (or it was saved), while rendering so it never shows empty first.
+  const [seeded, setSeeded] = useState<string>();
+  const seedKey = q.data ? `${q.data.id}:${q.dataUpdatedAt}` : undefined;
+  if (q.data && seedKey !== seeded) {
+    setSeeded(seedKey);
+    setForm(formOf(q.data));
   }
+  const saved = q.data ? formOf(q.data) : null;
+  const errors = formErrors(form);
+  const patch = saved ? patchOf(form, saved) : null;
+  const set = (p: Partial<Form>) => setForm((f) => ({ ...f, ...p }));
+  // The age and the rates as the form stands (what the app shows the member).
+  const rates = metabolicRates({ gender: form.gender, dateOfBirth: form.dateOfBirth || null, heightCm: num(form.heightCm), weightKg: num(form.weightKg), activityLevel: form.activityLevel });
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['admin-user', id] });
     qc.invalidateQueries({ queryKey: ['admin-users'] });
+    qc.invalidateQueries({ queryKey: ['admin-user-activity', id] });
   };
 
   const saveUser = useMutation({
-    mutationFn: () => api.subscriptions.updateUser(id, { name: name.trim(), email: email.trim() }),
+    mutationFn: () => api.subscriptions.updateUser(id, patch!),
     onSuccess: () => {
       invalidate();
       toast('Datos guardados');
@@ -104,9 +213,17 @@ export function UserDetail({ id }: { id: string }) {
 
   const sub = q.data?.subscription ?? null;
   const a = q.data ? access(q.data.subscription) : null;
-  const dirty = q.data
-    ? name.trim() !== (q.data.name ?? '') || email.trim() !== (q.data.email ?? '')
-    : false;
+  const st = standing(sub);
+  // What can be done from here: nothing to give to someone free for good; no trial over a paid subscription.
+  const grants: Grant[] = st.forever ? [] : st.paying ? ['until', 'forever'] : ['trial', 'until', 'forever'];
+  const grantChoice = grants.includes(grant) ? grant : (grants[0] ?? 'trial');
+  const grantOptions: DropdownOption<Grant>[] = grants.map((g) => ({ value: g, ...GRANT_LABEL[g] }));
+  const days = Number(trialDays || plan.data?.trialDays || 7);
+  const applyGrant = () => {
+    if (grantChoice === 'trial') act.mutate({ t: 'trial', days });
+    else if (grantChoice === 'forever') act.mutate({ t: 'forever' });
+    else act.mutate({ t: 'until', until: new Date(`${untilDate}T23:59:59`).toISOString() });
+  };
 
   // One loader until the user and their whole activity column are in, then the page at once.
   if (q.isLoading || activityLoading || pay.isLoading) return <Loader className="flex-1" />;
@@ -137,76 +254,66 @@ export function UserDetail({ id }: { id: string }) {
             <UserActivity userId={id} data={activity.data} isError={activity.isError} />
 
             <div className="flex min-w-0 flex-col gap-5">
-              {/* Datos */}
+              {/* Datos: the account and the profile, all of it editable */}
               <section className="flex flex-col gap-4 rounded-xl border border-line-2 bg-surface shadow-card p-5">
                 <MonoLabel>Datos</MonoLabel>
                 <div className="grid gap-4">
-                  <div>
-                    <div className="mb-1.5 text-[13px] font-semibold text-ink-2">Nombre</div>
-                    <Input value={name} onChange={(e) => setName(e.target.value)} />
+                  <Field label="Nombre" htmlFor="u-name" error={errors.name}>
+                    <Input id="u-name" value={form.name} onChange={(e) => set({ name: e.target.value })} />
+                  </Field>
+                  <Field label="Correo" htmlFor="u-email" error={errors.email}>
+                    <Input id="u-email" value={form.email} type="email" onChange={(e) => set({ email: e.target.value })} />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Nacimiento" htmlFor="u-dob" error={errors.dateOfBirth}>
+                      <input
+                        id="u-dob"
+                        type="date"
+                        value={form.dateOfBirth}
+                        onChange={(e) => set({ dateOfBirth: e.target.value })}
+                        className="h-9 w-full rounded-lg border border-line-2 bg-surface px-3 text-sm text-ink focus:border-accent/40 focus:outline-none"
+                      />
+                    </Field>
+                    <Field label="Género">
+                      <Dropdown value={form.gender} options={genderOptions} onChange={(gender) => set({ gender })} aria-label="Género" className="w-full" placeholder="Sin dato" />
+                    </Field>
+                    <Field label="Peso" htmlFor="u-weight" error={errors.weightKg}>
+                      <div className="relative">
+                        <Input id="u-weight" inputMode="decimal" value={form.weightKg} onChange={(e) => set({ weightKg: e.target.value })} className="pr-9" placeholder="—" />
+                        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[12px] text-muted">kg</span>
+                      </div>
+                    </Field>
+                    <Field label="Altura" htmlFor="u-height" error={errors.heightCm}>
+                      <div className="relative">
+                        <Input id="u-height" inputMode="numeric" value={form.heightCm} onChange={(e) => set({ heightCm: e.target.value })} className="pr-9" placeholder="—" />
+                        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[12px] text-muted">cm</span>
+                      </div>
+                    </Field>
                   </div>
-                  <div>
-                    <div className="mb-1.5 text-[13px] font-semibold text-ink-2">Correo</div>
-                    <Input value={email} type="email" onChange={(e) => setEmail(e.target.value)} />
-                  </div>
+                  <Field label="Actividad">
+                    <Dropdown value={form.activityLevel} options={activityOptions} onChange={(activityLevel) => set({ activityLevel })} aria-label="Actividad" className="w-full" placeholder="Sin dato" />
+                  </Field>
                 </div>
+                {/* What the app works out from the profile. */}
+                {(form.dateOfBirth && !errors.dateOfBirth) || rates ? (
+                  <div className="flex flex-col gap-1.5 border-t border-line-3 pt-3">
+                    {form.dateOfBirth && !errors.dateOfBirth && <Fact label="Edad" value={`${ageOn(form.dateOfBirth)} años`} />}
+                    {rates && <Fact label="Tasa metabólica basal" value={`${rates.basal} kcal/día`} />}
+                    {rates && <Fact label="Tasa metabólica activa" value={`${rates.active} kcal/día`} />}
+                  </div>
+                ) : null}
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-[11px] text-muted">
                     Registrado {formatDateEs(q.data.createdAt)} ·{' '}
                     {q.data.role === 'admin' ? 'Admin' : 'Usuario'}
                   </span>
-                  <Button
-                    onClick={() => saveUser.mutate()}
-                    disabled={!dirty || saveUser.isPending || !name.trim() || !email.trim()}
-                  >
+                  <Button onClick={() => saveUser.mutate()} disabled={!patch || saveUser.isPending || Object.keys(errors).length > 0}>
                     {saveUser.isPending ? 'Guardando…' : 'Guardar'}
                   </Button>
                 </div>
               </section>
 
-              {/* Perfil */}
-              {profile && (
-                <section className="flex flex-col gap-2.5 rounded-xl border border-line-2 bg-surface shadow-card p-5">
-                  <MonoLabel>Perfil</MonoLabel>
-                  {profile.dateOfBirth ||
-                  profile.gender ||
-                  profile.weightKg ||
-                  profile.heightCm ||
-                  profile.activityLevel ? (
-                    <>
-                      {profile.dateOfBirth && (
-                        <Fact label="Edad" value={`${ageOn(profile.dateOfBirth)} años`} />
-                      )}
-                      {profile.gender && (
-                        <Fact
-                          label="Género"
-                          value={profile.gender === 'male' ? 'Hombre' : 'Mujer'}
-                        />
-                      )}
-                      {profile.weightKg && (
-                        <Fact label="Peso" value={`${Math.round(profile.weightKg * 10) / 10} kg`} />
-                      )}
-                      {profile.heightCm && <Fact label="Altura" value={`${profile.heightCm} cm`} />}
-                      {profile.activityLevel && (
-                        <Fact
-                          label="Actividad"
-                          value={ACTIVITY_LEVEL_LABEL[profile.activityLevel].label}
-                        />
-                      )}
-                      {rates && (
-                        <Fact label="Tasa metabólica basal" value={`${rates.basal} kcal/día`} />
-                      )}
-                      {rates && (
-                        <Fact label="Tasa metabólica activa" value={`${rates.active} kcal/día`} />
-                      )}
-                    </>
-                  ) : (
-                    <p className="text-[13px] text-muted">Aún no completa sus datos en la app.</p>
-                  )}
-                </section>
-              )}
-
-              {/* Suscripción */}
+              {/* Suscripción: how they stand, then what can be done about it */}
               <section className="flex flex-col gap-4 rounded-xl border border-line-2 bg-surface shadow-card p-5">
                 <div className="flex items-center justify-between">
                   <MonoLabel>Suscripción</MonoLabel>
@@ -214,123 +321,76 @@ export function UserDetail({ id }: { id: string }) {
                     href={`/usuarios/${id}/suscripciones`}
                     className="font-mono text-[11px] font-medium text-accent-dark hover:underline"
                   >
-                    Ver historial de suscripciones →
+                    Ver historial →
                   </Link>
                 </div>
 
-                {sub && a ? (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px]">
-                    <Badge tone={a.tone}>{a.label}</Badge>
-                    <span className="text-ink-2">{planLabel(sub)}</span>
-                    <span className="font-mono text-ink-3">
-                      {formatMoney(sub.unitAmount, sub.currency)}
-                    </span>
-                    {sub.startedAt && (
-                      <span className="font-mono text-[11px] text-muted">
-                        desde {formatDateEs(sub.startedAt)}
-                      </span>
-                    )}
-                    {a.ends && (
-                      <span className="font-mono text-[11px] text-muted">
-                        · {a.tone === 'canceled' ? 'venció' : 'hasta'} {formatDateEs(a.ends)}
-                      </span>
-                    )}
-                    {sub.nextChargeDate && sub.unitAmount > 0 && (
-                      <span className="font-mono text-[11px] text-muted">
-                        · próximo cobro {formatDateEs(`${sub.nextChargeDate}T12:00:00`)}
-                      </span>
-                    )}
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-start gap-3">
+                    <Badge tone={st.tone} className="mt-0.5 shrink-0">
+                      {st.title}
+                    </Badge>
+                    {st.detail && <p className="text-[13px] leading-5 text-ink-2">{st.detail}</p>}
                   </div>
-                ) : (
-                  <p className="text-[13px] text-muted">Sin suscripción activa.</p>
-                )}
+                  {st.facts.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      {st.facts.map((f) => (
+                        <Fact key={f.label} label={f.label} value={f.value} />
+                      ))}
+                    </div>
+                  )}
+                </div>
 
-                {/* Manage access */}
                 <div className="flex flex-col gap-3 border-t border-line-3 pt-4">
-                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line-3 bg-surface-2/40 p-3.5">
-                    <div>
-                      <div className="text-[13px] font-semibold text-ink-2">Prueba gratis</div>
-                      <div className="font-mono text-[11px] text-muted">
-                        Periodo de prueba temporal
+                  {grants.length > 0 ? (
+                    <>
+                      <div className="text-[13px] font-semibold text-ink-2">{sub && a && (a.tone === 'active' || a.tone === 'trialing') ? 'Cambiar el acceso' : 'Dar acceso'}</div>
+                      <div className="flex flex-col gap-2">
+                        <Dropdown value={grantChoice} options={grantOptions} onChange={setGrant} aria-label="Tipo de acceso" className="w-full" />
+                        <div className="flex items-center gap-2">
+                          {grantChoice === 'trial' && (
+                            <>
+                              <Input
+                                inputMode="numeric"
+                                value={trialDays}
+                                placeholder={String(plan.data?.trialDays ?? 7)}
+                                onChange={(e) => setTrialDays(e.target.value.replace(/[^0-9]/g, ''))}
+                                className="w-20 text-center"
+                                aria-label="Días de prueba"
+                              />
+                              <span className="text-[13px] text-muted">días</span>
+                            </>
+                          )}
+                          {grantChoice === 'until' && (
+                            <input
+                              type="date"
+                              value={untilDate}
+                              min={new Date().toISOString().slice(0, 10)}
+                              onChange={(e) => setUntilDate(e.target.value)}
+                              aria-label="Gratis hasta"
+                              className="h-9 rounded-lg border border-line-2 bg-surface px-3 text-sm text-ink focus:border-accent/40 focus:outline-none"
+                            />
+                          )}
+                          <Button variant="outline" className="ml-auto" disabled={act.isPending || (grantChoice === 'trial' && !(days > 0)) || (grantChoice === 'until' && !untilDate)} onClick={applyGrant}>
+                            {act.isPending ? 'Aplicando…' : 'Aplicar'}
+                          </Button>
+                        </div>
+                        {sub && a && (a.tone === 'active' || a.tone === 'trialing') && <p className="font-mono text-[11px] text-muted">Sustituye el acceso que tiene ahora; el anterior queda en el historial.</p>}
                       </div>
-                    </div>
-                    <div className="ml-auto flex items-center gap-2">
-                      <Input
-                        inputMode="numeric"
-                        value={trialDays}
-                        onChange={(e) => setTrialDays(e.target.value.replace(/[^0-9]/g, ''))}
-                        className="w-16 text-center"
-                      />
-                      <span className="text-[13px] text-muted">días</span>
-                      <Button
-                        variant="outline"
-                        disabled={act.isPending || !Number(trialDays)}
-                        onClick={() => act.mutate({ t: 'trial', days: Number(trialDays) })}
-                      >
-                        Iniciar prueba
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-3 rounded-lg border border-line-3 bg-surface-2/40 p-3.5">
-                    <div>
-                      <div className="text-[13px] font-semibold text-ink-2">
-                        Cortesía (acceso gratis)
-                      </div>
-                      <div className="font-mono text-[11px] text-muted">
-                        Regala acceso sin costo
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="inline-flex rounded-lg border border-line-2 bg-surface p-0.5">
-                        {(['forever', 'until'] as const).map((m) => (
-                          <button
-                            key={m}
-                            type="button"
-                            onClick={() => setCompMode(m)}
-                            className={cn(
-                              'rounded-md px-3 py-1 text-[12px] font-semibold',
-                              compMode === m ? 'bg-ink text-white' : 'text-ink-3 hover:text-ink',
-                            )}
-                          >
-                            {m === 'forever' ? 'Para siempre' : 'Hasta una fecha'}
-                          </button>
-                        ))}
-                      </div>
-                      {compMode === 'until' && (
-                        <input
-                          type="date"
-                          value={untilDate}
-                          onChange={(e) => setUntilDate(e.target.value)}
-                          className="h-9 rounded-lg border border-line-2 bg-surface px-3 text-sm text-ink focus:border-accent/40 focus:outline-none"
-                        />
-                      )}
-                      <Button
-                        variant="outline"
-                        className="ml-auto"
-                        disabled={act.isPending || (compMode === 'until' && !untilDate)}
-                        onClick={() =>
-                          compMode === 'forever'
-                            ? act.mutate({ t: 'forever' })
-                            : act.mutate({
-                                t: 'until',
-                                until: new Date(`${untilDate}T23:59:59`).toISOString(),
-                              })
-                        }
-                      >
-                        Dar acceso
-                      </Button>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={act.isPending || !sub}
-                    onClick={() => setConfirmRevoke(true)}
-                    className="self-start text-[13px] font-medium text-accent-dark hover:underline disabled:opacity-50"
-                  >
-                    Revocar acceso
-                  </button>
+                    </>
+                  ) : (
+                    <p className="text-[13px] text-ink-3">No hay nada que darle: ya tiene acceso para siempre.</p>
+                  )}
+                  {sub && a && (a.tone === 'active' || a.tone === 'trialing' || a.tone === 'past_due') && (
+                    <button
+                      type="button"
+                      disabled={act.isPending}
+                      onClick={() => setConfirmRevoke(true)}
+                      className="self-start text-[13px] font-medium text-accent-dark hover:underline disabled:opacity-50"
+                    >
+                      Quitar el acceso
+                    </button>
+                  )}
                 </div>
               </section>
 
@@ -340,7 +400,7 @@ export function UserDetail({ id }: { id: string }) {
                 {pay.data?.data.length ? (
                   <ul className="divide-y divide-line-3">
                     {pay.data.data.map((p) => {
-                      const st = PAYMENT_STATUS[p.status] ?? {
+                      const s = PAYMENT_STATUS[p.status] ?? {
                         label: p.status,
                         tone: 'neutral' as const,
                       };
@@ -349,7 +409,7 @@ export function UserDetail({ id }: { id: string }) {
                           <span className="w-24 shrink-0 font-mono text-[12px] text-muted">
                             {formatDateEs(p.createdAt)}
                           </span>
-                          <Badge tone={st.tone}>{st.label}</Badge>
+                          <Badge tone={s.tone}>{s.label}</Badge>
                           <span className="min-w-0 flex-1 truncate text-[12px] text-muted">
                             {p.status === 'succeeded' && p.periodEnd
                               ? `cubre hasta ${formatDateEs(p.periodEnd)}`
@@ -392,7 +452,7 @@ export function UserDetail({ id }: { id: string }) {
       <Dialog
         open={confirmRevoke}
         onClose={() => setConfirmRevoke(false)}
-        title="Revocar acceso"
+        title="Quitar el acceso"
         className="max-w-md"
       >
         <div className="flex flex-col gap-4 p-5">
@@ -414,7 +474,7 @@ export function UserDetail({ id }: { id: string }) {
                 setConfirmRevoke(false);
               }}
             >
-              {act.isPending ? 'Revocando…' : 'Revocar acceso'}
+              {act.isPending ? 'Quitando…' : 'Quitar el acceso'}
             </Button>
           </div>
         </div>

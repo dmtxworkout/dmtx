@@ -46,6 +46,7 @@ export type {
   PaymentsPage,
   ChargeRun,
   SubscriptionHistoryItem,
+  MemberProfile,
   EntitlementResult,
   UserActivity,
   UserHistoryPage,

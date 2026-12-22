@@ -1,4 +1,4 @@
-import type { ActivityLevel, Gender } from '@dmtx/schemas';
+import type { ActivityLevel, Gender, UpdateProfileInput } from '@dmtx/schemas';
 import type { Http } from './http';
 
 export interface UserSubscription {
@@ -30,12 +30,22 @@ export interface SubscriptionHistoryItem {
   canceledAt: string | null;
 }
 
+export interface MemberProfile {
+  gender: Gender | null;
+  dateOfBirth: string | null;
+  heightCm: number | null;
+  weightKg: number | null;
+  activityLevel: ActivityLevel | null;
+}
+
 export interface AdminUser {
   id: string;
   email: string;
   name: string;
   role: string | null;
   createdAt: string;
+  /** Present on the detail endpoint: what the member told the app about themselves. */
+  profile?: MemberProfile;
   subscription: UserSubscription | null;
   /** Present on the detail endpoint: all episodes, newest first. */
   history?: SubscriptionHistoryItem[];
@@ -43,13 +53,7 @@ export interface AdminUser {
 
 export interface UserActivity {
   summary: { sessions: number; sessions30d: number; minutes: number; lastActiveAt: string | null };
-  profile: {
-    gender: Gender | null;
-    dateOfBirth: string | null;
-    heightCm: number | null;
-    weightKg: number | null;
-    activityLevel: ActivityLevel | null;
-  };
+  profile: MemberProfile;
   workouts: { id: string | null; name: string; sessions: number; minutes: number; lastAt: string }[];
   programs: { id: string; name: string; sessions: number; daysDone: number; daysTotal: number; lastAt: string }[];
   skills: { id: string; name: string; sessions: number; level: number; levels: number; lastAt: string | null }[];
@@ -158,7 +162,7 @@ export function subscriptionsApi(http: Http) {
       if (opts.cursor) qs.set('cursor', opts.cursor);
       return http.request(`/api/subscriptions/users/${id}/activity/history?${qs}`);
     },
-    updateUser(id: string, patch: { name?: string; email?: string }): Promise<{ ok: true }> {
+    updateUser(id: string, patch: { name?: string; email?: string; profile?: UpdateProfileInput }): Promise<{ ok: true }> {
       return http.request(`/api/subscriptions/users/${id}`, {
         method: 'PATCH',
         body: JSON.stringify(patch),

@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, ilike, inArray, lt, or, sql } from 'drizzle-orm';
-import { payments, subscriptions, user } from '@dmtx/db';
+import { payments, profiles, subscriptions, user } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
-import { LIVE_SUBSCRIPTION_STATUS } from '@dmtx/schemas';
+import { LIVE_SUBSCRIPTION_STATUS, updateProfileSchema } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
 import { resolveEntitlement } from '../lib/entitlement';
 import { HISTORY_TYPES, loadUserActivity, loadUserHistory, type HistoryType } from '../lib/user-activity';
@@ -253,6 +253,7 @@ subscriptionsRoute.get('/users/:id', async (c) => {
     .where(eq(subscriptions.userId, id))
     .orderBy(desc(subscriptions.startedAt), desc(subscriptions.createdAt));
   const live = subs.find((s) => (LIVE as string[]).includes(s.status)) ?? null;
+  const [profile] = await db.select().from(profiles).where(eq(profiles.userId, id)).limit(1);
 
   return c.json({
     id: u.id,
@@ -260,6 +261,14 @@ subscriptionsRoute.get('/users/:id', async (c) => {
     name: u.name,
     role: u.role,
     createdAt: u.createdAt.toISOString(),
+    // What the member told the app about themselves (the admin can correct it).
+    profile: {
+      gender: profile?.gender ?? null,
+      dateOfBirth: profile?.dateOfBirth ?? null,
+      heightCm: profile?.heightCm ?? null,
+      weightKg: profile?.weightKg ?? null,
+      activityLevel: profile?.activityLevel ?? null,
+    },
     subscription: live ? subCard(live) : null,
     history: subs.map((s) => ({
       id: s.id,
@@ -279,7 +288,6 @@ subscriptionsRoute.get('/users/:id', async (c) => {
   });
 });
 
-/** PATCH /api/subscriptions/users/:id — edit a member's name / email. */
 /** GET /api/subscriptions/users/:id/activity — what a member did and what interests them, summed up. */
 subscriptionsRoute.get('/users/:id/activity', async (c) => {
   return c.json(await loadUserActivity(c.get('db'), c.req.param('id')));
@@ -296,21 +304,36 @@ subscriptionsRoute.get('/users/:id/activity/history', async (c) => {
   return c.json(await loadUserHistory(c.get('db'), c.req.param('id'), { type: type as HistoryType, cursor, limit }));
 });
 
+/**
+ * PATCH /api/subscriptions/users/:id — the admin edits a member's account (name,
+ * email) and what they told the app about themselves (`profile`: birth date,
+ * gender, weight, height, activity; the same rules as the app's own form).
+ */
+const adminUserPatchSchema = z.object({
+  name: z.string().trim().min(1).optional(),
+  email: z.email().trim().toLowerCase().optional(),
+  profile: updateProfileSchema.optional(),
+});
 subscriptionsRoute.patch('/users/:id', async (c) => {
   const db = c.get('db');
   const id = c.req.param('id');
-  const body = (await c.req.json<{ name?: string; email?: string }>().catch(() => ({}))) as {
-    name?: string;
-    email?: string;
-  };
+  const parsed = adminUserPatchSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'Datos inválidos' }, 400);
+  const body = parsed.data;
   const set: Partial<typeof user.$inferInsert> = { updatedAt: new Date() };
-  if (typeof body.name === 'string' && body.name.trim()) set.name = body.name.trim();
-  if (typeof body.email === 'string' && body.email.trim()) set.email = body.email.trim().toLowerCase();
+  if (body.name) set.name = body.name;
+  if (body.email) set.email = body.email;
   try {
     const [updated] = await db.update(user).set(set).where(eq(user.id, id)).returning({ id: user.id });
     if (!updated) return c.json({ error: 'Usuario no encontrado' }, 404);
   } catch {
     return c.json({ error: 'Ese correo ya está en uso' }, 409);
+  }
+  if (body.profile && Object.keys(body.profile).length) {
+    await db
+      .insert(profiles)
+      .values({ userId: id, ...body.profile })
+      .onConflictDoUpdate({ target: profiles.userId, set: { ...body.profile, updatedAt: new Date() } });
   }
   return c.json({ ok: true });
 });
