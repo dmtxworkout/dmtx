@@ -230,20 +230,15 @@ export function UserDetail({ id }: { id: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="border-b border-line bg-surface px-7 pb-4 pt-5">
-        <div className="flex items-center gap-2 font-mono text-xs font-medium text-muted">
+      {/* The member's name is the crumb itself; how they stand is on the Suscripción card. */}
+      <header className="flex min-h-14 items-center border-b border-line bg-surface px-7">
+        <h1 className="flex min-w-0 items-center gap-2 font-mono text-xs font-medium text-muted">
           <Link href="/usuarios" className="hover:text-ink-2">
             Usuarios
           </Link>
           <span>/</span>
-          <span className="text-ink-2">Detalle</span>
-        </div>
-        <div className="mt-1 flex items-center gap-3">
-          <h1 className="text-2xl font-bold tracking-tight">
-            {q.data?.name || q.data?.email || '…'}
-          </h1>
-          {a && <Badge tone={a.tone}>{a.label}</Badge>}
-        </div>
+          <span className="truncate text-[13px] font-semibold text-ink">{q.data?.name || q.data?.email || '…'}</span>
+        </h1>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
