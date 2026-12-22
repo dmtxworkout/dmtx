@@ -57,58 +57,36 @@ export const goalPlace = (g: SkillGoal, blocks: BlockNames = []): string | null 
   return blocks.find((b) => b.id === g.workoutBlockId)?.name ?? null;
 };
 
-/** The goals by block, in the blocks' order (one group with no name on goals of one block, or of unknown blocks). */
-export function goalsByBlock<T extends SkillGoal>(goals: T[], blocks: BlockNames = []): { label: string | null; goals: T[] }[] {
-  const out: { key: string; order: number; label: string | null; goals: T[] }[] = [];
-  const several = new Set(goals.map((g) => g.workoutBlockId ?? '')).size > 1;
-  for (const g of goals) {
-    const key = g.workoutBlockId ?? '';
-    let grp = out.find((x) => x.key === key);
-    if (!grp) {
-      const at = blocks.findIndex((b) => b.id === key);
-      grp = { key, order: at < 0 ? 1000 + out.length : at, label: several ? goalPlace(g, blocks) : null, goals: [] };
-      out.push(grp);
-    }
-    grp.goals.push(g);
-  }
-  return out.sort((a, b) => a.order - b.order);
-}
-
 /**
- * On a rutina's screen: «Tu objetivo», the marks to work towards, block by block (each block's are reached in
- * a session of it), each with the member's best so far or a check once reached.
+ * Under a block on the rutina's screen: its goals («Objetivo», or «Para pasar de nivel» on a skill level),
+ * each with the member's best so far or a check once reached. Nothing when the block has none.
  */
-export function GoalsCard({ goals, blocks = [], title = 'Tu objetivo' }: { goals: LevelGoal[]; blocks?: BlockNames; title?: string }) {
+export function BlockGoals({ goals, title = 'Objetivo' }: { goals: LevelGoal[]; title?: string }) {
   const { units } = useUnits();
   if (!goals.length) return null;
-  const groups = goalsByBlock(goals, blocks);
   const reached = goals.filter((g) => g.met).length;
   return (
-    <View className="gap-2 rounded-2xl bg-surface p-4">
+    <View className="gap-1.5 rounded-xl bg-surface px-3.5 py-3">
       <View className="flex-row items-baseline justify-between">
         <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-accent">{title}</Text>
-        <Text className="font-mono-medium text-[11px] text-ink-3">
-          {reached} de {goals.length}
-        </Text>
+        {goals.length > 1 ? (
+          <Text className="font-mono-medium text-[11px] text-ink-3">
+            {reached} de {goals.length}
+          </Text>
+        ) : null}
       </View>
-      {groups.map((grp, gi) => (
-        <View key={gi} className="gap-1">
-          {grp.label ? <Text className="pt-1 font-mono-semibold text-[10px] uppercase tracking-widest text-ink-3">{grp.label}</Text> : null}
-          {grp.goals.map((g, i) => (
-            <View key={i} className="flex-row items-center gap-2.5">
-              <View className={`h-5 w-5 items-center justify-center rounded-full ${g.met ? 'bg-accent' : 'border-2 border-line-2'}`}>
-                {g.met ? <Text className="font-bold text-[11px] leading-none text-white">✓</Text> : null}
-              </View>
-              <Text numberOfLines={1} className={`min-w-0 flex-1 font-sans text-[15px] ${g.met ? 'text-ink-3' : 'text-ink'}`}>
-                {g.exerciseName} <Text className="font-semibold">{goalTarget(g, units)}</Text>
-              </Text>
-              {!g.met && g.best != null ? (
-                <Text className="font-mono text-[11px] text-ink-3">Mejor: {goalMark(g, g.best, units)}</Text>
-              ) : null}
-            </View>
-          ))}
+      {goals.map((g, i) => (
+        <View key={i} className="flex-row items-center gap-2.5">
+          <View className={`h-5 w-5 items-center justify-center rounded-full ${g.met ? 'bg-accent' : 'border-2 border-line-2'}`}>
+            {g.met ? <Text className="font-bold text-[11px] leading-none text-white">✓</Text> : null}
+          </View>
+          <Text numberOfLines={1} className={`min-w-0 flex-1 font-sans text-[15px] ${g.met ? 'text-ink-3' : 'text-ink'}`}>
+            {g.exerciseName} <Text className="font-semibold">{goalTarget(g, units)}</Text>
+          </Text>
+          {!g.met && g.best != null ? <Text className="font-mono text-[11px] text-ink-3">Mejor: {goalMark(g, g.best, units)}</Text> : null}
         </View>
       ))}
     </View>
   );
 }
+

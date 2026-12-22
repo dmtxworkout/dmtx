@@ -10,7 +10,7 @@ import { BodyMap } from '../../../components/body-map';
 import { useTrackActivity } from '../../../lib/activity';
 import { DownloadButton } from '../../../components/download-button';
 import { LikeButton } from '../../../components/like-button';
-import { GoalsCard, goalTarget, listOf } from '../../../components/level-goal';
+import { BlockGoals, goalTarget, listOf } from '../../../components/level-goal';
 import { useStickyHeader } from '../../../components/sticky-header';
 import { api } from '../../../lib/api';
 import { canDownload, useDownload } from '../../../lib/downloads';
@@ -207,7 +207,6 @@ export default function RutinaDetalle() {
   }
   // Its goals (a skill level's, or its blocks' own): next to the reps of the exercise that counts («objetivo 12 reps»).
   const goals = w.partOf?.kind === 'skill' ? (w.partOf.goals ?? []) : w.blocks.flatMap((b) => b.goals);
-  const blockNames = w.blocks.map((b) => ({ id: b.id, name: blockTitle(b) }));
   const goalOf = (b: WorkoutBlock, it: WorkoutItem) => {
     const mine = goals.filter((g) => g.exerciseId === it.exerciseId && (!g.workoutBlockId || g.workoutBlockId === b.id));
     return mine.length ? listOf(mine.map((g) => goalTarget(g, units))) : '';
@@ -262,6 +261,12 @@ export default function RutinaDetalle() {
             </Pressable>
           ) : null}
         </View>
+        {/* What this block works towards (its goals are reached in a session of it), with the member's best so far. */}
+        {isMain ? (
+          <View className="pl-11">
+            <BlockGoals goals={goals.filter((g) => (g.workoutBlockId ? g.workoutBlockId === b.id : index === 0))} title={w.partOf?.kind === 'skill' && !w.partOf.lastLevel ? 'Para pasar de nivel' : 'Objetivo'} />
+          </View>
+        ) : null}
         {/* The block's class video, above its exercises: with both, the member picks one when starting. */}
         {b.video ? (
           <Pressable
@@ -426,9 +431,6 @@ export default function RutinaDetalle() {
               </Pressable>
             ) : null}
           </View>
-
-          {/* What to work towards: each block's goals, with the member's best so far */}
-          <GoalsCard goals={goals} blocks={blockNames} title={w.partOf?.kind === 'skill' && !w.partOf.lastLevel ? 'Para pasar al siguiente nivel' : 'Tu objetivo'} />
 
           {/* Its format, length and level; with what it works, stacked beside the body */}
           {bodyParts.length ? (
