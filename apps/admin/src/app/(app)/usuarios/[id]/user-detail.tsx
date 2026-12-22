@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { authClient } from '@/lib/auth-client';
 import { access, formatMoney, planLabel } from '@/lib/user-access';
-import { cn, formatDateEs } from '@/lib/utils';
+import { formatDateEs } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -132,11 +132,16 @@ function standing(sub: UserSubscription | null): { tone: ReturnType<typeof acces
   return { tone: a.tone, title: 'Sin acceso', detail: why, facts: since, forever: false, paying: false };
 }
 
-type Grant = 'trial' | 'forever';
-const GRANT_LABEL: Record<Grant, { label: string; hint: string }> = {
-  trial: { label: 'Gratis hasta una fecha', hint: 'Una prueba: la app le ofrece suscribirse y el primer cobro cae al terminar' },
-  forever: { label: 'Gratis para siempre', hint: 'Nunca se le cobra' },
+/** What the member has, as the Acceso field offers it (`paid` only shows as the current value: it is paid from the app). */
+type Access = 'none' | 'trial' | 'free' | 'paid';
+const ACCESS_LABEL: Record<Access, { label: string; hint: string }> = {
+  none: { label: 'Sin acceso', hint: 'Solo ve el catálogo' },
+  trial: { label: 'Prueba gratis', hint: 'Hasta una fecha; la app le ofrece suscribirse y el primer cobro cae al terminar' },
+  free: { label: 'Gratis para siempre', hint: 'Nunca se le cobra' },
+  paid: { label: 'Suscripción de pago', hint: 'La paga desde la app' },
 };
+const dayOf = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : '');
+const plusDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 
 export function UserDetail({ id }: { id: string }) {
   const qc = useQueryClient();
@@ -150,11 +155,9 @@ export function UserDetail({ id }: { id: string }) {
   });
 
   const [form, setForm] = useState<Form>(formOf({ name: '', email: '' }));
-  const [grant, setGrant] = useState<Grant>('trial');
-  // The trial's end: so many days from today, or a date.
-  const [trialBy, setTrialBy] = useState<'days' | 'date'>('days');
-  const [trialDays, setTrialDays] = useState('');
-  const [untilDate, setUntilDate] = useState('');
+  // The Acceso form: what is chosen (null: as it is) and, for a trial, until when.
+  const [accessPick, setAccessPick] = useState<Access | null>(null);
+  const [until, setUntil] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
 
   // Re-seed the form only when a different user loads (or it was saved), while rendering so it never shows empty first.
@@ -163,6 +166,8 @@ export function UserDetail({ id }: { id: string }) {
   if (q.data && seedKey !== seeded) {
     setSeeded(seedKey);
     setForm(formOf(q.data));
+    setAccessPick(null);
+    setUntil(null);
   }
   const saved = q.data ? formOf(q.data) : null;
   const errors = formErrors(form);
@@ -223,16 +228,25 @@ export function UserDetail({ id }: { id: string }) {
   const sub = q.data?.subscription ?? null;
   const a = q.data ? access(q.data.subscription) : null;
   const st = standing(sub);
-  // What can be done from here: nothing to give to someone free for good; no free period over a paid subscription.
-  const grants: Grant[] = st.forever ? [] : st.paying ? ['forever'] : ['trial', 'forever'];
-  const grantChoice = grants.includes(grant) ? grant : (grants[0] ?? 'trial');
-  const grantOptions: DropdownOption<Grant>[] = grants.map((g) => ({ value: g, ...GRANT_LABEL[g] }));
-  const days = Number(trialDays || plan.data?.trialDays || 7);
-  const trialReady = grantChoice !== 'trial' || (trialBy === 'days' ? days > 0 : !!untilDate);
-  const applyGrant = () => {
-    if (grantChoice === 'forever') act.mutate({ t: 'forever' });
-    else if (trialBy === 'days') act.mutate({ t: 'trial', days });
-    else act.mutate({ t: 'until', until: new Date(`${untilDate}T23:59:59`).toISOString() });
+  // The Acceso form against what they have now: a change is saved with «Guardar».
+  const currentAccess: Access = st.paying ? 'paid' : st.forever ? 'free' : a?.tone === 'trialing' ? 'trial' : 'none';
+  const currentUntil = currentAccess === 'trial' ? dayOf(sub?.trialEnd) : '';
+  const accessValue = accessPick ?? currentAccess;
+  const untilValue = until ?? (accessValue === 'trial' ? currentUntil : '');
+  const accessDirty = accessValue !== currentAccess || (accessValue === 'trial' && untilValue !== currentUntil);
+  const accessOptions: DropdownOption<Access>[] = (['none', 'trial', 'free', 'paid'] as const)
+    // A paid subscription is only ever the current value; no free period is offered over one.
+    .filter((k) => (k === 'paid' ? currentAccess === 'paid' : !(k === 'trial' && currentAccess === 'paid')))
+    .map((k) => ({ value: k, ...ACCESS_LABEL[k], disabled: k === 'paid' }));
+  const chooseAccess = (k: Access) => {
+    setAccessPick(k);
+    // A trial starts with the plan's days unless it already has a date.
+    if (k === 'trial' && !(until ?? currentUntil)) setUntil(plusDays(plan.data?.trialDays ?? 7));
+  };
+  const saveAccess = () => {
+    if (accessValue === 'none') setConfirmRevoke(true);
+    else if (accessValue === 'free') act.mutate({ t: 'forever' });
+    else act.mutate({ t: 'until', until: new Date(`${untilValue}T23:59:59`).toISOString() });
   };
 
   // One loader until the user and their whole activity column are in, then the page at once.
@@ -259,6 +273,63 @@ export function UserDetail({ id }: { id: string }) {
             <UserActivity userId={id} data={activity.data} isError={activity.isError} />
 
             <div className="flex min-w-0 flex-col gap-5">
+              {/* Suscripción: what they have, as a form like Datos; «Guardar» applies a change */}
+              <section className="flex flex-col gap-4 rounded-xl border border-line-2 bg-surface shadow-card p-5">
+                <div className="flex items-center justify-between">
+                  <MonoLabel>Suscripción</MonoLabel>
+                  <Link
+                    href={`/usuarios/${id}/suscripciones`}
+                    className="font-mono text-[11px] font-medium text-accent-dark hover:underline"
+                  >
+                    Ver historial →
+                  </Link>
+                </div>
+                <div className={accessValue === 'trial' || (accessValue === 'paid' && sub) ? 'grid grid-cols-2 gap-3' : 'grid gap-3'}>
+                  <Field label="Acceso">
+                    <Dropdown value={accessValue} options={accessOptions} onChange={chooseAccess} aria-label="Acceso" className="h-9 w-full" />
+                  </Field>
+                  {accessValue === 'trial' ? (
+                    <Field label="Hasta" htmlFor="u-until">
+                      <input
+                        id="u-until"
+                        type="date"
+                        value={untilValue}
+                        min={plusDays(1)}
+                        onChange={(e) => setUntil(e.target.value)}
+                        className="h-9 w-full rounded-lg border border-line-2 bg-surface px-3 text-sm text-ink focus:border-accent/40 focus:outline-none"
+                      />
+                    </Field>
+                  ) : accessValue === 'paid' && sub ? (
+                    <Field label="Plan">
+                      <div className="flex h-9 items-center rounded-lg border border-line-2 bg-surface-2/50 px-3 text-sm text-ink-2">
+                        {planLabel(sub)} · {formatMoney(sub.unitAmount, sub.currency)}
+                      </div>
+                    </Field>
+                  ) : null}
+                </div>
+                {!accessDirty && st.facts.length > 0 ? (
+                  <div className="flex flex-col gap-1.5 border-t border-line-3 pt-3">
+                    {st.facts.map((f) => (
+                      <Fact key={f.label} label={f.label} value={f.value} />
+                    ))}
+                  </div>
+                ) : null}
+                <div className="flex items-center justify-between gap-4">
+                  <span className="font-mono text-[11px] leading-4 text-muted">
+                    {accessDirty
+                      ? accessValue === 'none'
+                        ? 'Pierde el acceso de inmediato; lo que tenía queda en el historial.'
+                        : currentAccess === 'none'
+                          ? ACCESS_LABEL[accessValue].hint
+                          : 'Sustituye el acceso que tiene ahora; el anterior queda en el historial.'
+                      : (st.detail ?? ACCESS_LABEL[currentAccess].hint)}
+                  </span>
+                  <Button onClick={saveAccess} disabled={!accessDirty || act.isPending || (accessValue === 'trial' && !untilValue)}>
+                    {act.isPending ? 'Guardando…' : 'Guardar'}
+                  </Button>
+                </div>
+              </section>
+
               {/* Datos: the account and the profile, all of it editable */}
               <section className="flex flex-col gap-4 rounded-xl border border-line-2 bg-surface shadow-card p-5">
                 <MonoLabel>Datos</MonoLabel>
@@ -280,7 +351,7 @@ export function UserDetail({ id }: { id: string }) {
                       />
                     </Field>
                     <Field label="Género">
-                      <Dropdown value={form.gender} options={genderOptions} onChange={(gender) => set({ gender })} aria-label="Género" className="w-full" placeholder="Sin dato" />
+                      <Dropdown value={form.gender} options={genderOptions} onChange={(gender) => set({ gender })} aria-label="Género" className="h-9 w-full" placeholder="Sin dato" />
                     </Field>
                     <Field label="Peso" htmlFor="u-weight" error={errors.weightKg}>
                       <div className="relative">
@@ -296,7 +367,7 @@ export function UserDetail({ id }: { id: string }) {
                     </Field>
                   </div>
                   <Field label="Actividad">
-                    <Dropdown value={form.activityLevel} options={activityOptions} onChange={(activityLevel) => set({ activityLevel })} aria-label="Actividad" className="w-full" placeholder="Sin dato" />
+                    <Dropdown value={form.activityLevel} options={activityOptions} onChange={(activityLevel) => set({ activityLevel })} aria-label="Actividad" className="h-9 w-full" placeholder="Sin dato" />
                   </Field>
                 </div>
                 {/* What the app works out from the profile. */}
@@ -315,104 +386,6 @@ export function UserDetail({ id }: { id: string }) {
                   <Button onClick={() => saveUser.mutate()} disabled={!patch || saveUser.isPending || Object.keys(errors).length > 0}>
                     {saveUser.isPending ? 'Guardando…' : 'Guardar'}
                   </Button>
-                </div>
-              </section>
-
-              {/* Suscripción: how they stand, then what can be done about it */}
-              <section className="flex flex-col gap-4 rounded-xl border border-line-2 bg-surface shadow-card p-5">
-                <div className="flex items-center justify-between">
-                  <MonoLabel>Suscripción</MonoLabel>
-                  <Link
-                    href={`/usuarios/${id}/suscripciones`}
-                    className="font-mono text-[11px] font-medium text-accent-dark hover:underline"
-                  >
-                    Ver historial →
-                  </Link>
-                </div>
-
-                <div className="flex flex-col gap-3">
-                  <div className="flex items-start gap-3">
-                    <Badge tone={st.tone} className="mt-0.5 shrink-0">
-                      {st.title}
-                    </Badge>
-                    {st.detail && <p className="text-[13px] leading-5 text-ink-2">{st.detail}</p>}
-                  </div>
-                  {st.facts.length > 0 && (
-                    <div className="flex flex-col gap-1.5">
-                      {st.facts.map((f) => (
-                        <Fact key={f.label} label={f.label} value={f.value} />
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex flex-col gap-3 border-t border-line-3 pt-4">
-                  {grants.length > 0 ? (
-                    <>
-                      <div className="text-[13px] font-semibold text-ink-2">{sub && a && (a.tone === 'active' || a.tone === 'trialing') ? 'Cambiar el acceso' : 'Dar acceso'}</div>
-                      <div className="flex flex-col gap-2">
-                        <Dropdown value={grantChoice} options={grantOptions} onChange={setGrant} aria-label="Tipo de acceso" className="w-full" />
-                        <div className="flex items-center gap-2">
-                          {grantChoice === 'trial' && (
-                            <>
-                              <div role="radiogroup" aria-label="Cómo termina" className="inline-flex gap-0.5 rounded-[10px] bg-line-3 p-[3px]">
-                                {(['days', 'date'] as const).map((m) => (
-                                  <button
-                                    key={m}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={trialBy === m}
-                                    onClick={() => setTrialBy(m)}
-                                    className={cn('h-7 rounded-lg px-2.5 text-[12px] transition-colors', trialBy === m ? 'bg-surface font-semibold text-ink shadow-[0_1px_2px_rgba(26,26,26,0.08)]' : 'text-ink-2 hover:text-ink')}
-                                  >
-                                    {m === 'days' ? 'Días' : 'Fecha'}
-                                  </button>
-                                ))}
-                              </div>
-                              {trialBy === 'days' ? (
-                                <>
-                                  <Input
-                                    inputMode="numeric"
-                                    value={trialDays}
-                                    placeholder={String(plan.data?.trialDays ?? 7)}
-                                    onChange={(e) => setTrialDays(e.target.value.replace(/[^0-9]/g, ''))}
-                                    className="w-16 text-center"
-                                    aria-label="Días gratis"
-                                  />
-                                  <span className="text-[13px] text-muted">días</span>
-                                </>
-                              ) : (
-                                <input
-                                  type="date"
-                                  value={untilDate}
-                                  min={new Date().toISOString().slice(0, 10)}
-                                  onChange={(e) => setUntilDate(e.target.value)}
-                                  aria-label="Gratis hasta"
-                                  className="h-9 rounded-lg border border-line-2 bg-surface px-3 text-sm text-ink focus:border-accent/40 focus:outline-none"
-                                />
-                              )}
-                            </>
-                          )}
-                          <Button variant="outline" className="ml-auto" disabled={act.isPending || !trialReady} onClick={applyGrant}>
-                            {act.isPending ? 'Aplicando…' : 'Aplicar'}
-                          </Button>
-                        </div>
-                        {sub && a && (a.tone === 'active' || a.tone === 'trialing') && <p className="font-mono text-[11px] text-muted">Sustituye el acceso que tiene ahora; el anterior queda en el historial.</p>}
-                      </div>
-                    </>
-                  ) : (
-                    <p className="text-[13px] text-ink-3">No hay nada que darle: ya tiene acceso para siempre.</p>
-                  )}
-                  {sub && a && (a.tone === 'active' || a.tone === 'trialing' || a.tone === 'past_due') && (
-                    <button
-                      type="button"
-                      disabled={act.isPending}
-                      onClick={() => setConfirmRevoke(true)}
-                      className="self-start text-[13px] font-medium text-accent-dark hover:underline disabled:opacity-50"
-                    >
-                      Quitar el acceso
-                    </button>
-                  )}
                 </div>
               </section>
 
