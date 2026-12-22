@@ -195,8 +195,8 @@ function SessionsScreen({
     queryFn: () => api.workoutLogs(workout.id),
     enabled: hasSessions,
   });
-  // Opened from a block's «Ver historial» (`?block=` without `new`): only that block's sessions.
-  const onlyBlock = openBlock && !startNew ? (blockOf(workout, openBlock) ?? null) : null;
+  // Opened from a block (its «Ver historial» or «Registrar sesión»): everything here is that block's.
+  const onlyBlock = openBlock ? (blockOf(workout, openBlock) ?? null) : null;
   const list = useMemo(() => {
     const all = sessions.data?.data ?? [];
     return onlyBlock ? all.filter((x) => x.workoutBlockId === onlyBlock.id) : all;
@@ -344,7 +344,8 @@ function SessionsScreen({
       workout={scoped(view.session)}
       programDayId={programDayId}
       session={view.session}
-      onBack={hasSessions ? () => setView('list') : leave}
+      // Back goes where the form was opened from: the rutina when it opened straight on the form, else the list.
+      onBack={startNew && view.session === null ? leave : hasSessions ? () => setView('list') : leave}
       onSaved={() => {
         markDone(true);
         refresh();

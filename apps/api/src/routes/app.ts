@@ -2119,8 +2119,8 @@ appRoute.post('/activity', async (c) => {
   return c.json({ ok: true }, 201);
 });
 
-// GET /api/app/logs — the member's latest sessions; `?workoutId=` those of one rutina, with
-// their marks (to look at and correct) and the block as it was when they did it.
+// GET /api/app/logs — the member's latest sessions with their marks (the calendar lists them);
+// `?workoutId=` those of one rutina, to look at and correct, with the block as it was when they did it.
 appRoute.get('/logs', async (c) => {
   const db = c.get('db');
   const workoutId = c.req.query('workoutId');
@@ -2131,7 +2131,7 @@ appRoute.get('/logs', async (c) => {
     .orderBy(desc(workoutLogs.startedAt), desc(workoutLogs.createdAt))
     .limit(workoutId ? 100 : 30);
   const marks =
-    workoutId && rows.length
+    rows.length
       ? await db
           .select()
           .from(setResults)

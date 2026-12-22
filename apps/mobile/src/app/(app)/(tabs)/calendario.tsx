@@ -19,6 +19,8 @@ import {
   weekStart,
 } from '../../../lib/program';
 import { durationLabel } from '../../../lib/format';
+import { resultLines } from '../../../components/results-editor';
+import { useUnits } from '../../../lib/units-context';
 import { useColors } from '../../../theme';
 
 /**
@@ -29,6 +31,7 @@ import { useColors } from '../../../theme';
  */
 export default function CalendarioTab() {
   const colors = useColors();
+  const { units } = useUnits();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const programs = useMyPrograms();
@@ -132,6 +135,20 @@ export default function CalendarioTab() {
                         <Text className="font-mono text-[11px] text-ink-3">
                           {[l.blockName, durationLabel(l.durationSeconds), l.completedAt ? '' : 'Incompleta'].filter(Boolean).join(' · ')}
                         </Text>
+                      ) : null}
+                      {/* Its marks, as «Tus sesiones» reads them: the exercise and its pass, the mark on the right */}
+                      {l.results.length ? (
+                        <View className="pt-1">
+                          {resultLines(l.results, units).map((r, j) => (
+                            <View key={j} className="flex-row items-baseline gap-3 py-[2px]">
+                              <Text numberOfLines={1} className="min-w-0 flex-1 font-sans text-[13px] text-ink-2">
+                                {r.name}
+                                {r.pass ? <Text className="text-ink-4"> · {r.pass}</Text> : null}
+                              </Text>
+                              <Text className="font-mono-semibold text-[13px] text-ink">{r.mark}</Text>
+                            </View>
+                          ))}
+                        </View>
                       ) : null}
                     </View>
                     {l.workoutId ? <ChevronRightIcon size={18} color={colors.ink4} /> : null}

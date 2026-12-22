@@ -395,6 +395,13 @@ export function sessionLines(workout: PlayView, results: SessionResult[], units:
   return entries.map((e) => ({ name: e.name, pass: passOf(e), mark: e.sub ? e.sub(e.initial) : markText(e.spec, e.initial, units, e.only ?? undefined) }));
 }
 
+/** A session's marks as stored, to read («Plancha · Ronda 1» and «0:20»), when the rutina is not at hand. */
+export function resultLines(results: SessionResult[], units: Units): { name: string; pass: string | null; mark: string }[] {
+  const entries = entriesOfResults(results, units);
+  const { passOf } = entryLabeler(entries);
+  return entries.map((e) => ({ name: e.name, pass: passOf(e), mark: markText(e.spec, e.initial, units) }));
+}
+
 /** An entry with its values as the mark the API stores. */
 export function toResult(e: Entry, v: MarkValues, position: number, units: Units): SetResultInput {
   return {
