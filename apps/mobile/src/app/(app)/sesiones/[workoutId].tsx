@@ -627,7 +627,7 @@ function SessionForm({
         stacked
         onClose={() => setConfirmLeave(false)}
         actions={[
-          { label: 'Descartar y salir', style: 'destructive', onPress: leaveAnyway },
+          { label: 'Descartar y salir', style: 'cancel', onPress: leaveAnyway },
           { label: 'Seguir editando', style: 'primary', onPress: () => (held.current = null) },
         ]}
       />
