@@ -109,13 +109,13 @@ function standing(sub: UserSubscription | null): { tone: ReturnType<typeof acces
   if (a.tone === 'trialing')
     return {
       tone: a.tone,
-      title: 'Prueba gratis',
+      title: 'Prueba',
       detail: a.ends ? (sub.nextChargeDate ? `Hasta el ${date(a.ends)}. Ya puso tarjeta: ese día se le hace el primer cobro.` : `Hasta el ${date(a.ends)}. Si pone tarjeta antes, el primer cobro cae ese día; si no, pierde el acceso.`) : null,
       facts: [...since, ...(a.ends ? [{ label: 'Hasta', value: date(a.ends) }] : [])],
       forever: false,
       paying: false,
     };
-  if (live && sub.kind === 'free') return { tone: a.tone, title: 'Gratis para siempre', detail: 'Nunca se le cobra.', facts: since, forever: true, paying: false };
+  if (live && sub.kind === 'free') return { tone: a.tone, title: 'Gratis', detail: 'Para siempre. Nunca se le cobra.', facts: since, forever: true, paying: false };
   if (live)
     return {
       tone: a.tone,
@@ -136,8 +136,8 @@ function standing(sub: UserSubscription | null): { tone: ReturnType<typeof acces
 type Access = 'none' | 'trial' | 'free' | 'paid';
 const ACCESS_LABEL: Record<Access, { label: string; hint: string }> = {
   none: { label: 'Sin acceso', hint: 'Solo ve el catálogo' },
-  trial: { label: 'Prueba gratis', hint: 'Hasta una fecha; la app le ofrece suscribirse y el primer cobro cae al terminar' },
-  free: { label: 'Gratis para siempre', hint: 'Nunca se le cobra' },
+  trial: { label: 'Prueba', hint: 'Gratis hasta una fecha; la app le ofrece suscribirse y el primer cobro cae al terminar' },
+  free: { label: 'Gratis', hint: 'Para siempre; nunca se le cobra' },
   paid: { label: 'Suscripción de pago', hint: 'La paga desde la app' },
 };
 const dayOf = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : '');

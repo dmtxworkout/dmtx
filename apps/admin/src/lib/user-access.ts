@@ -33,8 +33,8 @@ export function planLabel(sub: {
   intervalUnit: string;
   intervalCount: number;
 }): string {
-  if (sub.kind === 'trial' || sub.status === 'trialing') return 'Prueba gratis';
-  if (sub.kind === 'free') return 'Gratis para siempre';
+  if (sub.kind === 'trial' || sub.status === 'trialing') return 'Prueba';
+  if (sub.kind === 'free') return 'Gratis';
   const unit =
     sub.intervalUnit === 'year'
       ? 'Anual'
