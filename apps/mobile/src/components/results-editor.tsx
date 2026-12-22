@@ -395,11 +395,15 @@ export function sessionLines(workout: PlayView, results: SessionResult[], units:
   return entries.map((e) => ({ name: e.name, pass: passOf(e), mark: e.sub ? e.sub(e.initial) : markText(e.spec, e.initial, units, e.only ?? undefined) }));
 }
 
-/** A session's marks as stored, to read («Plancha · Ronda 1» and «0:20»), when the rutina is not at hand. */
-export function resultLines(results: SessionResult[], units: Units): { name: string; pass: string | null; mark: string }[] {
+/**
+ * A session's marks as stored, to read («Plancha · Intervalo 1» and «0:20»), when the rutina is not at hand:
+ * a Tabata's or EMOM's rows are intervals (`round`), the rest count their passes.
+ */
+export function resultLines(results: SessionResult[], units: Units, format?: string | null): { name: string; pass: string | null; mark: string }[] {
   const entries = entriesOfResults(results, units);
+  const interval = format === 'tabata' || format === 'emom';
   const { passOf } = entryLabeler(entries);
-  return entries.map((e) => ({ name: e.name, pass: passOf(e), mark: markText(e.spec, e.initial, units) }));
+  return entries.map((e) => ({ name: e.name, pass: interval ? (e.round ? `Intervalo ${e.round}` : null) : passOf(e), mark: markText(e.spec, e.initial, units) }));
 }
 
 /** An entry with its values as the mark the API stores. */

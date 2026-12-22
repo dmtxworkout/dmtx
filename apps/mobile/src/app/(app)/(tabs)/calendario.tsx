@@ -47,7 +47,6 @@ export default function CalendarioTab() {
   if (!programs.data?.length && sessions.length === 0) {
     return (
       <View className="flex-1 bg-bg px-6" style={{ paddingTop: insets.top }}>
-        <Text className="pt-2 font-extrabold text-[26px] tracking-tight text-ink">Calendario</Text>
         <View className="flex-1 items-center justify-center gap-4">
           <View className="h-16 w-16 items-center justify-center rounded-2xl bg-surface-2">
             <CalendarIcon size={30} color={colors.ink3} />
@@ -72,8 +71,8 @@ export default function CalendarioTab() {
   const ofDay = sessions.filter((l) => daysBetween(selected, logDay(l)) === 0);
   return (
     <View className="flex-1 bg-bg" style={{ paddingTop: insets.top }}>
+      {/* No heading: the week strip says where we are («Hoy» jumps back when another day is picked). */}
       <View className="flex-row items-center px-5 pt-2">
-        <Text className="font-extrabold text-[26px] tracking-tight text-ink">Calendario</Text>
         {!isToday ? (
           <Pressable
             onPress={() => setSelected(today())}
@@ -125,7 +124,7 @@ export default function CalendarioTab() {
                         params: { workoutId: l.workoutId, session: l.id },
                       })
                     }
-                    className={`flex-row items-center gap-3 px-4 py-3 ${i ? 'border-t border-line-2' : ''}`}
+                    className={`flex-row items-start gap-3 px-4 py-3 ${i ? 'border-t border-line-2' : ''}`}
                   >
                     <View className="min-w-0 flex-1 gap-0.5">
                       <Text numberOfLines={1} className="font-semibold text-[15px] text-ink">
@@ -139,7 +138,7 @@ export default function CalendarioTab() {
                       {/* Its marks, as «Tus sesiones» reads them: the exercise and its pass, the mark on the right */}
                       {l.results.length ? (
                         <View className="pt-1">
-                          {resultLines(l.results, units).map((r, j) => (
+                          {resultLines(l.results, units, l.format).map((r, j) => (
                             <View key={j} className="flex-row items-baseline gap-3 py-[2px]">
                               <Text numberOfLines={1} className="min-w-0 flex-1 font-sans text-[13px] text-ink-2">
                                 {r.name}
@@ -151,7 +150,11 @@ export default function CalendarioTab() {
                         </View>
                       ) : null}
                     </View>
-                    {l.workoutId ? <ChevronRightIcon size={18} color={colors.ink4} /> : null}
+                    {l.workoutId ? (
+                      <View className="h-5 justify-center">
+                        <ChevronRightIcon size={18} color={colors.ink4} />
+                      </View>
+                    ) : null}
                   </Pressable>
                 ))}
               </View>

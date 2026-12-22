@@ -124,6 +124,8 @@ export interface SessionLog {
   /** The block the session is of («Fuerza»); null on a session of an older app build. */
   workoutBlockId: string | null;
   blockName: string | null;
+  /** The block's format when it was done (a Tabata's or EMOM's rows are intervals). */
+  format?: WorkoutFormat | null;
   blockRevisionId: string | null;
   blockRevision?: BlockRevisionSnap | null;
   programDayId?: string | null;

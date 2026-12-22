@@ -56,7 +56,7 @@ export function WeekStrip({
             className={`w-[44px] items-center gap-1 rounded-full border py-2.5 ${isSelected ? 'border-accent bg-surface-3' : 'border-line bg-surface'}`}
           >
             <View className="h-3 items-center justify-center">
-              {trained.has(isoDay(d)) ? <View className="h-[5px] w-[5px] rounded-full bg-accent" /> : null}
+              {trained.has(isoDay(d)) && !isSelected ? <View className="h-[5px] w-[5px] rounded-full bg-accent" /> : null}
             </View>
             <Text className={`font-semibold text-[13px] ${isToday ? 'text-accent' : past ? 'text-ink-3' : 'text-ink'}`}>{weekdayLetter(d)}</Text>
             <Text className={`font-mono text-[12px] ${isToday ? 'text-accent' : 'text-ink-3'}`}>{d.getDate()}</Text>
