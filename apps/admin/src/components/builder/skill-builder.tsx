@@ -7,14 +7,13 @@
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { ContentStatus, Difficulty, Draft, MovePreview, RevisionDetail, SavedBlockListItem, Skill, SkillDraftInput, SkillRevisionSnapshot } from '@dmtx/schemas';
+import type { Draft, MovePreview, RevisionDetail, SavedBlockListItem, Skill, SkillDraftInput, SkillRevisionSnapshot } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Dropdown } from '@/components/ui/dropdown';
 import { Switch } from '@/components/ui/switch';
 import { MediaField } from '@/components/media-field';
 import { RichTextField } from '@/components/rich-text';
@@ -33,7 +32,7 @@ import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, DashedButton, Field, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
-import { difficultyOptions, statusOptions } from './workout-panels';
+import { FEATURED_HINT, StatusFields, SwitchRows } from './workout-panels';
 import { stampedName } from '@/lib/utils';
 
 type Sel = { k: 'skill' } | { k: 'level'; l: number } | { k: 'block'; l: number; b: string };
@@ -313,13 +312,12 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
             <MediaField kind="image" variant="bar" label="Vertical" aspect="9:16" value={s.posterAssetId} onChange={(id) => patch({ posterAssetId: id, posterCrop: id ? s.posterCrop : null })} crop={s.posterCrop} onCropChange={(posterCrop) => patch({ posterCrop })} />
           </Panel>
           <Panel title="Estado">
-            <Dropdown value={s.status} options={statusOptions} onChange={(status: ContentStatus) => patch({ status })} aria-label="Estado" />
-            <Row label={es.fields.featured} hint={es.fields.featuredHint}>
-              <Switch checked={s.featured} onChange={(featured) => patch({ featured })} label={es.fields.featured} />
-            </Row>
-            <Row label="Dificultad">
-              <Dropdown value={s.difficulty} options={difficultyOptions} onChange={(difficulty: Difficulty) => patch({ difficulty })} aria-label="Dificultad" className="w-40" placeholder="Sin dificultad" />
-            </Row>
+            <StatusFields idPrefix="s" status={s.status} onStatus={(status) => patch({ status })} difficulty={s.difficulty} onDifficulty={(difficulty) => patch({ difficulty })} difficultyPlaceholder="Sin dificultad" />
+            <SwitchRows>
+              <Row label={es.fields.featured} hint={FEATURED_HINT}>
+                <Switch checked={s.featured} onChange={(featured) => patch({ featured })} label={es.fields.featured} />
+              </Row>
+            </SwitchRows>
             {skill.memberCount > 0 && (
               <p className="text-[12px] text-ink-3">
                 {skill.memberCount} {skill.memberCount === 1 ? 'persona entrena' : 'personas entrenan'} este skill{skill.onOlderRevision > 0 ? `, ${skill.onOlderRevision} en una versión anterior` : ''}.

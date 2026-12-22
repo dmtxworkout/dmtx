@@ -13,13 +13,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Catalog } from '@dmtx/core';
 import { PROGRAM_WEEK_MAX_DAYS } from '@dmtx/schemas';
-import type { ContentStatus, Difficulty, Draft, MovePreview, Program, ProgramDraft, ProgramRevisionSnapshot, RevisionDetail, SavedBlockListItem, WorkoutListItem } from '@dmtx/schemas';
+import type { Draft, MovePreview, Program, ProgramDraft, ProgramRevisionSnapshot, RevisionDetail, SavedBlockListItem, WorkoutListItem } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { cn, stampedName } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { Dropdown } from '@/components/ui/dropdown';
 import { Switch } from '@/components/ui/switch';
 import { MediaField } from '@/components/media-field';
 import { RichTextField } from '@/components/rich-text';
@@ -40,7 +39,7 @@ import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, DashedButton, Field, ICONS, Panel, Row, TopBar, Wire, inputClass } from './ui';
-import { WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel, difficultyOptions, statusOptions } from './workout-panels';
+import { FEATURED_HINT, StatusFields, SwitchRows, WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel } from './workout-panels';
 
 type Sel = { k: 'program' } | { k: 'week'; w: number } | { k: 'day'; w: number; d: number } | { k: 'block'; w: number; d: number; v: string; b: string };
 
@@ -445,16 +444,15 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
             <MediaField kind="image" variant="bar" label="Vertical" aspect="9:16" value={state.posterAssetId} onChange={(id) => patch({ posterAssetId: id, posterCrop: id ? state.posterCrop : null })} crop={state.posterCrop} onCropChange={(posterCrop) => patch({ posterCrop })} help={es.fields.thumbnailTallHint} />
           </Panel>
           <Panel title="Estado">
-            <Dropdown value={state.status} options={statusOptions} onChange={(status: ContentStatus) => patch({ status })} aria-label="Estado" />
-            <Row label={es.fields.featured} hint={es.fields.featuredHint}>
-              <Switch checked={state.featured} onChange={(featured) => patch({ featured })} label={es.fields.featured} />
-            </Row>
-            <Row label={es.fields.startAnyDay} hint={es.fields.startAnyDayHint}>
-              <Switch checked={state.startAnyDay} onChange={(startAnyDay) => patch({ startAnyDay })} label={es.fields.startAnyDay} />
-            </Row>
-            <Row label="Dificultad">
-              <Dropdown value={state.difficulty} options={difficultyOptions} onChange={(difficulty: Difficulty) => patch({ difficulty })} aria-label="Dificultad" className="w-40" />
-            </Row>
+            <StatusFields idPrefix="p" status={state.status} onStatus={(status) => patch({ status })} difficulty={state.difficulty} onDifficulty={(difficulty) => patch({ difficulty })} />
+            <SwitchRows>
+              <Row label={es.fields.featured} hint={FEATURED_HINT}>
+                <Switch checked={state.featured} onChange={(featured) => patch({ featured })} label={es.fields.featured} />
+              </Row>
+              <Row label={es.fields.startAnyDay} hint={es.fields.startAnyDayHint}>
+                <Switch checked={state.startAnyDay} onChange={(startAnyDay) => patch({ startAnyDay })} label={es.fields.startAnyDay} />
+              </Row>
+            </SwitchRows>
             {program.enrolledCount > 0 && (
               <p className="text-[12px] text-ink-3">
                 {program.enrolledCount} {program.enrolledCount === 1 ? 'persona sigue' : 'personas siguen'} el programa{program.onOlderRevision > 0 ? `, ${program.onOlderRevision} en una versión anterior` : ''}.
