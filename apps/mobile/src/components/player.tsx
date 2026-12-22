@@ -30,6 +30,7 @@ export function SummaryScreen({
   save,
   onRetry,
   onDone,
+  next = null,
 }: {
   /** «AMRAP completado», «EMOM completado»… */
   title?: string;
@@ -44,12 +45,14 @@ export function SummaryScreen({
   save: SaveState;
   onRetry: () => void;
   onDone: () => void;
+  /** The next block of the rutina, when there is one left to do: the main button; «Listo» stays beside it. */
+  next?: { label: string; onPress: () => void } | null;
 }) {
   const insets = useSafeAreaInsets();
   const { units } = useUnits();
   const [taking, setTaking] = useState(false);
-  // «Listo» after a session that opened a skill level shows it first; one that reached goals of the rutina, those.
-  const [celebrating, setCelebrating] = useState<'level' | 'goals' | null>(null);
+  // «Listo» (or the next block) after a session that opened a skill level shows it first; one that reached goals of the rutina, those.
+  const [celebrating, setCelebrating] = useState<{ kind: 'level' | 'goals'; then: () => void } | null>(null);
   // The list reads the results as stored; a correction becomes the new results at once.
   const entries = entriesOfParts(parts, units);
   const [values, setValues] = useState<Record<string, MarkValues>>({});
@@ -62,10 +65,11 @@ export function SummaryScreen({
       onParts(resultsOfParts(parts, entries, next, units));
     },
   });
-  if (celebrating === 'level' && save.unlocked) return <LevelUnlockedScreen unlocked={save.unlocked} onDone={onDone} />;
-  if (celebrating === 'goals' && save.goalsReached.length) return <GoalsReachedScreen goals={save.goalsReached} onDone={onDone} />;
-  // A level opened says its goal was met; otherwise the goals reached for the first time.
-  const done = () => (save.unlocked ? setCelebrating('level') : save.goalsReached.length ? setCelebrating('goals') : onDone());
+  if (celebrating?.kind === 'level' && save.unlocked) return <LevelUnlockedScreen unlocked={save.unlocked} onDone={celebrating.then} />;
+  if (celebrating?.kind === 'goals' && save.goalsReached.length) return <GoalsReachedScreen goals={save.goalsReached} onDone={celebrating.then} />;
+  // A level opened says its goal was met; otherwise the goals reached for the first time; then on.
+  const finish = (then: () => void) => (save.unlocked ? setCelebrating({ kind: 'level', then }) : save.goalsReached.length ? setCelebrating({ kind: 'goals', then }) : then());
+  const done = () => finish(onDone);
   return (
     <View className="flex-1 bg-bg">
       <ScrollView contentContainerClassName="px-5 pb-6" style={{ paddingTop: insets.top + 24 }} showsVerticalScrollIndicator={false}>
@@ -97,13 +101,26 @@ export function SummaryScreen({
                 <Text className="font-bold text-[15px] text-ink">Tomar foto</Text>
               </Pressable>
             ) : null}
-            <Pressable
-              onPress={save.error ? onRetry : done}
-              disabled={save.saving}
-              className={`h-12 items-center justify-center rounded-xl bg-accent ${save.saving ? 'opacity-60' : 'active:opacity-80'}`}
-            >
-              <Text className="font-bold text-[15px] text-white">{saveLabel(save)}</Text>
-            </Pressable>
+            {next && !save.error ? (
+              <View className="flex-row gap-2.5">
+                <Pressable onPress={done} disabled={save.saving} className={`h-12 flex-1 items-center justify-center rounded-xl bg-surface-2 ${save.saving ? 'opacity-60' : 'active:opacity-80'}`}>
+                  <Text className="font-bold text-[15px] text-ink">{saveLabel(save)}</Text>
+                </Pressable>
+                <Pressable onPress={() => finish(next.onPress)} disabled={save.saving} className={`h-12 flex-[1.4] items-center justify-center rounded-xl bg-accent ${save.saving ? 'opacity-60' : 'active:opacity-80'}`}>
+                  <Text numberOfLines={1} className="font-bold text-[15px] text-white">
+                    {next.label}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Pressable
+                onPress={save.error ? onRetry : done}
+                disabled={save.saving}
+                className={`h-12 items-center justify-center rounded-xl bg-accent ${save.saving ? 'opacity-60' : 'active:opacity-80'}`}
+              >
+                <Text className="font-bold text-[15px] text-white">{saveLabel(save)}</Text>
+              </Pressable>
+            )}
           </>
         )}
       </View>

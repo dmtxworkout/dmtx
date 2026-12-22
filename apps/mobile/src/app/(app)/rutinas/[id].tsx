@@ -142,26 +142,11 @@ export default function RutinaDetalle() {
   const offlineCopy = download?.status === 'done' ? download.workout : undefined;
   const loaded = q.data ?? offlineCopy;
   const swaps = useSwaps(id);
-  // Done before (a session on record, or one just marked on the sessions screen): the check reads in the accent.
-  const done = !!loaded?.lastLog;
   // The bar's buttons — download, like, done — pinned to the top from the start.
   const actions: ReactNode = loaded ? (
     <>
       {canDownload(loaded) ? <DownloadButton workout={loaded} variant="round" /> : null}
       <LikeButton kind="workout" id={loaded.id} liked={!!loaded.liked} variant="round" />
-      <Pressable
-        // «Marcar como completada»: the sessions screen logs a block without playing it (and lists the sessions on record).
-        onPress={() => {
-          const next = nextBlock(loaded, day ?? null);
-          router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: loaded.id, ...(loaded.variantId ? { variant: loaded.variantId } : {}), ...(day ? { day } : {}), ...(next ? { block: next.id } : {}) } });
-        }}
-        hitSlop={6}
-        accessibilityRole="button"
-        accessibilityLabel="Marcar como completada"
-        className="h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm"
-      >
-        <CheckCircleIcon size={24} color={done ? colors.accent : colors.ink} filled={done} />
-      </Pressable>
     </>
   ) : null;
   const { header: stickyHeader, onScroll, titleRef, onTitleLayout } = useStickyHeader(loaded?.name ?? '', actions);
@@ -248,14 +233,25 @@ export default function RutinaDetalle() {
             </Text>
           </View>
           {!locked && isMain ? (
-            <Pressable
-              onPress={() => play(b)}
-              accessibilityRole="button"
-              accessibilityLabel={`Empezar ${title}`}
-              className="h-10 w-10 items-center justify-center rounded-full bg-ink active:opacity-80"
-            >
-              <PlayIcon size={16} color={colors.bg} />
-            </Pressable>
+            <>
+              {/* «Registrar»: the block's results without playing it (done at the gym, or a class); the form opens on this block. */}
+              <Pressable
+                onPress={() => router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: w.id, block: b.id, new: '1', ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}) } })}
+                accessibilityRole="button"
+                accessibilityLabel={`Registrar ${title}`}
+                className="h-10 w-10 items-center justify-center rounded-full bg-surface-2 active:opacity-80"
+              >
+                <CheckCircleIcon size={20} color={bDone ? colors.accent : colors.ink} filled={bDone} />
+              </Pressable>
+              <Pressable
+                onPress={() => play(b)}
+                accessibilityRole="button"
+                accessibilityLabel={`Empezar ${title}`}
+                className="h-10 w-10 items-center justify-center rounded-full bg-ink active:opacity-80"
+              >
+                <PlayIcon size={16} color={colors.bg} />
+              </Pressable>
+            </>
           ) : null}
         </View>
         {/* The block's class video, above its exercises: with both, the member picks one when starting. */}

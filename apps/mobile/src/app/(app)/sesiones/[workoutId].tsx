@@ -119,8 +119,8 @@ function useScrollTitle(screen: string, name: string) {
  * always on the form). `day`: the program day it was opened from.
  */
 export default function Sesiones() {
-  // `block`: the block of the rutina a new session is of.
-  const { workoutId, day, session, block, variant } = useLocalSearchParams<{ workoutId: string; day?: string; session?: string; block?: string; variant?: string }>();
+  // `block`: the block of the rutina a new session is of; `new=1` opens on its form (from the block's «Registrar»), not the list.
+  const { workoutId, day, session, block, variant, new: startNew } = useLocalSearchParams<{ workoutId: string; day?: string; session?: string; block?: string; variant?: string; new?: string }>();
   const q = useQuery({ queryKey: ['workout', workoutId, variant ?? null], queryFn: () => api.workout(workoutId, variant) });
   // Saved for offline use: from the copy kept with the download when the API cannot be reached.
   const download = useDownload(workoutId);
@@ -142,6 +142,7 @@ export default function Sesiones() {
       programDayId={day ?? null}
       openSession={session ?? null}
       openBlock={block ?? null}
+      startNew={startNew === '1'}
     />
   );
 }
@@ -151,11 +152,14 @@ function SessionsScreen({
   programDayId,
   openSession,
   openBlock,
+  startNew = false,
 }: {
   workout: WorkoutDetail;
   programDayId: string | null;
   openSession: string | null;
   openBlock: string | null;
+  /** Open on the form for `openBlock` even when there are sessions to list. */
+  startNew?: boolean;
 }) {
   const qc = useQueryClient();
   const router = useRouter();
@@ -183,7 +187,7 @@ function SessionsScreen({
   });
   const list = useMemo(() => sessions.data?.data ?? [], [sessions.data]);
   // The list of sessions, or the form (for one of them, or a new one).
-  const [view, setView] = useState<'list' | { session: SessionLog | null }>(hasSessions ? 'list' : { session: null });
+  const [view, setView] = useState<'list' | { session: SessionLog | null }>(hasSessions && !startNew ? 'list' : { session: null });
   // Opened on one session (`?session=`): its form once the list has it.
   const opened = useRef(false);
   useEffect(() => {
