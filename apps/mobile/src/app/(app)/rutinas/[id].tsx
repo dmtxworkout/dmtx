@@ -26,7 +26,7 @@ import { swapExercise, useSwaps } from '../../../lib/swaps';
 import { blockTitle, flattenGroups, lastLogOf, nextBlock } from '../../../lib/blocks';
 import { AlternativesSheet, ExerciseSheet } from '../../../components/exercise-sheet';
 import { Sheet } from '../../../components/sheet';
-import { CheckCircleIcon, CheckIcon, ChevronRightIcon, ListIcon, PlayIcon, SwapIcon } from '../../../components/icons';
+import { CheckCircleIcon, ChevronRightIcon, ListIcon, PlayIcon, SwapIcon } from '../../../components/icons';
 import { useSubscribe } from '../../../lib/subscribe';
 import { useColors } from '../../../theme';
 
@@ -224,15 +224,14 @@ export default function RutinaDetalle() {
             «···» for its choices (the class, its history, logging a session) and «Empezar» (or «Reanudar»). */}
         <View className="flex-row items-center gap-2.5">
           <View className="min-w-0 flex-1">
-            <Text numberOfLines={1} className="font-bold text-[18px] text-ink">
-              {title}
-            </Text>
-            {everDone || b.durationSeconds ? (
-              <View className="flex-row items-center gap-1">
-                {everDone ? <CheckIcon size={12} color={colors.success} /> : null}
-                {b.durationSeconds ? <Text className="font-mono text-[11px] text-ink-3">{durationLabel(b.durationSeconds)}</Text> : null}
-              </View>
-            ) : null}
+            <View className="flex-row items-center gap-2">
+              <Text numberOfLines={1} className="shrink font-bold text-[18px] text-ink">
+                {title}
+              </Text>
+              {/* Done at least once: the green check beside the name */}
+              {everDone ? <CheckCircleIcon size={20} color={colors.success} filled /> : null}
+            </View>
+            {b.durationSeconds ? <Text className="font-mono text-[11px] text-ink-3">{durationLabel(b.durationSeconds)}</Text> : null}
           </View>
           {!locked ? (
             <Pressable
