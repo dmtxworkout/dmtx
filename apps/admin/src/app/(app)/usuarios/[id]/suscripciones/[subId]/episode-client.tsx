@@ -5,7 +5,6 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { formatMoney, historyLabel, planLabel } from '@/lib/user-access';
 import { formatDateEs } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { MonoLabel } from '@/components/ui/mono-label';
 import { Loader } from '@/components/ui/gorilla-loader';
 
@@ -30,13 +29,13 @@ export function EpisodeDetail({ userId, subId }: { userId: string; subId: string
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="border-b border-line bg-surface px-7 pb-4 pt-5">
-        <div className="flex items-center gap-2 font-mono text-xs font-medium text-muted">
+      <header className="flex min-h-14 items-center border-b border-line bg-surface px-7">
+        <h1 className="flex min-w-0 items-center gap-2 font-mono text-xs font-medium text-muted">
           <Link href="/usuarios" className="hover:text-ink-2">
             Usuarios
           </Link>
           <span>/</span>
-          <Link href={`/usuarios/${userId}`} className="hover:text-ink-2">
+          <Link href={`/usuarios/${userId}`} className="truncate hover:text-ink-2">
             {q.data?.name || 'Detalle'}
           </Link>
           <span>/</span>
@@ -44,12 +43,8 @@ export function EpisodeDetail({ userId, subId }: { userId: string; subId: string
             Suscripciones
           </Link>
           <span>/</span>
-          <span className="text-ink-2">Episodio</span>
-        </div>
-        <div className="mt-1 flex items-center gap-3">
-          <h1 className="text-2xl font-bold tracking-tight">Detalle de la suscripción</h1>
-          {ep && <Badge tone={historyLabel(ep).tone}>{historyLabel(ep).label}</Badge>}
-        </div>
+          <span className="text-[13px] font-semibold text-ink">{ep ? planLabel(ep) : 'Episodio'}</span>
+        </h1>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
