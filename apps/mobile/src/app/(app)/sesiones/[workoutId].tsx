@@ -16,7 +16,7 @@ import { amrapTotal, splitTotal } from '../../../components/amrap-score';
 import { blockDone, blockFields, blockOf, blockTitle, mainBlocks, nextBlock, playView } from '../../../lib/blocks';
 import { ScreenHeader } from '../../../components/settings';
 import { Button, Loading } from '../../../components/ui';
-import { BackIcon, TrashIcon } from '../../../components/icons';
+import { BackIcon, ChevronRightIcon, TrashIcon } from '../../../components/icons';
 import { api } from '../../../lib/api';
 import { saveLog } from '../../../lib/pending-logs';
 import { useDownload } from '../../../lib/downloads';
@@ -164,6 +164,7 @@ function SessionsScreen({
   const qc = useQueryClient();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const colors = useColors();
   const hasSessions = !!workout.lastLog;
   // The blocks of the rutina: a session is of one of them.
   const several = workout.blocks.length > 1;
@@ -243,41 +244,56 @@ function SessionsScreen({
           contentContainerClassName="px-5 pb-6 pt-2"
           showsVerticalScrollIndicator={false}
         >
-          <View className="pb-4" onLayout={listTitle.onNameLayout}>
-            <RutinaName workout={workout} blockName={onlyBlock ? blockTitle(onlyBlock) : null} />
+          {/* What the sessions are of: the rutina (its program or skill before it), and the block when it is one block's history. */}
+          <View className="gap-0.5 pb-5" onLayout={listTitle.onNameLayout}>
+            <Text className="font-bold text-[22px] leading-7 tracking-tight text-ink">{onlyBlock ? blockTitle(onlyBlock) : workout.name}</Text>
+            <Text className="font-sans text-[14px] text-ink-3">{[workout.partOf?.name, workout.partOf?.label, onlyBlock ? workout.name : null].filter(Boolean).join(' · ')}</Text>
           </View>
           {sessions.isPending ? (
             <Text className="py-10 text-center font-sans text-[14px] text-ink-3">Cargando…</Text>
           ) : sessions.isError ? (
             <Text className="py-10 text-center font-sans text-[14px] text-accent">{es.common.error}</Text>
+          ) : list.length === 0 ? (
+            <Text className="py-10 text-center font-sans text-[14px] text-ink-3">Sin sesiones todavía.</Text>
           ) : (
-            // The sessions as a card of rows, like the rutina's above: the day, and the time it started.
-            <View className="gap-3">
-              <Text className="font-bold text-[17px] tracking-tight text-ink">
-                {list.length === 0 ? 'Sin sesiones de este bloque' : list.length === 1 ? 'Una sesión' : `${list.length} sesiones`}
-              </Text>
-              <Card>
-                {list.map((s, i) => {
-                  const at = startOf(s);
-                  const name = several && !onlyBlock ? (s.blockName ?? (s.workoutBlockId ? blockTitle(blockOf(workout, s.workoutBlockId) ?? workout.blocks[0]!) : null)) : null;
-                  return (
-                    <CardRow
-                      key={s.id}
-                      label={`${at ? longDay(at) : 'Sin fecha'}${name ? ` · ${name}` : ''}${s.completedAt ? '' : ' · Incompleta'}`}
-                      value={at ? hhmm(at.getHours() * 60 + at.getMinutes()) : ''}
-                      first={i === 0}
-                      lead
-                      onPress={() => setView({ session: s })}
-                    />
-                  );
-                })}
-              </Card>
+            // The sessions as a plain list: the day (and the block, when the list is of the whole rutina), the time it started.
+            <View className="border-t border-line-2">
+              {list.map((s) => {
+                const at = startOf(s);
+                const name = several && !onlyBlock ? (s.blockName ?? (s.workoutBlockId ? blockTitle(blockOf(workout, s.workoutBlockId) ?? workout.blocks[0]!) : null)) : null;
+                return (
+                  <Pressable key={s.id} onPress={() => setView({ session: s })} accessibilityRole="button" className="flex-row items-center gap-3 border-b border-line-2 py-3.5 active:opacity-70">
+                    <View className="min-w-0 flex-1 gap-0.5">
+                      <Text numberOfLines={1} className="font-semibold text-[16px] text-ink">
+                        {at ? longDay(at) : 'Sin fecha'}
+                      </Text>
+                      {name || !s.completedAt ? (
+                        <Text numberOfLines={1} className="font-sans text-[13px] text-ink-3">
+                          {[name, s.completedAt ? null : 'Incompleta'].filter(Boolean).join(' · ')}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Text className="font-mono text-[13px] text-ink-3">{at ? hhmm(at.getHours() * 60 + at.getMinutes()) : ''}</Text>
+                    <ChevronRightIcon size={16} color={colors.ink4} />
+                  </Pressable>
+                );
+              })}
             </View>
           )}
         </Animated.ScrollView>
         <View className="px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
           {/* With several blocks, «Registrar otra» asks which one first. */}
-          <Button label="Registrar otra" variant="primary" onPress={() => (several ? setPickBlock(true) : setView({ session: null }))} />
+          <Button
+            label="Registrar otra"
+            variant="primary"
+            onPress={() => {
+              if (onlyBlock) {
+                setNewBlock(onlyBlock.id);
+                setView({ session: null });
+              } else if (several) setPickBlock(true);
+              else setView({ session: null });
+            }}
+          />
         </View>
         {pickBlock ? (
           <Sheet title="¿Qué bloque?" onClose={() => setPickBlock(false)}>
