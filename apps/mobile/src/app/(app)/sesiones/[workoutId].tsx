@@ -132,7 +132,7 @@ function useScrollTitle(screen: string, name: string) {
  * their own (or away from the app) and logs it — the day, when it started, how
  * long, the results and a note — without playing it. On a rutina with sessions
  * already, the screen opens on the list of them: any one can be looked at,
- * corrected (its marks too) or removed, and «Registrar otra» adds one.
+ * corrected (its marks too) or removed, and «Registrar sesión» adds one.
  * Sessions count like any other: the program's day, the history, the skills
  * (a skill level's goals are read from the results, which is why they are
  * always on the form). `day`: the program day it was opened from.
@@ -190,7 +190,7 @@ function SessionsScreen({
   const several = workout.blocks.length > 1;
   const [newBlock, setNewBlock] = useState<string | null>(() => (blockOf(workout, openBlock) ?? nextBlock(workout, programDayId))?.id ?? null);
   const [pickBlock, setPickBlock] = useState(false);
-  // What «Registrar otra» offers: every block (the main ones first).
+  // What «Registrar sesión» offers: every block (the main ones first).
   const choices = [...mainBlocks(workout), ...workout.blocks.filter((b) => b.section !== 'main')].map((b) => ({
     id: b.id,
     name: blockTitle(b),
@@ -317,9 +317,9 @@ function SessionsScreen({
           )}
         </Animated.ScrollView>
         <View className="px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
-          {/* With several blocks, «Registrar otra» asks which one first. */}
+          {/* With several blocks, «Registrar sesión» asks which one first. */}
           <Button
-            label="Registrar otra"
+            label="Registrar sesión"
             variant="primary"
             onPress={() => {
               if (onlyBlock) {
