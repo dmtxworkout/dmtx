@@ -2,6 +2,7 @@ import { index, integer, jsonb, pgTable, primaryKey, text, uuid, timestamp } fro
 import type { Tempo } from '@dmtx/schemas';
 import {
   difficultyEnum,
+  measurementTypeEnum,
   primaryId,
   publishable,
   softDelete,
@@ -18,6 +19,9 @@ export const exercises = pgTable('exercises', {
   cues: jsonb().$type<string[]>().notNull().default([]),
   aliases: jsonb().$type<string[]>().notNull().default([]),
   difficulty: difficultyEnum().notNull(),
+  // What a bare line of it is scored in: reps, or time (a hold), or metres (a run).
+  // A line with an amount («Plancha 30s», «10 Flexiones») decides for itself.
+  measure: measurementTypeEnum().notNull().default('reps'),
   defaultTempo: jsonb().$type<Tempo>(),
   demoVideoAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),
   thumbnailAssetId: uuid().references(() => mediaAssets.id, { onDelete: 'set null' }),

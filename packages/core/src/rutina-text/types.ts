@@ -15,6 +15,8 @@ export interface CatalogExercise {
   aliases?: string[];
   /** Archived: still resolves in existing rutinas, never suggested. */
   archived?: boolean;
+  /** What a bare line of it is scored in (reps, time, distance). */
+  measure?: MeasurementType;
 }
 
 export type Severity = 'error' | 'warning' | 'info';

@@ -1451,6 +1451,7 @@ appRoute.get('/workouts/:id', async (c) => {
     name: e.name,
     description: e.description,
     cues: e.cues,
+    measure: e.measure,
     defaultTempo: e.defaultTempo ?? null,
     demoVideoUrl: url(media, e.demoVideoAssetId),
     demoVideoAspect: aspect(media, e.demoVideoAssetId),

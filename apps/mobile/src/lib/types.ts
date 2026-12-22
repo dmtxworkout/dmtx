@@ -208,6 +208,8 @@ export interface PlayerExercise {
   name: string;
   description: string | null;
   cues: string[];
+  /** What a bare line of it is scored in: reps, time (a hold) or distance (a run). Older cached rutinas may lack it. */
+  measure?: 'reps' | 'time' | 'distance';
   defaultTempo: Tempo | null;
   demoVideoUrl: string | null;
   /** Width over height of the demo video, when known. */

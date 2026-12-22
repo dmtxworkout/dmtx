@@ -87,6 +87,18 @@ function measureOf(item: WorkoutItem): StepMeasure {
   return 'reps';
 }
 
+/**
+ * What an exercise's mark measures: what the line prescribed (reps, a time, a
+ * distance); a bare name, what the exercise itself is measured in (a hold in
+ * time, a run in metres, else reps). A Tabata's «Plancha» asks seconds held.
+ */
+export function scoreMeasureOf(item: WorkoutItem): StepMeasure {
+  if (item.reps != null) return 'reps';
+  if (item.workSeconds != null) return 'time';
+  if (item.distanceMeters != null) return 'distance';
+  return item.exercise?.measure ?? (item.measure === 'distance' ? 'distance' : 'reps');
+}
+
 let counter = 0;
 const nextKey = () => `s${counter++}`;
 
@@ -117,7 +129,7 @@ function exerciseStep(
     thumbnailUrl: item.exercise?.thumbnailUrl ?? null,
     tempo: item.tempoOverride ?? item.exercise?.defaultTempo ?? null,
     measure,
-    scoreMeasure: opts?.scoreMeasure ?? measure,
+    scoreMeasure: opts?.scoreMeasure ?? scoreMeasureOf(item),
     targetReps: measure === 'reps' ? item.reps : null,
     targetSeconds: opts?.targetSeconds !== undefined ? opts.targetSeconds : measure === 'time' ? item.workSeconds : null,
     targetDistance: measure === 'distance' ? item.distanceMeters : null,
@@ -261,9 +273,9 @@ export function buildSession(workout: PlayView): Session {
         const item = items[r % Math.max(1, items.length)];
         if (!item) break;
         const b = workout.blocks.find((bl) => bl.items.includes(item))!;
-        // Each interval is a round of the Tabata: 20 s on the clock, scored by the reps done in them.
+        // Each interval is a round of the Tabata: 20 s on the clock, scored by the reps done in them (a hold, by the seconds held).
         steps.push(
-          exerciseStep(b, workout.blocks.indexOf(b), item, null, null, { measure: 'time', scoreMeasure: 'reps', targetSeconds: work, round: r + 1, rounds }),
+          exerciseStep(b, workout.blocks.indexOf(b), item, null, null, { measure: 'time', scoreMeasure: scoreMeasureOf(item), targetSeconds: work, round: r + 1, rounds }),
         );
         if (rest > 0 && r < rounds - 1) {
           const nextItem = items[(r + 1) % Math.max(1, items.length)];

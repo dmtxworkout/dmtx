@@ -3,6 +3,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SetResultInput } from '@dmtx/schemas';
+import { scoreMeasureOf } from '../lib/session';
 import { useSessionSave } from '../lib/session-save';
 import { saveLog } from '../lib/pending-logs';
 import { beginInProgress, clearInProgress, releaseInProgress, updateInProgress, type EmomSnapshot } from '../lib/in-progress';
@@ -26,7 +27,7 @@ import { useColors } from '../theme';
 
 /** What an EMOM's exercise asks for: its measure, and the weight when it carries a load. */
 const specOf = (it: WorkoutItem): MarkSpec => ({
-  measure: it.measure === 'time' ? 'time' : it.measure === 'distance' ? 'distance' : 'reps',
+  measure: scoreMeasureOf(it),
   perSide: !!it.perSide,
   withWeight: it.loadPrescription?.type === 'absolute',
 });

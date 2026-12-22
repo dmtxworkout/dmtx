@@ -31,6 +31,7 @@ function serializeBase(row: ExerciseRow) {
     cues: row.cues,
     aliases: row.aliases,
     difficulty: row.difficulty,
+    measure: row.measure,
     defaultTempo: row.defaultTempo ?? null,
     demoVideoAssetId: row.demoVideoAssetId,
     thumbnailAssetId: row.thumbnailAssetId,
@@ -333,6 +334,7 @@ exercisesRoute.openapi(
         cues: input.cues,
         aliases: input.aliases,
         difficulty: input.difficulty,
+        measure: input.measure,
         defaultTempo: input.defaultTempo ?? null,
         demoVideoAssetId: input.demoVideoAssetId ?? null,
         thumbnailAssetId: input.thumbnailAssetId ?? null,
@@ -387,6 +389,7 @@ exercisesRoute.openapi(
         ...(input.cues !== undefined ? { cues: input.cues } : {}),
         ...(input.aliases !== undefined ? { aliases: input.aliases } : {}),
         ...(input.difficulty !== undefined ? { difficulty: input.difficulty } : {}),
+        ...(input.measure !== undefined ? { measure: input.measure } : {}),
         ...(input.defaultTempo !== undefined ? { defaultTempo: input.defaultTempo ?? null } : {}),
         ...(input.demoVideoAssetId !== undefined
           ? { demoVideoAssetId: input.demoVideoAssetId ?? null }

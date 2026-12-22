@@ -1,0 +1,1 @@
+ALTER TABLE "exercises" ADD COLUMN "measure" "measurement_type" DEFAULT 'reps' NOT NULL;

@@ -127,7 +127,7 @@ nothing names a block. It is not typed by hand: the admin's goal panel
 (`skill-goals.tsx`) writes it with `goalLine(goal)` / `goalsText(goals)` from
 the exercises the block uses, and it is not offered by autocomplete. What a goal
 measures is decided by the block's line, never picked: an exercise with a load
-is always reps at a weight (`5 reps @80 kg`), else its reps, time or distance;
+is always reps at a weight (`5 reps @80 kg`), else its reps, time or distance (a bare name, the exercise's own `measure`: a hold in time);
 when the line changes, the panel offers «Ajustar». Formats, rondas and descansos
 are errors there (`goal_structure`), as is a line without an amount
 (`goal_needs_amount`). `goalsFrom(parsed)` turns them into `SkillGoal[]`

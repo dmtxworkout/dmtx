@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
-import { DIFFICULTY, difficultySchema } from '@dmtx/schemas';
+import { DIFFICULTY, MEASUREMENT_TYPE, difficultySchema, measurementTypeSchema } from '@dmtx/schemas';
 import type { CreateExerciseInput, Exercise } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
@@ -30,6 +30,7 @@ const formSchema = z.object({
   name: z.string().min(1, es.app.nameRequired),
   description: z.string(),
   difficulty: difficultySchema,
+  measure: measurementTypeSchema,
 });
 type FormValues = z.infer<typeof formSchema>;
 
@@ -37,6 +38,7 @@ const emptyValues: FormValues = {
   name: '',
   description: '',
   difficulty: 'beginner',
+  measure: 'reps',
 };
 
 function toDefaults(exercise: Exercise): FormValues {
@@ -44,6 +46,7 @@ function toDefaults(exercise: Exercise): FormValues {
     name: exercise.name,
     description: exercise.description ?? '',
     difficulty: exercise.difficulty,
+    measure: exercise.measure,
   };
 }
 
@@ -207,6 +210,7 @@ export function ExerciseForm({
         cues: cues.map((c) => c.trim()).filter((v) => v.length > 0),
         aliases: aliases.map((a) => a.trim()).filter((v) => v.length > 0),
         difficulty: values.difficulty,
+        measure: values.measure,
         thumbnailAssetId,
         demoVideoAssetId,
         muscleIds,
@@ -368,6 +372,17 @@ export function ExerciseForm({
                     </option>
                   ))}
                 </Select>
+              </div>
+              <div>
+                <Label htmlFor="measure">{es.exercises.fields.measurementType}</Label>
+                <Select id="measure" {...form.register('measure')}>
+                  {MEASUREMENT_TYPE.map((m) => (
+                    <option key={m} value={m}>
+                      {es.measurement[m]}
+                    </option>
+                  ))}
+                </Select>
+                <p className="mt-1.5 text-[12px] leading-snug text-ink-3">Lo que se registra cuando la rutina lo escribe sin cantidad: una plancha en tiempo, una carrera en metros. Con cantidad, manda la línea.</p>
               </div>
             </CardSection>
             <CardSection title="Músculos">

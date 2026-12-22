@@ -71,6 +71,13 @@
       "when": 1797954286201,
       "tag": "0009_billing_invoices",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797974866281,
+      "tag": "0010_exercise_measure",
+      "breakpoints": true
     }
   ]
 }

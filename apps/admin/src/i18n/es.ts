@@ -87,7 +87,7 @@ export const es = {
       aliasesHelp: 'Otros nombres con los que se reconoce al escribir una rutina (p. ej. "Power Clean", "push up").',
       addAlias: 'Agregar alias',
       difficulty: 'Dificultad',
-      measurementType: 'Tipo de medición',
+      measurementType: 'Cómo se mide',
       status: 'Estado',
       tempo: 'Tempo',
       media: 'Multimedia',

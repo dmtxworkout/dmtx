@@ -7,7 +7,7 @@ import { MarkEditor, type MarkSpec, type MarkValues } from './marks-sheet';
 import { Button } from './ui';
 import { CheckIcon, ChevronRightIcon, CloseIcon } from './icons';
 import { amrapItems, amrapLines, amrapPerRound, amrapResults, amrapSummary, amrapTotal, amrapWeights, type AmrapItem } from './amrap-score';
-import { buildSession, type ExerciseStep } from '../lib/session';
+import { buildSession, scoreMeasureOf, type ExerciseStep } from '../lib/session';
 import { flattenGroups } from '../lib/blocks';
 import { mmss } from '../lib/format';
 import { partTitle, partsOf } from '../lib/parts';
@@ -265,7 +265,7 @@ function emomEntries(part: PlayView, units: Units): Entry[] {
         key: `${k}:${it.id}`,
         exerciseId: it.exerciseId!,
         name: it.exercise!.name,
-        spec: { measure: it.measure === 'time' ? 'time' : it.measure === 'distance' ? 'distance' : 'reps', perSide: it.perSide, withWeight: loadKgOf(it) != null },
+        spec: { measure: scoreMeasureOf(it), perSide: it.perSide, withWeight: loadKgOf(it) != null },
         round: k,
         setNumber: null,
         blockIndex: s.blockIndex,

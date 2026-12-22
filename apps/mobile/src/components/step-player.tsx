@@ -277,11 +277,12 @@ export function StepPlayer({
     } else finish();
   };
   // Moving on: an exercise that counts asks first (the drawer), the rest go straight on. When its clock
-  // ended it (`auto`), the session does not wait: the drawer asks over the rest that follows.
+  // ended it (`auto`), the session does not wait: the drawer asks over the rest that follows. A hold the
+  // clock ended counts as held the whole time meanwhile (the drawer's answer replaces it).
   const next = (result: StepResult | null, auto = false) => {
     if (step?.type === 'exercise' && asks(step)) {
       setAsking({ step, round: roundOf(step), background: auto, at: index });
-      if (auto) advance(null);
+      if (auto) advance(step.scoreMeasure === 'time' ? result : null);
     } else advance(result);
   };
   // The drawer asking in the background closes, as a skip, once the step after the exercise's own is left.

@@ -28,6 +28,7 @@ import {
   toBlockInput,
 } from '@dmtx/core';
 import type {
+  MeasurementType,
   BlockGroupInput,
   BlockSection,
   BodyPart,
@@ -171,6 +172,8 @@ interface ExerciseSpec {
   name: string;
   aliases?: string[];
   difficulty: Difficulty;
+  /** A hold or a run: scored in time or metres when a line names it bare. */
+  measure?: MeasurementType;
   muscles: string[];
   equipment: string[];
   cues?: string[];
@@ -197,8 +200,8 @@ const EXERCISES: ExerciseSpec[] = [
   { name: 'Remo invertido', aliases: ['inverted row', 'remo australiano'], difficulty: 'beginner', muscles: ['Dorsal ancho', 'Romboides', 'Bíceps'], equipment: ['Barra'] },
   { name: 'Burpees', aliases: ['burpee'], difficulty: 'intermediate', muscles: ['Pectoral mayor', 'Cuádriceps', 'Recto abdominal'], equipment: ['Peso corporal'] },
   { name: 'Sentadilla al aire', aliases: ['air squat', 'sentadillas'], difficulty: 'beginner', muscles: ['Cuádriceps', 'Glúteos'], equipment: ['Peso corporal'] },
-  { name: 'Plancha', aliases: ['plank'], difficulty: 'beginner', muscles: ['Recto abdominal', 'Transverso'], equipment: ['Peso corporal'] },
-  { name: 'Hollow hold', difficulty: 'intermediate', muscles: ['Recto abdominal', 'Transverso', 'Flexores de cadera'], equipment: ['Peso corporal'] },
+  { name: 'Plancha', aliases: ['plank'], difficulty: 'beginner', measure: 'time', muscles: ['Recto abdominal', 'Transverso'], equipment: ['Peso corporal'] },
+  { name: 'Hollow hold', difficulty: 'intermediate', measure: 'time', muscles: ['Recto abdominal', 'Transverso', 'Flexores de cadera'], equipment: ['Peso corporal'] },
   { name: 'Mountain climbers', aliases: ['escaladores'], difficulty: 'beginner', muscles: ['Recto abdominal', 'Flexores de cadera', 'Deltoides'], equipment: ['Peso corporal'] },
   { name: 'Jumping jacks', aliases: ['saltos de tijera'], difficulty: 'beginner', muscles: ['Pantorrillas', 'Deltoides'], equipment: ['Peso corporal'] },
   { name: 'Fondos en paralelas', aliases: ['dips'], difficulty: 'intermediate', muscles: ['Tríceps', 'Pectoral mayor'], equipment: ['Paralelas'] },
@@ -210,12 +213,12 @@ const EXERCISES: ExerciseSpec[] = [
   { name: 'Círculos de brazos', aliases: ['arm circles'], difficulty: 'beginner', muscles: ['Deltoides', 'Manguito rotador'], equipment: ['Peso corporal'] },
   { name: 'Rotaciones de cadera', aliases: ['hip circles'], difficulty: 'beginner', muscles: ['Flexores de cadera', 'Glúteos', 'Aductores'], equipment: ['Peso corporal'] },
   { name: 'Gato-camello', aliases: ['cat camel'], difficulty: 'beginner', muscles: ['Lumbar', 'Transverso'], equipment: ['Peso corporal'] },
-  { name: 'Sentadilla profunda sostenida', aliases: ['deep squat hold'], difficulty: 'beginner', muscles: ['Aductores', 'Glúteos', 'Tibial anterior'], equipment: ['Peso corporal'] },
-  { name: 'Estiramiento de pectoral', difficulty: 'beginner', muscles: ['Pectoral mayor'], equipment: ['Peso corporal'] },
-  { name: 'Estiramiento de dorsal', difficulty: 'beginner', muscles: ['Dorsal ancho'], equipment: ['Peso corporal'] },
+  { name: 'Sentadilla profunda sostenida', aliases: ['deep squat hold'], difficulty: 'beginner', measure: 'time', muscles: ['Aductores', 'Glúteos', 'Tibial anterior'], equipment: ['Peso corporal'] },
+  { name: 'Estiramiento de pectoral', difficulty: 'beginner', measure: 'time', muscles: ['Pectoral mayor'], equipment: ['Peso corporal'] },
+  { name: 'Estiramiento de dorsal', difficulty: 'beginner', measure: 'time', muscles: ['Dorsal ancho'], equipment: ['Peso corporal'] },
   { name: 'Postura del niño', aliases: ['child pose'], difficulty: 'beginner', muscles: ['Lumbar'], equipment: ['Peso corporal'] },
-  { name: 'Estiramiento de femorales', difficulty: 'beginner', muscles: ['Femorales'], equipment: ['Peso corporal'] },
-  { name: 'Estiramiento de cuádriceps', difficulty: 'beginner', muscles: ['Cuádriceps'], equipment: ['Peso corporal'] },
+  { name: 'Estiramiento de femorales', difficulty: 'beginner', measure: 'time', muscles: ['Femorales'], equipment: ['Peso corporal'] },
+  { name: 'Estiramiento de cuádriceps', difficulty: 'beginner', measure: 'time', muscles: ['Cuádriceps'], equipment: ['Peso corporal'] },
 ];
 
 interface Content {
@@ -240,6 +243,7 @@ async function seedExercises(tax: Awaited<ReturnType<typeof seedTaxonomy>>): Pro
         aliases: e.aliases ?? [],
         cues: e.cues ?? [],
         difficulty: e.difficulty,
+        measure: e.measure ?? 'reps',
         publishedAt: daysAgo(40),
       })
       .returning({ id: t.exercises.id });

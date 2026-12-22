@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { difficultySchema } from '../enums';
+import { difficultySchema, measurementTypeSchema } from '../enums';
 import { tempoSchema } from '../tempo';
 import { slugSchema, updateSchemaOf, uuidSchema } from '../common';
 
@@ -13,6 +13,8 @@ export const createExerciseSchema = z.object({
   // "Cargada de potencia", or common abbreviations).
   aliases: z.array(z.string().min(1).max(200)).default([]),
   difficulty: difficultySchema,
+  /** What it is scored in when a rutina's line gives no amount: reps, time (a hold) or distance (a run). */
+  measure: measurementTypeSchema.default('reps'),
   defaultTempo: tempoSchema.nullish(),
   demoVideoAssetId: uuidSchema.nullish(),
   thumbnailAssetId: uuidSchema.nullish(),
@@ -56,6 +58,7 @@ export const exerciseSchema = z.object({
   cues: z.array(z.string()),
   aliases: z.array(z.string()),
   difficulty: difficultySchema,
+  measure: measurementTypeSchema,
   defaultTempo: tempoSchema.nullable(),
   demoVideoAssetId: uuidSchema.nullable(),
   thumbnailAssetId: uuidSchema.nullable(),
