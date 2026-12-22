@@ -365,6 +365,36 @@ export function markText(spec: MarkSpec, v: MarkValues, units: Units, only?: 're
   return spec.withWeight && only !== 'reps' && v.weight > 0 ? `${reps} @${formatWeight(weightToKg(v.weight, units.weight), units.weight)}` : reps;
 }
 
+/**
+ * «Peso muerto · Ronda 2»: a row's label, the pass's number among the exercise's passes in its block
+ * (just the name with one; «Serie n» for sets of one exercise, «Min n» when the row says its own).
+ */
+export function entryLabeler(entries: Entry[]): { labelOf: (e: Entry) => string; passOf: (e: Entry) => string | null } {
+  const passes = new Map<string, Entry[]>();
+  for (const e of entries) {
+    const k = `${e.blockIndex ?? 'all'}:${e.exerciseId}`;
+    passes.set(k, [...(passes.get(k) ?? []), e]);
+  }
+  const bothWords = entries.some((e) => (e.round ?? 1) > 1) && entries.some((e) => (e.setNumber ?? 1) > 1);
+  const passOf = (e: Entry) => {
+    if (e.pass !== undefined) return e.pass;
+    const list = passes.get(`${e.blockIndex ?? 'all'}:${e.exerciseId}`)!;
+    if (list.length < 2) return null;
+    if (bothWords && e.round && e.setNumber) return `R${e.round} · S${e.setNumber}`;
+    // Sets of one exercise (strength: 3x5) are series; passes through a circuit, rounds.
+    const sets = list.every((x) => (x.round ?? 1) === (list[0]!.round ?? 1)) && list.some((x) => (x.setNumber ?? 1) > 1);
+    return `${sets ? 'Serie' : 'Ronda'} ${list.indexOf(e) + 1}`;
+  };
+  return { labelOf: (e: Entry) => [e.name, passOf(e)].filter(Boolean).join(' · '), passOf };
+}
+
+/** A stored session's marks as the list would show them, in text: «Plancha · Intervalo 1 — 0:20», one per line. */
+export function sessionLines(workout: PlayView, results: SessionResult[], units: Units): string[] {
+  const entries = entriesOfParts(partsOfSession(workout, results, units), units);
+  const { labelOf } = entryLabeler(entries);
+  return entries.map((e) => `${labelOf(e)} — ${e.sub ? e.sub(e.initial) : markText(e.spec, e.initial, units, e.only ?? undefined)}`);
+}
+
 /** An entry with its values as the mark the API stores. */
 export function toResult(e: Entry, v: MarkValues, position: number, units: Units): SetResultInput {
   return {
@@ -444,23 +474,7 @@ export function useResultsEditor({
   // The menu asking which part of the ticked passes to set.
   const [pickPart, setPickPart] = useState(false);
 
-  // «Peso muerto · Ronda 2»: the pass's number among the exercise's passes in its block (just the name with one).
-  const passes = new Map<string, Entry[]>();
-  for (const e of entries) {
-    const k = `${e.blockIndex ?? 'all'}:${e.exerciseId}`;
-    passes.set(k, [...(passes.get(k) ?? []), e]);
-  }
-  const bothWords = entries.some((e) => (e.round ?? 1) > 1) && entries.some((e) => (e.setNumber ?? 1) > 1);
-  const passOf = (e: Entry) => {
-    if (e.pass !== undefined) return e.pass;
-    const list = passes.get(`${e.blockIndex ?? 'all'}:${e.exerciseId}`)!;
-    if (list.length < 2) return null;
-    if (bothWords && e.round && e.setNumber) return `R${e.round} · S${e.setNumber}`;
-    // Sets of one exercise (strength: 3x5) are series; passes through a circuit, rounds.
-    const sets = list.every((x) => (x.round ?? 1) === (list[0]!.round ?? 1)) && list.some((x) => (x.setNumber ?? 1) > 1);
-    return `${sets ? 'Serie' : 'Ronda'} ${list.indexOf(e) + 1}`;
-  };
-  const labelOf = (e: Entry) => [e.name, passOf(e)].filter(Boolean).join(' · ');
+  const { labelOf, passOf } = entryLabeler(entries);
 
   const tick = (list: Entry[]) => {
     // All ticked already: untick them; else tick them all.

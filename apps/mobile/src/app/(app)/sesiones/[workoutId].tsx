@@ -11,7 +11,7 @@ import { Card, CardRow } from '../../../components/card';
 import { longDay } from '../../../components/month-calendar';
 import { WheelPicker } from '../../../components/wheel-picker';
 import type { MarkValues } from '../../../components/marks-sheet';
-import { entriesOfParts, partText, partsOfSession, partsOfWorkout, resultsOfParts, useResultsEditor } from '../../../components/results-editor';
+import { entriesOfParts, partText, partsOfSession, partsOfWorkout, resultsOfParts, sessionLines, useResultsEditor } from '../../../components/results-editor';
 import { amrapTotal, splitTotal } from '../../../components/amrap-score';
 import { blockDone, blockFields, blockOf, blockTitle, mainBlocks, nextBlock, playView } from '../../../lib/blocks';
 import { ScreenHeader } from '../../../components/settings';
@@ -23,7 +23,7 @@ import { useDownload } from '../../../lib/downloads';
 import { addDays, relativeDay, today } from '../../../lib/program';
 import { partsOf } from '../../../lib/parts';
 import { mmss } from '../../../lib/format';
-import { formatWeight, type Units } from '../../../lib/units';
+import type { Units } from '../../../lib/units';
 import { useUnits } from '../../../lib/units-context';
 import { es } from '../../../i18n';
 import { useColors } from '../../../theme';
@@ -43,19 +43,9 @@ const HOURS12 = Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: Str
 const MINUTES60 = Array.from({ length: 60 }, (_, i) => ({ value: i, label: String(i).padStart(2, '0') }));
 const startOf = (s: SessionLog) => (s.startedAt ? new Date(s.startedAt) : s.completedAt ? new Date(s.completedAt) : null);
 
-/** A session's marks in a line: «3 rondas · 86 reps · 2:40 · 540 kg», or how long it took when it carries none. */
-function sessionScore(s: SessionLog, units: Units): string {
-  const reps = s.results.reduce((n, r) => n + (r.reps ?? 0), 0);
-  const seconds = s.results.reduce((n, r) => n + (r.seconds ?? 0), 0);
-  const meters = s.results.reduce((n, r) => n + (r.distanceMeters ?? 0), 0);
-  const parts = [
-    s.roundsCompleted != null ? `${s.roundsCompleted} ${s.roundsCompleted === 1 ? 'ronda' : 'rondas'}` : null,
-    reps ? `${reps} reps` : null,
-    seconds ? mmss(seconds) : null,
-    meters ? `${Math.round(meters)} m` : null,
-    s.totalVolume ? formatWeight(s.totalVolume, units.weight) : null,
-  ].filter(Boolean);
-  if (parts.length) return parts.join(' · ');
+/** A session without marks, in a line: its rounds, or how long it took. */
+function sessionScore(s: SessionLog, _units: Units): string {
+  if (s.roundsCompleted != null) return `${s.roundsCompleted} ${s.roundsCompleted === 1 ? 'ronda' : 'rondas'}`;
   return s.durationSeconds ? mmss(s.durationSeconds) : 'Sin marcas';
 }
 
@@ -299,17 +289,25 @@ function SessionsScreen({
                 const at = startOf(s);
                 const name = several && !onlyBlock ? (s.blockName ?? (s.workoutBlockId ? blockTitle(blockOf(workout, s.workoutBlockId) ?? workout.blocks[0]!) : null)) : null;
                 return (
-                  <Pressable key={s.id} onPress={() => setView({ session: s })} accessibilityRole="button" className="flex-row items-center gap-3 border-b border-line-2 py-3.5 active:opacity-70">
-                    <View className="min-w-0 flex-1 gap-0.5">
-                      <Text numberOfLines={1} className="font-semibold text-[16px] text-ink">
+                  <Pressable key={s.id} onPress={() => setView({ session: s })} accessibilityRole="button" className="gap-0.5 border-b border-line-2 py-3.5 active:opacity-70">
+                    <View className="flex-row items-center gap-3">
+                      <Text numberOfLines={1} className="min-w-0 flex-1 font-semibold text-[16px] text-ink">
                         {at ? longDay(at) : 'Sin fecha'}
                       </Text>
-                      <Text numberOfLines={1} className="font-sans text-[13px] text-ink-3">
-                        {[name, sessionScore(s, units), s.completedAt ? null : 'Incompleta'].filter(Boolean).join(' · ')}
-                      </Text>
+                      <Text className="font-mono text-[13px] text-ink-3">{at ? hhmm(at.getHours() * 60 + at.getMinutes()) : ''}</Text>
+                      <ChevronRightIcon size={16} color={colors.ink4} />
                     </View>
-                    <Text className="font-mono text-[13px] text-ink-3">{at ? hhmm(at.getHours() * 60 + at.getMinutes()) : ''}</Text>
-                    <ChevronRightIcon size={16} color={colors.ink4} />
+                    {name || !s.completedAt ? (
+                      <Text numberOfLines={1} className="font-sans text-[13px] text-ink-3">
+                        {[name, s.completedAt ? null : 'Incompleta'].filter(Boolean).join(' · ')}
+                      </Text>
+                    ) : null}
+                    {/* Its marks, as the results list reads them, in text */}
+                    {(s.results.length ? sessionLines(scoped(s), s.results, units) : [sessionScore(s, units)]).map((l, i) => (
+                      <Text key={i} className="font-sans text-[13px] leading-5 text-ink-3">
+                        {l}
+                      </Text>
+                    ))}
                   </Pressable>
                 );
               })}
