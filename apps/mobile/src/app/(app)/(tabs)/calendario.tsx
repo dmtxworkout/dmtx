@@ -71,17 +71,18 @@ export default function CalendarioTab() {
   const ofDay = sessions.filter((l) => daysBetween(selected, logDay(l)) === 0);
   return (
     <View className="flex-1 bg-bg" style={{ paddingTop: insets.top }}>
-      {/* No heading: the week strip says where we are («Hoy» jumps back when another day is picked). */}
-      <View className="flex-row items-center px-5 pt-2">
-        {!isToday ? (
-          <Pressable
-            onPress={() => setSelected(today())}
-            hitSlop={8}
-            className="ml-auto rounded-full bg-surface-2 px-3 py-1.5"
-          >
-            <Text className="font-semibold text-[13px] text-ink">Hoy</Text>
-          </Pressable>
-        ) : null}
+      {/* No heading: the week strip says where we are. «Hoy» jumps back when another day is picked; its
+          row keeps its height when hidden, so nothing shifts. */}
+      <View className="h-11 flex-row items-center px-5 pt-2">
+        <Pressable
+          onPress={() => setSelected(today())}
+          hitSlop={8}
+          disabled={isToday}
+          accessibilityElementsHidden={isToday}
+          className={`ml-auto rounded-full bg-surface-2 px-3 py-1.5 ${isToday ? 'opacity-0' : ''}`}
+        >
+          <Text className="font-semibold text-[13px] text-ink">Hoy</Text>
+        </Pressable>
       </View>
 
       <View className="gap-3 border-b border-line-2 px-5 pb-4 pt-3">
