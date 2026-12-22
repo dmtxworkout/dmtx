@@ -268,11 +268,11 @@ function Session({
   // When the session started (kept when picked up where it was).
   const [startedAt] = useState(() => resume?.startedAt ?? Date.now());
   const exit = () => leave(router, workout.id);
-  // The next main block left to do after this one («Siguiente · Remate»): the summary offers it; this screen is replaced by it.
+  // The next main block left to do after this one («Siguiente»): the summary offers it; this screen is replaced by it.
   const after = mainBlocks(workout).slice(mainBlocks(workout).indexOf(block) + 1).find((b) => !blockDone(workout, b, programDayId)) ?? null;
   const next = after
     ? {
-        label: `Siguiente · ${blockTitle(after)}`,
+        label: 'Siguiente',
         onPress: () =>
           router.replace({
             pathname: '/(app)/entrenar/[id]',

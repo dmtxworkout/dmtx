@@ -96,31 +96,40 @@ export function SummaryScreen({
       <View className="gap-2.5 px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
         {editor.bar ?? (
           <>
-            {photo ? (
-              <Pressable onPress={() => setTaking(true)} className="h-12 items-center justify-center rounded-xl bg-surface-2 active:opacity-80">
-                <Text className="font-bold text-[15px] text-ink">Tomar foto</Text>
-              </Pressable>
-            ) : null}
             {next && !save.error ? (
-              // The next block is the button; leaving is a line under it.
+              // «Tomar foto» and the next block side by side; leaving is a line under them.
               <>
-                <Pressable onPress={() => finish(next.onPress)} disabled={save.saving} className={`h-12 items-center justify-center rounded-xl bg-accent ${save.saving ? 'opacity-60' : 'active:opacity-80'}`}>
-                  <Text numberOfLines={1} className="font-bold text-[15px] text-white">
-                    {next.label}
-                  </Text>
-                </Pressable>
+                <View className="flex-row gap-2.5">
+                  {photo ? (
+                    <Pressable onPress={() => setTaking(true)} className="h-12 flex-1 items-center justify-center rounded-xl bg-surface-2 active:opacity-80">
+                      <Text className="font-bold text-[15px] text-ink">Tomar foto</Text>
+                    </Pressable>
+                  ) : null}
+                  <Pressable onPress={() => finish(next.onPress)} disabled={save.saving} className={`h-12 flex-1 items-center justify-center rounded-xl bg-accent ${save.saving ? 'opacity-60' : 'active:opacity-80'}`}>
+                    <Text numberOfLines={1} className="font-bold text-[15px] text-white">
+                      {next.label}
+                    </Text>
+                  </Pressable>
+                </View>
                 <Pressable onPress={done} disabled={save.saving} hitSlop={8} className={`h-10 items-center justify-center ${save.saving ? 'opacity-60' : 'active:opacity-70'}`}>
                   <Text className="font-semibold text-[15px] text-ink-2">{save.saving ? saveLabel(save) : 'Salir'}</Text>
                 </Pressable>
               </>
             ) : (
-              <Pressable
-                onPress={save.error ? onRetry : done}
-                disabled={save.saving}
-                className={`h-12 items-center justify-center rounded-xl bg-accent ${save.saving ? 'opacity-60' : 'active:opacity-80'}`}
-              >
-                <Text className="font-bold text-[15px] text-white">{saveLabel(save)}</Text>
-              </Pressable>
+              <>
+                {photo ? (
+                  <Pressable onPress={() => setTaking(true)} className="h-12 items-center justify-center rounded-xl bg-surface-2 active:opacity-80">
+                    <Text className="font-bold text-[15px] text-ink">Tomar foto</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  onPress={save.error ? onRetry : done}
+                  disabled={save.saving}
+                  className={`h-12 items-center justify-center rounded-xl bg-accent ${save.saving ? 'opacity-60' : 'active:opacity-80'}`}
+                >
+                  <Text className="font-bold text-[15px] text-white">{saveLabel(save)}</Text>
+                </Pressable>
+              </>
             )}
           </>
         )}
