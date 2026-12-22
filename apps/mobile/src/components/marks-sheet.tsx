@@ -288,32 +288,32 @@ export function MarksSheet({
     <BottomSheet ref={ref} onClose={onSkip} panelClassName="rounded-t-3xl bg-surface px-5 pt-3" backdropClassName={timer ? 'bg-black/25' : 'bg-black/60'}>
       {(close) => (
         <View>
-          <View className="flex-row items-center justify-end">
-            <Pressable onPress={() => close(onSkip)} hitSlop={10} className="py-1 pl-4">
+          {/* The heading: where and which exercise, with «Saltar» beside it */}
+          <View className="flex-row items-start gap-4 pt-1">
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text numberOfLines={1} className="font-sans text-[13px] text-ink-3">
+                {where}
+              </Text>
+              <Text numberOfLines={2} className="font-bold text-[22px] leading-7 text-ink">
+                {step.name}
+              </Text>
+              {before ? <Text className="font-mono text-[11px] text-ink-4">Antes: {before}</Text> : null}
+            </View>
+            <Pressable onPress={() => close(onSkip)} hitSlop={10} className="py-1">
               <Text className="font-semibold text-[15px] text-accent">Saltar</Text>
             </Pressable>
           </View>
           {timer ? (
-            // The session going on behind, as a strip of its own: what is running and what comes next, and its clock.
-            <View className="mt-1 flex-row items-center gap-3 rounded-2xl bg-surface-2 px-4 py-3">
-              <View className="min-w-0 flex-1 gap-0.5">
-                <Text className="font-mono-medium text-[10px] uppercase tracking-widest text-ink-3">{timer.label}</Text>
-                {timer.next ? (
-                  <Text numberOfLines={1} className="font-semibold text-[15px] text-ink">
-                    Luego: {timer.next}
-                  </Text>
-                ) : null}
-              </View>
-              <Text className="font-mono-semibold text-[24px] text-accent">{mmss(timer.seconds)}</Text>
+            // The session going on behind, in one line: its clock, what is running and what comes next («0:07 Descanso · luego Flexiones»).
+            <View className="mt-3 flex-row items-center gap-2">
+              <View className="h-2 w-2 rounded-full bg-accent" />
+              <Text className="font-mono-semibold text-[14px] text-accent">{mmss(timer.seconds)}</Text>
+              <Text numberOfLines={1} className="min-w-0 flex-1 font-sans text-[14px] text-ink-3">
+                {timer.label}
+                {timer.next ? ` · luego ${timer.next}` : ''}
+              </Text>
             </View>
           ) : null}
-          <View className="items-center gap-1 pt-1">
-            <Text className="font-sans text-[14px] text-ink-3">{where}</Text>
-            <Text numberOfLines={2} className="text-center font-bold text-[21px] leading-7 text-ink">
-              {step.name}
-            </Text>
-            {before ? <Text className="pt-0.5 font-mono text-[11px] text-ink-4">Antes: {before}</Text> : null}
-          </View>
           <MarkEditor
             spec={{ measure: step.scoreMeasure, perSide: step.perSide, withWeight }}
             initial={initial}
