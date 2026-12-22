@@ -4,6 +4,7 @@
 // «Versiones» (a panel with the entity's revision history).
 import type { Catalog } from '@dmtx/core';
 import type { DraftRef, RevisionKind } from '@dmtx/schemas';
+import { ExerciseEditBody, ExerciseEditContext, type ExerciseEditRequest } from './block-editor';
 import { RevisionHistory, type VersionSource, type VersionTarget } from './revision-history';
 import { STATS_ICON } from './stats-dialog';
 import { FloatingCard, HEADER_BUTTON, IconButton, type CardCrumb } from './ui';
@@ -55,9 +56,14 @@ export interface CardSpec {
 /** The floating card of the three builders: the editor, and its history on a second screen with a way back. */
 export function EditorCard({ card, catalog, onClose, onRestored }: { card: CardSpec; catalog: Catalog | null; onClose: () => void; onRestored: () => void }) {
   const [history, setHistory] = useState(false);
+  // An exercise opened from a block's text: its form on the second screen, a crumb past the block's.
+  const [exercise, setExercise] = useState<ExerciseEditRequest | null>(null);
   const owner = card.history?.ownerId ?? null;
   // Another thing selected: back to its editor.
-  useEffect(() => setHistory(false), [owner, card.title]);
+  useEffect(() => {
+    setHistory(false);
+    setExercise(null);
+  }, [owner, card.title]);
   const historyItem: ActionItem = { label: 'Historial de versiones', onSelect: () => setHistory(true) };
   const own = (card.menu ?? []).filter((it) => it !== HISTORY_ITEM || !!card.history).map((it) => (it === HISTORY_ITEM ? historyItem : it));
   const menuItems: ActionItem[] = card.history && !card.menu?.includes(HISTORY_ITEM) ? [historyItem, ...own] : own;
@@ -66,20 +72,45 @@ export function EditorCard({ card, catalog, onClose, onRestored }: { card: CardS
       <ActionsMenu label={<span aria-hidden className="text-[16px] leading-none tracking-wider">···</span>} ariaLabel="Más acciones" chevron={false} size="sm" items={items} menuClassName="w-max min-w-[11rem] max-w-[24rem]" className={cn(HEADER_BUTTON, 'justify-center border-0 bg-transparent px-0 shadow-none')} />
     </Tooltip>
   );
-  return (
-    <FloatingCard
-      icon={card.icon}
-      title={card.title}
-      help={card.help}
-      crumbs={card.crumbs}
-      onClose={onClose}
-      actions={
-        // The history is the menu's first entry; the card's own actions follow.
-        menuItems.length ? dots(menuItems) : undefined
+  const back = () => setExercise(null);
+  const exerciseScreen = exercise
+    ? {
+        // The card's crumbs, the last one (the block) now a way back, then the exercise.
+        crumbs: card.crumbs ? [...card.crumbs.map((c, i, all) => (i === all.length - 1 ? { ...c, onClick: back } : c)), { label: exercise.name }] : undefined,
+        title: card.crumbs ? undefined : exercise.name,
+        onBack: back,
+        // The form brings its own padding (as in its dialog): undo the body's.
+        body: (
+          <div className="-mx-5 -mt-4">
+            <ExerciseEditBody req={exercise} onDone={back} />
+          </div>
+        ),
       }
-      screen={history && card.history ? { title: 'Historial de versiones', onBack: () => setHistory(false), body: <RevisionHistory kind={card.history.kind} ownerId={card.history.ownerId} catalog={catalog} onRestored={onRestored} bare /> } : card.screen ? { ...card.screen, actions: card.screen.menu?.length ? dots(card.screen.menu) : undefined } : null}
-    >
-      {card.body}
-    </FloatingCard>
+    : null;
+  return (
+    <ExerciseEditContext.Provider value={setExercise}>
+      <FloatingCard
+        icon={card.icon}
+        title={card.title}
+        help={card.help}
+        crumbs={card.crumbs}
+        onClose={onClose}
+        actions={
+          // The history is the menu's first entry; the card's own actions follow.
+          menuItems.length ? dots(menuItems) : undefined
+        }
+        screen={
+          history && card.history
+            ? { title: 'Historial de versiones', onBack: () => setHistory(false), body: <RevisionHistory kind={card.history.kind} ownerId={card.history.ownerId} catalog={catalog} onRestored={onRestored} bare /> }
+            : exerciseScreen
+              ? exerciseScreen
+              : card.screen
+                ? { ...card.screen, actions: card.screen.menu?.length ? dots(card.screen.menu) : undefined }
+                : null
+        }
+      >
+        {card.body}
+      </FloatingCard>
+    </ExerciseEditContext.Provider>
   );
 }

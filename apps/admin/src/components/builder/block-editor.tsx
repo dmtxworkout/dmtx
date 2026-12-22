@@ -6,7 +6,7 @@
 // secondary actions («Usar un bloque guardado…», «Guardar como bloque guardado»,
 // «Eliminar bloque») go in the card's «···» menu: `blockMenu` builds them,
 // `SaveBlockDialog` asks the saved block's name.
-import { useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { fold, type Catalog } from '@dmtx/core';
 import type { SkillGoal } from '@dmtx/schemas';
@@ -22,6 +22,56 @@ import { toast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
 import { GateLink, Seg, SharedGate, inputClass } from './ui';
 import { parseBlock, type BlockDraft } from './model';
+
+/** What opening an exercise from a block's text needs: which one, and what to do when it is saved. */
+export interface ExerciseEditRequest {
+  id: string;
+  /** For the crumb, as the catalog names it. */
+  name: string;
+  /** The name changed: the block's text is rewritten by whoever owns it. */
+  onRenamed: (oldName: string, newName: string) => void;
+  onCatalogChanged?: () => void;
+}
+
+/**
+ * Where the block editor sits in a builder's floating card, the card takes
+ * the exercise on its second screen (crumbs «… / Core / Plancha», a way back);
+ * without a card (the saved block's page) the editor opens a dialog itself.
+ */
+export const ExerciseEditContext = createContext<((req: ExerciseEditRequest) => void) | null>(null);
+
+/**
+ * The exercise's full form, loaded by id, for the card's second screen or the
+ * dialog. Saved: the catalog reloads; renamed: the caller rewrites its text and
+ * the old name stays as an alias so other blocks and rutinas keep resolving.
+ */
+export function ExerciseEditBody({ req, onDone }: { req: ExerciseEditRequest; onDone: () => void }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['exercise', req.id], queryFn: () => api.exercises.get(req.id) });
+  if (!q.data) return <div className="p-8 text-center text-sm text-ink-3">Cargando…</div>;
+  const previous = q.data;
+  return (
+    <ExerciseForm
+      key={previous.id}
+      embedded
+      exercise={previous}
+      onCancel={onDone}
+      onSaved={(saved) => {
+        onDone();
+        qc.invalidateQueries({ queryKey: ['exercises'] });
+        req.onCatalogChanged?.();
+        if (saved.name.trim() === previous.name.trim()) return;
+        req.onRenamed(previous.name, saved.name);
+        if (!saved.aliases.map(fold).includes(fold(previous.name))) {
+          api.exercises
+            .update(saved.id, { aliases: [...saved.aliases, previous.name] })
+            .then(() => qc.invalidateQueries({ queryKey: ['exercises'] }))
+            .catch(() => undefined);
+        }
+      }}
+    />
+  );
+}
 
 export interface BlockEditorProps {
   block: BlockDraft;
@@ -46,10 +96,33 @@ export interface BlockEditorProps {
 export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exerciseMedia, goalsKind = 'rutina', isLastLevel = false, onRemove, onUnlink, onPickSaved, onCatalogChanged, hideName = false }: BlockEditorProps) {
   const [tab, setTab] = useState<'text' | 'video' | 'goal'>(block.mode === 'video' && !block.text.trim() ? 'video' : 'text');
   const [creating, setCreating] = useState<string | null>(null);
-  // A recognised exercise is edited from the text (a click on its name) with the full form.
-  const [editing, setEditing] = useState<string | null>(null);
-  const qc = useQueryClient();
-  const editingQ = useQuery({ queryKey: ['exercise', editing], queryFn: () => api.exercises.get(editing!), enabled: !!editing });
+  // A recognised exercise is edited from the text (a click on its name) with the full form:
+  // on the card's second screen when there is one, else in a dialog here.
+  const openInCard = useContext(ExerciseEditContext);
+  const [editing, setEditing] = useState<ExerciseEditRequest | null>(null);
+  const latest = useRef({ block, onChange, onCatalogChanged });
+  useEffect(() => {
+    latest.current = { block, onChange, onCatalogChanged };
+  });
+  const editExercise = (id: string) => {
+    const req: ExerciseEditRequest = {
+      id,
+      name: catalog.byId(id)?.name ?? 'Ejercicio',
+      onCatalogChanged: () => latest.current.onCatalogChanged?.(),
+      onRenamed: (oldName, newName) => {
+        // The block still says the old name: rewrite it here (the alias covers everywhere else).
+        const n = renameInText(latest.current.block.text, oldName, newName);
+        if (n.changed) latest.current.onChange({ text: n.text });
+        toast(
+          <>
+            Renombrado{n.changed ? ` en ${n.changed} línea${n.changed === 1 ? '' : 's'}` : ''} · <strong>{oldName}</strong> queda como alias
+          </>,
+        );
+      },
+    };
+    if (openInCard) openInCard(req);
+    else setEditing(req);
+  };
   const parsed = useMemo(() => parseBlock(block, catalog), [block, catalog]);
   const linked = !!block.savedBlockId;
   const readOnly = linked && !block.editingSaved;
@@ -111,7 +184,7 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
             catalog={catalog}
             parsed={parsed}
             onCreateExercise={(name) => setCreating(name)}
-            onEditExercise={setEditing}
+            onEditExercise={editExercise}
             placeholder="Escribe el bloque como en papel: un formato (AMRAP 12 min), rondas, un ejercicio por línea…"
             className="min-h-[320px] overflow-hidden rounded-[14px]"
           />
@@ -137,39 +210,8 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
 
       {editing !== null && (
         <Dialog open onClose={() => setEditing(null)} title="Editar ejercicio" className="max-w-3xl">
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-            {!editingQ.data ? (
-              <div className="p-8 text-center text-sm text-ink-3">Cargando…</div>
-            ) : (
-              <ExerciseForm
-                key={editingQ.data.id}
-                embedded
-                exercise={editingQ.data}
-                onCancel={() => setEditing(null)}
-                onSaved={(saved) => {
-                  const previous = editingQ.data!;
-                  setEditing(null);
-                  qc.invalidateQueries({ queryKey: ['exercises'] });
-                  onCatalogChanged?.();
-                  if (saved.name.trim() === previous.name.trim()) return;
-                  // Renamed: the block still says the old name. Rewrite it here, and keep
-                  // the old name as an alias so other blocks and rutinas keep resolving.
-                  const n = renameInText(block.text, previous.name, saved.name);
-                  if (n.changed) onChange({ text: n.text });
-                  if (!saved.aliases.map(fold).includes(fold(previous.name))) {
-                    api.exercises
-                      .update(saved.id, { aliases: [...saved.aliases, previous.name] })
-                      .then(() => qc.invalidateQueries({ queryKey: ['exercises'] }))
-                      .catch(() => undefined);
-                  }
-                  toast(
-                    <>
-                      Renombrado{n.changed ? ` en ${n.changed} línea${n.changed === 1 ? '' : 's'}` : ''} · <strong>{previous.name}</strong> queda como alias
-                    </>,
-                  );
-                }}
-              />
-            )}
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <ExerciseEditBody req={editing} onDone={() => setEditing(null)} />
           </div>
         </Dialog>
       )}
