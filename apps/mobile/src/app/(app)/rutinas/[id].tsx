@@ -23,7 +23,7 @@ import { useUnits } from '../../../lib/units-context';
 import { formatDistance, formatWeight, weightToKg, type Units } from '../../../lib/units';
 import type { BlockGroup, PlayerExercise, WorkoutBlock, WorkoutDetail, WorkoutItem } from '../../../lib/types';
 import { swapExercise, useSwaps } from '../../../lib/swaps';
-import { blockDone, blockTitle, flattenGroups, mainBlocks, nextBlock } from '../../../lib/blocks';
+import { blockDone, blockTitle, flattenGroups, nextBlock } from '../../../lib/blocks';
 import { AlternativesSheet, ExerciseSheet } from '../../../components/exercise-sheet';
 import { Sheet } from '../../../components/sheet';
 import { CheckCircleIcon, CheckIcon, ChevronRightIcon, ListIcon, PlayIcon, SwapIcon } from '../../../components/icons';
@@ -184,11 +184,10 @@ export default function RutinaDetalle() {
     { k: 'Nivel', v: difficultyLabel(w.difficulty, true) || '—' },
   ];
 
-  // The blocks of the rutina: each main block is done, and logged, on its own.
-  const main = mainBlocks(w);
+  // The blocks of the rutina: each is done, and logged, on its own; `next` is the first main one not done yet.
   const next = nextBlock(w, day ?? null);
-  // Several main blocks: each carries its own button, and the bottom bar goes (it stays for one block, or without access).
-  const several = main.length > 1;
+  // Several blocks: each carries its own button, and the bottom bar goes (it stays for one block, or without access).
+  const several = w.blocks.length > 1;
   const isDone = (b: WorkoutBlock) => blockDone(w, b, day ?? null);
   /** Start a block; `mode` when the row says which way (a block with a class and exercises asks). */
   const keptHere = kept && kept.workoutId === w.id ? kept : null;
@@ -210,41 +209,44 @@ export default function RutinaDetalle() {
   const goalsOf = (b: WorkoutBlock, it: WorkoutItem) => goals.filter((g) => g.exerciseId === it.exerciseId && (!g.workoutBlockId || g.workoutBlockId === b.id));
   const sheetItem = sheet?.kind === 'alternatives' ? sheet.item : null;
 
-  /** One block of the list: its heading (the name, and under it «Hecho» or how long it takes), its class and its exercises; a line separates it from the one before. */
+  /**
+   * One block of the list (the warm-up and the stretch like any other: played on their own too, done without marks):
+   * its heading (the name, and under it «Hecho» or how long it takes), its class, its exercises and its button; a line
+   * separates it from the one before.
+   */
   const renderBlock = (b: WorkoutBlock, i: number) => {
-    const isMain = b.section === 'main';
     const secs = sectionsOf(b);
     const title = blockTitle(b);
     const bDone = isDone(b);
     return (
       <View key={b.id} className={`gap-2.5 pt-5 ${i ? 'border-t border-line-2' : ''}`}>
-        {/* The heading: a main block opens its choices (play it, or log its results) */}
-        <Pressable disabled={locked || !isMain} onPress={() => setSheet({ kind: 'block', block: b })} accessibilityRole={isMain && !locked ? 'button' : undefined} accessibilityLabel={isMain ? `${title}: empezar o registrar` : undefined} className="flex-row items-center gap-3 active:opacity-70">
+        {/* The heading opens the block's choices (its class, its history, logging a result) */}
+        <Pressable disabled={locked} onPress={() => setSheet({ kind: 'block', block: b })} accessibilityRole={!locked ? 'button' : undefined} accessibilityLabel={`${title}: opciones`} className="flex-row items-center gap-3 active:opacity-70">
           <View className="min-w-0 flex-1">
             <Text numberOfLines={1} className="font-bold text-[18px] text-ink">
               {title}
             </Text>
             {(() => {
-              // Under the name: done, or how long it takes; the warm-up and the stretch say when they come.
-              const line = isMain ? (bDone ? `Hecho${b.durationSeconds ? ` · ${durationLabel(b.durationSeconds)}` : ''}` : b.durationSeconds ? durationLabel(b.durationSeconds) : '') : b.section === 'warmup' ? 'Opcional · con el primer bloque del día' : 'Opcional · con el último bloque';
+              // Under the name: done, or how long it takes.
+              const line = bDone ? `Hecho${b.durationSeconds ? ` · ${durationLabel(b.durationSeconds)}` : ''}` : b.durationSeconds ? durationLabel(b.durationSeconds) : '';
               if (!line) return null;
               return (
                 <View className="flex-row items-center gap-1">
-                  {isMain && bDone ? <CheckIcon size={12} color={colors.accent} /> : null}
+                  {bDone ? <CheckIcon size={12} color={colors.accent} /> : null}
                   <Text className="font-mono text-[11px] text-ink-3">{line}</Text>
                 </View>
               );
             })()}
           </View>
-          {!locked && isMain ? <ChevronRightIcon size={18} color={colors.ink4} /> : null}
+          {!locked ? <ChevronRightIcon size={18} color={colors.ink4} /> : null}
         </Pressable>
         {/* The block's class video, above its exercises: with both, the member picks one when starting. */}
         {b.video ? (
           <Pressable
-            disabled={locked || !isMain}
+            disabled={locked}
             onPress={() => play(b, 'class')}
-            accessibilityRole={isMain ? 'button' : undefined}
-            accessibilityLabel={isMain ? 'Ver la clase en video' : undefined}
+            accessibilityRole="button"
+            accessibilityLabel="Ver la clase en video"
             className="flex-row items-center gap-3 active:opacity-70"
           >
             <View className="h-14 w-14 items-center justify-center rounded-full bg-surface-2">
@@ -368,14 +370,9 @@ export default function RutinaDetalle() {
             })}
           </View>
         ))}
-        {/* Its own button (with several main blocks): «Empezar», even when done again; «Reanudar» when it was left half-way. */}
-        {isMain && several && !locked ? (
-          <Button
-            label={keptHere?.blockId === b.id ? 'Reanudar' : es.common.start}
-            variant={bDone && keptHere?.blockId !== b.id ? 'surface' : 'primary'}
-            className="mt-1"
-            onPress={() => (keptHere?.blockId === b.id ? setAskResume(true) : play(b))}
-          />
+        {/* Its own button (with several blocks): «Empezar», done or not; «Reanudar» when it was left half-way. */}
+        {several && !locked ? (
+          <Button label={keptHere?.blockId === b.id ? 'Reanudar' : es.common.start} className="mt-1" onPress={() => (keptHere?.blockId === b.id ? setAskResume(true) : play(b))} />
         ) : null}
       </View>
     );
@@ -506,11 +503,23 @@ export default function RutinaDetalle() {
                 icon: <ListIcon size={20} color={colors.ink} />,
                 go: () => router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: w.id, block: sheet.block.id, ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}) } }),
               },
+              // The warm-up and the stretch carry no marks: nothing to log by hand.
+              ...(sheet.block.section === 'main'
+                ? [
+                    {
+                      key: 'log',
+                      label: 'Registrar resultado',
+                      icon: <CheckCircleIcon size={20} color={colors.ink} />,
+                      go: () => router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: w.id, block: sheet.block.id, new: '1', ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}) } }),
+                    },
+                  ]
+                : []),
+              // Starting (or picking a half-way session back up) is always there, last.
               {
-                key: 'log',
-                label: 'Registrar resultado',
-                icon: <CheckCircleIcon size={20} color={colors.ink} />,
-                go: () => router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: w.id, block: sheet.block.id, new: '1', ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}) } }),
+                key: 'play',
+                label: keptHere?.blockId === sheet.block.id ? 'Reanudar' : sheet.block.video && sheet.block.groups.length ? 'Empezar guiado' : 'Empezar',
+                icon: <PlayIcon size={18} color={colors.ink} />,
+                go: () => (keptHere?.blockId === sheet.block.id ? setAskResume(true) : play(sheet.block)),
               },
             ].map((o, i) => (
               <Pressable

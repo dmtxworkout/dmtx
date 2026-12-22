@@ -132,6 +132,7 @@ function SideBlock({
   doLabel,
   skipLabel,
   programDayId,
+  intro = true,
   onDone,
   onExit,
 }: {
@@ -142,12 +143,14 @@ function SideBlock({
   doLabel: string;
   skipLabel: string;
   programDayId: string | null;
+  /** Off when started on its own: straight to the class or the exercises, no «Hacer / Saltar» screen. */
+  intro?: boolean;
   onDone: () => void;
   onExit: () => void;
 }) {
   const parts = useMemo(() => partsOf(view).filter(hasExercises), [view]);
   const videoUri = view.block ? (localVideoUri(download, blockVideoKey(view.block.id)) ?? blockVideoUrl(view.block)) : null;
-  const [step, setStep] = useState<'intro' | 'video' | 'parts'>(videoUri && !parts.length ? 'video' : 'intro');
+  const [step, setStep] = useState<'intro' | 'video' | 'parts'>(!intro || (videoUri && !parts.length) ? (videoUri ? 'video' : 'parts') : 'intro');
   const [idx, setIdx] = useState(0);
   const startRef = useRef(0);
   useEffect(() => {
@@ -303,6 +306,11 @@ function Session({
     classLogged.current = true;
     classLog.mutate(plainLog(view, programDayId, loggedMode, startedAt));
   }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The warm-up or the stretch started on its own: played straight away (no intro), done without marks, and back.
+  if (block.section !== 'main') {
+    return <SideBlock view={view} download={download} title={blockTitle(block)} note="" doLabel="" skipLabel="" programDayId={programDayId} intro={false} onDone={exit} onExit={exit} />;
+  }
 
   if (phase === 'choose') {
     return (
