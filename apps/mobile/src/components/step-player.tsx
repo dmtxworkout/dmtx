@@ -39,12 +39,56 @@ export interface StepResult {
 const COUNTDOWN = 3;
 
 /** One pass of one exercise, as it went (the list shows them under each exercise). */
-interface DoneEntry {
+export interface DoneEntry {
   itemId: string;
   round: number;
   /** The set, for an exercise done in sets («3 × 5»). */
   set: number | null;
   result: StepResult | null;
+}
+
+/** Where the player stands, reported as it goes so a session can be picked up where it was. */
+export interface StepsState {
+  index: number;
+  round: number;
+  elapsed: number;
+  done: DoneEntry[];
+  entered: Record<string, Partial<MarkValues>>;
+}
+
+/** Whether anything was done yet (a step passed, a mark entered): then leaving may keep it. */
+export const hasProgress = (st: Pick<StepsState, 'index' | 'done' | 'round'>) => st.index > 0 || st.done.length > 0 || st.round > 1;
+
+/**
+ * «¿Salir de la sesión?»: drawn inside the drawer's overlay (a second modal
+ * over it misbehaves on iOS). With something done and a way to keep it, three
+ * choices: go on, save what was done (a session without an end), drop it.
+ */
+export function QuitQuestion({ canSave, onStay, onSave, onDiscard }: { canSave: boolean; onStay: () => void; onSave?: () => void; onDiscard: () => void }) {
+  return (
+    <View className="absolute inset-0 items-center justify-center bg-black/60 px-8">
+      <View className="w-full max-w-[360px] gap-4 rounded-3xl bg-surface-2 p-6">
+        <Text className="text-center font-bold text-[18px] text-ink">¿Salir de la sesión?</Text>
+        <Text className="text-center font-sans text-[14px] leading-6 text-ink-2">
+          {canSave ? 'Puedes guardar lo que llevas: queda como sesión incompleta, con tus marcas.' : 'Lo que llevas de esta sesión no se guarda.'}
+        </Text>
+        {canSave && onSave ? (
+          <View className="gap-2.5">
+            <Button label="Seguir" variant="light" onPress={onStay} />
+            <Button label="Guardar lo que llevo" variant="surface" onPress={onSave} />
+            <Pressable onPress={onDiscard} className="items-center py-2">
+              <Text className="font-semibold text-[14px] text-accent">Descartar</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View className="flex-row gap-3">
+            <Button label="No" variant="surface" className="flex-1" onPress={onStay} />
+            <Button label="Sí, salir" variant="light" className="flex-1" onPress={onDiscard} />
+          </View>
+        )}
+      </View>
+    </View>
+  );
 }
 
 function setMuted(player: VideoPlayer, muted: boolean) {
@@ -110,9 +154,12 @@ export function StepPlayer({
   section,
   track,
   mustLog = false,
+  initial,
+  onProgress,
   onStepDone,
   onFinish,
   onExit,
+  onSaveExit,
 }: {
   session: Session;
   /** Where in the rutina this is: «Calentamiento», «Rutina», «Circuito»… */
@@ -121,26 +168,33 @@ export function StepPlayer({
   track: boolean;
   /** The marks are always asked (a skill level: its goals are read from them); the setting is locked on. */
   mustLog?: boolean;
+  /** Picking a session up where it was left: the player opens there. */
+  initial?: StepsState | null;
+  /** Where the player stands, each time it moves (and every few seconds of the clock). */
+  onProgress?: (state: StepsState) => void;
   onStepDone?: (step: ExerciseStep, result: StepResult, round: number) => void;
   onFinish: (elapsedSeconds: number, rounds: number) => void;
+  /** Leaving without keeping anything. */
   onExit: () => void;
+  /** «Guardar lo que llevo»: leaving, what was done kept as a session without an end. */
+  onSaveExit?: (elapsedSeconds: number, rounds: number) => void;
 }) {
   const insets = useSafeAreaInsets();
   const colors = useColors();
   const settings = usePlayerSettings();
   const { units } = useUnits();
   const steps = session.steps;
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(() => Math.min(initial?.index ?? 0, Math.max(0, steps.length - 1)));
   // An AMRAP goes round the circuit again until its time is up.
-  const [round, setRound] = useState(1);
+  const [round, setRound] = useState(initial?.round ?? 1);
   const [count, setCount] = useState(COUNTDOWN);
   const [paused, setPaused] = useState(false);
   // Paused from the top bar: the same drawer as the video player (resume, mark done, leave).
   const [pauseMenu, setPauseMenu] = useState<null | 'paused' | 'quit'>(null);
   const [sheet, setSheet] = useState<null | 'settings' | 'detail' | 'quit'>(null);
   const [listOpen, setListOpen] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
-  const [cap, setCap] = useState(session.capSeconds);
+  const [elapsed, setElapsed] = useState(initial?.elapsed ?? 0);
+  const [cap, setCap] = useState(session.capSeconds == null ? null : Math.max(0, session.capSeconds - (initial?.elapsed ?? 0)));
   // The exercise being asked about (the drawer), and what was entered per exercise this session. When
   // its clock ended the exercise, the session goes on behind the drawer (`background`: the rest counts
   // down, and the drawer closes on its own, as a skip, once the step after that one starts).
@@ -148,9 +202,26 @@ export function StepPlayer({
   const askRef = useRef<BottomSheetHandle>(null);
   // What the stage's clock shows, for the drawer asking in the background.
   const [stageLeft, setStageLeft] = useState<number | null>(null);
-  const [entered, setEntered] = useState<Record<string, Partial<MarkValues>>>({});
-  const [done, setDone] = useState<DoneEntry[]>([]);
+  const [entered, setEntered] = useState<Record<string, Partial<MarkValues>>>(initial?.entered ?? {});
+  const [done, setDone] = useState<DoneEntry[]>(initial?.done ?? []);
   const running = count === 0 && !paused && sheet === null && (asking === null || asking.background);
+  // Where it stands, for whoever keeps the session: on every move, and every ten seconds of the clock.
+  const progressRef = useRef(onProgress);
+  useEffect(() => {
+    progressRef.current = onProgress;
+  });
+  useEffect(() => {
+    if (count > 0) return;
+    progressRef.current?.({ index, round, elapsed, done, entered });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index, round, done, entered, count]);
+  useEffect(() => {
+    if (count > 0 || elapsed % 10 !== 0) return;
+    progressRef.current?.({ index, round, elapsed, done, entered });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [elapsed]);
+  const canSave = !!onSaveExit && track && hasProgress({ index, done, round });
+  const saveExit = () => onSaveExit?.(elapsed, session.mode === 'amrap' ? Math.max(0, round - 1) : round);
   const step: Step | undefined = steps[index];
   const strength = session.format === 'strength';
   const asks = (s: ExerciseStep) => track && (settings.logMarks || mustLog || strength);
@@ -411,22 +482,7 @@ export function StepPlayer({
           setPaused(false);
         }}
         backdropClassName="bg-black/40"
-        overlay={
-          pauseMenu === 'quit' ? (
-            <View className="absolute inset-0 items-center justify-center bg-black/60 px-8">
-              <View className="w-full max-w-[360px] gap-4 rounded-3xl bg-surface-2 p-6">
-                <Text className="text-center font-bold text-[18px] text-ink">¿Salir de la sesión?</Text>
-                <Text className="text-center font-sans text-[14px] leading-6 text-ink-2">
-                  Lo que llevas de esta sesión no se guarda.
-                </Text>
-                <View className="flex-row gap-3">
-                  <Button label="No" variant="surface" className="flex-1" onPress={() => setPauseMenu('paused')} />
-                  <Button label="Sí, salir" variant="light" className="flex-1" onPress={onExit} />
-                </View>
-              </View>
-            </View>
-          ) : null
-        }
+        overlay={pauseMenu === 'quit' ? <QuitQuestion canSave={canSave} onStay={() => setPauseMenu('paused')} onSave={saveExit} onDiscard={onExit} /> : null}
       >
         <View className="gap-3">
           <Text className="pb-2 text-center font-bold text-[18px] text-ink">Sesión en pausa</Text>
@@ -455,8 +511,9 @@ export function StepPlayer({
         settings={settings}
         track={track}
         mustLog={mustLog}
+        canSave={canSave}
         onClose={() => setSheet(null)}
-        onQuit={(sure) => (sure ? onExit() : setSheet(sure === null ? 'quit' : 'settings'))}
+        onQuit={(how) => (how === 'discard' ? onExit() : how === 'save' ? saveExit() : setSheet(how === 'ask' ? 'quit' : 'settings'))}
       />
     </View>
   );
@@ -952,6 +1009,7 @@ function SettingsSheet({
   settings,
   track,
   mustLog,
+  canSave,
   onClose,
   onQuit,
 }: {
@@ -962,9 +1020,11 @@ function SettingsSheet({
   track: boolean;
   /** The marks are always asked here (a skill level): the switch is on and locked. */
   mustLog: boolean;
+  /** Something was done: leaving may keep it. */
+  canSave: boolean;
   onClose: () => void;
-  /** null: ask; false: they stay; true: they leave. */
-  onQuit: (sure: boolean | null) => void;
+  /** `ask`: the question; `stay`: back to the settings; `save` / `discard`: they leave. */
+  onQuit: (how: 'ask' | 'stay' | 'save' | 'discard') => void;
 }) {
   const colors = useColors();
   return (
@@ -972,35 +1032,7 @@ function SettingsSheet({
       visible={visible}
       onClose={onClose}
       backdropClassName="bg-black/40"
-      overlay={
-        // A second modal over this one misbehaves on iOS: the question is drawn inside it.
-        quitting ? (
-          <View className="absolute inset-0 items-center justify-center bg-black/60 px-8">
-            <View className="w-full max-w-[360px] gap-4 rounded-3xl bg-surface-2 p-6">
-              <Text className="text-center font-bold text-[18px] text-ink">
-                ¿Salir de la sesión?
-              </Text>
-              <Text className="text-center font-sans text-[14px] leading-6 text-ink-2">
-                Lo que llevas de esta sesión no se guarda.
-              </Text>
-              <View className="flex-row gap-3">
-                <Button
-                  label="No"
-                  variant="surface"
-                  className="flex-1"
-                  onPress={() => onQuit(false)}
-                />
-                <Button
-                  label="Sí, salir"
-                  variant="light"
-                  className="flex-1"
-                  onPress={() => onQuit(true)}
-                />
-              </View>
-            </View>
-          </View>
-        ) : null
-      }
+      overlay={quitting ? <QuitQuestion canSave={canSave} onStay={() => onQuit('stay')} onSave={() => onQuit('save')} onDiscard={() => onQuit('discard')} /> : null}
     >
       <View className="gap-2.5">
         <Text className="pb-1 text-center font-bold text-[18px] text-ink">
@@ -1028,7 +1060,7 @@ function SettingsSheet({
             </View>
           );
         })}
-        <Pressable onPress={() => onQuit(null)} className="items-center py-3">
+        <Pressable onPress={() => onQuit('ask')} className="items-center py-3">
           <Text className="font-semibold text-[14px] text-ink-3">Salir de la sesión</Text>
         </Pressable>
       </View>

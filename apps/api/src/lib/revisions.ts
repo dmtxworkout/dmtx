@@ -496,7 +496,7 @@ export async function revisionDetail(db: Database, kind: RevisionKind, ownerId: 
 
 // --- Moving members ------------------------------------------------------------------
 
-/** The program days the member has done since they started (a session from the day counts). */
+/** The program days the member has done since they started (a finished session from the day counts). */
 async function doneDays(db: Database, userId: string, startDate: string, dayIds: string[]): Promise<Set<string>> {
   if (!dayIds.length) return new Set();
   const rows = await db
@@ -506,7 +506,8 @@ async function doneDays(db: Database, userId: string, startDate: string, dayIds:
       and(
         eq(workoutLogs.userId, userId),
         inArray(workoutLogs.programDayId, dayIds),
-        sql`coalesce(${workoutLogs.completedAt}, ${workoutLogs.createdAt})::date >= ${startDate}::date`,
+        isNotNull(workoutLogs.completedAt),
+        sql`${workoutLogs.completedAt}::date >= ${startDate}::date`,
       ),
     );
   return new Set(rows.map((r) => r.id!));

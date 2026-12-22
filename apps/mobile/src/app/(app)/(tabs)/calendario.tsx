@@ -128,9 +128,9 @@ export default function CalendarioTab() {
                       <Text numberOfLines={1} className="font-semibold text-[15px] text-ink">
                         {l.workoutName}
                       </Text>
-                      {l.blockName || l.durationSeconds ? (
+                      {l.blockName || l.durationSeconds || !l.completedAt ? (
                         <Text className="font-mono text-[11px] text-ink-3">
-                          {[l.blockName, durationLabel(l.durationSeconds)].filter(Boolean).join(' · ')}
+                          {[l.blockName, durationLabel(l.durationSeconds), l.completedAt ? '' : 'Incompleta'].filter(Boolean).join(' · ')}
                         </Text>
                       ) : null}
                     </View>

@@ -4,6 +4,10 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SetResultInput } from '@dmtx/schemas';
 import { useSessionSave } from '../lib/session-save';
+import { saveLog } from '../lib/pending-logs';
+import { beginInProgress, clearInProgress, releaseInProgress, updateInProgress, type AmrapSnapshot } from '../lib/in-progress';
+import { partialLog } from '../lib/partial-session';
+import { QuitQuestion } from './step-player';
 import { SummaryScreen } from './player';
 import { amrapItems, amrapResults, amrapTotal, amrapWeights, roundReps, splitTotal } from './amrap-score';
 import { entriesOfParts, resultsOfParts, useResultsEditor, type ResultsPart } from './results-editor';
@@ -16,7 +20,7 @@ import { useUnits } from '../lib/units-context';
 import { formatDistance, formatWeight, weightToKg } from '../lib/units';
 import type { DistanceUnit } from '../lib/units';
 import type { PlayView, WorkoutItem } from '../lib/types';
-import type { PartResult } from '../app/(app)/entrenar/[id]';
+import type { Keep, PartResult } from '../app/(app)/entrenar/[id]';
 import { ChevronRightIcon, CloseIcon } from './icons';
 import { ExerciseSheet } from './exercise-sheet';
 import { useColors } from '../theme';
@@ -43,6 +47,7 @@ function targetText(it: WorkoutItem, du: DistanceUnit): string {
 export function AmrapPlayer({
   workout,
   programDayId,
+  keep,
   onFinish,
   renderCooldown,
   onPartDone,
@@ -52,6 +57,8 @@ export function AmrapPlayer({
   workout: PlayView;
   /** The program day this is trained from, saved with the session (that day counts as done). */
   programDayId?: string | null;
+  /** What is kept on the phone about the session, and where to pick it up. */
+  keep: Keep;
   onFinish?: () => void;
   renderCooldown?: (onDone: () => void) => ReactNode;
   /** Multi-part session: report the result instead of showing the summary. */
@@ -85,8 +92,16 @@ export function AmrapPlayer({
     workout.estimatedDurationSeconds ??
     600;
 
-  const [remaining, setRemaining] = useState(cap);
-  const [rounds, setRounds] = useState(0);
+  const resumed = keep.resume?.kind === 'amrap' ? keep.resume : null;
+  const [remaining, setRemaining] = useState(resumed?.remaining ?? cap);
+  const remainingRef = useRef(remaining);
+  const [rounds, setRounds] = useState(resumed?.rounds ?? 0);
+  const roundsRef = useRef(rounds);
+  useEffect(() => {
+    roundsRef.current = rounds;
+  }, [rounds]);
+  // «¿Salir de la sesión?» open.
+  const [quit, setQuit] = useState(false);
   // `score`: a part of a longer session sets its total before the next part; alone, the summary holds it.
   const [phase, setPhase] = useState<'running' | 'score' | 'cooldown' | 'summary'>('running');
   // The score: the reps in all (the rounds counted, until typed) and the weights used, by exercise.
@@ -99,18 +114,49 @@ export function AmrapPlayer({
   const [elapsed, setElapsed] = useState(0);
   // An exercise up close (the clock keeps running: it is an AMRAP).
   const [detail, setDetail] = useState<WorkoutItem | null>(null);
-  const startRef = useRef(0);
+  const startRef = useRef(keep.base.startedAt);
   useEffect(() => {
-    startRef.current = Date.now();
+    if (!startRef.current) startRef.current = Date.now();
   }, []);
+  // Time trained: what the clock has run (the same after the app was closed and opened again).
+  const elapsedNow = () => cap - remainingRef.current;
 
   const stop = () => {
-    setElapsed(Math.round((Date.now() - startRef.current) / 1000));
+    setElapsed(elapsedNow());
+    // Done alone: nothing left to pick up (a part hands over to the next one).
+    if (!onPartDone) clearInProgress();
     setPhase(onPartDone ? 'score' : renderCooldown ? 'cooldown' : 'summary');
   };
+
+  // --- Kept on the phone as it goes, in case the app closes; «Guardar lo que llevo» sends it as it stands.
+  const partial = () =>
+    partialLog({ view: workout, programDayId: programDayId ?? null, startedAt: startRef.current, elapsed: elapsedNow(), format: 'amrap', rounds: roundsRef.current, results: amrapResults(items, roundsRef.current * per, {}), previous: keep.partResults });
+  const snapshot = (): AmrapSnapshot => ({ kind: 'amrap', rounds: roundsRef.current, remaining: remainingRef.current, elapsed: elapsedNow() });
+  useEffect(() => {
+    beginInProgress({ ...keep.base, startedAt: startRef.current, updatedAt: Date.now(), partIndex: keep.partIndex, partResults: keep.partResults, player: snapshot(), partial: partial() });
+    return () => releaseInProgress();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const note = () => updateInProgress({ player: snapshot(), partial: partial() });
+  useEffect(() => {
+    if (phase === 'running') note();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rounds]);
+  const leaveNow = () => (onFinish ? onFinish() : router.canGoBack() ? router.back() : router.replace(`/(app)/rutinas/${workout.id}`));
+  const saveExit = () => {
+    void saveLog(partial()).catch(() => undefined);
+    clearInProgress();
+    leaveNow();
+  };
+  const discard = () => {
+    clearInProgress();
+    leaveNow();
+  };
   const stopRef = useRef(stop);
+  const noteRef = useRef(note);
   useEffect(() => {
     stopRef.current = stop;
+    noteRef.current = note;
   });
 
   // Global cap countdown.
@@ -120,9 +166,12 @@ export function AmrapPlayer({
       setRemaining((r) => {
         if (r <= 1) {
           clearInterval(t);
+          remainingRef.current = 0;
           stopRef.current();
           return 0;
         }
+        remainingRef.current = r - 1;
+        if ((r - 1) % 10 === 0) noteRef.current();
         return r - 1;
       });
     }, 1000);
@@ -140,7 +189,6 @@ export function AmrapPlayer({
       results: resultsList(),
     });
   // Saved as soon as the summary shows; «Listo» then leaves (after the level it opened, when it did).
-  const leaveNow = () => (onFinish ? onFinish() : router.canGoBack() ? router.back() : router.replace(`/(app)/rutinas/${workout.id}`));
   const { state: saveState, retry, update } = useSessionSave(phase === 'summary', () => ({
     workoutId: workout.id,
     programDayId: programDayId ?? null,
@@ -183,7 +231,7 @@ export function AmrapPlayer({
     return (
       <View className="flex-1 bg-bg" style={{ paddingTop: insets.top + 8 }}>
         <View className="flex-row items-center px-5">
-          <Pressable onPress={() => router.back()} hitSlop={12} className="h-10 w-10 items-center justify-center">
+          <Pressable onPress={() => setQuit(true)} hitSlop={12} className="h-10 w-10 items-center justify-center">
             <CloseIcon color={colors.ink3} />
           </Pressable>
           <Text numberOfLines={1} className="flex-1 text-center font-semibold text-[14px] text-ink">
@@ -296,6 +344,7 @@ export function AmrapPlayer({
             onSubmit={(v) => setRounds(Math.max(0, Math.round(v)))}
           />
         ) : null}
+        {quit ? <QuitQuestion canSave={rounds > 0 || keep.partResults.length > 0} onStay={() => setQuit(false)} onSave={saveExit} onDiscard={discard} /> : null}
       </View>
     );
   }

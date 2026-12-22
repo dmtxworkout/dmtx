@@ -202,7 +202,8 @@ async function levelSessions(db: Database, userId: string, workoutIds: string[])
     })
     .from(setResults)
     .innerJoin(workoutLogs, eq(workoutLogs.id, setResults.workoutLogId))
-    .where(and(eq(workoutLogs.userId, userId), inArray(workoutLogs.workoutId, workoutIds), visibleLog));
+    // A session left half-way opens nothing.
+    .where(and(eq(workoutLogs.userId, userId), inArray(workoutLogs.workoutId, workoutIds), isNotNull(workoutLogs.completedAt), visibleLog));
   const byLog = new Map<string, { workoutId: string; logged: Logged }>();
   for (const r of rows) {
     if (!r.exerciseId || !r.workoutId) continue;
@@ -1433,8 +1434,12 @@ appRoute.get('/workouts/:id', async (c) => {
     .where(and(eq(workoutLogs.userId, userId), eq(workoutLogs.workoutId, w.id), visibleLog))
     .orderBy(desc(workoutLogs.createdAt))
     .limit(60);
+  // Per block, its last finished session (what says «Hecho»); one left half-way only when there is no finished one.
   const lastByBlock = new Map<string | null, (typeof recentLogs)[number]>();
-  for (const l of recentLogs) if (!lastByBlock.has(l.workoutBlockId)) lastByBlock.set(l.workoutBlockId, l);
+  for (const l of recentLogs) {
+    const cur = lastByBlock.get(l.workoutBlockId);
+    if (!cur || (!cur.completedAt && l.completedAt)) lastByBlock.set(l.workoutBlockId, l);
+  }
 
   const videoIds = blocks.map((b) => (b.saved ?? b.block).videoAssetId);
   const media = await resolveMediaUrls(db, c.env, [w.thumbnailAssetId, w.posterAssetId, ...videoIds, ...exRows.map((e) => e.demoVideoAssetId), ...exRows.map((e) => e.thumbnailAssetId)]);
@@ -1636,7 +1641,11 @@ async function mainBlockIds(db: Database, workoutIds: string[]): Promise<Map<str
   return out;
 }
 
-/** Each day's progress for an enrollment: a day is done once every main block of one variant of its rutina was logged from it since the start. */
+/**
+ * Each day's progress for an enrollment: a day is done once every main block of
+ * one variant of its rutina was logged from it since the start. A session left
+ * half-way (saved without `completedAt`) keeps its marks but counts for nothing.
+ */
 async function dayProgressOf(db: Database, userId: string, startDate: string, days: DayRow[]): Promise<Map<string, DayProgress>> {
   const workoutIds = days.flatMap((d) => (d.workout ? [d.workout.id] : []));
   const dayIds = days.map((d) => d.day.id);
@@ -1649,6 +1658,7 @@ async function dayProgressOf(db: Database, userId: string, startDate: string, da
             eq(workoutLogs.userId, userId),
             inArray(workoutLogs.programDayId, dayIds),
             eq(workoutLogs.programDayRemoved, false),
+            isNotNull(workoutLogs.completedAt),
             sql`(coalesce(${workoutLogs.completedAt}, ${workoutLogs.createdAt}) at time zone ${REPORT_TIME_ZONE})::date >= ${startDate}::date`,
             visibleLog,
           ),
@@ -1952,8 +1962,10 @@ const resultRows = (logId: string, results: z.infer<typeof setResultInputSchema>
     loadKg: r.loadKg != null ? Math.round(r.loadKg * 100) / 100 : null,
   }));
 
-// POST /api/app/logs — save a completed session of one block of a rutina. The
-// revision ids are filled from the current revisions when the app did not send them.
+// POST /api/app/logs — save a session of one block of a rutina: finished
+// (`completedAt`), or left half-way (no `completedAt`: its marks are kept, but
+// it counts for no day, no block and no «Hecho»). The revision ids are filled
+// from the current revisions when the app did not send them.
 appRoute.post('/logs', async (c) => {
   const user = c.get('user')!;
   const db = c.get('db');
@@ -1962,9 +1974,9 @@ appRoute.post('/logs', async (c) => {
   const input = parsed.data;
 
   // The app sends a session again when it was saved offline and the answer
-  // never came back: the same block started and finished at the same moments
-  // is that session, kept once.
-  if (input.startedAt && input.completedAt) {
+  // never came back: the same block started at the same moment (and finished
+  // at the same one, or left half-way too) is that session, kept once.
+  if (input.startedAt) {
     const [same] = await db
       .select({ id: workoutLogs.id })
       .from(workoutLogs)
@@ -1974,7 +1986,7 @@ appRoute.post('/logs', async (c) => {
           eq(workoutLogs.workoutId, input.workoutId),
           input.workoutBlockId ? eq(workoutLogs.workoutBlockId, input.workoutBlockId) : undefined,
           eq(workoutLogs.startedAt, new Date(input.startedAt)),
-          eq(workoutLogs.completedAt, new Date(input.completedAt)),
+          input.completedAt ? eq(workoutLogs.completedAt, new Date(input.completedAt)) : isNull(workoutLogs.completedAt),
         ),
       )
       .limit(1);

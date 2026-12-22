@@ -26,7 +26,7 @@ export async function loadUserActivity(db: Database, userId: string) {
         lastAt: sql<string | null>`max(${LOG_AT})`,
       })
       .from(workoutLogs)
-      .where(eq(workoutLogs.userId, userId)),
+      .where(and(eq(workoutLogs.userId, userId), isNotNull(workoutLogs.completedAt))),
     db.select({ at: sql<string | null>`max(${activityEvents.createdAt})` }).from(activityEvents).where(eq(activityEvents.userId, userId)),
     db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1),
     db.select().from(skillProgress).where(eq(skillProgress.userId, userId)),
@@ -40,7 +40,7 @@ export async function loadUserActivity(db: Database, userId: string) {
         lastAt: sql<string>`max(${LOG_AT})`,
       })
       .from(workoutLogs)
-      .where(eq(workoutLogs.userId, userId))
+      .where(and(eq(workoutLogs.userId, userId), isNotNull(workoutLogs.completedAt)))
       .groupBy(workoutLogs.workoutId, sql`case when ${workoutLogs.workoutId} is null then ${workoutLogs.workoutName} end`),
     db
       .select({

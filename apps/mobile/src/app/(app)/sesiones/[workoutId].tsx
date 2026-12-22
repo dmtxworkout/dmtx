@@ -254,7 +254,7 @@ function SessionsScreen({
                   return (
                     <CardRow
                       key={s.id}
-                      label={`${at ? longDay(at) : 'Sin fecha'}${name ? ` · ${name}` : ''}`}
+                      label={`${at ? longDay(at) : 'Sin fecha'}${name ? ` · ${name}` : ''}${s.completedAt ? '' : ' · Incompleta'}`}
                       value={at ? hhmm(at.getHours() * 60 + at.getMinutes()) : ''}
                       first={i === 0}
                       lead

@@ -58,11 +58,11 @@ const sameDay = (iso: string | null | undefined, now = new Date()) => {
 /** The member's last session of a block (the API's per-block one, else among the rutina's recent ones). */
 export const lastLogOf = (w: WorkoutDetail, b: WorkoutBlock) => b.lastLog ?? w.lastLogs?.find((l) => l.workoutBlockId === b.id) ?? null;
 
-/** Trained already: from this program day, or today on a rutina of its own. */
+/** Trained already: from this program day, or today on a rutina of its own. A session left half-way does not count. */
 export function blockDone(w: WorkoutDetail, b: WorkoutBlock, programDayId: string | null = null): boolean {
   const l = lastLogOf(w, b);
-  if (!l) return false;
-  return programDayId ? l.programDayId === programDayId : sameDay(l.completedAt ?? l.startedAt);
+  if (!l?.completedAt) return false;
+  return programDayId ? l.programDayId === programDayId : sameDay(l.completedAt);
 }
 
 /** The first main block not done yet (to start, or to log), else the first main block. */

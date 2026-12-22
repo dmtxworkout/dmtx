@@ -8,6 +8,7 @@ import { useMyPrograms } from '../../lib/program';
 import { Loading } from '../../components/ui';
 import { EmailCode } from '../../components/email-code';
 import { Onboarding } from '../../components/onboarding';
+import { ResumeSessionPrompt } from '../../components/resume-session';
 import { useColors } from '../../theme';
 
 export default function AppLayout() {
@@ -40,13 +41,17 @@ export default function AppLayout() {
     return <Onboarding profile={me.data.profile} />;
 
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: colors.bg },
-      }}
-    >
-      <Stack.Screen name="suscripcion" options={{ presentation: 'modal' }} />
-    </Stack>
+    <>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.bg },
+        }}
+      >
+        <Stack.Screen name="suscripcion" options={{ presentation: 'modal' }} />
+      </Stack>
+      {/* A session left half-way (the app closed on it): pick it up, keep it, or drop it. */}
+      <ResumeSessionPrompt />
+    </>
   );
 }

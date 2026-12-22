@@ -4,6 +4,10 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SetResultInput } from '@dmtx/schemas';
 import { useSessionSave } from '../lib/session-save';
+import { saveLog } from '../lib/pending-logs';
+import { beginInProgress, clearInProgress, releaseInProgress, updateInProgress, type EmomSnapshot } from '../lib/in-progress';
+import { partialLog } from '../lib/partial-session';
+import { QuitQuestion } from './step-player';
 import { SummaryScreen } from './player';
 import { BottomSheet } from './bottom-sheet';
 import { MarkEditor, type MarkSpec, type MarkValues } from './marks-sheet';
@@ -16,7 +20,7 @@ import { weightToKg } from '../lib/units';
 import { useUnits } from '../lib/units-context';
 import { CircuitView } from './circuit-view';
 import type { PlayView, WorkoutItem } from '../lib/types';
-import type { PartResult } from '../app/(app)/entrenar/[id]';
+import type { Keep, PartResult } from '../app/(app)/entrenar/[id]';
 import { ChevronRightIcon, CloseIcon } from './icons';
 import { useColors } from '../theme';
 
@@ -39,6 +43,7 @@ const loadKgOf = (it: WorkoutItem): number | null => {
 export function EmomPlayer({
   workout,
   programDayId,
+  keep,
   onFinish,
   renderCooldown,
   onPartDone,
@@ -48,6 +53,8 @@ export function EmomPlayer({
   workout: PlayView;
   /** The program day this is trained from, saved with the session (that day counts as done). */
   programDayId?: string | null;
+  /** What is kept on the phone about the session, and where to pick it up. */
+  keep: Keep;
   onFinish?: () => void;
   renderCooldown?: (onDone: () => void) => ReactNode;
   /** Multi-part session: report the result instead of showing the summary. */
@@ -80,20 +87,29 @@ export function EmomPlayer({
   const slotText = (items: WorkoutItem[] | undefined) =>
     (items ?? []).map((it) => `${it.reps != null ? `${it.reps} ` : ''}${it.exercise?.name ?? ''}`).join(' · ');
 
-  const [current, setCurrent] = useState(1);
-  const [remaining, setRemaining] = useState(intervalSec);
+  const resumed = keep.resume?.kind === 'emom' ? keep.resume : null;
+  const [current, setCurrent] = useState(resumed?.current ?? 1);
+  const [remaining, setRemaining] = useState(resumed?.remaining ?? intervalSec);
   const [phase, setPhase] = useState<'running' | 'cooldown' | 'summary'>('running');
   const [elapsed, setElapsed] = useState(0);
-  const startRef = useRef(0);
-  const currentRef = useRef(1);
-  const remainingRef = useRef(intervalSec);
+  // «¿Salir de la sesión?» open.
+  const [quit, setQuit] = useState(false);
+  const startRef = useRef(keep.base.startedAt);
+  const currentRef = useRef(current);
+  const remainingRef = useRef(remaining);
   useEffect(() => {
-    startRef.current = Date.now();
+    if (!startRef.current) startRef.current = Date.now();
   }, []);
+  // Time trained: the intervals done and what this one has run (the same after the app was closed and opened again).
+  const elapsedNow = () => (currentRef.current - 1) * intervalSec + (intervalSec - remainingRef.current);
 
   // Marks set during the intervals (in the rest the minute leaves), by interval and exercise; what was
   // not marked counts as prescribed. The exercise's row in «Este intervalo» opens its editor.
-  const [marks, setMarks] = useState<Record<string, MarkValues>>({});
+  const [marks, setMarks] = useState<Record<string, MarkValues>>(resumed?.marks ?? {});
+  const marksRef = useRef(marks);
+  useEffect(() => {
+    marksRef.current = marks;
+  }, [marks]);
   const [marking, setMarking] = useState<{ interval: number; item: WorkoutItem } | null>(null);
   const markKey = (interval: number, it: WorkoutItem) => `${interval}:${it.id}`;
   const prescribed = (it: WorkoutItem) => valuesOf({ reps: it.reps, loadKg: loadKgOf(it), distanceMeters: it.distanceMeters, seconds: it.workSeconds }, units);
@@ -126,8 +142,10 @@ export function EmomPlayer({
   };
 
   const finish = () => {
-    const secs = Math.round((Date.now() - startRef.current) / 1000);
+    const secs = elapsedNow();
     setElapsed(secs);
+    // Done alone: nothing left to pick up (a part hands over to the next one).
+    if (!onPartDone) clearInProgress();
     if (onPartDone) {
       onPartDone({
         format: 'emom',
@@ -140,9 +158,37 @@ export function EmomPlayer({
     }
     setPhase(renderCooldown ? 'cooldown' : 'summary');
   };
+  // --- Kept on the phone as it goes, in case the app closes; «Guardar lo que llevo» sends it as it stands:
+  // the intervals done (marked, else as prescribed), not the one playing.
+  const partial = () =>
+    partialLog({ view: workout, programDayId: programDayId ?? null, startedAt: startRef.current, elapsed: elapsedNow(), format: 'emom', rounds: currentRef.current - 1, results: resultsList(currentRef.current - 1), previous: keep.partResults });
+  const snapshot = (): EmomSnapshot => ({ kind: 'emom', current: currentRef.current, remaining: remainingRef.current, elapsed: elapsedNow(), marks: marksRef.current });
+  const note = () => updateInProgress({ player: snapshot(), partial: partial() });
+  useEffect(() => {
+    beginInProgress({ ...keep.base, startedAt: startRef.current, updatedAt: Date.now(), partIndex: keep.partIndex, partResults: keep.partResults, player: snapshot(), partial: partial() });
+    return () => releaseInProgress();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (phase === 'running') note();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, marks]);
+  const leaveNow = () => (onFinish ? onFinish() : router.canGoBack() ? router.back() : router.replace(`/(app)/rutinas/${workout.id}`));
+  const saveExit = () => {
+    void saveLog(partial()).catch(() => undefined);
+    clearInProgress();
+    leaveNow();
+  };
+  const discard = () => {
+    clearInProgress();
+    leaveNow();
+  };
+
   const finishRef = useRef(finish);
+  const noteRef = useRef(note);
   useEffect(() => {
     finishRef.current = finish;
+    noteRef.current = note;
   });
 
   // Interval countdown: reset + advance at zero, finish after the last interval.
@@ -153,6 +199,7 @@ export function EmomPlayer({
       if (next > 0) {
         remainingRef.current = next;
         setRemaining(next);
+        if (next % 10 === 0) noteRef.current();
         return;
       }
       if (currentRef.current >= totalIntervals) {
@@ -171,7 +218,6 @@ export function EmomPlayer({
   }, [phase, intervalSec, totalIntervals]);
 
   // Saved as soon as the summary shows; «Listo» then leaves (after the level it opened, when it did).
-  const leaveNow = () => (onFinish ? onFinish() : router.canGoBack() ? router.back() : router.replace(`/(app)/rutinas/${workout.id}`));
   const { state: saveState, retry, update } = useSessionSave(phase === 'summary', () => {
     const results = resultsList(currentRef.current);
     return {
@@ -221,7 +267,7 @@ export function EmomPlayer({
   return (
     <View className="flex-1 bg-bg" style={{ paddingTop: insets.top + 8 }}>
       <View className="flex-row items-center px-5">
-        <Pressable onPress={() => router.back()} hitSlop={12} className="h-10 w-10 items-center justify-center">
+        <Pressable onPress={() => setQuit(true)} hitSlop={12} className="h-10 w-10 items-center justify-center">
           <CloseIcon color={colors.ink3} />
         </Pressable>
         <Text numberOfLines={1} className="flex-1 text-center font-semibold text-[14px] text-ink">
@@ -326,6 +372,7 @@ export function EmomPlayer({
           )}
         </BottomSheet>
       ) : null}
+      {quit ? <QuitQuestion canSave={current > 1 || Object.keys(marks).length > 0 || keep.partResults.length > 0} onStay={() => setQuit(false)} onSave={saveExit} onDiscard={discard} /> : null}
     </View>
   );
 }
