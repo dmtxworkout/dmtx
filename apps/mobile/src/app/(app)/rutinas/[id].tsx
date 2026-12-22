@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useKeptSession } from '../../../lib/in-progress';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Loading, Fade, Rail, Segmented, Thumb } from '../../../components/ui';
@@ -131,6 +132,8 @@ export default function RutinaDetalle() {
   // `day`: opened from a program's day; it goes on to the session, which marks that day done.
   // `variant`: the variant to show («Gym», «Casa»); the first without it. Picked on the screen, it goes on to the session too.
   const { id, day, variant } = useLocalSearchParams<{ id: string; day?: string; variant?: string }>();
+  // A session of this rutina left half-way: the bottom button picks it up («Reanudar») instead of starting anew.
+  const kept = useKeptSession();
   const router = useRouter();
   const { subscribe, opening, dialog } = useSubscribe();
   const insets = useSafeAreaInsets();
@@ -185,6 +188,13 @@ export default function RutinaDetalle() {
   const next = nextBlock(w, day ?? null);
   const isDone = (b: WorkoutBlock) => blockDone(w, b, day ?? null);
   /** Start a block; `mode` when the row says which way (a block with a class and exercises asks). */
+  const keptHere = kept && kept.workoutId === w.id ? kept : null;
+  /** Back into the kept session: the player opens at the step, round, clock and marks it was left at. */
+  const resumeKept = (k: NonNullable<typeof kept>) =>
+    router.push({
+      pathname: '/(app)/entrenar/[id]',
+      params: { id: w.id, block: k.blockId, resume: '1', ...(k.variantId ? { variant: k.variantId } : {}), ...(k.programDayId ? { day: k.programDayId } : {}) },
+    });
   function play(b: WorkoutBlock | null, mode?: 'class' | 'guided') {
     const blockMode = b ? (b.video ? (b.groups.length ? mode : 'class') : 'guided') : undefined;
     router.push({
@@ -443,10 +453,11 @@ export default function RutinaDetalle() {
           <Button label={opening ? 'Cargando…' : 'Suscríbete para empezar'} className="flex-1" onPress={() => void subscribe()} disabled={opening} />
         ) : (
           <Button
-            // Plays the topmost block not done yet: «Empezar» fresh, «Reanudar» with some done, «Repetir» (the first again) with all done.
-            label={main.every(isDone) ? 'Repetir' : main.some(isDone) ? 'Reanudar' : es.common.start}
+            // A session left half-way picks up where it was; else the topmost block not done yet:
+            // «Empezar» fresh, «Reanudar» with some done, «Repetir» (the first again) with all done.
+            label={keptHere || main.some(isDone) ? (main.every(isDone) && !keptHere ? 'Repetir' : 'Reanudar') : es.common.start}
             className="flex-1"
-            onPress={() => play(next)}
+            onPress={() => (keptHere ? resumeKept(keptHere) : play(next))}
           />
         )}
       </View>

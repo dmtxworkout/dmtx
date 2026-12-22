@@ -63,6 +63,9 @@ let current: InProgress | null = null;
 let loaded = false;
 // True while a player is on screen with it: the prompt stays quiet.
 let active = false;
+// The member saw the prompt and went to the rutina's screen («Continuar»): the prompt
+// stays quiet until the session is picked up or dropped; the screen offers «Reanudar».
+let seen = false;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
@@ -101,6 +104,7 @@ export function beginInProgress(s: InProgress) {
   load();
   current = s;
   active = true;
+  seen = false;
   persist();
   emit();
 }
@@ -117,7 +121,14 @@ export function clearInProgress() {
   load();
   current = null;
   active = false;
+  seen = false;
   persist();
+  emit();
+}
+
+/** The prompt was answered with «Continuar»: it is not shown again for this session; the rutina's screen takes over. */
+export function acknowledgeInProgress() {
+  seen = true;
   emit();
 }
 
@@ -127,14 +138,17 @@ export function releaseInProgress() {
   emit();
 }
 
-/** Whether the kept session is one to offer (there is one, and no player has it on screen). */
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+
+/** Whether the kept session is one to prompt for (there is one, no player has it on screen, and the prompt was not answered yet). */
 export function useLeftover(): InProgress | null {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => (active ? null : getInProgress()),
-    () => null,
-  );
+  return useSyncExternalStore(subscribe, () => (active || seen ? null : getInProgress()), () => null);
+}
+
+/** The kept session, for the rutina's screen to offer «Reanudar» (null while a player has it on screen). */
+export function useKeptSession(): InProgress | null {
+  return useSyncExternalStore(subscribe, () => (active ? null : getInProgress()), () => null);
 }
