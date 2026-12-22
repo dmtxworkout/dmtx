@@ -79,9 +79,10 @@ export function EditorCard({ card, catalog, onClose, onRestored }: { card: CardS
         crumbs: card.crumbs ? [...card.crumbs.map((c, i, all) => (i === all.length - 1 ? { ...c, onClick: back } : c)), { label: exercise.name }] : undefined,
         title: card.crumbs ? undefined : exercise.name,
         onBack: back,
-        // The form brings its own padding (as in its dialog): undo the body's.
+        // The form brings its own padding and scroll (as in its dialog): undo the body's and let it fill the card,
+        // so its floating «Cambios sin guardar» bar stays in view.
         body: (
-          <div className="-mx-5 -mt-4">
+          <div className="-mx-5 -mb-6 -mt-4 flex min-h-0 flex-1 flex-col">
             <ExerciseEditBody req={exercise} onDone={back} />
           </div>
         ),

@@ -264,8 +264,11 @@ export function ExerciseForm({
     setServerError(null);
     save.mutate(values);
   });
+  // Editing (the page, or a builder card) saves from the floating bar when something changed;
+  // creating in a dialog keeps «Cancelar · Crear» at the bottom.
+  const floating = !embedded || !!exercise;
   const { bar: unsavedBar, spacer: unsavedSpacer, guardNav } = useUnsavedChanges({
-    dirty: !embedded && dirty,
+    dirty: floating && dirty,
     saving: save.isPending,
     onSave: () => void onSubmit(),
     onDiscard: discard,
@@ -382,7 +385,7 @@ export function ExerciseForm({
         {unsavedSpacer}
       </div>
 
-      {embedded && <div className="flex justify-end border-t border-line-3 bg-surface px-5 py-3">{dialogActions}</div>}
+      {embedded && !floating && <div className="flex justify-end border-t border-line-3 bg-surface px-5 py-3">{dialogActions}</div>}
 
       <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)} title="Eliminar ejercicio" className="max-w-sm">
         <div className="flex flex-col gap-4 p-5">
