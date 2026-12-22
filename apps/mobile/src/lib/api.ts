@@ -96,7 +96,11 @@ export const api = {
     return req<Browse>(`/app/browse${qs ? `?${qs}` : ''}`);
   },
   /** A rutina with one of its variants' blocks: the one asked for, else the first. */
-  workout: (id: string, variant?: string | null) => req<WorkoutDetail>(`/app/workouts/${id}${variant ? `?variant=${encodeURIComponent(variant)}` : ''}`),
+  /** A rutina for the player; `day`: opened from that program day, so only its sessions count as done. */
+  workout: (id: string, variant?: string | null, day?: string | null) => {
+    const qs = [variant ? `variant=${encodeURIComponent(variant)}` : '', day ? `day=${encodeURIComponent(day)}` : ''].filter(Boolean).join('&');
+    return req<WorkoutDetail>(`/app/workouts/${id}${qs ? `?${qs}` : ''}`);
+  },
   program: (id: string) => req<ProgramDetail>(`/app/programs/${id}`),
   startProgram: (id: string, body: { startDate: string; startPosition: number }) =>
     req<{ ok: true }>(`/app/programs/${id}/start`, { method: 'POST', body: JSON.stringify(body) }),

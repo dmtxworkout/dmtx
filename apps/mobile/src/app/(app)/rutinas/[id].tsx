@@ -23,10 +23,10 @@ import { useUnits } from '../../../lib/units-context';
 import { formatDistance, formatWeight, weightToKg, type Units } from '../../../lib/units';
 import type { BlockGroup, PlayerExercise, WorkoutBlock, WorkoutDetail, WorkoutItem } from '../../../lib/types';
 import { swapExercise, useSwaps } from '../../../lib/swaps';
-import { blockDone, blockTitle, flattenGroups, nextBlock } from '../../../lib/blocks';
+import { blockTitle, flattenGroups, lastLogOf, nextBlock } from '../../../lib/blocks';
 import { AlternativesSheet, ExerciseSheet } from '../../../components/exercise-sheet';
 import { Sheet } from '../../../components/sheet';
-import { CheckCircleIcon, CheckIcon, ChevronRightIcon, ListIcon, PlayIcon, SwapIcon } from '../../../components/icons';
+import { CheckCircleIcon, ChevronRightIcon, ListIcon, PlayIcon, SwapIcon } from '../../../components/icons';
 import { useSubscribe } from '../../../lib/subscribe';
 import { useColors } from '../../../theme';
 
@@ -141,7 +141,7 @@ export default function RutinaDetalle() {
   const insets = useSafeAreaInsets();
   const { units } = useUnits();
   const active = useAccess();
-  const q = useQuery({ queryKey: ['workout', id, variant ?? null], queryFn: () => api.workout(id, variant) });
+  const q = useQuery({ queryKey: ['workout', id, variant ?? null, day ?? null], queryFn: () => api.workout(id, variant, day) });
   useTrackActivity('view_workout', id);
   // Saved for offline use: the page opens from the copy kept with the download when the API cannot be reached.
   const download = useDownload(id);
@@ -188,7 +188,6 @@ export default function RutinaDetalle() {
   const next = nextBlock(w, day ?? null);
   // Several blocks: each carries its own button, and the bottom bar goes (it stays for one block, or without access).
   const several = w.blocks.length > 1;
-  const isDone = (b: WorkoutBlock) => blockDone(w, b, day ?? null);
   /** Start a block; `mode` when the row says which way (a block with a class and exercises asks). */
   const keptHere = kept && kept.workoutId === w.id ? kept : null;
   /** Back into the kept session: the player opens at the step, round, clock and marks it was left at. */
@@ -217,7 +216,8 @@ export default function RutinaDetalle() {
   const renderBlock = (b: WorkoutBlock, i: number) => {
     const secs = sectionsOf(b);
     const title = blockTitle(b);
-    const bDone = isDone(b);
+    // Done at least once (from this program day, when opened from one): the check turns green.
+    const everDone = !!lastLogOf(w, b)?.completedAt;
     return (
       <View key={b.id} className={`gap-2.5 pt-5 ${i ? 'border-t border-line-2' : ''}`}>
         {/* The heading opens the block's choices (its class, its history, logging a result) */}
@@ -226,18 +226,10 @@ export default function RutinaDetalle() {
             <Text numberOfLines={1} className="font-bold text-[18px] text-ink">
               {title}
             </Text>
-            {(() => {
-              // Under the name: done, or how long it takes.
-              const line = bDone ? `Hecho${b.durationSeconds ? ` · ${durationLabel(b.durationSeconds)}` : ''}` : b.durationSeconds ? durationLabel(b.durationSeconds) : '';
-              if (!line) return null;
-              return (
-                <View className="flex-row items-center gap-1">
-                  {bDone ? <CheckIcon size={12} color={colors.accent} /> : null}
-                  <Text className="font-mono text-[11px] text-ink-3">{line}</Text>
-                </View>
-              );
-            })()}
+            {b.durationSeconds ? <Text className="font-mono text-[11px] text-ink-3">{durationLabel(b.durationSeconds)}</Text> : null}
           </View>
+          {/* Done at least once: a green check; never: a grey one */}
+          <CheckCircleIcon size={24} color={everDone ? colors.success : colors.ink4} filled={everDone} />
           {!locked ? <ChevronRightIcon size={18} color={colors.ink4} /> : null}
         </Pressable>
         {/* The block's class video, above its exercises: with both, the member picks one when starting. */}

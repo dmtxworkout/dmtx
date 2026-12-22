@@ -1434,9 +1434,12 @@ appRoute.get('/workouts/:id', async (c) => {
     .where(and(eq(workoutLogs.userId, userId), eq(workoutLogs.workoutId, w.id), visibleLog))
     .orderBy(desc(workoutLogs.createdAt))
     .limit(60);
-  // Per block, its last finished session (what says «Hecho»); one left half-way only when there is no finished one.
+  // Per block, its last finished session (what shows as done); one left half-way only when there is no finished one.
+  // Opened from a program's day (`?day=`), only sessions trained from that day count: the same rutina done on its
+  // own (or from another day) leaves the day's blocks as they were.
+  const askedDay = c.req.query('day');
   const lastByBlock = new Map<string | null, (typeof recentLogs)[number]>();
-  for (const l of recentLogs) {
+  for (const l of askedDay ? recentLogs.filter((x) => x.programDayId === askedDay) : recentLogs) {
     const cur = lastByBlock.get(l.workoutBlockId);
     if (!cur || (!cur.completedAt && l.completedAt)) lastByBlock.set(l.workoutBlockId, l);
   }

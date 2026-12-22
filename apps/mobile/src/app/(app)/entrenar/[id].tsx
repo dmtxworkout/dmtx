@@ -38,7 +38,7 @@ export default function Entrenar() {
   // `variant`: the variant the block belongs to («Gym», «Casa»); the rutina's first without it.
   // `resume`: pick up the session kept on the phone (left half-way when the app closed) where it was.
   const { id, mode, day, block, variant, resume } = useLocalSearchParams<{ id: string; mode?: TrainingMode; day?: string; block?: string; variant?: string; resume?: string }>();
-  const q = useQuery({ queryKey: ['workout', id, variant ?? null], queryFn: () => api.workout(id, variant) });
+  const q = useQuery({ queryKey: ['workout', id, variant ?? null, day ?? null], queryFn: () => api.workout(id, variant, day) });
   useTrackActivity('start_workout', id);
   // Saved for offline use: without the API it plays from the copy kept with
   // the download, and the demos play from the phone either way.

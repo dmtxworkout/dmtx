@@ -121,7 +121,7 @@ function useScrollTitle(screen: string, name: string) {
 export default function Sesiones() {
   // `block`: the block of the rutina a new session is of; `new=1` opens on its form (from the block's «Registrar»), not the list.
   const { workoutId, day, session, block, variant, new: startNew } = useLocalSearchParams<{ workoutId: string; day?: string; session?: string; block?: string; variant?: string; new?: string }>();
-  const q = useQuery({ queryKey: ['workout', workoutId, variant ?? null], queryFn: () => api.workout(workoutId, variant) });
+  const q = useQuery({ queryKey: ['workout', workoutId, variant ?? null, day ?? null], queryFn: () => api.workout(workoutId, variant, day) });
   // Saved for offline use: from the copy kept with the download when the API cannot be reached.
   const download = useDownload(workoutId);
   const workout = q.data ?? (download?.status === 'done' ? download.workout : undefined);
