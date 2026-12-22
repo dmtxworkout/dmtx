@@ -3,8 +3,8 @@ import { Modal, Pressable, Text, View } from 'react-native';
 
 export interface ConfirmAction {
   label: string;
-  /** `cancel` just closes; `destructive` is drawn in the accent. */
-  style?: 'cancel' | 'destructive' | 'default';
+  /** `primary` is the filled one; `cancel` just closes; `destructive` is drawn in the accent. */
+  style?: 'primary' | 'cancel' | 'destructive' | 'default';
   onPress?: () => void;
 }
 
@@ -45,9 +45,9 @@ export function ConfirmDialog({
                   onClose();
                   a.onPress?.();
                 }}
-                className={`h-12 items-center justify-center rounded-xl px-2 active:opacity-80 ${stacked ? '' : 'flex-1'} ${a.style === 'cancel' ? 'bg-surface-3' : 'bg-surface'}`}
+                className={`h-12 items-center justify-center rounded-xl px-2 active:opacity-80 ${stacked ? '' : 'flex-1'} ${a.style === 'primary' ? 'bg-accent' : a.style === 'cancel' ? 'bg-surface-3' : 'bg-surface'}`}
               >
-                <Text numberOfLines={1} adjustsFontSizeToFit className={`font-bold text-[15px] ${a.style === 'destructive' ? 'text-accent' : 'text-ink'}`}>
+                <Text numberOfLines={1} adjustsFontSizeToFit className={`font-bold text-[15px] ${a.style === 'primary' ? 'text-white' : a.style === 'destructive' ? 'text-accent' : 'text-ink'}`}>
                   {a.label}
                 </Text>
               </Pressable>
