@@ -93,7 +93,7 @@ export default function CalendarioTab() {
           >
             <ChevronLeftIcon color={colors.ink2} />
           </Pressable>
-          <Text className="flex-1 text-center font-semibold text-[14px] capitalize text-ink">
+          <Text className="flex-1 text-center font-bold text-[20px] tracking-tight capitalize text-ink">
             {monthLabel(start)}
           </Text>
           <Pressable
