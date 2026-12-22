@@ -388,11 +388,11 @@ export function entryLabeler(entries: Entry[]): { labelOf: (e: Entry) => string;
   return { labelOf: (e: Entry) => [e.name, passOf(e)].filter(Boolean).join(' · '), passOf };
 }
 
-/** A stored session's marks as the list would show them, in text: «Plancha · Intervalo 1 — 0:20», one per line. */
-export function sessionLines(workout: PlayView, results: SessionResult[], units: Units): string[] {
+/** A stored session's marks as the list would show them, to read: «Plancha · Intervalo 1» and its mark «0:20», one per row. */
+export function sessionLines(workout: PlayView, results: SessionResult[], units: Units): { name: string; pass: string | null; mark: string }[] {
   const entries = entriesOfParts(partsOfSession(workout, results, units), units);
-  const { labelOf } = entryLabeler(entries);
-  return entries.map((e) => `${labelOf(e)} — ${e.sub ? e.sub(e.initial) : markText(e.spec, e.initial, units, e.only ?? undefined)}`);
+  const { passOf } = entryLabeler(entries);
+  return entries.map((e) => ({ name: e.name, pass: passOf(e), mark: e.sub ? e.sub(e.initial) : markText(e.spec, e.initial, units, e.only ?? undefined) }));
 }
 
 /** An entry with its values as the mark the API stores. */

@@ -11,7 +11,7 @@ import { Card, CardRow } from '../../../components/card';
 import { longDay } from '../../../components/month-calendar';
 import { WheelPicker } from '../../../components/wheel-picker';
 import type { MarkValues } from '../../../components/marks-sheet';
-import { entriesOfParts, partText, partsOfSession, partsOfWorkout, resultsOfParts, sessionLines, useResultsEditor } from '../../../components/results-editor';
+import { entriesOfParts, partsOfSession, partsOfWorkout, resultsOfParts, sessionLines, useResultsEditor } from '../../../components/results-editor';
 import { amrapTotal, splitTotal } from '../../../components/amrap-score';
 import { blockDone, blockFields, blockOf, blockTitle, mainBlocks, nextBlock, playView } from '../../../lib/blocks';
 import { ScreenHeader } from '../../../components/settings';
@@ -21,7 +21,6 @@ import { api } from '../../../lib/api';
 import { saveLog } from '../../../lib/pending-logs';
 import { useDownload } from '../../../lib/downloads';
 import { addDays, relativeDay, today } from '../../../lib/program';
-import { partsOf } from '../../../lib/parts';
 import { mmss } from '../../../lib/format';
 import type { Units } from '../../../lib/units';
 import { useUnits } from '../../../lib/units-context';
@@ -212,7 +211,6 @@ function SessionsScreen({
     opened.current = true;
     setView({ session: s });
   }, [openSession, list]);
-  const listTitle = useScrollTitle('Tus sesiones', workout.name);
 
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/(app)/(tabs)/inicio'));
   const refresh = () => {
@@ -246,36 +244,13 @@ function SessionsScreen({
   if (view === 'list') {
     return (
       <View className="flex-1 bg-bg">
-        <ScreenHeader center={listTitle.center} />
-        {listTitle.line}
+        <ScreenHeader title="Tus sesiones" />
         <Animated.ScrollView
-          onScroll={listTitle.onScroll}
           scrollEventThrottle={16}
           contentContainerClassName="px-5 pb-6 pt-2"
           showsVerticalScrollIndicator={false}
         >
-          {/* What the sessions are of, as written: the block (or each block of the rutina), its format and its exercises. */}
-          <View className="gap-4 pb-5" onLayout={listTitle.onNameLayout}>
-            {(onlyBlock ? [onlyBlock] : workout.blocks).map((b) => (
-              <View key={b.id} className="gap-2">
-                {!onlyBlock && workout.blocks.length > 1 ? <Text className="font-bold text-[16px] text-ink">{blockTitle(b)}</Text> : null}
-                {partsOf(playView(workout, b)).map((part, i) => {
-                  const t = partText(part, units);
-                  return (
-                    <View key={i} className="gap-0.5">
-                      <Text className="font-mono-semibold text-[11px] uppercase tracking-wider text-accent">{t.title}</Text>
-                      {t.lines.map((l, j) => (
-                        <Text key={j} className="font-sans text-[13px] leading-5 text-ink-3">
-                          {l}
-                        </Text>
-                      ))}
-                      {t.foot ? <Text className="pt-0.5 font-sans text-[13px] leading-5 text-ink-4">{t.foot}</Text> : null}
-                    </View>
-                  );
-                })}
-              </View>
-            ))}
-          </View>
+          <View className="pb-1" />
           {sessions.isPending ? (
             <Text className="py-10 text-center font-sans text-[14px] text-ink-3">Cargando…</Text>
           ) : sessions.isError ? (
@@ -302,12 +277,22 @@ function SessionsScreen({
                         {[name, s.completedAt ? null : 'Incompleta'].filter(Boolean).join(' · ')}
                       </Text>
                     ) : null}
-                    {/* Its marks, as the results list reads them, in text */}
-                    {(s.results.length ? sessionLines(scoped(s), s.results, units) : [sessionScore(s, units)]).map((l, i) => (
-                      <Text key={i} className="font-sans text-[13px] leading-5 text-ink-3">
-                        {l}
-                      </Text>
-                    ))}
+                    {/* Its marks, as the results list reads them: the exercise (and its pass) on the left, the mark on the right */}
+                    {s.results.length ? (
+                      <View className="pt-1.5">
+                        {sessionLines(scoped(s), s.results, units).map((l, i) => (
+                          <View key={i} className="flex-row items-baseline gap-3 py-[3px]">
+                            <Text numberOfLines={1} className="min-w-0 flex-1 font-sans text-[13px] text-ink-2">
+                              {l.name}
+                              {l.pass ? <Text className="text-ink-4"> · {l.pass}</Text> : null}
+                            </Text>
+                            <Text className="font-mono-semibold text-[13px] text-ink">{l.mark}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    ) : (
+                      <Text className="font-sans text-[13px] leading-5 text-ink-3">{sessionScore(s, units)}</Text>
+                    )}
                   </Pressable>
                 );
               })}
