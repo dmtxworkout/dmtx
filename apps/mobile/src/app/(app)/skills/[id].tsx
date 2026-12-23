@@ -85,7 +85,6 @@ export default function SkillDetalle() {
   const unlockedCount = s.levels.filter((l) => !l.locked).length;
   const currentIndex = Math.max(0, Math.min(unlockedCount, s.levels.length) - 1);
   const current = s.levels[currentIndex];
-  const passed = s.levels.filter((l) => l.completed).length;
   // Under way once a level is passed or a goal has an attempt: «Continuar» instead of «Comenzar».
   const started = s.levels.some((l) => l.completed || l.unlockGoals.some((g) => g.best != null));
 
@@ -109,16 +108,6 @@ export default function SkillDetalle() {
             >
               {s.name}
             </Text>
-          </View>
-
-          {/* Where the member is */}
-          <View className="flex-row gap-2.5">
-            <Stat
-              value={String(s.levels.length)}
-              label={s.levels.length === 1 ? 'nivel' : 'niveles'}
-            />
-            <Stat value={s.levels.length ? String(currentIndex + 1) : '—'} label="nivel actual" />
-            <Stat value={String(passed)} label={passed === 1 ? 'superado' : 'superados'} />
           </View>
 
           {s.description ? <Markdown text={s.description} /> : null}
@@ -236,15 +225,6 @@ export default function SkillDetalle() {
         onClose={() => setOfflineNotice(false)}
       />
       {dialog}
-    </View>
-  );
-}
-
-function Stat({ value, label }: { value: string; label: string }) {
-  return (
-    <View className="flex-1 items-center gap-0.5 rounded-2xl border border-line bg-surface px-2 py-3">
-      <Text className="font-extrabold text-[20px] text-ink">{value}</Text>
-      <Text className="text-center font-sans text-[11px] leading-4 text-ink-3">{label}</Text>
     </View>
   );
 }

@@ -13,7 +13,7 @@ import { amrapItems, amrapResults, amrapTotal, amrapWeights, roundReps, splitTot
 import { entriesOfParts, resultsOfParts, useResultsEditor, type ResultsPart } from './results-editor';
 import type { MarkValues } from './marks-sheet';
 import { partTitle } from '../lib/parts';
-import { blockFields } from '../lib/blocks';
+import { blockFields, sessionTitle } from '../lib/blocks';
 import { NumPad } from './num-pad';
 import { mmss } from '../lib/format';
 import { useUnits } from '../lib/units-context';
@@ -235,7 +235,7 @@ export function AmrapPlayer({
             <CloseIcon color={colors.ink3} />
           </Pressable>
           <Text numberOfLines={1} className="flex-1 text-center font-semibold text-[14px] text-ink">
-            {workout.name} · AMRAP{partCount && partCount > 1 ? ` · parte ${partIndex}/${partCount}` : ''}
+            {sessionTitle(workout)} · AMRAP{partCount && partCount > 1 ? ` · parte ${partIndex}/${partCount}` : ''}
           </Text>
           <View className="h-10 w-10" />
         </View>
@@ -381,7 +381,7 @@ export function AmrapPlayer({
   return (
     <SummaryScreen
       title="AMRAP completado"
-      name={workout.name}
+      name={sessionTitle(workout)}
       stats={[
         { k: 'Rondas', v: String(roundsDone) },
         { k: 'Tiempo', v: mmss(elapsed) },

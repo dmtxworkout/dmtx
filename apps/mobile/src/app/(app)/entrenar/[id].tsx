@@ -8,7 +8,7 @@ import { SummaryScreen } from '../../../components/player';
 import { entriesOfSteps, partHeading, toResult, valuesOf } from '../../../components/results-editor';
 import { amrapItems } from '../../../components/amrap-score';
 import { partTitle, partsOf } from '../../../lib/parts';
-import { blockDone, blockFields, blockTitle, blockVideoUrl, hasExercises, mainBlocks, playView, sectionBlocks } from '../../../lib/blocks';
+import { blockDone, blockFields, blockTitle, blockVideoUrl, hasExercises, headingOf, mainBlocks, playView, sectionBlocks, sessionTitle } from '../../../lib/blocks';
 import type { PhotoContext } from '../../../components/photo-share';
 import { StepPlayer, type StepResult } from '../../../components/step-player';
 import { AmrapPlayer } from '../../../components/player-amrap';
@@ -87,8 +87,8 @@ export interface Keep {
 
 /** The session on the photo card: the rutina (and its block), and the program or skill it belongs to. */
 const photoContext = (w: WorkoutDetail, b: WorkoutBlock, durationSeconds: number): PhotoContext => ({
-  title: b.name ? `${w.name} · ${b.name}` : w.name,
-  subtitle: w.partOf ? [w.partOf.name, w.partOf.label].filter(Boolean).join(' · ') : null,
+  title: sessionTitle(w, b.name),
+  subtitle: headingOf(w).above,
   durationSeconds,
 });
 
@@ -178,7 +178,7 @@ function SideBlock({
   if (step === 'video' && videoUri) {
     return (
       <VideoPhase
-        name={view.name}
+        name={sessionTitle(view)}
         uri={videoUri}
         offline={!!view.block && !!localVideoUri(download, blockVideoKey(view.block.id))}
         durationSeconds={view.video?.durationSeconds ?? null}
@@ -315,7 +315,7 @@ function Session({
   if (phase === 'choose') {
     return (
       <ModeChoice
-        name={block.name ? `${workout.name} · ${block.name}` : workout.name}
+        name={sessionTitle(workout, block.name)}
         videoSeconds={block.video?.durationSeconds ?? null}
         onChoose={(m) => {
           setMode(m);
@@ -380,7 +380,7 @@ function Session({
     if (!videoUri) {
       return (
         <View className="flex-1 items-center justify-center gap-4 bg-bg px-8">
-          <Text className="text-center font-extrabold text-[20px] text-ink">{workout.name}</Text>
+          <Text className="text-center font-extrabold text-[20px] text-ink">{sessionTitle(workout)}</Text>
           <Text className="text-center font-sans text-[14px] leading-6 text-ink-3">El video todavía se está preparando. Vuelve en unos minutos.</Text>
           <Pressable onPress={exit} className="h-12 items-center justify-center rounded-xl bg-surface-2 px-6">
             <Text className="font-semibold text-[15px] text-ink">Volver</Text>
@@ -390,7 +390,7 @@ function Session({
     }
     return (
       <VideoPhase
-        name={block.name ? `${workout.name} · ${block.name}` : workout.name}
+        name={sessionTitle(workout, block.name)}
         uri={videoUri}
         offline={!!localVideoUri(download, blockVideoKey(block.id))}
         durationSeconds={block.video?.durationSeconds ?? null}
@@ -407,7 +407,7 @@ function Session({
     return (
       <View className="flex-1 items-center justify-center gap-4 bg-bg px-8">
         <Text className="text-center font-extrabold text-[24px] text-ink">¡{block.name ? 'Bloque' : 'Rutina'} completad{block.name ? 'o' : 'a'}!</Text>
-        <Text className="text-center font-sans text-[14px] leading-6 text-ink-3">{block.name ? `${workout.name} · ${block.name}` : workout.name}</Text>
+        <Text className="text-center font-sans text-[14px] leading-6 text-ink-3">{sessionTitle(workout, block.name)}</Text>
         <Pressable onPress={exit} className="h-12 items-center justify-center rounded-xl bg-accent px-8">
           <Text className="font-bold text-[15px] text-white">Volver</Text>
         </Pressable>
@@ -458,7 +458,7 @@ function Session({
   return (
     <SummaryScreen
       title={results.map((r) => formatLabel(r.format) || 'Parte').join(' + ')}
-      name={block.name ? `${workout.name} · ${block.name}` : workout.name}
+      name={sessionTitle(workout, block.name)}
       stats={stats}
       parts={results.map((r, i) => ({
         title: partTitle(mainParts[i]!),
@@ -628,7 +628,7 @@ function Player({
   if (session.steps.length === 0) {
     return (
       <View className="flex-1 items-center justify-center gap-4 bg-bg px-8">
-        <Text className="text-center font-extrabold text-[20px] text-ink">{workout.name}</Text>
+        <Text className="text-center font-extrabold text-[20px] text-ink">{sessionTitle(workout)}</Text>
         <Text className="text-center font-sans text-[14px] leading-6 text-ink-3">Este bloque es un video, no tiene reproductor por pasos.</Text>
         <Pressable onPress={() => leave(router, workout.id)} className="h-12 items-center justify-center rounded-xl bg-surface-2 px-6">
           <Text className="font-semibold text-[15px] text-ink">Volver</Text>
@@ -652,7 +652,7 @@ function Player({
     return (
       <SummaryScreen
         title={`${formatLabel(session.format) || 'Bloque'} completad${formatLabel(session.format) ? 'o' : 'o'}`}
-        name={workout.block?.name ? `${workout.name} · ${workout.block.name}` : workout.name}
+        name={sessionTitle(workout, workout.block?.name)}
         stats={stats}
         parts={[{ title: partTitle(workout), amrap: null, results: r.results, ...partHeading(workout, units) }]}
         onParts={([next]) => {

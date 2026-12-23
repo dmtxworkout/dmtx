@@ -172,12 +172,14 @@ export function ScreenHeader({
   );
 }
 
-/** The header of a settings screen with unsaved changes: «Cancelar» and «Guardar» in place of the back button and title. */
+/** The header of a screen with unsaved changes: «Cancelar» and «Guardar» in place of the back button and title (or around a short `title`). */
 export function EditHeader({
+  title,
   onCancel,
   onSave,
   saving = false,
 }: {
+  title?: string;
   onCancel: () => void;
   onSave: () => void;
   saving?: boolean;
@@ -185,6 +187,13 @@ export function EditHeader({
   const colors = useColors();
   return (
     <ScreenHeader
+      center={
+        title ? (
+          <Text numberOfLines={1} className="flex-1 text-center font-bold text-[16px] tracking-tight text-ink">
+            {title}
+          </Text>
+        ) : undefined
+      }
       start={
         <Pressable
           onPress={onCancel}

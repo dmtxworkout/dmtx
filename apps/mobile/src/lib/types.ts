@@ -152,6 +152,8 @@ export interface PartOf {
   name: string;
   /** «Semana 1», or the level's name. */
   label: string | null;
+  /** A skill level's number, from 1 (missing in copies downloaded before the API sent it). */
+  level?: number;
   /** A skill level: what it asks for (each goal with its block), and whether it is the skill's last level. */
   goals?: LevelGoal[];
   lastLevel?: boolean;

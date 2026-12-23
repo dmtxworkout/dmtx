@@ -13,10 +13,10 @@ import { WheelPicker } from '../../../components/wheel-picker';
 import type { MarkValues } from '../../../components/marks-sheet';
 import { entriesOfParts, partsOfSession, partsOfWorkout, resultsOfParts, sessionLines, useResultsEditor } from '../../../components/results-editor';
 import { amrapTotal, splitTotal } from '../../../components/amrap-score';
-import { blockDone, blockFields, blockOf, blockTitle, mainBlocks, nextBlock, playView } from '../../../lib/blocks';
-import { ScreenHeader } from '../../../components/settings';
+import { blockDone, blockFields, blockOf, blockTitle, headingOf, mainBlocks, nextBlock, playView } from '../../../lib/blocks';
+import { EditHeader, ScreenHeader } from '../../../components/settings';
 import { Button, Loading } from '../../../components/ui';
-import { BackIcon, CheckIcon, ChevronRightIcon, TrashIcon } from '../../../components/icons';
+import { BackIcon, ChevronRightIcon, TrashIcon } from '../../../components/icons';
 import { api } from '../../../lib/api';
 import { saveLog } from '../../../lib/pending-logs';
 import { useDownload } from '../../../lib/downloads';
@@ -218,6 +218,8 @@ function SessionsScreen({
     void qc.invalidateQueries({ queryKey: ['my-programs'] });
     void qc.invalidateQueries({ queryKey: ['home'] });
     void qc.invalidateQueries({ queryKey: ['logs'] });
+    void qc.invalidateQueries({ queryKey: ['program'] });
+    void qc.invalidateQueries({ queryKey: ['skill'] });
     void qc.invalidateQueries({ queryKey: ['workout', workout.id] });
   };
   // The rutina's check reads `lastLog`: set at once (offline the session waits on the phone, and the refetch cannot say so).
@@ -373,7 +375,10 @@ function SessionsScreen({
  * pass of the rutina as one row («Peso muerto · Ronda 1 — 5 reps @60 kg»), as
  * the player asks for them (`useResultsEditor`: tap a row to set its mark, tick
  * rows to set one part on all of them). The marks open on the prescription (or
- * as stored); what the list shows is what is saved.
+ * as stored); what the list shows is what is saved. «Cancelar» and «Guardar»
+ * are the header's, only once something changes («Cancelar» puts it back as it
+ * was). «Marcar como completada» logs a new session just as prescribed, and
+ * gives an end to one left half-way, which correcting it does not.
  */
 function SessionForm({
   rutina,
@@ -423,16 +428,15 @@ function SessionForm({
   const [values, setValues] = useState<Record<string, MarkValues>>({});
   const editor = useResultsEditor({ entries, values, onChange: setValues, stored });
   // What the form holds, to know whether anything changed since it opened (or was last saved).
-  const snapshot = JSON.stringify({ d: date.getTime(), minutes, startMin, notes, values });
-  const [baseline, setBaseline] = useState(snapshot);
-  const snapshotRef = useRef(snapshot);
-  useEffect(() => {
-    snapshotRef.current = snapshot;
-  });
-  const dirty = snapshot !== baseline;
+  const form = { date, minutes, startMin, notes, values };
+  const [baseline, setBaseline] = useState(form);
+  const dirty = JSON.stringify(form) !== JSON.stringify(baseline);
+  // On record without an end: left half-way, and so it stays until marked as completed.
+  const [incomplete, setIncomplete] = useState(!!session && !session.completedAt);
+  const toComplete = !session || incomplete;
   const [confirmLeave, setConfirmLeave] = useState(false);
-  // Leaving the screen with changes (the back gesture, a link) asks the same as the header's back: the
-  // navigation is held and dispatched only on «Salir sin guardar».
+  // Leaving the screen with changes (the back gesture, a link) asks first: the navigation is
+  // held and dispatched only on «Descartar y salir».
   const navigation = useNavigation();
   const dirtyRef = useRef(dirty);
   useEffect(() => {
@@ -454,11 +458,12 @@ function SessionForm({
     const action = held.current;
     held.current = null;
     if (action) navigation.dispatch(action);
-    else onBack();
   };
 
   const save = useMutation({
-    mutationFn: async () => {
+    // `form`: what is being saved, which is the form's new baseline once it is. `complete`: whether the session has
+    // an end (one left half-way keeps being so when only corrected).
+    mutationFn: async ({ form: { date, minutes, startMin, notes, values }, complete }: { form: typeof baseline; complete: boolean }) => {
       // The day and the start time as given; it ended `minutes` later.
       const from = new Date(date.getFullYear(), date.getMonth(), date.getDate(), Math.floor(startMin / 60), startMin % 60);
       const end = new Date(from.getTime() + minutes * 60_000);
@@ -473,7 +478,12 @@ function SessionForm({
       let pos = 0;
       const marks = lists.flatMap((list) => list.map((x) => ({ ...x, position: pos++ })));
       const rounds = parts.map((p, i) => (p.amrap ? splitTotal(p.amrap, amrapTotal(p.amrap, lists[i]!)).rounds : null)).find((r) => r != null) ?? null;
-      if (session) return api.updateLog(session.id, { ...when, results: marks });
+      if (session) {
+        const { completedAt, ...rest } = when;
+        // Left half-way without marks, and none entered now: the prescription on the list is not what was done.
+        const unmarked = !complete && !stored && !Object.keys(values).length;
+        return api.updateLog(session.id, { ...rest, ...(complete ? { completedAt } : {}), ...(unmarked ? {} : { results: marks }) });
+      }
       const payload: CreateWorkoutLogInput = {
         workoutId: workout.id,
         programDayId,
@@ -487,63 +497,75 @@ function SessionForm({
       };
       return saveLog(payload);
     },
-    onSuccess: () => {
-      setSaved(true);
-      setBaseline(snapshotRef.current);
-      if (session) onSaved();
-      // «Guardado» stays a moment; a new session then hands over to the list.
-      savedTimer.current = setTimeout(() => {
-        setSaved(false);
-        if (!session) onSaved();
-      }, session ? 2000 : 1200);
+    onSuccess: (_, sent) => {
+      setBaseline(sent.form);
+      if (sent.complete) setIncomplete(false);
+      onSaved();
     },
   });
-  // Just saved: the button says so for a moment.
-  const [saved, setSaved] = useState(false);
-  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (savedTimer.current) clearTimeout(savedTimer.current);
-  }, []);
+  const submit = (complete: boolean) => save.mutate({ form, complete });
+  // Back to the session as it was when it opened (or was last saved).
+  const undo = () => {
+    setDate(baseline.date);
+    setMinutes(baseline.minutes);
+    setStartMin(baseline.startMin);
+    setNotes(baseline.notes);
+    setValues(baseline.values);
+    save.reset();
+  };
   const remove = useMutation({
     mutationFn: () => api.deleteLog(session!.id),
     onSuccess: onDeleted,
   });
-  const formTitle = useScrollTitle(session ? 'Sesión completada' : 'Nueva sesión', workout.name);
+  const formTitle = useScrollTitle(!session ? 'Nueva sesión' : incomplete ? 'Sesión incompleta' : 'Sesión completada', headingOf(workout).title);
 
   return (
     <View className="flex-1 bg-bg">
-      <ScreenHeader
-        center={formTitle.center}
-        start={
-          <Pressable
-            onPress={() => (dirty ? setConfirmLeave(true) : onBack())}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Volver"
-            className="h-10 w-10 items-center justify-center rounded-full bg-surface-2"
-          >
-            <BackIcon size={22} color={colors.ink} />
-          </Pressable>
-        }
-        end={
-          session ? (
+      {dirty ? (
+        <EditHeader
+          title={session ? undefined : 'Nueva sesión'}
+          onCancel={undo}
+          onSave={() => submit(!incomplete)}
+          saving={save.isPending}
+        />
+      ) : (
+        <ScreenHeader
+          center={formTitle.center}
+          start={
             <Pressable
-              onPress={() => setConfirmDelete(true)}
-              hitSlop={8}
+              onPress={onBack}
+              hitSlop={10}
               accessibilityRole="button"
-              accessibilityLabel="Quitar esta sesión"
+              accessibilityLabel="Volver"
               className="h-10 w-10 items-center justify-center rounded-full bg-surface-2"
             >
-              <TrashIcon size={20} color={colors.accent} />
+              <BackIcon size={22} color={colors.ink} />
             </Pressable>
-          ) : null
-        }
-      />
+          }
+          end={
+            session ? (
+              <Pressable
+                onPress={() => setConfirmDelete(true)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Quitar esta sesión"
+                className="h-10 w-10 items-center justify-center rounded-full bg-surface-2"
+              >
+                <TrashIcon size={20} color={colors.accent} />
+              </Pressable>
+            ) : null
+          }
+        />
+      )}
       {formTitle.line}
+      {/* Under the header, where «Guardar» is, so it is seen wherever the page is scrolled to. */}
+      {save.isError || remove.isError ? <Text className="px-5 py-2 font-sans text-[13px] text-accent">{es.common.error}</Text> : null}
       <Animated.ScrollView
         onScroll={formTitle.onScroll}
         scrollEventThrottle={16}
-        contentContainerClassName="px-5 pb-8 pt-2"
+        contentContainerClassName="px-5 pt-2"
+        // Without the button below, room for the selection bar (56, and 12 under it): at the end of the page it covers nothing.
+        contentContainerStyle={{ paddingBottom: toComplete ? 24 : insets.bottom + 12 + 56 + 16 }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
@@ -587,21 +609,28 @@ function SessionForm({
           </Card>
         </View>
         {editor.list ? <View className="pt-7">{editor.list}</View> : null}
-        {save.isError || remove.isError ? <Text className="pt-3 font-sans text-[13px] text-accent">{es.common.error}</Text> : null}
       </Animated.ScrollView>
 
-      <View className="px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
-        {editor.bar ?? (
-          <Button
-            label={saved ? 'Guardado' : 'Guardar'}
-            variant="primary"
-            icon={saved ? <CheckIcon size={18} color={colors.white} /> : undefined}
-            loading={save.isPending}
-            disabled={saved}
-            onPress={() => save.mutate()}
-          />
-        )}
-      </View>
+      {/* Not completed yet (a new session, or one left half-way): always at hand, under the page. The selection bar takes its place. */}
+      {toComplete ? (
+        <View
+          pointerEvents={editor.bar ? 'none' : 'auto'}
+          className="border-t border-line-2 bg-bg px-5 pt-3"
+          style={{ paddingBottom: insets.bottom + 12 }}
+        >
+          <View className={`gap-2 ${editor.bar ? 'opacity-0' : ''}`}>
+            {incomplete ? <Text className="text-center font-sans text-[13px] leading-5 text-ink-3">La dejaste a medias: aún no cuenta como hecha.</Text> : null}
+            <Button label="Marcar como completada" variant="primary" loading={save.isPending} onPress={() => submit(true)} />
+          </View>
+        </View>
+      ) : null}
+
+      {/* With passes ticked, what to set on them: floating over the end of the page (or over the button's place). */}
+      {editor.bar ? (
+        <View pointerEvents="box-none" className="absolute inset-x-5" style={{ bottom: insets.bottom + 12 }}>
+          {editor.bar}
+        </View>
+      ) : null}
 
       {editor.overlays}
       <ConfirmDialog

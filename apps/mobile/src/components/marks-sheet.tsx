@@ -123,7 +123,15 @@ export function MarkEditor({
     if (k === '⌫') return setText(current.length > 1 ? current.slice(0, -1) : '0');
     if (k === '.') return setText(current.includes('.') ? current : `${current || '0'}.`);
     const next = current === '0' ? k : current + k;
-    if (focus === 'sec' && Number(next) > 59) return;
+    if (focus === 'sec') {
+      if (next.length > 2) return;
+      // With no minutes set, «60» and up carry to them: 60 is 1 min 0 seg, 90 is 1 min 30 seg. With some, up to 59.
+      if (Number(next) >= 60) {
+        if (num(minText) > 0) return;
+        setMinText('1');
+        return setSecText(String(Number(next) - 60));
+      }
+    }
     if (next.replace('.', '').length <= 5) setText(next);
   };
 

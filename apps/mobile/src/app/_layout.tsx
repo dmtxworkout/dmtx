@@ -24,6 +24,7 @@ import {
 import { useSession } from '../lib/auth';
 import { initDownloads } from '../lib/downloads';
 import { clearMe, initMeSync } from '../lib/me';
+import { clearSoloPrograms } from '../lib/solo-programs';
 import { initPendingLogs } from '../lib/pending-logs';
 import { UnitsProvider } from '../lib/units-context';
 import { useColors } from '../theme';
@@ -81,6 +82,7 @@ function AuthGate() {
     if (!isPending && !session && !error) {
       queryClient.clear();
       clearMe();
+      clearSoloPrograms();
     }
   }, [session, isPending, error]);
 

@@ -3,6 +3,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StepPlayer } from './step-player';
 import { CircuitView } from './circuit-view';
+import { sessionTitle } from '../lib/blocks';
 import { buildSession } from '../lib/session';
 import { mmss } from '../lib/format';
 import type { PlayView } from '../lib/types';
@@ -42,7 +43,7 @@ export function SectionIntro({
           <CloseIcon color={colors.ink3} />
         </Pressable>
         <Text numberOfLines={1} className="flex-1 text-center font-semibold text-[14px] text-ink">
-          {workout.name}
+          {sessionTitle(workout)}
         </Text>
         <View className="h-10 w-10" />
       </View>
@@ -187,7 +188,7 @@ export function GuidedAmrap({
           <CloseIcon color={colors.ink3} />
         </Pressable>
         <Text numberOfLines={1} className="flex-1 text-center font-semibold text-[14px] text-ink">
-          {workout.name} · AMRAP
+          {sessionTitle(workout)} · AMRAP
         </Text>
         <View className="h-10 w-10" />
       </View>

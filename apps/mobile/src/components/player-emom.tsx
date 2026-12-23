@@ -16,7 +16,7 @@ import { emomHeading, markText, valuesOf } from './results-editor';
 import { Button } from './ui';
 import { mmss } from '../lib/format';
 import { partTitle } from '../lib/parts';
-import { blockFields } from '../lib/blocks';
+import { blockFields, sessionTitle } from '../lib/blocks';
 import { weightToKg } from '../lib/units';
 import { useUnits } from '../lib/units-context';
 import { CircuitView } from './circuit-view';
@@ -247,7 +247,7 @@ export function EmomPlayer({
     return (
       <SummaryScreen
         title="EMOM completado"
-        name={workout.name}
+        name={sessionTitle(workout)}
         stats={[
           { k: 'Intervalos', v: `${current} / ${totalIntervals}` },
           { k: 'Tiempo', v: mmss(elapsed) },
@@ -272,7 +272,7 @@ export function EmomPlayer({
           <CloseIcon color={colors.ink3} />
         </Pressable>
         <Text numberOfLines={1} className="flex-1 text-center font-semibold text-[14px] text-ink">
-          {workout.name} · EMOM{partCount && partCount > 1 ? ` · parte ${partIndex}/${partCount}` : ''}
+          {sessionTitle(workout)} · EMOM{partCount && partCount > 1 ? ` · parte ${partIndex}/${partCount}` : ''}
         </Text>
         <View className="h-10 w-10" />
       </View>

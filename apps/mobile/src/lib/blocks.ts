@@ -43,6 +43,23 @@ export function blockTitle(b: WorkoutBlock): string {
   return blockHeading(b.groups.map((g) => ({ kind: g.kind, format: g.format, formatConfig: g.formatConfig as Parameters<typeof blockHeading>[0][number]['formatConfig'] })), b.hasVideo) ?? 'Rutina';
 }
 
+/**
+ * How the app names a rutina: its own name, and above it whose it is — a program's («Fuerza base · Semana 1») or a
+ * skill's («Dominadas · Nivel 1»). A level's rutina is stored as «Skill · Nivel» (and logged so: the history says
+ * the whole name), so on screen its title is the level's name.
+ */
+export function headingOf(w: Pick<WorkoutDetail, 'name' | 'partOf'>): { title: string; above: string | null } {
+  const p = w.partOf;
+  if (!p) return { title: w.name, above: null };
+  if (p.kind === 'program') return { title: w.name, above: [p.name, p.label].filter(Boolean).join(' · ') };
+  const level = p.level ? `Nivel ${p.level}` : null;
+  // A level without a name is called «Nivel 1» already: not said twice.
+  return { title: p.label ?? w.name, above: [p.name, level !== p.label ? level : null].filter(Boolean).join(' · ') };
+}
+
+/** A session's name on screen: the rutina and its block («Colgarse y remar · Fuerza»). */
+export const sessionTitle = (w: Pick<WorkoutDetail, 'name' | 'partOf'>, blockName?: string | null) => [headingOf(w).title, blockName].filter(Boolean).join(' · ');
+
 export const blockOf = (w: WorkoutDetail, id: string | null | undefined): WorkoutBlock | undefined =>
   id ? w.blocks.find((b) => b.id === id) : undefined;
 

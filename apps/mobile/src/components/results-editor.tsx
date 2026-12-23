@@ -674,7 +674,7 @@ export function useResultsEditor({
                 only={what === 'reps' ? 'reps' : what === 'weight' ? 'weight' : what === 'all' ? first.only : undefined}
                 initial={valueOf(first)}
                 footer={(get) => (
-                  <Button label="Guardar" variant="primary" className="min-w-[140px]" onPress={() => close(() => apply(get()))} />
+                  <Button label="Listo" variant="primary" className="min-w-[140px]" onPress={() => close(() => apply(get()))} />
                 )}
               />
             </View>

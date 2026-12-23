@@ -12,7 +12,7 @@ import { LikeButton } from '../../../components/like-button';
 import { CollectionDownloadButton } from '../../../components/collection-download-button';
 import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
-import { dayLabel, dayWorkouts, isoDay, nextDay, today, useMyPrograms, variantsLabel, weekStartPosition, weeksOf } from '../../../lib/program';
+import { dayLabel, dayWorkouts, isoDay, nextDay, today, useMyPrograms, weekStartPosition, weeksOf } from '../../../lib/program';
 import { WheelPicker } from '../../../components/wheel-picker';
 import { BottomSheet, type BottomSheetHandle } from '../../../components/bottom-sheet';
 import { es } from '../../../i18n';
@@ -27,10 +27,7 @@ import {
 import { useAccess } from '../../../lib/access';
 import { useSubscribe } from '../../../lib/subscribe';
 import { useColors } from '../../../theme';
-import type { MovePreview, ProgramDay, ProgramDetail, Range, WorkoutSummary } from '../../../lib/types';
-
-const rangeLabel = (r: Range | null) =>
-  r ? (r.min === r.max ? `${r.min}` : `${r.min}–${r.max}`) : '—';
+import type { MovePreview, ProgramDay, ProgramDetail, WorkoutSummary } from '../../../lib/types';
 
 export default function ProgramaDetalle() {
   const colors = useColors();
@@ -129,13 +126,6 @@ export default function ProgramaDetalle() {
             </Text>
           </View>
 
-          {/* What it asks */}
-          <View className="flex-row gap-2.5">
-            <Stat value={String(p.weeks)} label={p.weeks === 1 ? 'semana' : 'semanas'} />
-            <Stat value={rangeLabel(p.workoutsPerWeek)} label="rutinas por semana" />
-            <Stat value={rangeLabel(p.minutesPerWorkout)} label="min por rutina" />
-          </View>
-
           {p.description ? <Markdown text={p.description} /> : null}
 
           {/* Followed on an older version: the member decides whether to move to the new one */}
@@ -173,7 +163,7 @@ export default function ProgramaDetalle() {
                           ? setOfflineNotice(true)
                           : router.push({
                               pathname: '/(app)/rutinas/[id]',
-                              params: { id: w.id, day: d.id, ...(progress?.variantId ? { variant: progress.variantId } : {}) },
+                              params: { id: w.id, day: d.id, program: p.id, ...(progress?.variantId ? { variant: progress.variantId } : {}) },
                             })
                       }
                       className={`flex-row items-center gap-3 py-2.5 ${offline && !onPhone(w.id) ? 'opacity-40' : ''}`}
@@ -182,7 +172,6 @@ export default function ProgramaDetalle() {
                       <View className="min-w-0 flex-1 gap-0.5">
                         <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-accent">
                           Día {i + 1}
-                          {variantsLabel(w) ? ` · ${variantsLabel(w)}` : ''}
                           {isNext ? ' · Te toca' : ''}
                         </Text>
                         <Text numberOfLines={2} className="font-semibold text-[15px] text-ink">
@@ -267,7 +256,7 @@ export default function ProgramaDetalle() {
           />
         ) : (
           <Button
-            label="Empezar programa"
+            label="Comenzar"
             variant="primary"
             onPress={() => setStarting(true)}
             disabled={days.length === 0}
@@ -288,17 +277,8 @@ export default function ProgramaDetalle() {
   );
 }
 
-function Stat({ value, label }: { value: string; label: string }) {
-  return (
-    <View className="flex-1 items-center gap-0.5 rounded-2xl border border-line bg-surface px-2 py-3">
-      <Text className="font-extrabold text-[20px] text-ink">{value}</Text>
-      <Text className="text-center font-sans text-[11px] leading-4 text-ink-3">{label}</Text>
-    </View>
-  );
-}
-
 /**
- * «Empezar programa»: no dates — the member does the days in order, whenever
+ * «Comenzar»: no dates — the member does the days in order, whenever
  * they want. When the program allows it, they pick the week to start from (its
  * first day). `startDate` is today: the API only counts sessions from then on.
  */
@@ -353,7 +333,7 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
           ) : (
             <>
               <View className="gap-1.5">
-                <Text className="font-extrabold text-[22px] text-ink">Empezar programa</Text>
+                <Text className="font-extrabold text-[22px] text-ink">Comenzar programa</Text>
                 <Text className="font-sans text-[13px] leading-5 text-ink-3">
                   Haz los días en orden, cuando quieras. Siempre verás cuál te toca.
                 </Text>
@@ -376,7 +356,7 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
                 <Text className="font-sans text-[13px] text-accent">{es.common.error}</Text>
               ) : null}
               <Button
-                label="Empezar"
+                label="Comenzar"
                 variant="primary"
                 loading={start.isPending}
                 onPress={() => start.mutate()}

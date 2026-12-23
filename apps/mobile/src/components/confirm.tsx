@@ -6,6 +6,8 @@ export interface ConfirmAction {
   /** `primary` is the filled one; `cancel` just closes; `destructive` is drawn in the accent. */
   style?: 'primary' | 'cancel' | 'destructive' | 'default';
   onPress?: () => void;
+  /** The dialog stays up after the tap (there is something to wait for): the caller closes it. */
+  stay?: boolean;
 }
 
 /**
@@ -19,6 +21,7 @@ export function ConfirmDialog({
   message,
   actions,
   stacked = false,
+  busy = false,
   onClose,
 }: {
   visible: boolean;
@@ -27,11 +30,13 @@ export function ConfirmDialog({
   actions: ConfirmAction[];
   /** One action per row, in the order given (for long labels). */
   stacked?: boolean;
+  /** Waiting on a `stay` action: nothing can be tapped, nor the dialog closed. */
+  busy?: boolean;
   onClose: () => void;
 }) {
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable className="flex-1 items-center justify-center bg-black/60 px-8" onPress={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={busy ? undefined : onClose}>
+      <Pressable className="flex-1 items-center justify-center bg-black/60 px-8" onPress={busy ? undefined : onClose}>
         <Pressable className="w-full max-w-[340px] gap-4 rounded-3xl bg-surface-2 p-6" onPress={() => undefined}>
           <View className="gap-2">
             <Text className="text-center font-bold text-[20px] leading-7 text-ink">{title}</Text>
@@ -41,11 +46,12 @@ export function ConfirmDialog({
             {actions.map((a) => (
               <Pressable
                 key={a.label}
+                disabled={busy}
                 onPress={() => {
-                  onClose();
+                  if (!a.stay) onClose();
                   a.onPress?.();
                 }}
-                className={`h-12 items-center justify-center rounded-xl px-2 active:opacity-80 ${stacked ? '' : 'flex-1'} ${a.style === 'primary' ? 'bg-accent' : a.style === 'cancel' ? 'bg-surface-3' : 'bg-surface'}`}
+                className={`h-12 items-center justify-center rounded-xl px-2 active:opacity-80 ${busy ? 'opacity-60' : ''} ${stacked ? '' : 'flex-1'} ${a.style === 'primary' ? 'bg-accent' : a.style === 'cancel' ? 'bg-surface-3' : 'bg-surface'}`}
               >
                 <Text numberOfLines={1} adjustsFontSizeToFit className={`font-bold text-[15px] ${a.style === 'primary' ? 'text-white' : a.style === 'destructive' ? 'text-accent' : 'text-ink'}`}>
                   {a.label}

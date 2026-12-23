@@ -689,8 +689,8 @@ async function rankByMuscles(
 const inRank = <T extends { id: string }>(rows: T[], ids: string[] | undefined) =>
   ids ? [...rows].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) : rows;
 
-/** Whose a rutina is, when a program (one of its days) or a skill (one of its levels) holds it. */
-type PartOf = { kind: 'program' | 'skill'; id: string; name: string; label: string | null };
+/** Whose a rutina is, when a program (one of its days) or a skill (one of its levels, numbered from 1) holds it. */
+type PartOf = { kind: 'program' | 'skill'; id: string; name: string; label: string | null; level?: number };
 
 async function ownersOf(
   db: Database,
@@ -720,7 +720,7 @@ async function ownersOf(
     } else if (r.ownerSkillId) {
       const sk = ss.find((x) => x.id === r.ownerSkillId);
       const l = levels.find((x) => x.workoutId === r.id);
-      if (sk) out.set(r.id, { kind: 'skill', id: sk.id, name: sk.name, label: l ? (l.name || `Nivel ${l.position + 1}`) : null });
+      if (sk) out.set(r.id, { kind: 'skill', id: sk.id, name: sk.name, label: l ? (l.name || `Nivel ${l.position + 1}`) : null, ...(l ? { level: l.position + 1 } : {}) });
     }
   }
   return out;
@@ -1388,11 +1388,12 @@ appRoute.get('/workouts/:id', async (c) => {
   const variant = variants.find((v) => v.id === askedVariant) ?? variants[0];
   if (!variant) return c.json({ error: 'No encontrado' }, 404);
 
+  // A block with neither exercises nor a class (added in the portal and left empty) is not shown.
   const blocks = await db
     .select({ block: workoutBlocks, saved: savedBlocks })
     .from(workoutBlocks)
     .leftJoin(savedBlocks, eq(savedBlocks.id, workoutBlocks.savedBlockId))
-    .where(and(eq(workoutBlocks.variantId, variant.id), isNull(workoutBlocks.deletedAt)))
+    .where(and(eq(workoutBlocks.variantId, variant.id), isNull(workoutBlocks.deletedAt), blockHasContent))
     .orderBy(workoutBlocks.position);
   const groups = await groupsByOwner(
     db,
@@ -1633,14 +1634,21 @@ async function programDaysJson(db: Database, days: DayRow[], media: Map<string, 
   });
 }
 
-/** The live main blocks of each variant of these rutinas (the warm-up and the stretch are optional: they don't count toward a day), by variant. */
+/** A block with something to do: exercises or a class, its own or its saved block's. Needs `savedBlocks` joined. */
+const blockHasContent = or(eq(workoutBlocks.isGuided, true), eq(workoutBlocks.hasVideo, true), eq(savedBlocks.isGuided, true), eq(savedBlocks.hasVideo, true));
+
+/**
+ * The live main blocks of each variant of these rutinas, by variant (the warm-up and the stretch are optional: they
+ * don't count toward a day; nor does an empty one, which the app does not show and could never be done).
+ */
 async function mainBlockIds(db: Database, workoutIds: string[]): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
   if (!workoutIds.length) return out;
   const rows = await db
     .select({ id: workoutBlocks.id, variantId: workoutBlocks.variantId })
     .from(workoutBlocks)
-    .where(and(inArray(workoutBlocks.workoutId, workoutIds), eq(workoutBlocks.section, 'main'), isNull(workoutBlocks.deletedAt)));
+    .leftJoin(savedBlocks, eq(savedBlocks.id, workoutBlocks.savedBlockId))
+    .where(and(inArray(workoutBlocks.workoutId, workoutIds), eq(workoutBlocks.section, 'main'), isNull(workoutBlocks.deletedAt), blockHasContent));
   for (const r of rows) out.set(r.variantId, (out.get(r.variantId) ?? new Set()).add(r.id));
   return out;
 }
