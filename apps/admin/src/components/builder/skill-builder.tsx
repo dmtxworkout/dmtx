@@ -21,7 +21,7 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
-import { blockFromApi, blockInput, copyBlockDraft, copyVariantDraft, hydrateLinkedBlocks, insertBlock, insertBlockAfter, isOrphanLinked, linkedBlockDraft, moveBlock, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, skillFromRevision, type BlockDraft, type LevelDraft, type SkillState } from './model';
+import { blockFromApi, blockInput, copyBlockDraft, copyVariantDraft, hydrateLinkedBlocks, insertBlock, insertBlockAfter, isOrphanLinked, keepSkillKeys, linkedBlockDraft, moveBlock, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, skillFromRevision, type BlockDraft, type LevelDraft, type SkillState } from './model';
 import { BlockChain, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, fanPos } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, HISTORY_ITEM, versionsCard, type CardSpec } from './builder-tools';
@@ -108,11 +108,11 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   const reload = useCallback(async () => {
     const fresh = await api.skills.get(skill.id);
     qc.setQueryData(['skill', skill.id], fresh);
-    reset(skillFromApi(fresh, null));
+    reset((cur) => keepSkillKeys(cur, skillFromApi(fresh, null)));
     versioning.reset();
     // Saved or published from a version in progress: it is spent, the live one is what shows now.
-    if (draft || revision) router.replace(versioning.href(null));
-  }, [skill.id, qc, reset, versioning, draft, revision, router]);
+    if (draft || revision) versioning.goLive();
+  }, [skill.id, qc, reset, versioning, draft, revision]);
   /** A version in progress goes to the bin (the open one, or another from the panel). */
   const deleteDraft = async (draftId: string) => {
     const name = skill.drafts.find((d) => d.id === draftId)?.name ?? 'esta versión';
@@ -458,10 +458,17 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
       >
         <HeadNode on={sel?.k === 'skill'} onClick={() => select({ k: 'skill' })} name={s.name} meta={`${s.difficulty ? `${es.difficulty[s.difficulty]} · ` : ''}${s.levels.length} ${s.levels.length === 1 ? 'nivel' : 'niveles'}`} cover={s.thumbnailAssetId} coverCrop={s.thumbnailCrop} />
         <Wire />
-        {/* The skill's wire splits into one branch per level, plus a dashed one to «Nuevo nivel». */}
+        {/* «Nuevo nivel» under the skill, like «Nuevo día» under a week: the new one goes at the end. */}
+        <DashedButton
+          label={placing !== null ? 'Copiar aquí' : 'Nuevo nivel'}
+          title={placing !== null ? 'Poner la copia al final' : 'Agregar un nivel al final'}
+          onClick={() => (placing !== null ? placeCopy(null) : addLevel(s.levels.length))}
+        />
+        {s.levels.length > 0 && <Wire />}
+        {/* The skill's wire splits into one branch per level. */}
         <div className="flex items-start gap-6">
           {s.levels.map((lv, l) => (
-            <DayBranch key={lv.key} fan={fanPos(l, s.levels.length + 1)} pill={<Pill>Nivel {l + 1}</Pill>}>
+            <DayBranch key={lv.key} fan={fanPos(l, s.levels.length)} pill={<Pill>Nivel {l + 1}</Pill>}>
               <DayNode
                 on={sel?.k === 'level' && sel.l === l}
                 onClick={() => (placing !== null ? placeCopy(l) : select({ k: 'level', l }))}
@@ -494,18 +501,6 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
               />
             </DayBranch>
           ))}
-          <DayBranch
-            fan={fanPos(s.levels.length, s.levels.length + 1)}
-            dashed
-            pill={
-              // An unseen pill keeps the button level with the levels' nodes.
-              <span className="invisible" aria-hidden>
-                <Pill>Nivel</Pill>
-              </span>
-            }
-          >
-            <DashedButton label={placing !== null ? 'Copiar aquí' : 'Nuevo nivel'} onClick={() => (placing !== null ? placeCopy(null) : addLevel(s.levels.length))} />
-          </DayBranch>
         </div>
       </CanvasFrame>
       <SavedBlockPicker open={pickingSaved !== null} onClose={() => setPickingSaved(null)} onPick={(sb) => pickingSaved && linkSaved(pickingSaved.l, pickingSaved.blockKey, sb)} />

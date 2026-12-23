@@ -8,7 +8,6 @@
 // use-versioning: the published version is never saved onto — «Guardar como
 // versión N» starts a draft, «Guardar» writes it, «Publicar» makes it live (and
 // offers to pass the members on older versions to the new one).
-import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Catalog } from '@dmtx/core';
@@ -28,7 +27,7 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
-import { allBlocksOf, blockFromApi, copyVariantDraft, copyWorkoutDraft, fmtMinutes, insertBlock, insertBlockAfter, linkedBlockDraft, listNames, moveBlock, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type VariantDraft, type WorkoutDraft, copyBlockDraft } from './model';
+import { allBlocksOf, blockFromApi, copyVariantDraft, copyWorkoutDraft, fmtMinutes, insertBlock, insertBlockAfter, linkedBlockDraft, listNames, moveBlock, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, keepProgramKeys, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type VariantDraft, type WorkoutDraft, copyBlockDraft } from './model';
 import { BlockChain, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, TOOL_PATHS, VariantPill, WeekNode, fanPos } from './nodes';
 import { VariantRow, VariantScreenBody } from './variant-screen';
 import { VariantDialog } from './variant-dialog';
@@ -51,7 +50,6 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const revisionSnapshot = (revision?.snapshot as ProgramRevisionSnapshot | undefined) ?? null;
   /** What the canvas shows at open: the draft, the published version asked for, or the live one. */
   const initialState = () => (draftPayload ? programFromApi(program, draftPayload) : revisionSnapshot ? programFromRevision(program, revisionSnapshot) : programFromApi(program, null));
-  const router = useRouter();
   const qc = useQueryClient();
   const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
   const { state, setState, reset, undo, redo, canUndo, canRedo } = useUndoable<ProgramState>(initialState);
@@ -109,11 +107,11 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const reload = useCallback(async () => {
     const fresh = await api.programs.get(program.id);
     qc.setQueryData(['program', program.id], fresh);
-    reset(programFromApi(fresh, null));
+    reset((cur) => keepProgramKeys(cur, programFromApi(fresh, null)));
     versioning.reset();
     // Published from a version in progress: it is spent, the live one is what shows now.
-    if (draft || revision) router.replace(versioning.href(null));
-  }, [program.id, qc, reset, versioning, draft, revision, router]);
+    if (draft || revision) versioning.goLive();
+  }, [program.id, qc, reset, versioning, draft, revision]);
 
   // --- Publish: apply everything (the saved-block edits first), then pass members along when asked.
   const publish = useMutation({

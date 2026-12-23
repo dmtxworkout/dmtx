@@ -415,21 +415,21 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }:
    * The flow pans like a scroll area with a margin: a flow larger than the frame scrolls edge to
    * edge (never past them), a smaller one stays inside. So it can never be dragged out of sight.
    */
-  const clamp = useCallback((p: { x: number; y: number }, z = zoomRef.current) => {
+  const clamp = useCallback((p: { x: number; y: number }, z = zoomRef.current, left = leftRef.current) => {
     const el = frame.current;
     const fl = flow.current;
     if (!el || !fl) return p;
     const w = fl.scrollWidth * z;
     const h = fl.scrollHeight * z;
-    const room = el.clientWidth - leftRef.current - 24;
-    const axis = (size: number, span: number, v: number) => {
-      // Past the scroll bounds there is a third of the frame of slack, so the hand is not stopped short.
-      const slack = span / 3;
+    const room = el.clientWidth - left - 24;
+    // Past the scroll bounds there is some slack, so the hand is not stopped short: a third of the frame down,
+    // half of it across (any node, the last one too, can sit in the middle).
+    const axis = (size: number, span: number, v: number, slack: number) => {
       const lo = Math.min(MARGIN, span - size - MARGIN) - slack;
       const hi = Math.max(MARGIN, span - size - MARGIN) + slack;
       return Math.min(hi, Math.max(lo, v));
     };
-    return { x: axis(w, room, p.x), y: axis(h, el.clientHeight, p.y) };
+    return { x: axis(w, room, p.x, room / 2), y: axis(h, el.clientHeight, p.y, el.clientHeight / 3) };
   }, []);
 
   /** Zoom keeping the flow point under (cx, cy) — frame coordinates, the card's room taken out — where it is. */
@@ -445,7 +445,7 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }:
       const m = new DOMMatrix(getComputedStyle(flow.current).transform);
       const drawn = m.a || z;
       // Also the zoom as drawn, so the point under the pointer stays put.
-      setPan(clamp({ x: cx - ((cx - m.e) * next) / drawn, y: cy - ((cy - m.f) * next) / drawn }, next));
+      setPan(clamp({ x: cx - ((cx - (m.e - leftRef.current)) * next) / drawn, y: cy - ((cy - m.f) * next) / drawn }, next));
     } else {
       setPan((p) => (p ? clamp({ x: cx - ((cx - p.x) * next) / z, y: cy - ((cy - p.y) * next) / z }, next) : p));
     }
@@ -514,7 +514,8 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }:
   // (horizontally; the zoom stays). A click on a node centres that node itself instead (below).
   const wasOpen = useRef(cardOpen);
   const centredByClick = useRef(false);
-  useEffect(() => {
+  // Before the paint, so the slide and the card's room are one movement.
+  useLayoutEffect(() => {
     if (wasOpen.current !== cardOpen) {
       const shift = (CARD_ROOM - 24) / 2;
       if (!cardOpen || !centredByClick.current) {
@@ -545,7 +546,7 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }:
     centredByClick.current = true;
     smoothRef.current = true;
     setSmooth(true);
-    setPan((p) => (p && Math.abs(p.x - want) > 1 ? clamp({ ...p, x: want }) : p));
+    setPan((p) => (p && Math.abs(p.x - want) > 1 ? clamp({ ...p, x: want }, z, CARD_ROOM) : p));
   };
 
   return (
@@ -580,18 +581,13 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }:
           <div className="pointer-events-auto flex max-w-full items-center gap-3 rounded-full bg-ink py-2 pl-4 pr-2 text-[13px] text-white shadow-lg">{banner}</div>
         </div>
       )}
-      {/* The flow: its left edge slides with the card (animated); the pan and the zoom are a transform. */}
+      {/* The flow: the card's room, the pan and the zoom are one transform, so opening the card and centring a node is a single slide (two animations against each other bounced). */}
       <div
-        className="absolute top-0 transition-[left] duration-300 ease-out"
-        style={{ left: cardOpen ? CARD_ROOM : 24, visibility: pan ? 'visible' : 'hidden' }}
+        ref={flow}
+        className="absolute left-0 top-0 flex w-max flex-col items-center select-text"
+        style={{ visibility: pan ? 'visible' : 'hidden', transform: `translate(${(pan?.x ?? 0) + (cardOpen ? CARD_ROOM : 24)}px, ${pan?.y ?? 0}px) scale(${zoom})`, transformOrigin: '0 0', transition: drag.current || !smooth ? 'none' : 'transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1)' }}
       >
-        <div
-          ref={flow}
-          className="flex w-max flex-col items-center select-text"
-          style={{ transform: `translate(${pan?.x ?? 0}px, ${pan?.y ?? 0}px) scale(${zoom})`, transformOrigin: '0 0', transition: drag.current || !smooth ? 'none' : 'transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1)' }}
-        >
-          {children}
-        </div>
+        {children}
       </div>
     </div>
   );

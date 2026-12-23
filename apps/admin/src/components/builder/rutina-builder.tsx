@@ -21,7 +21,7 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
-import { allBlocksOf, blockInput, copyBlockDraft, copyVariantDraft, hydrateLinkedBlocks, insertBlock, insertBlockAfter, isOrphanLinked, linkedBlockDraft, listNames, moveBlock, newBlockDraft, workoutFromApi, workoutFromRevision, workoutInput, type BlockDraft, type VariantDraft, type WorkoutDraft } from './model';
+import { allBlocksOf, blockInput, copyBlockDraft, copyVariantDraft, hydrateLinkedBlocks, insertBlock, insertBlockAfter, isOrphanLinked, keepWorkoutKeys, linkedBlockDraft, listNames, moveBlock, newBlockDraft, workoutFromApi, workoutFromRevision, workoutInput, type BlockDraft, type VariantDraft, type WorkoutDraft } from './model';
 import { BlockChain, DAY_W, DayBranch, DayNode, NewVariantMenu, TOOL_PATHS, VariantPill, fanPos } from './nodes';
 import { VariantRow, VariantScreenBody } from './variant-screen';
 import { VariantDialog } from './variant-dialog';
@@ -95,11 +95,11 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
   const reload = useCallback(async () => {
     const fresh = await api.workouts.get(workout.id);
     qc.setQueryData(['workout', workout.id], fresh);
-    reset(workoutFromApi(fresh, null));
+    reset((cur) => keepWorkoutKeys(cur, workoutFromApi(fresh, null)));
     versioning.reset();
     // Saved or published from a version in progress: it is spent, the live one is what shows now.
-    if (draft || revision) router.replace(versioning.href(null));
-  }, [workout.id, qc, reset, versioning, draft, revision, router]);
+    if (draft || revision) versioning.goLive();
+  }, [workout.id, qc, reset, versioning, draft, revision]);
   /** A version in progress goes to the bin (the open one, or another from the panel). */
   const deleteDraft = async (draftId: string) => {
     const name = workout.drafts.find((d) => d.id === draftId)?.name ?? 'esta versión';

@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { ContentStatus, DraftKind, DraftPayload, DraftRef } from '@dmtx/schemas';
+import type { ContentStatus, Draft, DraftKind, DraftPayload, DraftRef } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -27,6 +27,33 @@ export type VersionMode = 'unpublished' | 'live' | 'draft';
 
 /** The URL of a version of the entity at `pathname`: the live one, a draft (`?v=`) or a published version (`?r=`). */
 export const versionHref = (pathname: string, target: VersionTarget | null) => (!target || target === 'live' ? pathname : 'draftId' in target ? `${pathname}?v=${target.draftId}` : `${pathname}?r=${target.revisionId}`);
+
+// The version the canvas is about to become without changing what it shows («Guardar» made a version of it, «Publicar»
+// made it the live one): the builder stays mounted — same zoom, scroll, open card — and only the URL moves on.
+let sameCanvas: string | null = null;
+const LIVE = 'live';
+
+/** Move the URL to a version whose content is already on the canvas. Through the History API: nothing is fetched again. */
+function continueAs(href: string, version: string, how: 'push' | 'replace') {
+  sameCanvas = version;
+  if (how === 'push') window.history.pushState(null, '', href);
+  else window.history.replaceState(null, '', href);
+}
+
+/**
+ * The React key of a builder: another version (picked in the versions card, or with the browser's Back) is a new
+ * canvas; one the canvas turned into by saving or publishing is the same one. `version`: a draft's or revision's id,
+ * or null for the live one.
+ */
+export function useCanvasKey(version: string | null): string {
+  const now = version ?? LIVE;
+  const [canvas, setCanvas] = useState({ version: now, n: 0 });
+  if (canvas.version !== now) setCanvas({ version: now, n: sameCanvas === now ? canvas.n : canvas.n + 1 });
+  useEffect(() => {
+    sameCanvas = null;
+  }, [now]);
+  return String(canvas.n);
+}
 
 export function useVersioning<P extends DraftPayload>({
   kind,
@@ -68,14 +95,17 @@ export function useVersioning<P extends DraftPayload>({
   /** Whether what is on screen differs from what is stored (live, or the saved draft). */
   const unsaved = !!payloadJson && !!reference && payloadJson !== reference;
   const invalidate = () => qc.invalidateQueries({ queryKey: [kind, ownerId] });
+  /** What a draft holds now, for whoever opens it next (the builder page reads it from here instead of loading it). */
+  const remember = (ref: DraftRef, p: DraftPayload) => qc.setQueryData<Draft>(['draft', kind, ownerId, ref.id], { ...ref, kind, payload: p });
 
   /** «Guardar» on the open draft. */
   const write = useMutation({
     mutationFn: async () => {
       if (!payload || !payloadJson || !draft) return;
-      await api.drafts.update(kind, ownerId, draft.id, { payload });
+      const ref = await api.drafts.update(kind, ownerId, draft.id, { payload });
       touched.current = true;
       saved.current = payloadJson;
+      remember(ref, payload);
     },
     onSuccess: () => {
       toast('Versión guardada');
@@ -88,17 +118,19 @@ export function useVersioning<P extends DraftPayload>({
     mutationFn: async (from?: DraftPayload) => {
       const p = from ?? payload;
       if (!p) throw new Error('Todavía está cargando');
-      return api.drafts.create(kind, ownerId, { payload: p });
+      const ref = await api.drafts.create(kind, ownerId, { payload: p });
+      return { ref, payload: p, json: payloadJson };
     },
-    onSuccess: (ref, from) => {
+    onSuccess: ({ ref, payload: sent, json }, from) => {
       toast(`Guardado como ${ref.name}`);
-      // A new version of what was on screen holds it all: opening it loses nothing.
-      if (!from) {
-        touched.current = true;
-        saved.current = payloadJson;
-      }
+      remember(ref, sent);
       void invalidate();
-      router.push(versionHref(pathname, { draftId: ref.id }));
+      const href = versionHref(pathname, { draftId: ref.id });
+      if (from) return router.push(href);
+      // A new version of what is on screen: the canvas goes on as that version (what was typed meanwhile is still to save).
+      touched.current = true;
+      saved.current = json;
+      continueAs(href, ref.id, 'push');
     },
     onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
   });
@@ -129,6 +161,8 @@ export function useVersioning<P extends DraftPayload>({
   const reset = useCallback(() => {
     touched.current = false;
   }, []);
+  /** Published from a version, with the live one already on the canvas: the URL drops the version. */
+  const goLive = useCallback(() => continueAs(pathname, LIVE, 'replace'), [pathname]);
 
   return {
     mode,
@@ -140,6 +174,7 @@ export function useVersioning<P extends DraftPayload>({
     remove: remove.mutateAsync,
     saving: write.isPending || create.isPending,
     reset,
+    goLive,
     /** The URL of a version, to switch through the leave guard. */
     href: (target: VersionTarget | null) => versionHref(pathname, target),
   };

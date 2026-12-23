@@ -507,6 +507,45 @@ function skillFromSaved(s: Skill): SkillState {
   };
 }
 
+// --- After a save: what the server returns, under the keys the canvas already uses ----
+
+/**
+ * The saved items under the keys they had on screen: matched by id, and one that was new (no id yet) by its place.
+ * Without this, saving would rename what was just added, and the card open on it would close.
+ */
+function keepKeys<T extends { key: string; id?: string }>(before: T[], after: T[], inner: (b: T, a: T) => T = (_b, a) => a): T[] {
+  return after.map((a, i) => {
+    const at = before[i];
+    const b = before.find((x) => x.id && x.id === a.id) ?? (at && !at.id ? at : undefined);
+    return b ? { ...inner(b, a), key: b.key } : a;
+  });
+}
+
+export const keepWorkoutKeys = (before: WorkoutDraft, after: WorkoutDraft): WorkoutDraft => ({
+  ...after,
+  variants: keepKeys(before.variants, after.variants, (b, a) => ({ ...a, blocks: keepKeys(b.blocks, a.blocks) })),
+});
+
+export const keepSkillKeys = (before: SkillState, after: SkillState): SkillState => ({
+  ...after,
+  levels: keepKeys(before.levels, after.levels, (b, a) => ({ ...a, workout: keepWorkoutKeys(b.workout, a.workout) })),
+});
+
+/** The days keep theirs, and each day's rutina its variants' and blocks' (the rutinas themselves go by id: the days point at them). */
+export function keepProgramKeys(before: ProgramState, after: ProgramState): ProgramState {
+  const workouts = { ...after.workouts };
+  const weeks = after.weeks.map((week, w) => {
+    const was = before.weeks[w] ?? [];
+    return keepKeys(was, week, (b, a) => {
+      const old = b.workoutKey ? before.workouts[b.workoutKey] : undefined;
+      const now = a.workoutKey ? after.workouts[a.workoutKey] : undefined;
+      if (old && now && (!old.id || old.id === now.id)) workouts[a.workoutKey!] = keepWorkoutKeys(old, now);
+      return a;
+    });
+  });
+  return { ...after, weeks, workouts };
+}
+
 // --- To the API -------------------------------------------------------------------
 
 /** A block's whole text as stored: its content plus its «Objetivo». */

@@ -29,7 +29,7 @@ export function useUndoable<T>(initial: () => T) {
     });
   }, []);
 
-  const reset = useCallback((value: T) => setH({ past: [], present: value, future: [], at: 0 }), []);
+  const reset = useCallback((value: SetStateAction<T>) => setH((cur) => ({ past: [], present: typeof value === 'function' ? (value as (s: T) => T)(cur.present) : value, future: [], at: 0 })), []);
 
   const undo = useCallback(() => {
     setH((cur) => {
