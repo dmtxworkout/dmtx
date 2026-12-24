@@ -112,6 +112,17 @@ export default function SkillDetalle() {
 
           {s.description ? <Markdown text={s.description} /> : null}
 
+          {/* Done: the last level's goals were met */}
+          {s.completedAt ? (
+            <View className="gap-1 rounded-2xl bg-surface px-4 py-4">
+              <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-accent">Skill completado</Text>
+              <Text className="font-bold text-[17px] text-ink">¡Lo lograste!</Text>
+              <Text className="font-sans text-[13px] leading-5 text-ink-3">
+                Lo completaste el {new Date(s.completedAt).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' })}.
+              </Text>
+            </View>
+          ) : null}
+
           {/* Followed on an older version: the member decides whether to move to the new one */}
           {s.outdated ? (
             <View className="gap-2 rounded-2xl border border-line bg-surface px-4 py-4">
@@ -161,11 +172,7 @@ export default function SkillDetalle() {
                         className={`font-mono-semibold text-[10px] uppercase tracking-wider ${l.locked ? 'text-ink-4' : 'text-accent'}`}
                       >
                         Nivel {i + 1}
-                        {i === currentIndex && !l.locked
-                          ? ' · actual'
-                          : l.completed
-                            ? ' · superado'
-                            : ''}
+                        {l.completed ? ' · superado' : i === currentIndex && !l.locked ? ' · actual' : ''}
                       </Text>
                       <Text numberOfLines={2} className="font-semibold text-[15px] text-ink">
                         {l.name}
@@ -209,7 +216,7 @@ export default function SkillDetalle() {
           />
         ) : (
           <Button
-            label={started ? 'Continuar' : 'Comenzar'}
+            label={s.completedAt ? 'Volver a entrenar' : started ? 'Continuar' : 'Comenzar'}
             variant="primary"
             className="flex-1"
             disabled={!current?.workout}

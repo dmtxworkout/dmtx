@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import type { CreateWorkoutLogInput, SetResultInput, SkillGoal } from '@dmtx/schemas';
 import { api } from './api';
 import { amendPendingLog, saveLog } from './pending-logs';
-import type { LevelUnlocked } from './types';
+import type { LevelUnlocked, SkillCompleted } from './types';
 
 /** Where the finished session's saving stands, for the summary's button. */
 export interface SaveState {
@@ -12,6 +12,8 @@ export interface SaveState {
   error: string | null;
   /** A skill level this session opened (known once saved online). */
   unlocked: LevelUnlocked | null;
+  /** A skill this session completed. */
+  completed: SkillCompleted | null;
   /** The goals this session reached for the first time (a rutina's or a level's), celebrated after the summary. */
   goalsReached: SkillGoal[];
 }
@@ -32,6 +34,7 @@ export function useSessionSave(when: boolean, build: () => CreateWorkoutLogInput
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [unlocked, setUnlocked] = useState<LevelUnlocked | null>(null);
+  const [completed, setCompleted] = useState<SkillCompleted | null>(null);
   const [goalsReached, setGoalsReached] = useState<SkillGoal[]>([]);
   // The session as saved: its id online, or what identifies it in the queue.
   const sentRef = useRef<{ id: string | null; payload: CreateWorkoutLogInput } | null>(null);
@@ -41,6 +44,7 @@ export function useSessionSave(when: boolean, build: () => CreateWorkoutLogInput
       sentRef.current = { id: res.id, payload };
       setSaved(true);
       setUnlocked(res.unlocked);
+      setCompleted(res.completed);
       setGoalsReached(res.goalsReached);
     },
     onError: (e) => setError(e instanceof Error ? e.message : 'No se pudo guardar'),
@@ -63,6 +67,7 @@ export function useSessionSave(when: boolean, build: () => CreateWorkoutLogInput
         // Corrected marks may reach a goal (or open the level) too.
         const res = await api.updateLog(s.id, { results });
         if (res.unlocked) setUnlocked(res.unlocked);
+        if (res.completed) setCompleted(res.completed);
         if (res.goalsReached?.length) setGoalsReached(res.goalsReached);
         return;
       }
@@ -73,7 +78,7 @@ export function useSessionSave(when: boolean, build: () => CreateWorkoutLogInput
   const update = (results: SetResultInput[]) => {
     if (sentRef.current) patch.mutate(results);
   };
-  const state: SaveState = { saving: m.isPending || patch.isPending, saved, error, unlocked, goalsReached };
+  const state: SaveState = { saving: m.isPending || patch.isPending, saved, error, unlocked, completed, goalsReached };
   return { state, retry, update };
 }
 

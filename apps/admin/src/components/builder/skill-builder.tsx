@@ -489,7 +489,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
               </Panel>
             )}
             {wk && mains.length > 0 && (
-              <Panel title={isLast ? 'Meta final del skill (opcional)' : `Para pasar al nivel ${l + 2}`}>
+              <Panel title={isLast ? 'Para completar el skill' : `Para pasar al nivel ${l + 2}`}>
                 {mains.some((b) => b.goals.length) ? (
                   <ul className="flex flex-col gap-1 text-[13px] text-ink">
                     {wk.variants.flatMap((v) =>
@@ -506,7 +506,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                     )}
                   </ul>
                 ) : (
-                  !isLast && <p className="text-[12.5px] text-ink-3">Sin objetivo todavía: hace falta uno para publicar.</p>
+                  <p className="text-[12.5px] text-ink-3">Sin objetivo todavía: hace falta uno para publicar.</p>
                 )}
                 {goalBlock && <DashedButton label="Agregar objetivo" onClick={() => select({ k: 'block', l, b: goalBlock.key, goal: true })} className={cardButton} />}
               </Panel>

@@ -484,7 +484,7 @@ export default function RutinaDetalle() {
                             {/* A goal on this exercise, on its own line: the mark to reach, and a check once reached or the best so far */}
                             {itGoals.length ? (
                               <View className="flex-row items-baseline gap-1.5">
-                                <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-accent">{w.partOf?.kind === 'skill' && !w.partOf.lastLevel ? 'Para pasar de nivel' : 'Objetivo'}</Text>
+                                <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-accent">{w.partOf?.kind !== 'skill' ? 'Objetivo' : w.partOf.lastLevel ? 'Para completar el skill' : 'Para pasar de nivel'}</Text>
                                 <Text className={`font-mono-semibold text-[13px] ${goalMet ? 'text-ink-3' : 'text-ink'}`}>{listOf(itGoals.map((g) => goalTarget(g, units)))}</Text>
                                 {goalMet ? <Text className="font-mono-semibold text-[12px] text-accent">✓</Text> : goalBest ? <Text className="font-mono text-[11px] text-ink-3">· mejor {goalMark(goalBest, goalBest.best!, units)}</Text> : null}
                               </View>

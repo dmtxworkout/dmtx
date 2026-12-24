@@ -78,6 +78,13 @@
       "when": 1797974866281,
       "tag": "0010_exercise_measure",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798123192534,
+      "tag": "0011_nifty_lady_deathstrike",
+      "breakpoints": true
     }
   ]
 }

@@ -175,7 +175,7 @@ function repeatedRutinaMessage(levels: SkillLevelInput[]): string | null {
   return null;
 }
 
-/** What keeps a skill from publishing: a level without a rutina, a linked one that isn't published, a video that is gone, or no goal to open the next level (the last one's is optional). */
+/** What keeps a skill from publishing: a level without a rutina, a linked one that isn't published, a video that is gone, or no goal (it opens the next level; the last one's completes the skill). */
 async function unpublishableMessage(db: Database, skillId: string | null, levels: SkillLevelInput[]): Promise<string | null> {
   const label = (l: SkillLevelInput) => `«${l.name}»`;
   const without = levels.filter((l) => !l.workout);
@@ -192,8 +192,8 @@ async function unpublishableMessage(db: Database, skillId: string | null, levels
   const missing = await missingVideosMessage(db, levels.flatMap((l) => blockLabels(l.name, allBlocks(l.workout!.variants))));
   if (missing) return missing;
   const has = await haveGoals(db, levels.map((l) => l.workout!.variants));
-  const bad = levels.slice(0, -1).filter((_, i) => !has[i]);
-  return bad.length ? `No se puede publicar: ${bad.map(label).join(', ')} no tiene objetivo. Cada nivel menos el último necesita uno para abrir el siguiente.` : null;
+  const bad = levels.filter((_, i) => !has[i]);
+  return bad.length ? `No se puede publicar: ${bad.map(label).join(', ')} no tiene objetivo. Cada nivel necesita uno: abre el siguiente, y el del último completa el skill.` : null;
 }
 
 /** The levels as saved, shaped as inputs: what the checks look at when none were sent. */

@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SetResultInput } from '@dmtx/schemas';
 import { PhotoShare, type PhotoContext } from './photo-share';
 import { LevelUnlockedScreen } from './level-unlocked';
+import { SkillCompletedScreen } from './skill-completed';
 import { GoalsReachedScreen } from './goals-reached';
 import { entriesOfParts, resultsOfParts, useResultsEditor, type ResultsPart } from './results-editor';
 import type { MarkValues } from './marks-sheet';
@@ -48,8 +49,8 @@ export function SummaryScreen({
   const insets = useSafeAreaInsets();
   const { units } = useUnits();
   const [taking, setTaking] = useState(false);
-  // «Listo» after a session that opened a skill level shows it first; one that reached goals of the rutina, those.
-  const [celebrating, setCelebrating] = useState<{ kind: 'level' | 'goals'; then: () => void } | null>(null);
+  // «Listo» after a session that completed a skill, or opened a level, shows it first; one that reached goals of the rutina, those.
+  const [celebrating, setCelebrating] = useState<{ kind: 'skill' | 'level' | 'goals'; then: () => void } | null>(null);
   // The list reads the results as stored; a correction becomes the new results at once.
   const entries = entriesOfParts(parts, units);
   const [values, setValues] = useState<Record<string, MarkValues>>({});
@@ -62,10 +63,11 @@ export function SummaryScreen({
       onParts(resultsOfParts(parts, entries, next, units));
     },
   });
+  if (celebrating?.kind === 'skill' && save.completed) return <SkillCompletedScreen completed={save.completed} onDone={celebrating.then} />;
   if (celebrating?.kind === 'level' && save.unlocked) return <LevelUnlockedScreen unlocked={save.unlocked} onDone={celebrating.then} />;
   if (celebrating?.kind === 'goals' && save.goalsReached.length) return <GoalsReachedScreen goals={save.goalsReached} onDone={celebrating.then} />;
   // A level opened says its goal was met; otherwise the goals reached for the first time; then on.
-  const finish = (then: () => void) => (save.unlocked ? setCelebrating({ kind: 'level', then }) : save.goalsReached.length ? setCelebrating({ kind: 'goals', then }) : then());
+  const finish = (then: () => void) => (save.completed ? setCelebrating({ kind: 'skill', then }) : save.unlocked ? setCelebrating({ kind: 'level', then }) : save.goalsReached.length ? setCelebrating({ kind: 'goals', then }) : then());
   const done = () => finish(onDone);
   return (
     <View className="flex-1 bg-bg">

@@ -9,7 +9,7 @@ import { File, Paths } from 'expo-file-system';
 import type { QueryClient } from '@tanstack/react-query';
 import type { CreateWorkoutLogInput, SkillGoal } from '@dmtx/schemas';
 import { ApiError, api } from './api';
-import type { LevelUnlocked } from './types';
+import type { LevelUnlocked, SkillCompleted } from './types';
 
 let queue: CreateWorkoutLogInput[] = [];
 let initialized = false;
@@ -42,21 +42,21 @@ function load() {
 /**
  * Save a finished session. Resolves `{ queued: true }` when it was kept on the
  * phone to send later; an answer from the server that refuses it still throws.
- * Sent at once, it brings what the session opened (a skill level), and the
+ * Sent at once, it brings what the session opened (a skill level) or completed (a skill), and the
  * screens that follow sessions (progress, skills, programs, home) refetch.
  */
 export async function saveLog(
   payload: CreateWorkoutLogInput,
-): Promise<{ queued: boolean; id: string | null; unlocked: LevelUnlocked | null; goalsReached: SkillGoal[] }> {
+): Promise<{ queued: boolean; id: string | null; unlocked: LevelUnlocked | null; completed: SkillCompleted | null; goalsReached: SkillGoal[] }> {
   try {
     const res = await api.saveLog(payload);
     void client?.invalidateQueries();
-    return { queued: false, id: res.id, unlocked: res.unlocked ?? null, goalsReached: res.goalsReached ?? [] };
+    return { queued: false, id: res.id, unlocked: res.unlocked ?? null, completed: res.completed ?? null, goalsReached: res.goalsReached ?? [] };
   } catch (e) {
     if (e instanceof ApiError) throw e;
     queue = [...queue, payload];
     save();
-    return { queued: true, id: null, unlocked: null, goalsReached: [] };
+    return { queued: true, id: null, unlocked: null, completed: null, goalsReached: [] };
   }
 }
 

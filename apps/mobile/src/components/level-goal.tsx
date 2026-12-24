@@ -36,7 +36,7 @@ export function LevelGoals({ goals, last, blocks = [], className = '' }: { goals
   return (
     <View className={`gap-0.5 ${className}`}>
       <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-ink-3">
-        {last ? 'Objetivo del nivel' : 'Para pasar al siguiente nivel'}
+        {last ? 'Para completar el skill' : 'Para pasar al siguiente nivel'}
       </Text>
       {goals.map((g, i) => (
         <Text key={i} numberOfLines={1} className="font-sans text-[14px] leading-6 text-ink">

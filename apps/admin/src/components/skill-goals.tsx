@@ -148,7 +148,7 @@ export function SkillGoals({
   parsed: ParsedRutina;
   goals: SkillGoal[];
   onChange: (goals: SkillGoal[]) => void;
-  /** The last level unlocks nothing: its goal is optional, the skill's final mark. */
+  /** The last level unlocks nothing: its goal is what completes the skill. */
   isLast?: boolean;
   /** A skill level's goals unlock the next level; a rutina's are the user's to work towards. */
   kind?: 'level' | 'rutina';
@@ -169,7 +169,7 @@ export function SkillGoals({
         {kind === 'rutina'
           ? 'Marca los ejercicios de este bloque que el usuario tiene como meta, y la marca a alcanzar. La app se los muestra como su objetivo.'
           : isLast
-            ? 'Es el último nivel: no desbloquea otro. Si quieres, marca la meta que corona el skill; es opcional.'
+            ? 'Es el último nivel: marca lo que el usuario tiene que lograr para completar el skill. La app lo celebra cuando lo cumple todo en una misma sesión de este bloque.'
             : 'Marca los ejercicios que el usuario tiene que lograr para pasar al siguiente nivel, y la marca a alcanzar. Tiene que cumplirlos todos en una misma sesión de este bloque.'}
       </p>
       {exercises.length === 0 && orphans.length === 0 ? (

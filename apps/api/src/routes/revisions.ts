@@ -13,6 +13,7 @@ import {
 import type { BlockRevisionSnapshot, ProgramRevisionSnapshot, RevisionKind, SkillRevisionSnapshot, WorkoutRevisionSnapshot } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
 import { deleteRevision, listRevisions, moveMembers, movePreview, publishProgram, publishSavedBlock, publishSkill, publishWorkout, restoreRevision, revisionDetail } from '../lib/revisions';
+import { onlyGoalMessage, refreshLevelGoals, withOutsideGoals } from '../lib/levels';
 import { contentFromText, refreshWorkoutCaches, replaceGroups, workoutsLinking } from '../lib/blocks';
 import { syncSavedBlockTags, syncWorkoutMuscles } from '../lib/workout-muscles';
 import { syncVariantTags } from '../lib/variants';
@@ -68,16 +69,18 @@ revisionsRoute.openapi(
   },
 );
 
+const NOT_RESTORED = 'No se pudo restaurar esta versión.';
+
 /**
  * «Restaurar»: publish a new revision that copies an old one. A block takes
  * back its text, video and goals; a rutina its details and its variants' tags
  * and block order (variants and blocks it no longer has are left out); a
  * program its days (days it no longer has are recreated); a skill its details
- * and level order and goals.
+ * and level order and goals. Null when done, else why not.
  */
-async function restoreFrom(db: Database, kind: RevisionKind, ownerId: string, revisionId: string, by: string | null): Promise<boolean> {
+async function restoreFrom(db: Database, kind: RevisionKind, ownerId: string, revisionId: string, by: string | null): Promise<string | null> {
   const detail = await revisionDetail(db, kind, ownerId, revisionId);
-  if (!detail) return false;
+  if (!detail) return NOT_RESTORED;
   if (kind === 'block' || kind === 'saved_block') {
     // The old text becomes the content again: parsed against today's catalog, its groups rewritten.
     const snap = detail.snapshot as BlockRevisionSnapshot;
@@ -94,23 +97,38 @@ async function restoreFrom(db: Database, kind: RevisionKind, ownerId: string, re
     };
     if (kind === 'block') {
       const [b] = await db.select().from(workoutBlocks).where(eq(workoutBlocks.id, ownerId)).limit(1);
-      if (!b || b.savedBlockId) return false;
+      if (!b || b.savedBlockId) return NOT_RESTORED;
+      if (b.goals.length && !content.goals.length) {
+        const goalless = await onlyGoalMessage(db, [b.workoutId], (x) => x.id === ownerId);
+        if (goalless) return `${NOT_RESTORED} ${goalless}`;
+      }
       await db.update(workoutBlocks).set({ ...values, name: snap.name }).where(eq(workoutBlocks.id, ownerId));
       await replaceGroups(db, { workoutBlockId: ownerId }, content.groups);
       await refreshWorkoutCaches(db, [b.workoutId]);
       await syncWorkoutMuscles(db, [b.workoutId]);
-      const [w] = await db.select({ status: workouts.status }).from(workouts).where(eq(workouts.id, b.workoutId)).limit(1);
+      await refreshLevelGoals(db, [b.workoutId]);
+      const [w] = await db.select({ status: workouts.status, ownerSkillId: workouts.ownerSkillId, listed: workouts.listed }).from(workouts).where(eq(workouts.id, b.workoutId)).limit(1);
       if (w?.status === 'published') await publishWorkout(db, b.workoutId, by);
-      return true;
+      // In a rutina written in a skill it is an edit of the skill: its goals are a new version of it.
+      if (w?.ownerSkillId && !w.listed) {
+        const [sk] = await db.select({ status: skills.status }).from(skills).where(eq(skills.id, w.ownerSkillId)).limit(1);
+        if (sk?.status === 'published') await publishSkill(db, w.ownerSkillId, by);
+      }
+      return null;
+    }
+    const linking = await workoutsLinking(db, [ownerId]);
+    if (!content.goals.length) {
+      const goalless = await onlyGoalMessage(db, linking, (x) => x.savedBlockId === ownerId);
+      if (goalless) return `${NOT_RESTORED} ${goalless}`;
     }
     await db.update(savedBlocks).set({ ...values, name: snap.name ?? undefined }).where(eq(savedBlocks.id, ownerId));
     await replaceGroups(db, { savedBlockId: ownerId }, content.groups);
     await syncSavedBlockTags(db, ownerId);
     await publishSavedBlock(db, ownerId, by);
-    const linking = await workoutsLinking(db, [ownerId]);
     await refreshWorkoutCaches(db, linking);
     await syncWorkoutMuscles(db, linking);
-    return true;
+    await refreshLevelGoals(db, linking);
+    return null;
   }
   if (kind === 'workout') {
     const s = detail.snapshot as WorkoutRevisionSnapshot;
@@ -138,7 +156,7 @@ async function restoreFrom(db: Database, kind: RevisionKind, ownerId: string, re
     }
     await refreshWorkoutCaches(db, [ownerId]);
     await publishWorkout(db, ownerId, by);
-    return true;
+    return null;
   }
   if (kind === 'program') {
     // The structure as the version had it: its days (kept by id) with their rutinas; the details are live and stay.
@@ -154,7 +172,7 @@ async function restoreFrom(db: Database, kind: RevisionKind, ownerId: string, re
       else await db.insert(programDays).values({ id: d.dayId, programId: ownerId, ...values });
     }
     await publishProgram(db, ownerId, by);
-    return true;
+    return null;
   }
   const s = detail.snapshot as SkillRevisionSnapshot;
   await db
@@ -174,7 +192,7 @@ async function restoreFrom(db: Database, kind: RevisionKind, ownerId: string, re
   const levels = await db.select().from(skillLevels).where(eq(skillLevels.skillId, ownerId));
   // A level goes back to the rutina it had, with its goals, while that rutina still exists.
   const live = new Set((await db.select({ id: workouts.id }).from(workouts).where(and(inArray(workouts.id, s.levels.map((l) => l.workoutId)), isNull(workouts.deletedAt)))).map((w) => w.id));
-  for (const l of s.levels) {
+  for (const l of await withOutsideGoals(db, ownerId, s.levels)) {
     if (!levels.some((x) => x.id === l.levelId)) continue;
     await db
       .update(skillLevels)
@@ -182,7 +200,7 @@ async function restoreFrom(db: Database, kind: RevisionKind, ownerId: string, re
       .where(eq(skillLevels.id, l.levelId));
   }
   await publishSkill(db, ownerId, by);
-  return true;
+  return null;
 }
 
 revisionsRoute.openapi(
@@ -200,8 +218,8 @@ revisionsRoute.openapi(
   async (c) => {
     const db = c.get('db');
     const { kind, ownerId, revisionId } = c.req.valid('param');
-    const ok = await restoreFrom(db, kind, ownerId, revisionId, c.get('user')?.id ?? null);
-    if (!ok) return c.json({ error: 'No se pudo restaurar esta versión.' }, 409);
+    const problem = await restoreFrom(db, kind, ownerId, revisionId, c.get('user')?.id ?? null);
+    if (problem) return c.json({ error: problem }, 409);
     return c.json((await listRevisions(db, kind, ownerId))!, 200);
   },
 );

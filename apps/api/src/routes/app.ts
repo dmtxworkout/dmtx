@@ -38,7 +38,7 @@ import type { ActivityLevel, BlockGroup, CoverCrop, Difficulty, MuscleZone, Prog
 import { FULL_BODY_ZONES } from '@dmtx/core';
 import { createApp } from '../lib/openapi';
 import { exerciseIdsOf, groupsByOwner } from '../lib/blocks';
-import { levelGoals } from '../lib/levels';
+import { withOutsideGoals } from '../lib/levels';
 import { tagsOfVariants, tagsOfWorkouts, variantRowsOf } from '../lib/variants';
 import { moveMembers, movePreview, visibleEnrollment, visibleLog, visibleProgress } from '../lib/revisions';
 import { tagsForExercises } from './taxonomy';
@@ -174,7 +174,7 @@ function skillCard(s: SkillRow, covers: Covers, levels: number, unlocked = 1) {
     tag: 'SKILL',
     meta: levels ? `${levels} nivel${levels === 1 ? '' : 'es'}` : '',
     // Levels passed (the current one is in progress): 2 of 5 unlocked → 1 done.
-    progressPct: levels > 1 ? Math.round(((unlocked - 1) / levels) * 100) : 0,
+    progressPct: levels ? Math.min(100, Math.round(((unlocked - 1) / levels) * 100)) : 0,
   };
 }
 
@@ -326,29 +326,9 @@ async function goalsReached(db: Database, userId: string, workoutId: string, log
 type SkillLevelSnap = SkillRevisionSnapshot['levels'][number];
 
 /**
- * A revision's levels with the goals their linked rutinas have today: a linked rutina is edited outside the skill (in
- * Rutinas, a program), so what the revision copied may ask for a block that is gone. One written in the skill keeps its own.
- */
-async function withLinkedGoals(db: Database, skillId: string, levels: SkillLevelSnap[]): Promise<SkillLevelSnap[]> {
-  if (!levels.length) return levels;
-  const own = await db
-    .select({ id: workouts.id })
-    .from(workouts)
-    .where(and(inArray(workouts.id, levels.map((l) => l.workoutId)), eq(workouts.ownerSkillId, skillId), eq(workouts.listed, false)));
-  const ownIds = new Set(own.map((w) => w.id));
-  return Promise.all(
-    levels.map(async (l) => {
-      if (ownIds.has(l.workoutId)) return l;
-      const now = await levelGoals(db, l.workoutId);
-      return now.length ? { ...l, unlockGoals: now } : l;
-    }),
-  );
-}
-
-/**
  * The levels a member follows of a skill: the ones of their revision when they
- * have progress on it (the structure and goals they were promised; a linked
- * rutina's goals are always today's), else the live ones. With the member's unlocked level ids.
+ * have progress on an older one (the structure and goals they were promised;
+ * those edited outside the skill are always today's), else the live ones. With the member's unlocked level ids.
  */
 async function memberSkill(db: Database, userId: string, skillId: string) {
   const [s] = await db.select().from(skills).where(and(eq(skills.id, skillId), isNull(skills.deletedAt))).limit(1);
@@ -361,7 +341,7 @@ async function memberSkill(db: Database, userId: string, skillId: string) {
   const revisionId = progress?.skillRevisionId ?? s.currentRevisionId;
   const [rev] = revisionId ? await db.select().from(skillRevisions).where(eq(skillRevisions.id, revisionId)).limit(1) : [];
   let levels: SkillLevelSnap[];
-  if (rev && (!progress || rev.id !== s.currentRevisionId)) levels = await withLinkedGoals(db, skillId, rev.snapshot.levels);
+  if (rev && rev.id !== s.currentRevisionId) levels = await withOutsideGoals(db, skillId, rev.snapshot.levels);
   else {
     const live = await db.select().from(skillLevels).where(eq(skillLevels.skillId, skillId)).orderBy(skillLevels.position);
     levels = live.map((l) => ({ levelId: l.id, position: l.position, name: l.name, workoutId: l.workoutId, unlockGoals: l.unlockGoals ?? [] }));
@@ -404,28 +384,33 @@ async function levelGoalsOf(db: Database, userId: string, w: { id: string; owner
   return { ...level, goals: goalsProgress(level.level.unlockGoals, sessions.get(w.id) ?? []) };
 }
 
-/** Levels passed of a skill (the current one is in progress), for the cards' progress. */
+/** Levels passed of a skill (the current one is in progress, unless the skill is completed), for the cards' progress. */
 async function levelsPassed(db: Database, userId: string, skillIds: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (!skillIds.length) return out;
   const rows = await db
-    .select({ skillId: skillProgress.skillId, ids: skillProgress.unlockedLevelIds })
+    .select({ skillId: skillProgress.skillId, ids: skillProgress.unlockedLevelIds, completedAt: skillProgress.completedAt })
     .from(skillProgress)
     .where(and(eq(skillProgress.userId, userId), inArray(skillProgress.skillId, skillIds), visibleProgress));
-  for (const r of rows) out.set(r.skillId, Math.max(0, (r.ids ?? []).length - 1));
+  for (const r of rows) out.set(r.skillId, Math.max(0, (r.ids ?? []).length - (r.completedAt ? 0 : 1)));
   return out;
 }
 
 /** What a session just opened: the skill and the level now reachable (the app shows it after the summary). */
 type LevelUnlocked = { skillId: string; skillName: string; level: { position: number; name: string; workoutId: string } };
+/** The session met the last level's goals: the skill is done (the app celebrates it, once). */
+type SkillCompleted = { skillId: string; skillName: string; levels: number };
+/** What a session moved in the skills. */
+type SkillAdvance = { unlocked: LevelUnlocked | null; completed: SkillCompleted | null };
 
 /**
  * After a session of a rutina, the skills it is a level of move on: the one it
  * was written in, the one it was opened from (`skillId`), and those that link
  * it and the member already follows (a rutina done in a program does not start
- * a skill on its own). The first level opened is what the app celebrates.
+ * a skill on its own). The first skill completed and the first level opened are
+ * what the app celebrates.
  */
-async function advanceSkills(db: Database, userId: string, workoutId: string, skillId?: string | null): Promise<LevelUnlocked | null> {
+async function advanceSkills(db: Database, userId: string, workoutId: string, skillId?: string | null): Promise<SkillAdvance> {
   const [[w], linking] = await Promise.all([
     db.select({ ownerSkillId: workouts.ownerSkillId }).from(workouts).where(eq(workouts.id, workoutId)).limit(1),
     db
@@ -435,22 +420,24 @@ async function advanceSkills(db: Database, userId: string, workoutId: string, sk
       .where(and(eq(skillProgress.userId, userId), eq(skillLevels.workoutId, workoutId))),
   ]);
   const ids = [...new Set([skillId, w?.ownerSkillId, ...linking.map((l) => l.id)].filter((x): x is string => !!x))];
-  let opened: LevelUnlocked | null = null;
+  const out: SkillAdvance = { unlocked: null, completed: null };
   for (const id of ids) {
     const one = await advanceSkill(db, userId, id, workoutId);
-    opened ??= one;
+    out.unlocked ??= one.unlocked;
+    out.completed ??= one.completed;
   }
-  return opened;
+  return out;
 }
 
 /**
  * While a level the member has open has a session in which all its goals were
- * met, the next one unlocks. Levels are kept by id; a member without progress
+ * met, the next one unlocks; on the last level, the skill is completed (dated,
+ * and never undone). Levels are kept by id; a member without progress
  * yet starts on the live revision.
  */
-async function advanceSkill(db: Database, userId: string, skillId: string, workoutId: string): Promise<LevelUnlocked | null> {
+async function advanceSkill(db: Database, userId: string, skillId: string, workoutId: string): Promise<SkillAdvance> {
   const ms = await memberSkill(db, userId, skillId);
-  if (!ms || ms.skill.status !== 'published' || !ms.revision || !ms.levels.some((l) => l.workoutId === workoutId)) return null;
+  if (!ms || ms.skill.status !== 'published' || !ms.revision || !ms.levels.some((l) => l.workoutId === workoutId)) return { unlocked: null, completed: null };
   const sessions = await levelSessions(db, userId, ms.levels.map((l) => l.workoutId));
   const unlocked = new Set(ms.unlocked);
   let opened: SkillLevelSnap | null = null;
@@ -463,12 +450,18 @@ async function advanceSkill(db: Database, userId: string, skillId: string, worko
     opened = next;
   }
   const ids = ms.levels.map((l) => l.levelId).filter((id) => unlocked.has(id));
+  const last = ms.levels.at(-1)!;
+  const completed = !ms.progress?.completedAt && unlocked.has(last.levelId) && goalsPassed(last.unlockGoals, sessions.get(last.workoutId) ?? []);
+  const completedAt = completed ? new Date() : (ms.progress?.completedAt ?? null);
   if (!ms.progress) {
-    await db.insert(skillProgress).values({ userId, skillId, skillRevisionId: ms.revision.id, unlockedLevelIds: ids }).onConflictDoNothing();
-  } else if (ids.length !== ms.progress.unlockedLevelIds.length) {
-    await db.update(skillProgress).set({ unlockedLevelIds: ids, updatedAt: new Date() }).where(eq(skillProgress.id, ms.progress.id));
+    await db.insert(skillProgress).values({ userId, skillId, skillRevisionId: ms.revision.id, unlockedLevelIds: ids, completedAt }).onConflictDoNothing();
+  } else if (completed || ids.length !== ms.progress.unlockedLevelIds.length) {
+    await db.update(skillProgress).set({ unlockedLevelIds: ids, completedAt, updatedAt: new Date() }).where(eq(skillProgress.id, ms.progress.id));
   }
-  return opened ? { skillId, skillName: ms.skill.name, level: { position: opened.position, name: opened.name, workoutId: opened.workoutId } } : null;
+  return {
+    unlocked: opened ? { skillId, skillName: ms.skill.name, level: { position: opened.position, name: opened.name, workoutId: opened.workoutId } } : null,
+    completed: completed ? { skillId, skillName: ms.skill.name, levels: ms.levels.length } : null,
+  };
 }
 
 /** A variant of a rutina as the app lists them: its tags and what its blocks add up to (the member picks one by its tags). */
@@ -1977,6 +1970,7 @@ appRoute.get('/skills/:id', async (c) => {
     revision: ms.revision,
     outdated: ms.outdated,
     unlockedLevelIds: unlockedIds,
+    completedAt: ms.progress?.completedAt?.toISOString() ?? null,
     levels: levels.map((l, i) => {
       const w = wBy.get(l.workoutId);
       const live = liveLevels.find((x) => x.id === l.levelId);
@@ -1990,7 +1984,7 @@ appRoute.get('/skills/:id', async (c) => {
         // Goals carry the user's marks from their best session of each block so the app can show "7 de 10".
         unlockGoals: goalsShown(l.unlockGoals, sessions.get(l.workoutId) ?? []),
         locked: !unlocked,
-        completed: unlocked && (nextUnlocked || (i === levels.length - 1 && goalsPassed(l.unlockGoals, sessions.get(l.workoutId) ?? []))),
+        completed: unlocked && (nextUnlocked || (i === levels.length - 1 && !!ms.progress?.completedAt)),
         thumbnailUrl: url(media, live?.thumbnailAssetId ?? null),
         workout: w ? workoutSummary(w, cover(media, w.thumbnailAssetId, w.thumbnailCrop)) : null,
       };
@@ -2060,7 +2054,7 @@ appRoute.post('/logs', async (c) => {
         ),
       )
       .limit(1);
-    if (same) return c.json({ id: same.id, unlocked: null, goalsReached: [] }, 201);
+    if (same) return c.json({ id: same.id, unlocked: null, completed: null, goalsReached: [] }, 201);
   }
 
   const [w] = await db.select({ revisionId: workouts.currentRevisionId }).from(workouts).where(eq(workouts.id, input.workoutId)).limit(1);
@@ -2075,7 +2069,7 @@ appRoute.post('/logs', async (c) => {
   // The variant it was: the one sent, else the block's, else the rutina's first.
   const workoutVariantId = input.workoutVariantId ?? b?.variantId ?? ((await variantRowsOf(db, [input.workoutId])).get(input.workoutId)?.[0]?.id ?? null);
 
-  let unlocked: LevelUnlocked | null = null;
+  let advance: SkillAdvance = { unlocked: null, completed: null };
   let reached: SkillGoal[] = [];
   const [log] = await db
     .insert(workoutLogs)
@@ -2103,12 +2097,12 @@ appRoute.post('/logs', async (c) => {
 
   if (input.results.length) {
     await db.insert(setResults).values(resultRows(log.id, input.results));
-    unlocked = await advanceSkills(db, user.id, input.workoutId, input.skillId);
+    advance = await advanceSkills(db, user.id, input.workoutId, input.skillId);
     reached = await goalsReached(db, user.id, input.workoutId, log.id, input.skillId);
   }
 
-  // With what the session opened (a skill level) and the goals it reached first, for the screens after the summary.
-  return c.json({ id: log.id, unlocked, goalsReached: reached }, 201);
+  // With what the session opened (a skill level) or completed (a skill) and the goals it reached first, for the screens after the summary.
+  return c.json({ id: log.id, ...advance, goalsReached: reached }, 201);
 });
 
 // PATCH /api/app/logs/:id — correct when a session happened, how long it took, its note, its marks (one's own).
@@ -2132,17 +2126,17 @@ appRoute.patch('/logs/:id', async (c) => {
   if (!row) return c.json({ error: 'No encontrado' }, 404);
   // New marks replace the old ones; the skills are looked at again (a level may open, or the
   // session may stop being the one that opened it: what is open stays open).
-  let unlocked: LevelUnlocked | null = null;
+  let advance: SkillAdvance = { unlocked: null, completed: null };
   let reached: SkillGoal[] = [];
   if (b.results) {
     await db.delete(setResults).where(eq(setResults.workoutLogId, row.id));
     if (b.results.length) await db.insert(setResults).values(resultRows(row.id, b.results));
     if (row.workoutId) {
-      unlocked = await advanceSkills(db, userId, row.workoutId);
+      advance = await advanceSkills(db, userId, row.workoutId);
       reached = await goalsReached(db, userId, row.workoutId, row.id);
     }
   }
-  return c.json({ id: row.id, unlocked, goalsReached: reached });
+  return c.json({ id: row.id, ...advance, goalsReached: reached });
 });
 
 // DELETE /api/app/logs/:id — a session that shouldn't be there (marked by mistake); its marks go with it.

@@ -137,7 +137,7 @@ export async function writeBlocksAndRefresh(db: Database, workoutId: string, var
   if (variants !== undefined) await syncWorkoutVariants(db, workoutId, variants);
   else if (!((await variantRowsOf(db, [workoutId])).get(workoutId) ?? []).length) await syncWorkoutVariants(db, workoutId, []);
   await refreshWorkoutCaches(db, [workoutId]);
-  if (variants !== undefined) await refreshLevelGoals(db, workoutId);
+  if (variants !== undefined) await refreshLevelGoals(db, [workoutId]);
   if (variants !== undefined || extraMuscleIds !== undefined) await syncWorkoutMuscles(db, [workoutId], extraMuscleIds);
   if (status === 'published') await publishWorkout(db, workoutId, by);
 }

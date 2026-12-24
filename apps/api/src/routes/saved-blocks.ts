@@ -1,7 +1,7 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, count, desc, eq, ilike, isNull } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
-import { savedBlocks, workoutBlocks } from '@dmtx/db';
+import { savedBlocks } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import {
   createSavedBlockSchema,
@@ -12,7 +12,8 @@ import {
   updateSavedBlockSchema,
 } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
-import { contentValues, missingVideosMessage, refreshWorkoutCaches, replaceGroups, serializeSavedBlocks, workoutsLinking } from '../lib/blocks';
+import { contentValues, missingVideosMessage, refreshWorkoutCaches, replaceGroups, savedBlockUsage, serializeSavedBlocks, workoutsLinking } from '../lib/blocks';
+import { onlyGoalMessage, refreshLevelGoals } from '../lib/levels';
 import { publishSavedBlock } from '../lib/revisions';
 import { syncSavedBlockTags, syncWorkoutMuscles } from '../lib/workout-muscles';
 import { requireAdmin } from '../middleware/auth';
@@ -123,7 +124,7 @@ savedBlocksRoute.openapi(
     request: { params: idParam, body: { content: { 'application/json': { schema: updateSavedBlockSchema } } } },
     responses: {
       200: { description: 'Actualizado', content: { 'application/json': { schema: savedBlockSchema } } },
-      400: { description: 'Video ausente', content: { 'application/json': { schema: errorSchema } } },
+      400: { description: 'Video ausente, o el único objetivo de un nivel', content: { 'application/json': { schema: errorSchema } } },
       404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
     },
   }),
@@ -133,6 +134,7 @@ savedBlocksRoute.openapi(
     const input = c.req.valid('json');
     const now = await one(db, id);
     if (!now) return c.json({ error: 'No encontrado' }, 404);
+    const linking = await workoutsLinking(db, [id]);
     const set: PgUpdateSetSource<typeof savedBlocks> = { updatedAt: new Date() };
     if (input.name !== undefined) set.name = input.name;
     // Content travels whole: the text, its groups, the goals and the video (the editor always sends them together).
@@ -148,6 +150,10 @@ savedBlocksRoute.openapi(
         videoAssetId,
         goals: input.goals ?? now.goals,
       });
+      if (now.goals.length && !content.goals.length) {
+        const goalless = await onlyGoalMessage(db, linking, (b) => b.savedBlockId === id);
+        if (goalless) return c.json({ error: `No se puede guardar. ${goalless}` }, 400);
+      }
       set.sourceText = content.sourceText;
       set.videoAssetId = content.videoAssetId;
       set.goals = content.goals;
@@ -160,9 +166,10 @@ savedBlocksRoute.openapi(
     await db.update(savedBlocks).set(set).where(eq(savedBlocks.id, id));
     if (input.groups !== undefined) await syncSavedBlockTags(db, id);
     await publishSavedBlock(db, id, c.get('user')?.id ?? null);
+    // The skill levels it counts for ask for its goals as they are now.
+    if (hasContent) await refreshLevelGoals(db, linking);
     // One write here; the rutinas linking it read the groups through the link. Only their caches and muscles
     // (a small fan-out) are brought up to date, after answering.
-    const linking = await workoutsLinking(db, [id]);
     if (linking.length) {
       c.executionCtx.waitUntil(
         (async () => {
@@ -192,12 +199,10 @@ savedBlocksRoute.openapi(
   async (c) => {
     const db = c.get('db');
     const { id } = c.req.valid('param');
-    const [uses] = await db
-      .select({ n: count() })
-      .from(workoutBlocks)
-      .where(and(eq(workoutBlocks.savedBlockId, id), isNull(workoutBlocks.deletedAt)));
-    if ((uses?.n ?? 0) > 0) {
-      return c.json({ error: `No se puede eliminar: ${uses!.n} rutina${uses!.n === 1 ? ' lo usa' : 's lo usan'}. Desvincúlalo ahí primero.` }, 409);
+    // The rutinas still there: one deleted no longer holds it.
+    const uses = (await savedBlockUsage(db, [id])).get(id)!.workouts.length;
+    if (uses > 0) {
+      return c.json({ error: `No se puede eliminar: ${uses} rutina${uses === 1 ? ' lo usa' : 's lo usan'}. Desvincúlalo ahí primero.` }, 409);
     }
     const [row] = await db
       .update(savedBlocks)

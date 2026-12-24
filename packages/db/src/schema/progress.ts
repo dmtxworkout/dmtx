@@ -100,6 +100,8 @@ export const skillProgress = pgTable(
       .notNull()
       .references(() => skillRevisions.id, { onDelete: 'cascade' }),
     unlockedLevelIds: jsonb().$type<string[]>().notNull().default([]),
+    /** When the last level's goals were met: the skill is done, and stays so (whatever its goals become). */
+    completedAt: timestamp({ withTimezone: true }),
     ...timestamps,
   },
   (t) => [uniqueIndex('skill_progress_user_skill_idx').on(t.userId, t.skillId), index('skill_progress_revision_idx').on(t.skillRevisionId)],

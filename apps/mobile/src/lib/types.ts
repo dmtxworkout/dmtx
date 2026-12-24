@@ -146,6 +146,13 @@ export interface LevelUnlocked {
   level: { position: number; name: string; workoutId: string };
 }
 
+/** The session met the last level's goals: the skill is completed. */
+export interface SkillCompleted {
+  skillId: string;
+  skillName: string;
+  levels: number;
+}
+
 export interface PartOf {
   kind: 'program' | 'skill';
   id: string;
@@ -503,5 +510,7 @@ export interface SkillDetail {
   outdated: boolean;
   /** The levels open to the member (the first always is). */
   unlockedLevelIds: string[];
+  /** When the member completed the skill (the last level's goals met). */
+  completedAt: string | null;
   levels: SkillLevel[];
 }

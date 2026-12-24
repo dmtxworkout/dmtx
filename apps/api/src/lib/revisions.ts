@@ -582,7 +582,21 @@ export async function moveMembers(db: Database, kind: 'program' | 'skill', owner
       .update(skillProgress)
       .set({ skillRevisionId: owner.liveId, updatedAt: new Date() })
       .where(and(eq(skillProgress.skillRevisionId, fromRevisionId), userId ? eq(skillProgress.userId, userId) : undefined))
-      .returning({ id: skillProgress.id });
+      .returning({ id: skillProgress.id, unlocked: skillProgress.unlockedLevelIds, completedAt: skillProgress.completedAt });
+    // Who had completed it, when the new version goes on after their last level: the next one opens and the skill is under way again.
+    const done = rows.filter((r) => r.completedAt);
+    if (done.length) {
+      const levels = await db.select({ id: skillLevels.id }).from(skillLevels).where(eq(skillLevels.skillId, ownerId)).orderBy(skillLevels.position);
+      const last = levels.at(-1)?.id;
+      for (const r of done) {
+        if (!last || r.unlocked.includes(last)) continue;
+        const next = levels.findIndex((l, i) => !levels.slice(i).some((x) => r.unlocked.includes(x.id)));
+        await db
+          .update(skillProgress)
+          .set({ completedAt: null, unlockedLevelIds: levels.slice(0, next + 1).map((l) => l.id) })
+          .where(eq(skillProgress.id, r.id));
+      }
+    }
     return { moved: rows.length };
   }
   const [[from], [to]] = await Promise.all([
