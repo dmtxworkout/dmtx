@@ -1720,7 +1720,6 @@ async function dayProgressOf(db: Database, userId: string, startDate: string, da
           and(
             eq(workoutLogs.userId, userId),
             inArray(workoutLogs.programDayId, dayIds),
-            eq(workoutLogs.programDayRemoved, false),
             isNotNull(workoutLogs.completedAt),
             sql`(coalesce(${workoutLogs.completedAt}, ${workoutLogs.createdAt}) at time zone ${REPORT_TIME_ZONE})::date >= ${startDate}::date`,
             visibleLog,

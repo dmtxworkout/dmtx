@@ -528,7 +528,7 @@ async function publishWorkout(workoutId: string, by: string, at: Date): Promise<
       workoutVariantId: v.id,
       position: i,
       variantIds: tagRows.filter((r) => r.workoutVariantId === v.id).map((r) => r.variantId).sort(),
-      blocks: blocks.filter((b) => b.variantId === v.id).map((b) => ({ workoutBlockId: b.id, savedBlockId: b.savedBlockId, position: b.position, section: b.section, name: b.name })),
+      blocks: blocks.filter((b) => b.variantId === v.id).map((b) => ({ workoutBlockId: b.id, savedBlockId: b.savedBlockId, position: b.position, section: b.section, name: b.name, blockRevisionId: b.savedBlockId ? null : (out.find((x) => x.id === b.id)?.revisionId ?? null) })),
     })),
   };
   const [cur] = w!.currentRevisionId ? await db.select().from(t.workoutRevisions).where(eq(t.workoutRevisions.id, w!.currentRevisionId)) : [];
@@ -658,10 +658,18 @@ async function programDaysOf(programId: string) {
   return days.map((d) => ({ id: d.id, position: d.position, week: d.week, isRestDay: d.isRestDay, workoutId: d.workoutId }));
 }
 
-/** The structure only (the settings are live): the days with their rutinas. */
+/** The current revision of each of these rutinas. */
+async function currentRevisionsOf(ids: (string | null)[]): Promise<Map<string, string | null>> {
+  const wanted = [...new Set(ids.filter((x): x is string => !!x))];
+  const rows = wanted.length ? await db.select({ id: t.workouts.id, revisionId: t.workouts.currentRevisionId }).from(t.workouts).where(inArray(t.workouts.id, wanted)) : [];
+  return new Map(rows.map((r) => [r.id, r.revisionId]));
+}
+
+/** The structure only (the settings are live): the days with their rutinas, each at its version. */
 async function programSnapshot(programId: string): Promise<ProgramRevisionSnapshot> {
   const days = await programDaysOf(programId);
-  return { days: days.map((d) => ({ dayId: d.id, week: d.week, position: d.position, isRestDay: d.isRestDay, workoutId: d.isRestDay ? null : d.workoutId })) };
+  const revisions = await currentRevisionsOf(days.map((d) => d.workoutId));
+  return { days: days.map((d) => ({ dayId: d.id, week: d.week, position: d.position, isRestDay: d.isRestDay, workoutId: d.isRestDay ? null : d.workoutId, workoutRevisionId: d.isRestDay ? null : (revisions.get(d.workoutId ?? '') ?? null) })) };
 }
 
 async function publishProgram(programId: string, by: string, at: Date): Promise<SeededProgram> {
@@ -707,6 +715,7 @@ const levelGoals = (w: SeededWorkout): SkillGoal[] => w.blocks.flatMap((b) => b.
 async function publishSkill(skillId: string, by: string, at: Date): Promise<SeededSkill> {
   const [s] = await db.select().from(t.skills).where(eq(t.skills.id, skillId));
   const levels = await db.select().from(t.skillLevels).where(eq(t.skillLevels.skillId, skillId)).orderBy(t.skillLevels.position);
+  const revisions = await currentRevisionsOf(levels.map((l) => l.workoutId));
   const snapshot: SkillRevisionSnapshot = {
     name: s!.name,
     description: s!.description,
@@ -716,7 +725,7 @@ async function publishSkill(skillId: string, by: string, at: Date): Promise<Seed
     trailerAssetId: s!.trailerAssetId,
     thumbnailCrop: s!.thumbnailCrop ?? null,
     posterCrop: s!.posterCrop ?? null,
-    levels: levels.map((l) => ({ levelId: l.id, position: l.position, name: l.name, workoutId: l.workoutId, unlockGoals: l.unlockGoals })),
+    levels: levels.map((l) => ({ levelId: l.id, position: l.position, name: l.name, description: l.description, workoutId: l.workoutId, workoutRevisionId: revisions.get(l.workoutId) ?? null, unlockGoals: l.unlockGoals })),
   };
   const [cur] = s!.currentRevisionId ? await db.select().from(t.skillRevisions).where(eq(t.skillRevisions.id, s!.currentRevisionId)) : [];
   let revisionId = cur?.id ?? null;

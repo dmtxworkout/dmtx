@@ -7,9 +7,10 @@ import type { Draft, DraftKind, DraftPayload, DraftRef } from '@dmtx/schemas';
 /*
  * Versions in progress («borradores»): several per program, rutina or skill, each
  * a whole publish payload with a name. The builder opens one at a time (by its
- * id in the URL), saves into it and publishes from it; publishing applies the
- * payload to the live rows (PATCH on the entity) and removes the draft, since
- * the version it made is then the revision. See docs/data-model.md.
+ * id in the URL), saves into it and publishes the one the admin wants, in any
+ * order; publishing applies the payload to the live rows (PATCH on the entity)
+ * and removes the draft, since the version it made, with its same number, is
+ * then the revision. See docs/data-model.md.
  */
 
 const TABLE = { program: programDrafts, workout: workoutDrafts, skill: skillDrafts } as const;
@@ -89,16 +90,29 @@ export async function getDraft(db: Database, kind: DraftKind, ownerId: string, d
   return { ...toRef(row, by), kind, payload: row.payload as DraftPayload };
 }
 
+/** The number in a version's name («Versión 3»): the one it keeps when it is published. Null when it was given another name. */
+const numberIn = (name: string): number | null => Number(/^Versión (\d+)$/.exec(name)?.[1]) || null;
+
+/** The numbers taken by the versions in progress of one owner. */
+export async function draftNumbers(db: Database, kind: DraftKind, ownerId: string): Promise<number[]> {
+  const rows = await db.select({ name: TABLE[kind].name }).from(TABLE[kind]).where(eq(OWNER_COLUMN[kind], ownerId));
+  return rows.flatMap((r) => numberIn(r.name) ?? []);
+}
+
+/** The version in progress a publish comes from, for the revision it makes (see `Publishing` in revisions.ts). Undefined when there is none. */
+export async function publishedVersion(db: Database, kind: DraftKind, ownerId: string, draftId: string | undefined): Promise<{ number: number | null } | undefined> {
+  if (!draftId) return undefined;
+  const t = TABLE[kind];
+  const [row] = await db.select({ name: t.name }).from(t).where(and(eq(t.id, draftId), eq(OWNER_COLUMN[kind], ownerId))).limit(1);
+  return row && { number: numberIn(row.name) };
+}
+
 /** «Versión N»: one past the newest revision number and past any draft already named that way. */
 async function nextName(db: Database, kind: DraftKind, ownerId: string): Promise<string> {
   const rev = kind === 'program' ? programRevisions : kind === 'workout' ? workoutRevisions : skillRevisions;
   const owner = kind === 'program' ? programRevisions.programId : kind === 'workout' ? workoutRevisions.workoutId : skillRevisions.skillId;
-  const [r] = await db.select({ n: sql<number>`coalesce(max(${rev.number}), 0)::int` }).from(rev).where(eq(owner, ownerId));
-  const drafts = await listDrafts(db, kind, ownerId);
-  let n = (r?.n ?? 0) + 1;
-  const taken = new Set(drafts.map((d) => d.name));
-  while (taken.has(`Versión ${n}`)) n++;
-  return `Versión ${n}`;
+  const [[r], drafts] = await Promise.all([db.select({ n: sql<number>`coalesce(max(${rev.number}), 0)::int` }).from(rev).where(eq(owner, ownerId)), draftNumbers(db, kind, ownerId)]);
+  return `Versión ${Math.max(r?.n ?? 0, ...drafts) + 1}`;
 }
 
 export type CreateDraftResult = { ok: true; draft: DraftRef } | { ok: false; error: string };

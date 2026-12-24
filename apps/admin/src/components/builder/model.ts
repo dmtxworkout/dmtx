@@ -27,6 +27,7 @@ import type {
   ProgramRevisionSnapshot,
   ProgramWorkout,
   ProgramWorkoutInput,
+  RevisionDetail,
   RevisionRef,
   Skill,
   SkillDraftInput,
@@ -36,7 +37,6 @@ import type {
   WorkoutBlock,
   WorkoutBlockInput,
   WorkoutDraftInput,
-  WorkoutRevisionSnapshot,
   WorkoutUsage,
   WorkoutVariant,
   WorkoutVariantInput,
@@ -188,25 +188,14 @@ export function workoutFromApi(w: Workout | ProgramWorkout, draft: WorkoutDraftI
 export const allBlocksOf = (w: WorkoutDraft): BlockDraft[] => w.variants.flatMap((v) => v.blocks);
 
 /**
- * A rutina as a published version had it: its details, its variants with their tags and
- * block order, each block's content as it is today (a variant or block since removed is left out).
+ * A rutina as a published version had it: its details, its variants with their tags and their
+ * blocks with the content they had (a linked saved block has today's). What the version does not
+ * keep (its muscles by hand, whether it is listed) is today's.
  */
-export function workoutFromRevision(w: Workout, snap: WorkoutRevisionSnapshot): WorkoutDraft {
+export function workoutFromRevision(w: Workout, rev: RevisionDetail): WorkoutDraft {
   const saved = workoutFromSaved(w);
-  const variantsById = new Map(saved.variants.filter((v) => v.id).map((v) => [v.id!, v]));
-  const variants = snap.variants
-    .map((sv) => {
-      const base = variantsById.get(sv.workoutVariantId);
-      if (!base) return null;
-      const byId = new Map(base.blocks.filter((b) => b.id).map((b) => [b.id!, b]));
-      const blocks = sv.blocks.map((sb) => {
-        const b = byId.get(sb.workoutBlockId);
-        return b ? { ...b, section: sb.section, name: sb.name ?? b.name } : null;
-      }).filter((b): b is BlockDraft => !!b);
-      return { ...base, variantIds: sv.variantIds, blocks };
-    })
-    .filter((v): v is VariantDraft => !!v);
-  return { ...saved, name: snap.name, description: snap.description ?? '', difficulty: snap.difficulty, thumbnailAssetId: snap.thumbnailAssetId, posterAssetId: snap.posterAssetId, thumbnailCrop: snap.thumbnailCrop, posterCrop: snap.posterCrop, variants: variants.length ? variants : saved.variants };
+  const was = rev.asWas[0];
+  return was ? workoutFromInput({ ...was, key: w.id, id: w.id }, saved, { status: saved.status, difficulty: saved.difficulty }) : saved;
 }
 
 /** Blocks as the draft kept them, with what the draft does not carry (a saved block's name and usage, a video's length) read from the saved copy. */
@@ -669,8 +658,8 @@ export function programInput(s: ProgramState, catalog: Catalog): ProgramDraft {
   };
 }
 
-/** The structure of a program (its days and what their rutinas link), apart from its settings: what makes a new version. */
-export const programStructureJson = (d: ProgramDraft) => JSON.stringify({ days: d.days, workouts: d.workouts });
+/** What is in a program (its days and the rutinas written or edited in it), apart from its settings: when only those change, they are saved without a version. */
+export const programContentJson = (d: ProgramDraft) => JSON.stringify({ days: d.days, workouts: d.workouts });
 
 // --- What the nodes show -----------------------------------------------------------
 
@@ -764,15 +753,19 @@ export async function hydrateLinkedBlocks(blocks: BlockDraft[]): Promise<Map<str
   return out;
 }
 
-/** A program as a published version had it: its days with their rutinas (a rutina since deleted is left out). The settings are live: the ones of today. */
-export function programFromRevision(p: Program, snap: ProgramRevisionSnapshot): ProgramState {
-  const live = programFromApi(p, null);
-  const weeks: DayDraft[][] = [];
-  for (const d of [...snap.days].sort((a, b) => a.position - b.position)) {
-    while (weeks.length <= d.week) weeks.push([]);
-    weeks[d.week]!.push({ key: d.dayId, id: d.dayId, isRestDay: d.isRestDay, workoutKey: !d.isRestDay && d.workoutId && live.workouts[d.workoutId] ? d.workoutId : null });
-  }
-  return { ...live, weeks: weeks.filter((w) => w.length) };
+/** A program as a published version had it: its days with their rutinas (a deleted one is left out), the ones written here as they were then (see `asWas`). The settings are live: the ones of today. */
+export function programFromRevision(p: Program, rev: RevisionDetail): ProgramState {
+  const { days } = rev.snapshot as ProgramRevisionSnapshot;
+  const { name, description, difficulty, status, featured, startAnyDay, thumbnailAssetId, posterAssetId, thumbnailCrop, posterCrop, trailerAssetId } = p;
+  return programFromApi(
+    p,
+    {
+      ...{ name, description, difficulty, status, featured, startAnyDay, thumbnailAssetId, posterAssetId, thumbnailCrop, posterCrop, trailerAssetId },
+      workouts: rev.asWas,
+      days: [...days].sort((a, b) => a.position - b.position).map((d) => ({ id: d.dayId, week: d.week, isRestDay: d.isRestDay, workoutKey: d.workoutId })),
+    },
+    rev.rutinas,
+  );
 }
 
 /**
@@ -796,17 +789,39 @@ export function copyWorkoutDraft(src: WorkoutDraft, name = src.name): WorkoutDra
   };
 }
 
-/** A skill as a published version had it: its details and the levels that still exist, in that order and with those names. */
-export function skillFromRevision(s: Skill, snap: SkillRevisionSnapshot): SkillState {
-  const live = skillFromApi(s, null);
-  const byId = new Map(live.levels.filter((l) => l.id).map((l) => [l.id!, l]));
-  const levels = [...snap.levels]
-    .sort((a, b) => a.position - b.position)
-    .map((l) => {
-      const base = byId.get(l.levelId);
-      // The rutina it had then, while some level still has it; else the level comes without one, as a program's day does.
-      return base ? { ...base, name: l.name, workout: live.levels.find((x) => x.workout?.id === l.workoutId)?.workout ?? null } : null;
-    })
-    .filter((l): l is LevelDraft => !!l);
-  return { ...live, name: snap.name, description: snap.description ?? '', difficulty: snap.difficulty ?? null, thumbnailAssetId: snap.thumbnailAssetId, posterAssetId: snap.posterAssetId, trailerAssetId: snap.trailerAssetId, thumbnailCrop: snap.thumbnailCrop, posterCrop: snap.posterCrop, levels };
+/** A skill as a published version had it: its details and its levels with their rutinas (a deleted one leaves its level without any), the ones written here as they were then (see `asWas`). */
+export function skillFromRevision(s: Skill, rev: RevisionDetail): SkillState {
+  const { levels, ...details } = rev.snapshot as SkillRevisionSnapshot;
+  return skillFromApi(
+    s,
+    {
+      ...details,
+      status: s.status,
+      featured: s.featured,
+      levels: [...levels]
+        .sort((a, b) => a.position - b.position)
+        .map((l) => {
+          const now = s.levels.find((x) => x.id === l.levelId);
+          return { id: l.levelId, name: l.name, description: l.description === undefined ? now?.description : l.description, workout: rev.asWas.find((w) => w.id === l.workoutId) ?? null, workoutId: l.workoutId };
+        }),
+    },
+    rev.rutinas,
+  );
 }
+
+/** What a member follows of a skill: its levels in order, each with its rutina and the goals written in the skill (those of a rutina or a saved block edited elsewhere are today's for everyone). When it changes, publishing asks about the members. */
+export const skillStructureJson = (s: SkillState) =>
+  JSON.stringify(
+    s.levels.map((l) => [
+      l.id,
+      l.workout?.id,
+      l.workout?.createdHere && !l.workout.listed
+        ? allBlocksOf(l.workout)
+            .filter((b) => b.goals.length)
+            .map((b) => [b.id, b.savedBlockId ?? b.goals.map((g) => [g.exerciseId, g.metric, g.value, g.reps ?? null])])
+        : null,
+    ]),
+  );
+
+/** What a member follows of a program: its days in order, each with its rutina. When it changes, publishing asks about the members. */
+export const programDaysJson = (d: ProgramDraft) => JSON.stringify(d.days.map((x) => [x.id, x.week, x.isRestDay, x.workoutKey ?? null]));

@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
-import { workouts } from '@dmtx/db';
+import { blockRevisions, workoutRevisions, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
-import type { DraftKind, DraftPayload, ProgramDraft, ProgramWorkout, ProgramWorkoutInput, RutinaConflict, SkillDraftInput } from '@dmtx/schemas';
+import type { DraftKind, DraftPayload, ProgramDraft, ProgramRevisionSnapshot, ProgramWorkout, ProgramWorkoutInput, RevisionDetail, RutinaConflict, SkillDraftInput, SkillRevisionSnapshot, WorkoutBlockInput, WorkoutRevisionSnapshot } from '@dmtx/schemas';
 import { blocksOfWorkouts } from './blocks';
 import { loadWorkouts } from '../routes/workouts';
 
@@ -61,8 +61,63 @@ export async function rutinasOfDraft(db: Database, kind: DraftKind, ownerId: str
     kind === 'program'
       ? [...(payload as ProgramDraft).days.map((d) => d.workoutKey), ...(payload as ProgramDraft).workouts.map((w) => w.id)]
       : (payload as SkillDraftInput).levels.map((l) => l.workout?.id ?? l.workoutId);
-  const rows = await linkableRows(db, ids.filter((x): x is string => !!x), holder);
+  return heldNow(db, ids.filter((x): x is string => !!x), holder);
+}
+
+/** These rutinas as they are today, whole, each with whether it was written in the program or skill holding it. */
+async function heldNow(db: Database, ids: string[], holder: Holder): Promise<ProgramWorkout[]> {
+  const rows = await linkableRows(db, ids, holder);
   const full = await loadWorkouts(db, rows, holder.programId, holder.skillId);
-  const own = new Set(rows.filter((r) => (holder.programId ? r.ownerProgramId === ownerId : r.ownerSkillId === ownerId)).map((r) => r.id));
+  const own = new Set(rows.filter((r) => (holder.programId ? r.ownerProgramId === holder.programId : r.ownerSkillId === holder.skillId)).map((r) => r.id));
   return full.map((w) => ({ ...w, createdHere: own.has(w.id) }));
+}
+
+/**
+ * What a published version opens with: its rutinas as they are today, and as it
+ * had them (see `revisionDetailSchema`). Only what was written there and is
+ * used nowhere else goes back in time: publishing a copy of the version writes
+ * it, and that must not undo what others use.
+ */
+export async function rutinasOfRevision(db: Database, ownerId: string, detail: Pick<RevisionDetail, 'kind' | 'snapshot'>): Promise<Pick<RevisionDetail, 'rutinas' | 'asWas'>> {
+  if (detail.kind === 'workout') return { rutinas: [], asWas: await asTheyWere(db, [{ id: ownerId, snapshot: detail.snapshot as WorkoutRevisionSnapshot }]) };
+  if (detail.kind !== 'program' && detail.kind !== 'skill') return { rutinas: [], asWas: [] };
+  const held = detail.kind === 'program' ? (detail.snapshot as ProgramRevisionSnapshot).days : (detail.snapshot as SkillRevisionSnapshot).levels;
+  const rutinas = await heldNow(db, held.flatMap((h) => h.workoutId ?? []), detail.kind === 'program' ? { programId: ownerId } : { skillId: ownerId });
+  const only = new Map(rutinas.filter((w) => w.createdHere && !w.listed && !w.usedIn.programs.length && !w.usedIn.skills.length).map((w) => [w.id, w]));
+  const versionOf = new Map(held.flatMap((h) => (h.workoutId && h.workoutRevisionId && only.has(h.workoutId) ? [[h.workoutRevisionId, h.workoutId] as const] : [])));
+  const revs = versionOf.size ? await db.select({ id: workoutRevisions.id, snapshot: workoutRevisions.snapshot }).from(workoutRevisions).where(inArray(workoutRevisions.id, [...versionOf.keys()])) : [];
+  const past = await asTheyWere(db, revs.map((r) => ({ id: versionOf.get(r.id)!, snapshot: r.snapshot })));
+  return { rutinas, asWas: past.map((w) => ({ ...w, baseVersion: only.get(w.id!)!.contentVersion })) };
+}
+
+/** Rutinas as these versions of them had them, shaped as inputs. A block whose content was not kept has today's; one that is also gone is left out. A linked saved block goes by its id: it is always today's. */
+async function asTheyWere(db: Database, versions: { id: string; snapshot: WorkoutRevisionSnapshot }[]): Promise<ProgramWorkoutInput[]> {
+  const kept = versions.flatMap((v) => v.snapshot.variants.flatMap((x) => x.blocks.flatMap((b) => b.blockRevisionId ?? [])));
+  const [contents, today] = await Promise.all([
+    kept.length ? db.select().from(blockRevisions).where(inArray(blockRevisions.id, kept)) : [],
+    blocksOfWorkouts(db, versions.map((v) => v.id)),
+  ]);
+  const byId = new Map(contents.map((r) => [r.id, r]));
+  const now = new Map([...today.values()].flat().map((b) => [b.id, b]));
+  return versions.map(({ id, snapshot: s }) => ({
+    key: id,
+    id,
+    name: s.name,
+    description: s.description,
+    difficulty: s.difficulty,
+    thumbnailAssetId: s.thumbnailAssetId,
+    posterAssetId: s.posterAssetId,
+    thumbnailCrop: s.thumbnailCrop,
+    posterCrop: s.posterCrop,
+    variants: s.variants.map((v) => ({
+      id: v.workoutVariantId,
+      variantIds: v.variantIds,
+      blocks: v.blocks.flatMap((b): WorkoutBlockInput[] => {
+        const place = { id: b.workoutBlockId, section: b.section, name: b.name, groups: [] };
+        if (b.savedBlockId) return [{ ...place, savedBlockId: b.savedBlockId, goals: [] }];
+        const content = (b.blockRevisionId && byId.get(b.blockRevisionId)) || now.get(b.workoutBlockId);
+        return content ? [{ ...place, sourceText: content.sourceText, videoAssetId: content.videoAssetId, goals: content.goals ?? [] }] : [];
+      }),
+    })),
+  }));
 }

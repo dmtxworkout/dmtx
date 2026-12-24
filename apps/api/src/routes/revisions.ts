@@ -14,6 +14,7 @@ import type { BlockRevisionSnapshot, ProgramRevisionSnapshot, RevisionKind, Skil
 import { createApp } from '../lib/openapi';
 import { deleteRevision, listRevisions, moveMembers, movePreview, publishProgram, publishSavedBlock, publishSkill, publishWorkout, restoreRevision, revisionDetail } from '../lib/revisions';
 import { onlyGoalMessage, refreshLevelGoals, withOutsideGoals } from '../lib/levels';
+import { rutinasOfRevision } from '../lib/held-rutinas';
 import { contentFromText, refreshWorkoutCaches, replaceGroups, workoutsLinking } from '../lib/blocks';
 import { syncSavedBlockTags, syncWorkoutMuscles } from '../lib/workout-muscles';
 import { syncVariantTags } from '../lib/variants';
@@ -65,7 +66,7 @@ revisionsRoute.openapi(
     const { kind, ownerId, revisionId } = c.req.valid('param');
     const detail = await revisionDetail(c.get('db'), kind, ownerId, revisionId);
     if (!detail) return c.json({ error: 'No encontrado' }, 404);
-    return c.json(detail, 200);
+    return c.json({ ...detail, ...(await rutinasOfRevision(c.get('db'), ownerId, detail)) }, 200);
   },
 );
 

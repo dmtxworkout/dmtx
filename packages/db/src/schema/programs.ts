@@ -10,7 +10,7 @@ import { workouts } from './workouts';
  * day or links one rutina of the portal (its variants — one for the gym, one
  * for home — are what the member picks between). A rutina may be one written
  * in the builder for that day (`workouts.owner_program_id`) or any other. The
- * details here are live; only the structure (days and their rutinas) is versioned.
+ * details here are live; only the days and their rutinas are versioned.
  */
 export const programs = pgTable('programs', {
   id: primaryId(),

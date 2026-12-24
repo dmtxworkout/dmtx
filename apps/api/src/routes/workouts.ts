@@ -7,13 +7,13 @@ import { createWorkoutSchema, paginated, paginationQuerySchema, slugify, updateW
 import type { RevisionRef, WorkoutBlockInput, WorkoutVariant, WorkoutVariantInput, WorkoutVariantRef } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
 import { blocksOfVariants, blocksOfWorkouts, groupsByOwner, missingVideosMessage, refreshWorkoutCaches, replaceGroups, serializeWorkoutBlocks } from '../lib/blocks';
-import { publishSavedBlock, publishWorkout, visibleLog } from '../lib/revisions';
+import { publishSavedBlock, publishWorkout, visibleLog, type Publishing } from '../lib/revisions';
 import { musclesOfWorkouts, syncSavedBlockTags, syncWorkoutMuscles } from '../lib/workout-muscles';
-import { workoutUsage } from '../lib/workout-usage';
+import { followedWith, workoutUsage } from '../lib/workout-usage';
 import { goallessLevelMessage, refreshLevelGoals } from '../lib/levels';
 import { syncWorkoutVariants, tagsOfVariants, variantRowsOf } from '../lib/variants';
 import { requireAdmin } from '../middleware/auth';
-import { deleteDraft, draftRefsByOwner } from '../lib/drafts';
+import { deleteDraft, draftRefsByOwner, publishedVersion } from '../lib/drafts';
 import { contentVersion } from '../lib/content-version';
 import { forAll } from '../lib/trips';
 
@@ -138,7 +138,7 @@ export async function currentBlockInputs(db: Database, workoutId: string): Promi
  * Write a rutina's variants with their blocks and what follows from them
  * (caches, muscles), and publish its revisions when it is published.
  */
-export async function writeBlocksAndRefresh(db: Database, workoutId: string, variants: WorkoutVariantInput[] | undefined, extraMuscleIds: string[] | undefined, status: string, by: string | null) {
+export async function writeBlocksAndRefresh(db: Database, workoutId: string, variants: WorkoutVariantInput[] | undefined, extraMuscleIds: string[] | undefined, status: string, by: string | null, publishing?: Publishing) {
   if (variants !== undefined) await syncWorkoutVariants(db, workoutId, variants);
   else if (!((await variantRowsOf(db, [workoutId])).get(workoutId) ?? []).length) await syncWorkoutVariants(db, workoutId, []);
   // Each reads the blocks just written and stores something of its own.
@@ -147,7 +147,7 @@ export async function writeBlocksAndRefresh(db: Database, workoutId: string, var
       () => refreshWorkoutCaches(db, [workoutId]),
       ...(variants !== undefined ? [() => refreshLevelGoals(db, [workoutId])] : []),
       ...(variants !== undefined || extraMuscleIds !== undefined ? [() => syncWorkoutMuscles(db, [workoutId], extraMuscleIds)] : []),
-      ...(status === 'published' ? [() => publishWorkout(db, workoutId, by)] : []),
+      ...(status === 'published' ? [() => publishWorkout(db, workoutId, by, publishing)] : []),
     ],
     async (follow) => void (await follow()),
   );
@@ -297,7 +297,7 @@ workoutsRoute.openapi(
     if (input.listed !== undefined) set.listed = input.listed;
     const [row] = await db.update(workouts).set(set).where(eq(workouts.id, id)).returning();
     if (!row) return c.json({ error: 'No encontrado' }, 404);
-    await writeBlocksAndRefresh(db, id, input.variants, input.extraMuscleIds, status, c.get('user')?.id ?? null);
+    await writeBlocksAndRefresh(db, id, input.variants, input.extraMuscleIds, status, c.get('user')?.id ?? null, { version: await publishedVersion(db, 'workout', id, input.draftId) });
     // Saved from a version in progress: it is spent.
     if (input.draftId) await deleteDraft(db, 'workout', id, input.draftId);
     const [fresh] = await db.select().from(workouts).where(eq(workouts.id, id)).limit(1);
@@ -470,6 +470,8 @@ workoutsRoute.openapi(
       const where = [...usage.programs.map((p) => `el programa «${p.name}» (${p.days.map((d) => `día ${d}`).join(', ')})`), ...usage.skills.map((s) => `el skill «${s.name}»`)];
       return c.json({ error: `No se puede eliminar: la usa ${where.join(' y ')}. Quítala de ahí primero.` }, 409);
     }
+    const followed = await followedWith(db, id);
+    if (followed.length) return c.json({ error: `No se puede eliminar: hay personas siguiendo una versión anterior ${followed.join(' y ')} que la usa.` }, 409);
     const [row] = await db
       .update(workouts)
       .set({ deletedAt: new Date() })

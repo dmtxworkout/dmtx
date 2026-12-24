@@ -86,8 +86,9 @@ export const createProgramSchema = z.object({
 export type CreateProgramInput = z.infer<typeof createProgramSchema>;
 
 /**
- * Publishing with members on older revisions: `moveMembers` passes them to the
- * new revision (default: leave them where they are).
+ * Publishing days that changed, with members on it: `moveMembers` passes them
+ * all to the new revision (default: leave them where they are). With the same
+ * days they go on to it by themselves.
  */
 export const updateProgramSchema = updateSchemaOf(createProgramSchema).extend({
   moveMembers: z.boolean().optional(),

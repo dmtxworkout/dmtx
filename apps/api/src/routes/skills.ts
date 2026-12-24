@@ -14,7 +14,7 @@ import { moveAllToLive, publishSkill, visibleProgress } from '../lib/revisions';
 import { asInputs, changedMeanwhile, conflictMessage, linkableRows } from '../lib/held-rutinas';
 import { createApp } from '../lib/openapi';
 import { requireAdmin } from '../middleware/auth';
-import { deleteDraft, listDrafts } from '../lib/drafts';
+import { deleteDraft, listDrafts, publishedVersion } from '../lib/drafts';
 
 const errorSchema = z.object({ error: z.string() });
 const idParam = z.object({ id: z.uuid() });
@@ -94,8 +94,8 @@ async function loadFull(db: Database, s: SkillRow) {
  * used); one written here takes the level's name and the skill's status and
  * difficulty. A level that only names its rutina (`workoutId`, not edited in
  * the builder) links it without writing it. Levels with an id are updated, new ones created, the rest
- * deleted. Rutinas written here that no level is any more are retired; linked
- * ones are never deleted. The unlock goals are read back from the blocks.
+ * deleted. A level an older version had comes back as the same level, so whoever
+ * opened it still has it. The unlock goals are read back from the blocks.
  */
 async function syncLevels(db: Database, skill: SkillRow, levels: SkillLevelInput[], by: string | null) {
   const wanted = levels.map((l) => l.workout?.id ?? l.workoutId).filter((x): x is string => !!x);
@@ -114,17 +114,24 @@ async function syncLevels(db: Database, skill: SkillRow, levels: SkillLevelInput
     places.push(await placeLevelWorkout(db, skill, l, row, place, by));
   }
   await forAll(places, (p) => p.write());
-  const goals = await goalsOfWorkouts(db, [...new Set(places.map((p) => p.workoutId))]);
+  const [goals, back] = await Promise.all([goalsOfWorkouts(db, [...new Set(places.map((p) => p.workoutId))]), pastLevels(db, skill.id, [...keep].filter((id) => !byId.has(id)))]);
   await writeTogether(
     db,
     levels.map((l, i) => {
       const { workoutId } = places[i]!;
       const current = l.id ? byId.get(l.id) : undefined;
       const levelValues = { position: i, name: l.name, description: l.description ?? null, workoutId, unlockGoals: goals.get(workoutId) ?? [], thumbnailAssetId: l.thumbnailAssetId ?? null };
-      return current ? db.update(skillLevels).set(levelValues).where(eq(skillLevels.id, current.id)) : db.insert(skillLevels).values({ skillId: skill.id, ...levelValues });
+      return current ? db.update(skillLevels).set(levelValues).where(eq(skillLevels.id, current.id)) : db.insert(skillLevels).values({ ...(l.id && back.delete(l.id) ? { id: l.id } : {}), skillId: skill.id, ...levelValues });
     }),
   );
-  await retireOrphanedSkillWorkouts(db, skill.id);
+}
+
+/** Of these ids, the ones of levels some version of the skill had. */
+async function pastLevels(db: Database, skillId: string, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await db.select({ snapshot: skillRevisions.snapshot }).from(skillRevisions).where(eq(skillRevisions.skillId, skillId));
+  const had = new Set(rows.flatMap((r) => r.snapshot.levels.map((l) => l.levelId)));
+  return new Set(ids.filter((id) => had.has(id)));
 }
 
 const liveWorkoutRow = async (db: Database, id: string | null | undefined): Promise<WorkoutRow | undefined> =>
@@ -367,10 +374,11 @@ skillsRoute.openapi(
     // Checked before anything is written: the levels sent, or the ones it has.
     const levels = input.levels && (await withLinked(db, id, input.levels));
     const sent = (input.levels ?? []).flatMap((l) => l.workout ?? []);
-    const [goalless, unpublishable, conflicts] = await Promise.all([
+    const [goalless, unpublishable, conflicts, version] = await Promise.all([
       goallessLevelMessage(db, sent, id),
       status === 'published' ? (levels ? unpublishableMessage(db, id, levels) : loadFull(db, now).then((full) => unpublishableMessage(db, id, savedLevels(full.levels)))) : null,
       changedMeanwhile(db, sent, { skillId: id }),
+      publishedVersion(db, 'skill', id, input.draftId),
     ]);
     const problem = (levels ? repeatedRutinaMessage(levels) : null) ?? goalless ?? unpublishable;
     if (problem) return c.json({ error: problem }, 400);
@@ -404,9 +412,11 @@ skillsRoute.openapi(
       if (row.status === 'published') await forAll(own, (w) => writeBlocksAndRefresh(db, w.id, undefined, undefined, 'published', by));
     }
     if (row.status === 'published') {
-      await publishSkill(db, row.id, by);
+      // A version in progress always makes a revision. The members on the same levels and goals go on to it; with others they stay unless the admin asked to move them.
+      await publishSkill(db, row.id, by, { version });
       if (input.moveMembers) await moveAllToLive(db, 'skill', row.id);
     }
+    if (input.levels !== undefined) await retireOrphanedSkillWorkouts(db, row.id);
     // Saved or published from a version in progress: it is spent.
     if (input.draftId) await deleteDraft(db, 'skill', row.id, input.draftId);
     const [fresh] = await db.select().from(skills).where(eq(skills.id, id)).limit(1);
@@ -435,7 +445,7 @@ skillsRoute.openapi(
       .returning({ id: skills.id });
     if (!row) return c.json({ error: 'No encontrado' }, 404);
     // The rutinas written here go with it; the linked ones stay.
-    await retireOrphanedSkillWorkouts(db, id);
+    await retireOrphanedSkillWorkouts(db, id, { deleted: true });
     return c.body(null, 204);
   },
 );

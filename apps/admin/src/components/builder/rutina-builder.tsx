@@ -8,7 +8,7 @@
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type Draft, type RevisionDetail, type SavedBlockListItem, type Workout, type WorkoutDraftInput, type WorkoutRevisionSnapshot } from '@dmtx/schemas';
+import { type Draft, type RevisionDetail, type SavedBlockListItem, type Workout, type WorkoutDraftInput } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { Emph } from '@/components/emph';
@@ -30,7 +30,7 @@ import { applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
 import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody } from './stats-dialog';
-import { VersionBadge, useLeaveGuard, useVersioning, versionActions } from './use-versioning';
+import { VersionBadge, publishedToast, useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, ICONS, Panel, TopBar, Wire } from './ui';
@@ -42,9 +42,8 @@ type Sel = { k: 'rutina' } | { k: 'block'; v: string; b: string };
 
 export function RutinaBuilder({ workout, draft, revision = null, openSettings = false }: { workout: Workout; /** Open on the rutina's details (one just created: `?nueva`). */ openSettings?: boolean; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
   const draftPayload = (draft?.payload as WorkoutDraftInput | undefined) ?? null;
-  const revisionSnapshot = (revision?.snapshot as WorkoutRevisionSnapshot | undefined) ?? null;
   /** What the canvas shows at open: the draft, the published version asked for, or the live one. */
-  const initialState = (): WorkoutDraft => (draftPayload ? workoutFromApi(workout, draftPayload) : revisionSnapshot ? workoutFromRevision(workout, revisionSnapshot) : workoutFromApi(workout, null));
+  const initialState = (): WorkoutDraft => (draftPayload ? workoutFromApi(workout, draftPayload) : revision ? workoutFromRevision(workout, revision) : workoutFromApi(workout, null));
   const router = useRouter();
   const qc = useQueryClient();
   const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
@@ -78,7 +77,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
   };
 
   // What is live and what the draft holds, to know when there is something to save; see use-versioning.
-  const publishedJson = useMemo(() => (ready ? JSON.stringify(workoutInput(revisionSnapshot ? workoutFromRevision(workout, revisionSnapshot) : workoutFromApi(workout, null), catalog)) : null), [workout, revisionSnapshot, catalog, ready]);
+  const publishedJson = useMemo(() => (ready ? JSON.stringify(workoutInput(revision ? workoutFromRevision(workout, revision) : workoutFromApi(workout, null), catalog)) : null), [workout, revision, catalog, ready]);
   const draftJson = useMemo(() => (ready && draftPayload ? JSON.stringify(workoutInput(workoutFromApi(workout, draftPayload), catalog)) : null), [workout, draftPayload, catalog, ready]);
   const payload = useMemo(() => (ready ? workoutInput(w, catalog) : null), [w, catalog, ready]);
   const payloadJson = payload ? JSON.stringify(payload) : null;
@@ -114,7 +113,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
       if (source === 'live') return workoutInput(workoutFromApi(workout, null), catalog);
       if ('draftId' in source) return (await api.drafts.get('workout', workout.id, source.draftId)).payload;
       const rev = await api.revisions.get('workout', workout.id, source.revisionId);
-      return workoutInput(workoutFromRevision(workout, rev.snapshot as WorkoutRevisionSnapshot), catalog);
+      return workoutInput(workoutFromRevision(workout, rev), catalog);
     });
 
   /** Whether a save of the rutina publishes it (and isn't only a draft being written). */
@@ -130,14 +129,14 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
     // The answer is the rutina as it is now: the bar, the canvas and the toast change together.
     onSuccess: (fresh, status) => {
       show(fresh);
-      toast(publishes(status) ? 'Rutina publicada' : 'Rutina guardada');
+      toast(publishes(status) ? publishedToast(fresh.currentRevision) : 'Rutina guardada');
       qc.invalidateQueries({ queryKey: ['workouts'] });
       qc.invalidateQueries({ queryKey: ['revisions'] });
     },
     onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
   });
 
-  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: save.isPending, publishing: publishes(save.variables), saving: versioning.saving, draft: draftRef, save: versioning.save, onSaveLive: () => save.mutate(undefined), onPublish: () => save.mutate(versioning.mode === 'unpublished' ? 'published' : undefined), onDeleteDraft: () => draft && void deleteDraft(draft.id) });
+  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, nothingNew: versioning.sameAsLive && !allBlocksOf(w).some((b) => b.editingSaved), busy: save.isPending, publishing: publishes(save.variables), saving: versioning.saving, draft: draftRef, save: versioning.save, onSaveLive: () => save.mutate(undefined), onPublish: () => save.mutate(versioning.mode === 'unpublished' ? 'published' : undefined), onDeleteDraft: () => draft && void deleteDraft(draft.id) });
   /** What the canvas says while it is published, saved or copied as another version. */
   const working = save.isPending ? (publishes(save.variables) ? `Publicando${draft ? ` ${draft.name}` : ''}…` : 'Guardando…') : versioning.working;
   const leave = useLeaveGuard({ unsaved: versioning.unsaved, save: () => (versioning.mode === 'unpublished' ? save.mutateAsync(undefined) : versioning.save(false)) });

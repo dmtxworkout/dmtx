@@ -8,9 +8,12 @@
 //   version in progress (a draft) and opens it.
 // - A version in progress on the canvas («draft», `?v=<id>` in the URL): «Guardar»
 //   writes it (⌘S too); the chevron copies it as another version or deletes it;
-//   «Publicar» makes it live — asking what to do with the members mid-way.
+//   «Publicar» makes it live, always as a new published version with that same
+//   number. The members go on to it by themselves, unless what they follow (a
+//   program's days, a skill's levels and goals) changed: then it asks.
 //
-// Several versions in progress may exist at once (see @dmtx/schemas dto/draft).
+// Several versions in progress may exist at once, to publish in any order (see
+// @dmtx/schemas dto/draft).
 // Nothing autosaves: leaving with unsaved edits asks first.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
@@ -99,6 +102,8 @@ export function useVersioning<P extends DraftPayload>({
   const reference = mode === 'draft' ? saved.current : publishedJson;
   /** Whether what is on screen differs from what is stored (live, or the saved draft). */
   const unsaved = !!payloadJson && !!reference && payloadJson !== reference;
+  /** On a version in progress: it says the same as what is live, so there is nothing to publish. */
+  const sameAsLive = mode === 'draft' && !!payloadJson && payloadJson === publishedJson;
   const invalidate = () => qc.invalidateQueries({ queryKey: [kind, ownerId] });
   /** What a draft holds now, for whoever opens it next (the builder page reads it from here instead of loading it). */
   const remember = (ref: DraftRef, p: DraftPayload) => qc.setQueryData<Draft>(['draft', kind, ownerId, ref.id], { ...ref, kind, payload: p, rutinas: rutinas?.() ?? [] });
@@ -172,6 +177,7 @@ export function useVersioning<P extends DraftPayload>({
   return {
     mode,
     unsaved,
+    sameAsLive,
     /** «Guardar» on the open draft, or (anywhere) as a new version. */
     save: (asNew: boolean) => (asNew || mode !== 'draft' ? create.mutateAsync(undefined) : write.mutateAsync()),
     /** A new version from any payload (a copy of another draft, or of a published version), fetched as part of it. */
@@ -186,6 +192,9 @@ export function useVersioning<P extends DraftPayload>({
     href: (target: VersionTarget | null) => versionHref(pathname, target),
   };
 }
+
+/** «Versión 3 publicada», for the toast. */
+export const publishedToast = (current: RevisionRef | null) => (current ? `Versión ${current.number} publicada` : 'Publicado');
 
 /** Beside the name in the top bar: whether what is on the canvas is a draft or what is published. */
 export function VersionBadge({ status, draft, revision, current }: { status: ContentStatus; draft: DraftRef | Draft | null; revision: RevisionDetail | null; current: RevisionRef | null }) {
@@ -207,6 +216,7 @@ export function VersionBadge({ status, draft, revision, current }: { status: Con
 export function versionActions({
   mode,
   unsaved,
+  nothingNew = false,
   settingsOnly = false,
   busy,
   publishing,
@@ -219,6 +229,8 @@ export function versionActions({
 }: {
   mode: VersionMode;
   unsaved: boolean;
+  /** A version in progress equal to the published one: «Publicar» is off. */
+  nothingNew?: boolean;
   /** On the live version: only the settings changed (nothing that makes a new version), so «Guardar» writes them live through `onSaveLive`. */
   settingsOnly?: boolean;
   /** A save or publish of the builder's own in flight. */
@@ -233,7 +245,7 @@ export function versionActions({
   onDeleteDraft: () => void;
 }): BarAction[] {
   const off = busy || saving;
-  const publish: BarAction = { label: 'Publicar', onClick: onPublish, disabled: off, busy: busy && publishing, busyLabel: 'Publicando…' };
+  const publish: BarAction = { label: 'Publicar', onClick: onPublish, disabled: off || nothingNew, title: nothingNew ? 'Es igual a la publicada' : undefined, busy: busy && publishing, busyLabel: 'Publicando…' };
   if (mode === 'unpublished') {
     return [{ label: 'Guardar', onClick: onSaveLive, variant: 'outline', disabled: off || !unsaved, title: unsaved ? undefined : 'Nada que guardar', busy: busy && !publishing, busyLabel: 'Guardando…' }, publish];
   }

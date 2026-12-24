@@ -43,7 +43,8 @@ export async function refreshLevelGoals(db: Database, workoutIds: string[]) {
  * A revision's levels with today's goals where they are edited outside the
  * skill: a linked rutina's (in Rutinas, a program) and a saved block's. What
  * the revision copied may ask for a mark, or a block, that is gone. The goals
- * of the blocks written in the skill stay as the revision has them.
+ * of the blocks written in the skill stay as the revision has them, while the
+ * block is still in the rutina (what is inside one is live for everybody).
  */
 export async function withOutsideGoals(db: Database, skillId: string, levels: SkillRevisionSnapshot['levels']): Promise<SkillRevisionSnapshot['levels']> {
   if (!levels.length) return levels;
@@ -55,13 +56,16 @@ export async function withOutsideGoals(db: Database, skillId: string, levels: Sk
   const ownIds = new Set(own.map((w) => w.id));
   return Promise.all(
     levels.map(async (l) => {
-      const saved = new Set((blocks.get(l.workoutId) ?? []).filter((b) => b.savedBlockId).map((b) => b.id));
+      const its = blocks.get(l.workoutId) ?? [];
+      const saved = new Set(its.filter((b) => b.savedBlockId).map((b) => b.id));
+      const there = new Set(its.map((b) => b.id));
       const outside = (g: SkillGoal) => !ownIds.has(l.workoutId) || saved.has(g.workoutBlockId ?? '');
-      if (!l.unlockGoals.some(outside)) return l;
+      const gone = (g: SkillGoal) => !!g.workoutBlockId && !there.has(g.workoutBlockId);
+      if (!l.unlockGoals.some((g) => outside(g) || gone(g))) return l;
       const now = await levelGoals(db, l.workoutId);
       // Of the saved blocks, only those that already counted in this revision.
       const counted = new Set(l.unlockGoals.map((g) => g.workoutBlockId));
-      const goals = ownIds.has(l.workoutId) ? [...l.unlockGoals.filter((g) => !outside(g)), ...now.filter((g) => outside(g) && counted.has(g.workoutBlockId))] : now;
+      const goals = ownIds.has(l.workoutId) ? [...l.unlockGoals.filter((g) => !outside(g) && !gone(g)), ...now.filter((g) => outside(g) && counted.has(g.workoutBlockId))] : now;
       // Never without any: the level could not be passed.
       return { ...l, unlockGoals: goals.length ? goals : now.length ? now : l.unlockGoals };
     }),

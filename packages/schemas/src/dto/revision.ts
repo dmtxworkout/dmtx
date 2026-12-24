@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { blockSectionSchema, difficultySchema } from '../enums';
 import { coverCropSchema, uuidSchema } from '../common';
+import { programDayInputSchema, programWorkoutInputSchema, programWorkoutSchema } from './program';
 import { skillGoalSchema } from './skill-goal';
 
 /**
@@ -27,10 +28,12 @@ export const workoutRevisionBlockSchema = z.object({
   position: z.number().int(),
   section: blockSectionSchema,
   name: z.string().nullable(),
+  /** The content it had: its own block revision (none on a linked saved block, nor on versions from before this was kept). */
+  blockRevisionId: uuidSchema.nullish(),
 });
 export type WorkoutRevisionBlock = z.infer<typeof workoutRevisionBlockSchema>;
 
-/** A rutina revision: its details and its variants, each with its tags and its block list. */
+/** A rutina revision: its details and its variants, each with its tags and its block list, each block with the content it had. */
 export const workoutRevisionSnapshotSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
@@ -58,14 +61,15 @@ export const programRevisionDaySchema = z.object({
   position: z.number().int(),
   isRestDay: z.boolean(),
   workoutId: uuidSchema.nullable(),
+  /** The version its rutina had (none on versions from before this was kept): to open the program as it was. Members always get the rutina as it is today. */
+  workoutRevisionId: uuidSchema.nullish(),
 });
 export type ProgramRevisionDay = z.infer<typeof programRevisionDaySchema>;
 
 /**
- * A program revision: its STRUCTURE only — the days, each with its rutinas.
- * The program's details (name, covers, difficulty…) are live and never
- * versioned; a revision is created only when this changes. A member reads
- * the days from their enrollment's revision.
+ * A program revision: the days, each with its rutina. The program's details
+ * (name, covers, difficulty…) are live and never versioned. A member reads the
+ * days from their enrollment's revision.
  */
 export const programRevisionSnapshotSchema = z.object({
   days: z.array(programRevisionDaySchema),
@@ -89,6 +93,9 @@ export const skillRevisionSnapshotSchema = z.object({
       name: z.string(),
       workoutId: uuidSchema,
       unlockGoals: z.array(skillGoalSchema),
+      /** As a program's day keeps it (`workoutRevisionId`), and the level's own description. */
+      workoutRevisionId: uuidSchema.nullish(),
+      description: z.string().nullish(),
     }),
   ),
 });
@@ -130,8 +137,20 @@ export type RevisionList = z.infer<typeof revisionListSchema>;
 export const revisionDetailSchema = revisionListItemSchema.extend({
   kind: revisionKindSchema,
   snapshot: z.union([blockRevisionSnapshotSchema, workoutRevisionSnapshotSchema, programRevisionSnapshotSchema, skillRevisionSnapshotSchema]),
+  /** A program's or skill's rutinas as they are today, the ones it no longer uses included. */
+  rutinas: z.array(programWorkoutSchema),
+  /**
+   * The rutinas as this version had them: a rutina's own version, and those of
+   * a program or skill that were written in it and are used nowhere else. The
+   * shared ones, and the saved blocks inside any, are always today's.
+   */
+  asWas: z.array(programWorkoutInputSchema),
 });
 export type RevisionDetail = z.infer<typeof revisionDetailSchema>;
+
+/** What is on a program's canvas, to know what publishing it would do to the members on a version with other days. */
+export const publishPreviewSchema = z.object({ days: z.array(programDayInputSchema) });
+export type PublishPreviewInput = z.infer<typeof publishPreviewSchema>;
 
 /**
  * What moving the members of a revision to the live one would do («9 siguen

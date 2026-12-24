@@ -1,11 +1,11 @@
 import { sql } from 'drizzle-orm';
-import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { activityKindEnum, measurementTypeEnum, primaryId, timestamps, trainingModeEnum, workoutFormatEnum } from './_shared';
 import { user } from './auth';
 import { blockItems, blockRevisions, workoutBlocks, workoutRevisions, workoutVariants, workouts } from './workouts';
 import { exercises } from './exercises';
 import { skillRevisions, skills } from './skills';
-import { programDays, programRevisions, programs } from './programs';
+import { programRevisions, programs } from './programs';
 
 /**
  * One session of ONE BLOCK of a rutina performed by a user. Names are
@@ -28,10 +28,8 @@ export const workoutLogs = pgTable(
     workoutBlockId: uuid().references(() => workoutBlocks.id, { onDelete: 'set null' }),
     blockRevisionId: uuid().references(() => blockRevisions.id, { onDelete: 'set null' }),
     // Trained from a program's day: that day counts as done (the same rutina may sit on several days).
-    programDayId: uuid().references(() => programDays.id, { onDelete: 'set null' }),
-    // Trained from a program's day that was later removed: it no longer counts for any day (a session
-    // without a day — older app builds — counts for every day with its rutina; this one must not).
-    programDayRemoved: boolean().notNull().default(false),
+    // No foreign key: a day a newer version removed goes on for whoever stayed on the version that has it.
+    programDayId: uuid(),
     workoutName: text().notNull(),
     // The block's name as it was («Fuerza»); null for an unnamed one.
     blockName: text(),

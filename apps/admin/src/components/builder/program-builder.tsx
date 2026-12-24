@@ -12,7 +12,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Catalog } from '@dmtx/core';
 import { PROGRAM_WEEK_MAX_DAYS } from '@dmtx/schemas';
-import type { Draft, MovePreview, Program, ProgramDraft, ProgramRevisionSnapshot, RevisionDetail, RutinaConflict, SavedBlockListItem, WorkoutListItem } from '@dmtx/schemas';
+import type { Draft, MovePreview, Program, ProgramDraft, RevisionDetail, RutinaConflict, SavedBlockListItem, WorkoutListItem } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { cn, stampedName } from '@/lib/utils';
@@ -27,12 +27,12 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
-import { allBlocksOf, blockFromApi, copyVariantDraft, copyWorkoutDraft, fmtMinutes, insertBlock, insertBlockAfter, linkedBlockDraft, listNames, moveBlock, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, keepProgramKeys, liveRutinas, programFromApi, programFromRevision, programInput, programStructureJson, rebased, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type VariantDraft, type WorkoutDraft, copyBlockDraft } from './model';
+import { allBlocksOf, blockFromApi, copyVariantDraft, copyWorkoutDraft, fmtMinutes, insertBlock, insertBlockAfter, linkedBlockDraft, listNames, moveBlock, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, keepProgramKeys, liveRutinas, programFromApi, programFromRevision, programContentJson, programDaysJson, programInput, rebased, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type VariantDraft, type WorkoutDraft, copyBlockDraft } from './model';
 import { BlockChain, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, TOOL_PATHS, VariantPill, WeekNode, fanPos } from './nodes';
 import { VariantRow, VariantScreenBody } from './variant-screen';
 import { VariantDialog } from './variant-dialog';
 import { useUndoable } from './use-undoable';
-import { VersionBadge, useLeaveGuard, useVersioning, versionActions } from './use-versioning';
+import { VersionBadge, publishedToast, useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec, HISTORY_ITEM } from './builder-tools';
 import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
@@ -48,9 +48,8 @@ const dayLabel = (w: number, d: number) => `Semana ${w + 1} · Día ${d + 1}`;
 /** Blocks in the order the day plays them: warm-up, main blocks, stretch. */
 export function ProgramBuilder({ program, draft, revision = null, openSettings = false }: { program: Program; /** Open on the program's settings (a program just created: `?nuevo`). */ openSettings?: boolean; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
   const draftPayload = (draft?.payload as ProgramDraft | undefined) ?? null;
-  const revisionSnapshot = (revision?.snapshot as ProgramRevisionSnapshot | undefined) ?? null;
   /** What the canvas shows at open: the draft, the published version asked for, or the live one. */
-  const initialState = () => (draftPayload ? programFromApi(program, draftPayload, draft?.rutinas) : revisionSnapshot ? programFromRevision(program, revisionSnapshot) : programFromApi(program, null));
+  const initialState = () => (draftPayload ? programFromApi(program, draftPayload, draft?.rutinas) : revision ? programFromRevision(program, revision) : programFromApi(program, null));
   const qc = useQueryClient();
   const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
   const { state, setState, reset, undo, redo, canUndo, canRedo } = useUndoable<ProgramState>(initialState);
@@ -88,12 +87,12 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const [conflict, setConflict] = useState<null | { conflicts: RutinaConflict[]; sent: { moveMembers: boolean; status?: 'published'; choices?: RutinaChoices } }>(null);
 
   // What is live and what the open draft holds, to know when there is something to save; see use-versioning.
-  const publishedJson = useMemo(() => (ready ? JSON.stringify(programInput(revisionSnapshot ? programFromRevision(program, revisionSnapshot) : programFromApi(program, null), catalog)) : null), [program, revisionSnapshot, catalog, ready]);
+  const publishedJson = useMemo(() => (ready ? JSON.stringify(programInput(revision ? programFromRevision(program, revision) : programFromApi(program, null), catalog)) : null), [program, revision, catalog, ready]);
   const draftJson = useMemo(() => (ready && draftPayload ? JSON.stringify(programInput(programFromApi(program, draftPayload, draft?.rutinas), catalog)) : null), [program, draftPayload, draft?.rutinas, catalog, ready]);
   const payload = useMemo(() => (ready ? programInput(state, catalog) : null), [state, catalog, ready]);
   const payloadJson = payload ? JSON.stringify(payload) : null;
   // On a published program, a change to the settings alone (no day or rutina touched) is saved live: the API makes no version for it.
-  const settingsOnly = useMemo(() => program.status === 'published' && !!payload && !!publishedJson && !draft && !revision && programStructureJson(payload) === programStructureJson(JSON.parse(publishedJson) as ProgramDraft), [program.status, payload, publishedJson, draft, revision]);
+  const settingsOnly = useMemo(() => program.status === 'published' && !!payload && !!publishedJson && !draft && !revision && programContentJson(payload) === programContentJson(JSON.parse(publishedJson) as ProgramDraft), [program.status, payload, publishedJson, draft, revision]);
   const versioning = useVersioning({ kind: 'program', ownerId: program.id, status: program.status, draft: draft ? { id: draft.id, name: draft.name, createdAt: draft.createdAt, updatedAt: draft.updatedAt, updatedBy: draft.updatedBy } : null, payload, payloadJson, publishedJson, draftJson, rutinas: () => liveRutinas(Object.values(state.workouts)) });
 
   // A linked block the draft could not fill in (see hydrateLinkedBlocks): fetched once the page is up.
@@ -130,7 +129,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     // The answer is the program as it is now: the bar, the canvas and the toast change together.
     onSuccess: (fresh, sent) => {
       show(fresh);
-      toast(publishes(sent) ? 'Programa publicado' : 'Programa guardado');
+      toast(publishes(sent) ? publishedToast(fresh.currentRevision) : 'Programa guardado');
       qc.invalidateQueries({ queryKey: ['programs'] });
       qc.invalidateQueries({ queryKey: ['revisions'] });
     },
@@ -141,14 +140,13 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
     },
   });
   const askAndPublish = async () => {
-    if (state.status === 'published' && program.onOlderRevision > 0) {
+    // Only when the days changed: else everyone goes on to the new version by themselves.
+    if (state.status === 'published' && program.enrolledCount > 0 && payload && programDaysJson(payload) !== programDaysJson(programInput(programFromApi(program, null), catalog))) {
       setMoveAsk({ preview: null });
-      // Everyone on an older version: what moving them would do, summed over the versions. Without it the dialog keeps its general words.
+      // What moving everyone to these days would do. Without it the dialog keeps its general words.
       try {
-        const list = await api.revisions.list('program', program.id);
-        const each = await Promise.all(list.revisions.filter((r) => !r.live && !r.deletedAt && r.members > 0).map((r) => api.revisions.movePreview('program', program.id, r.id)));
-        const sum = each.reduce((a, p) => ({ total: a.total + p.total, same: a.same + p.same, advance: a.advance + p.advance, finish: a.finish + p.finish }), { total: 0, same: 0, advance: 0, finish: 0 });
-        setMoveAsk((cur) => cur && { preview: sum });
+        const preview = await api.programs.publishPreview(program.id, { days: payload.days });
+        setMoveAsk((cur) => cur && { preview });
       } catch {
         // Only a detail of the dialog.
       }
@@ -164,7 +162,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   };
   // «Publicar» on a never-published program: written as published, whatever the card's dropdown says.
   const publishNow = () => (versioning.mode === 'unpublished' && state.status !== 'published' ? publish.mutate({ moveMembers: false, status: 'published' }) : void askAndPublish());
-  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, settingsOnly, busy: publish.isPending, publishing: publishes(publish.variables), saving: versioning.saving, draft: draft ? { id: draft.id, name: draft.name, createdAt: draft.createdAt, updatedAt: draft.updatedAt, updatedBy: draft.updatedBy } : null, save: versioning.save, onSaveLive: () => publish.mutate({ moveMembers: false }), onPublish: publishNow, onDeleteDraft: () => draft && void deleteDraft(draft.id) });
+  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, settingsOnly, nothingNew: versioning.sameAsLive && !Object.values(state.workouts).flatMap(allBlocksOf).some((b) => b.editingSaved), busy: publish.isPending, publishing: publishes(publish.variables), saving: versioning.saving, draft: draft ? { id: draft.id, name: draft.name, createdAt: draft.createdAt, updatedAt: draft.updatedAt, updatedBy: draft.updatedBy } : null, save: versioning.save, onSaveLive: () => publish.mutate({ moveMembers: false }), onPublish: publishNow, onDeleteDraft: () => draft && void deleteDraft(draft.id) });
   /** What the canvas says while it is published, saved or copied as another version. */
   const working = publish.isPending ? (publishes(publish.variables) ? `Publicando${draft ? ` ${draft.name}` : ''}…` : 'Guardando…') : versioning.working;
   const leave = useLeaveGuard({ unsaved: versioning.unsaved, save: () => (versioning.mode === 'unpublished' || settingsOnly ? publish.mutateAsync({ moveMembers: false }) : versioning.save(false)) });
@@ -174,7 +172,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
       if (source === 'live') return programInput(programFromApi(program, null), catalog);
       if ('draftId' in source) return (await api.drafts.get('program', program.id, source.draftId)).payload;
       const rev = await api.revisions.get('program', program.id, source.revisionId);
-      return programInput(programFromRevision(program, rev.snapshot as ProgramRevisionSnapshot), catalog);
+      return programInput(programFromRevision(program, rev), catalog);
     });
   // ⌘S: save the draft (or the unpublished program).
   useEffect(() => {
@@ -882,7 +880,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
       )}
       {moveAsk && (
         <MoveDialog
-          total={program.onOlderRevision}
+          total={moveAsk.preview?.total ?? program.enrolledCount}
           preview={moveAsk.preview}
           kind="program"
           version={draft?.name}
@@ -961,8 +959,8 @@ function WeekDays({ week, w, state, catalog, onPick, onMove }: { week: DayDraft[
   );
 }
 
-/** Publishing with members on older versions: leave them, or pass them to the new one. */
-export function MoveDialog({ total: n, preview = null, kind, version, onClose, onPublish }: { /** How many people are on older versions. */ total: number; /** What moving a program's members would do, once known. */ preview?: MovePreview | null; kind: 'program' | 'skill'; /** The name of the version being published. */ version?: string; onClose: () => void; onPublish: (moveMembers: boolean) => void }) {
+/** Publishing days, levels or goals that changed, with members on it: leave them on the version they are doing, or move them to the new one. */
+export function MoveDialog({ total: n, preview = null, kind, version, onClose, onPublish }: { /** How many people are following it. */ total: number; /** What moving a program's members would do, once known. */ preview?: MovePreview | null; kind: 'program' | 'skill'; /** The name of the version being published. */ version?: string; onClose: () => void; onPublish: (moveMembers: boolean) => void }) {
   const [choice, setChoice] = useState<'leave' | 'move'>('leave');
   return (
     <Dialog open onClose={onClose} title={version ? `¿Publicar ${version}?` : '¿Publicar esta versión?'} className="max-w-lg">

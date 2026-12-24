@@ -1,14 +1,14 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
-import { programDays, programEnrollments, programRevisions, programs, workoutLogs, workouts } from '@dmtx/db';
+import { programDays, programEnrollments, programRevisions, programs, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
-import { createProgramSchema, paginated, paginationQuerySchema, PROGRAM_WEEK_MAX_DAYS, programListItemSchema, programSchema, rutinaConflictsSchema, slugify, updateProgramSchema } from '@dmtx/schemas';
+import { createProgramSchema, movePreviewSchema, paginated, paginationQuerySchema, PROGRAM_WEEK_MAX_DAYS, programListItemSchema, programSchema, publishPreviewSchema, rutinaConflictsSchema, slugify, updateProgramSchema } from '@dmtx/schemas';
 import type { ProgramDayInput, ProgramWorkoutInput, RevisionRef } from '@dmtx/schemas';
 import { allBlocks, blockLabels, hasContent, loadWorkouts, uniqueSlug, writeBlocksAndRefresh } from './workouts';
 import { missingVideosMessage } from '../lib/blocks';
-import { moveAllToLive, publishProgram, visibleEnrollment } from '../lib/revisions';
-import { deleteDraft, draftCounts, listDrafts } from '../lib/drafts';
+import { moveAllToLive, publishPreview, publishProgram, visibleEnrollment } from '../lib/revisions';
+import { deleteDraft, draftCounts, listDrafts, publishedVersion } from '../lib/drafts';
 import { retireOrphanedProgramWorkouts } from '../lib/workout-usage';
 import { goallessLevelMessage } from '../lib/levels';
 import { asInputs, changedMeanwhile, conflictMessage, isUuid, linkableRows } from '../lib/held-rutinas';
@@ -129,8 +129,8 @@ function linkedOnly(ws: ProgramWorkoutInput[], days: ProgramDayInput[]): string[
  * day pointing at it loses it. A rutina the days link by id without it being
  * in the request (one not edited in the builder) is linked, not written: one
  * written here still takes the program's status and difficulty. Days with an id are updated, new ones created, the
- * rest deleted; each day's rutina is set to the one sent. Rutinas written here
- * that no day links any more are retired (unless listed in the catalog). A
+ * rest deleted; each day's rutina is set to the one sent. A day an older version
+ * had comes back as the same day, so what was done on it counts again. A
  * published program publishes the revisions of the rutinas written here.
  */
 async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInput[], days: ProgramDayInput[], by: string | null) {
@@ -138,11 +138,8 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
 
   const keepDays = new Set(days.map((d) => d.id).filter((id): id is string => !!id));
   const goneDays = existingDays.filter((d) => !keepDays.has(d.id));
-  if (goneDays.length) {
-    const goneIds = goneDays.map((d) => d.id);
-    // Their sessions stay in the history, but no longer count for any day of the program.
-    await writeTogether(db, [db.update(workoutLogs).set({ programDayRemoved: true }).where(inArray(workoutLogs.programDayId, goneIds)), db.delete(programDays).where(inArray(programDays.id, goneIds))]);
-  }
+  // Their sessions keep the day's id: whoever stays on a version that has it goes on with it.
+  if (goneDays.length) await db.delete(programDays).where(inArray(programDays.id, goneDays.map((d) => d.id)));
 
   const linkedKeys = new Set(days.flatMap((d) => (d.isRestDay || !d.workoutKey ? [] : [d.workoutKey])));
   const idByKey = new Map<string, string>();
@@ -196,7 +193,7 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
 
   // Days: only the ones that changed are written; new ones are created.
   const byId = new Map(existingDays.map((d) => [d.id, d]));
-  let lostLinks = goneDays.some((d) => !!d.workoutId);
+  const back = await pastDays(db, program.id, [...keepDays].filter((id) => !byId.has(id)));
   const dayWrites: Write[] = [];
   for (let i = 0; i < days.length; i += 1) {
     const d = days[i]!;
@@ -204,12 +201,18 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
     const workoutId = d.isRestDay || !d.workoutKey ? null : (idByKey.get(d.workoutKey) ?? null);
     const dayValues = { position: i, week: d.week, isRestDay: d.isRestDay, workoutId };
     if (current) {
-      if (current.workoutId && current.workoutId !== workoutId) lostLinks = true;
       if (current.position !== i || current.week !== d.week || current.isRestDay !== d.isRestDay || current.workoutId !== workoutId) dayWrites.push(db.update(programDays).set(dayValues).where(eq(programDays.id, current.id)));
-    } else dayWrites.push(db.insert(programDays).values({ programId: program.id, ...dayValues }));
+    } else dayWrites.push(db.insert(programDays).values({ ...(d.id && back.delete(d.id) ? { id: d.id } : {}), programId: program.id, ...dayValues }));
   }
   await writeTogether(db, dayWrites);
-  if (lostLinks) await retireOrphanedProgramWorkouts(db, program.id);
+}
+
+/** Of these ids, the ones of days some version of the program had. */
+async function pastDays(db: Database, programId: string, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await db.select({ snapshot: programRevisions.snapshot }).from(programRevisions).where(eq(programRevisions.programId, programId));
+  const had = new Set(rows.flatMap((r) => r.snapshot.days.map((d) => d.dayId)));
+  return new Set(ids.filter((id) => had.has(id)));
 }
 
 /**
@@ -387,11 +390,12 @@ programsRoute.openapi(
       const days = input.days ?? (await loadFull(db, now)).days.map((d) => ({ id: d.id, week: d.week, isRestDay: d.isRestDay, workoutKey: d.workoutId }));
       return unpublishableMessage(db, id, sent, days);
     };
-    const [goalless, problem, conflicts] = await Promise.all([
+    const [goalless, problem, conflicts, version] = await Promise.all([
       goallessLevelMessage(db, sent),
       // Published (now or already): no empty day, no block pointing at a video that is gone, no catalog rutina that isn't published.
       status === 'published' ? unpublishable() : null,
       changedMeanwhile(db, sent, { programId: id }),
+      publishedVersion(db, 'program', id, input.draftId),
     ]);
     if (goalless ?? problem) return c.json({ error: (goalless ?? problem)! }, 400);
     // A rutina edited here that someone changed elsewhere since: nothing is written until the admin says which one stays.
@@ -425,16 +429,34 @@ programsRoute.openapi(
         .returning({ id: workouts.id });
       if (row.status === 'published') await forAll(own, (w) => writeBlocksAndRefresh(db, w.id, undefined, undefined, 'published', by));
     }
-    // The details above are live. A revision is created only when the structure (days, their rutinas) changed;
-    // members on older revisions stay where they are unless the admin asked to pass them to the new one.
+    // The details above are live: saved on their own they make no revision; a version in progress always makes one.
+    // The members on the same days go on to it; with other days they stay where they are unless the admin asked to move them.
     if (row.status === 'published') {
-      await publishProgram(db, row.id, by);
+      await publishProgram(db, row.id, by, { version });
       if (input.moveMembers) await moveAllToLive(db, 'program', row.id);
     }
+    if (input.days !== undefined) await retireOrphanedProgramWorkouts(db, row.id);
     // Saved or published from a version in progress: it is spent (what it made is the live program and its revision).
     if (input.draftId) await deleteDraft(db, 'program', row.id, input.draftId);
     const [fresh] = await db.select().from(programs).where(eq(programs.id, id)).limit(1);
     return c.json(await loadFull(db, fresh ?? row), 200);
+  },
+);
+
+programsRoute.openapi(
+  createRoute({
+    method: 'post',
+    path: '/{id}/publish-preview',
+    tags: ['programs'],
+    request: { params: idParam, body: { content: { 'application/json': { schema: publishPreviewSchema } } } },
+    responses: {
+      200: { description: 'Qué pasaría al mover a todos a una versión con estos días', content: { 'application/json': { schema: movePreviewSchema } } },
+    },
+  }),
+  async (c) => {
+    const { id } = c.req.valid('param');
+    const days = normalizeDays(c.req.valid('json').days);
+    return c.json(await publishPreview(c.get('db'), id, days.map((d, i) => ({ dayId: d.id ?? `new-${i}`, week: d.week, position: i, isRestDay: d.isRestDay, workoutId: d.isRestDay ? null : (d.workoutKey ?? null) }))), 200);
   },
 );
 
@@ -459,7 +481,7 @@ programsRoute.openapi(
       .returning({ id: programs.id });
     if (!row) return c.json({ error: 'No encontrado' }, 404);
     // The rutinas written here that nothing else links go with it (the catalog's stay).
-    await retireOrphanedProgramWorkouts(db, id);
+    await retireOrphanedProgramWorkouts(db, id, { deleted: true });
     return c.body(null, 204);
   },
 );

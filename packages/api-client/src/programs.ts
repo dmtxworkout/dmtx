@@ -1,8 +1,10 @@
 import type {
   CreateProgramInput,
+  MovePreview,
   PaginationQuery,
   Program,
   ProgramListItem,
+  PublishPreviewInput,
   UpdateProgramInput,
 } from '@dmtx/schemas';
 import { type Http, listQuery } from './http';
@@ -21,6 +23,10 @@ export function programsApi(http: Http) {
     },
     update(id: string, input: UpdateProgramInput): Promise<Program> {
       return http.request(`/api/programs/${id}`, { method: 'PATCH', body: JSON.stringify(input) });
+    },
+    /** What moving everyone to a version with these days would do, before publishing it. */
+    publishPreview(id: string, input: PublishPreviewInput): Promise<MovePreview> {
+      return http.request(`/api/programs/${id}/publish-preview`, { method: 'POST', body: JSON.stringify(input) });
     },
     remove(id: string): Promise<void> {
       return http.request(`/api/programs/${id}`, { method: 'DELETE' });

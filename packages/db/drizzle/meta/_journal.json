@@ -85,6 +85,13 @@
       "when": 1798123192534,
       "tag": "0011_nifty_lady_deathstrike",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798155681606,
+      "tag": "0012_blue_reaper",
+      "breakpoints": true
     }
   ]
 }

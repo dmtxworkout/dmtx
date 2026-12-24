@@ -48,7 +48,7 @@ export const createSkillSchema = z.object({
 });
 export type CreateSkillInput = z.infer<typeof createSkillSchema>;
 
-/** Publishing with members on older revisions: `moveMembers` passes them to the new one (default: leave them). */
+/** Publishing levels or goals that changed, with members on it: `moveMembers` passes them all to the new revision (default: leave them). With the same ones they go on to it by themselves. */
 export const updateSkillSchema = updateSchemaOf(createSkillSchema).extend({
   moveMembers: z.boolean().optional(),
   /** Publishing a version in progress: it is removed once applied. */

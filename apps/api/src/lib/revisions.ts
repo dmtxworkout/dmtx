@@ -32,12 +32,17 @@ import type {
   WorkoutRevisionSnapshot,
 } from '@dmtx/schemas';
 import { uuidv7 } from 'uuidv7';
-import { writeTogether, type Write } from './trips';
+import { draftNumbers } from './drafts';
+import { withOutsideGoals } from './levels';
+import { forAll, writeTogether, type Write } from './trips';
 
 /*
- * Revisions: immutable snapshots created on publish. Sessions, enrollments and
- * skill progress point to the revision they were done on; members on an older
- * one stay there until moved; old revisions go to a 30-day trash.
+ * Revisions: immutable snapshots created on publish. Publishing a version in
+ * progress always makes one, with its number. Sessions, enrollments and skill
+ * progress point to the revision they were done on. When a new one has the same
+ * structure (a program's days, a skill's levels and goals) its members go on to
+ * it by themselves; with another one they stay until moved. Old revisions go to
+ * a 30-day trash.
  */
 
 const DIFFICULTY_LABEL: Record<string, string> = { beginner: 'Principiante', intermediate: 'Intermedio', advanced: 'Avanzado' };
@@ -48,18 +53,40 @@ const DIFFICULTY_LABEL: Record<string, string> = { beginner: 'Principiante', int
 const canonical = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
 const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
 
-async function nextNumber(db: Database, table: typeof blockRevisions | typeof workoutRevisions | typeof programRevisions | typeof skillRevisions, where: SQL): Promise<number> {
-  const [row] = await db.select({ n: sql<number>`coalesce(max(${table.number}), 0)` }).from(table).where(where);
+/** What is being published: a version in progress (with the number of its name, «Versión 3») always makes a revision; anything else, only when it differs from the current one. */
+export type Publishing = { version?: { number: number | null } };
+
+/** The number of a saved block's next revision. */
+async function nextBlockNumber(db: Database, savedBlockId: string): Promise<number> {
+  const [row] = await db.select({ n: sql<number>`coalesce(max(${blockRevisions.number}), 0)` }).from(blockRevisions).where(eq(blockRevisions.savedBlockId, savedBlockId));
   return Number(row?.n ?? 0) + 1;
+}
+
+/** The number of a new revision: the one in the name of the version being published, or the next one no revision nor version in progress has. */
+async function numberFor(db: Database, kind: 'workout' | 'program' | 'skill', ownerId: string, wanted: number | null | undefined): Promise<number> {
+  const [revs, drafts] = await Promise.all([revisionNumbers(db, kind, ownerId), draftNumbers(db, kind, ownerId)]);
+  if (wanted && !revs.includes(wanted)) return wanted;
+  return Math.max(0, ...revs, ...drafts) + 1;
+}
+
+async function revisionNumbers(db: Database, kind: 'workout' | 'program' | 'skill', ownerId: string): Promise<number[]> {
+  const rows =
+    kind === 'workout'
+      ? await db.select({ n: workoutRevisions.number }).from(workoutRevisions).where(eq(workoutRevisions.workoutId, ownerId))
+      : kind === 'program'
+        ? await db.select({ n: programRevisions.number }).from(programRevisions).where(eq(programRevisions.programId, ownerId))
+        : await db.select({ n: skillRevisions.number }).from(skillRevisions).where(eq(skillRevisions.skillId, ownerId));
+  return rows.map((r) => r.n);
 }
 
 /**
  * Publish a rutina: a block revision for each own block whose content changed
- * (or has none yet) and a rutina revision only when its details, variants or
- * block lists changed. Never a revision of a linked saved block (publishing the
- * saved block does that). Returns whether anything new was published.
+ * (or has none yet) and a rutina revision when anything in it changed: its
+ * details, its variants, its blocks or what is in them. Never a revision of a
+ * linked saved block (publishing the saved block does that). Returns whether
+ * anything new was published.
  */
-export async function publishWorkout(db: Database, workoutId: string, by: string | null): Promise<{ created: boolean }> {
+export async function publishWorkout(db: Database, workoutId: string, by: string | null, { version }: Publishing = {}): Promise<{ created: boolean }> {
   const liveVariant = and(eq(workoutVariants.workoutId, workoutId), isNull(workoutVariants.deletedAt));
   const [[w], variants, blocks, tagRows] = await Promise.all([
     db.select().from(workouts).where(eq(workouts.id, workoutId)).limit(1),
@@ -88,10 +115,13 @@ export async function publishWorkout(db: Database, workoutId: string, by: string
   ]);
   const now = new Date();
   const writes: Write[] = [];
+  const blockRevisionOf = new Map<string, string>();
   for (const b of own) {
     const cur = blockNow.find((r) => r.id === b.currentRevisionId);
+    if (cur) blockRevisionOf.set(b.id, cur.id);
     if (cur && cur.sourceText === b.sourceText && cur.videoAssetId === b.videoAssetId && same(cur.goals, b.goals) && cur.name === b.name) continue;
     const id = uuidv7();
+    blockRevisionOf.set(b.id, id);
     writes.push(
       db.insert(blockRevisions).values({
         id,
@@ -119,18 +149,26 @@ export async function publishWorkout(db: Database, workoutId: string, by: string
       workoutVariantId: v.id,
       position: i,
       variantIds: tagRows.filter((t) => t.workoutVariantId === v.id).map((t) => t.variantId).sort(),
-      blocks: blocks.filter((b) => b.variantId === v.id).map((b) => ({ workoutBlockId: b.id, savedBlockId: b.savedBlockId, position: b.position, section: b.section, name: b.name })),
+      blocks: blocks.filter((b) => b.variantId === v.id).map((b) => ({ workoutBlockId: b.id, savedBlockId: b.savedBlockId, position: b.position, section: b.section, name: b.name, blockRevisionId: blockRevisionOf.get(b.id) ?? null })),
     })),
   };
-  if (!liveNow || !same(liveNow.snapshot, snapshot)) {
+  // A version from before the blocks' content was kept says nothing of it: the blocks written above do.
+  const contentChanged = writes.length > 0;
+  if (version || !liveNow || contentChanged || !same(withoutUnkept(liveNow.snapshot, liveNow.snapshot), withoutUnkept(snapshot, liveNow.snapshot))) {
     const id = uuidv7();
     writes.push(
-      db.insert(workoutRevisions).values({ id, workoutId, number: await nextNumber(db, workoutRevisions, eq(workoutRevisions.workoutId, workoutId)), snapshot, publishedAt: now, publishedBy: by }),
+      db.insert(workoutRevisions).values({ id, workoutId, number: await numberFor(db, 'workout', workoutId, version?.number), snapshot, publishedAt: now, publishedBy: by }),
       db.update(workouts).set({ currentRevisionId: id, publishedAt: w.publishedAt ?? now }).where(eq(workouts.id, workoutId)),
     );
   }
   await writeTogether(db, writes);
   return { created: writes.length > 0 };
+}
+
+/** A rutina's snapshot without the block contents that `older` never kept, to compare the two. */
+function withoutUnkept(snapshot: WorkoutRevisionSnapshot, older: WorkoutRevisionSnapshot): WorkoutRevisionSnapshot {
+  if (older.variants.some((v) => v.blocks.some((b) => b.blockRevisionId !== undefined))) return snapshot;
+  return { ...snapshot, variants: snapshot.variants.map((v) => ({ ...v, blocks: v.blocks.map(({ blockRevisionId: _unkept, ...b }) => b) })) };
 }
 
 /** Publish a saved block: a revision of the saved block only, when its content changed. */
@@ -143,7 +181,7 @@ export async function publishSavedBlock(db: Database, savedBlockId: string, by: 
     .insert(blockRevisions)
     .values({
       savedBlockId: s.id,
-      number: await nextNumber(db, blockRevisions, eq(blockRevisions.savedBlockId, s.id)),
+      number: await nextBlockNumber(db, s.id),
       name: s.name,
       sourceText: s.sourceText,
       videoAssetId: s.videoAssetId,
@@ -155,36 +193,80 @@ export async function publishSavedBlock(db: Database, savedBlockId: string, by: 
   return { created: true };
 }
 
-/** The structure of a program as a revision keeps it: its days with their rutinas (the details are live, never versioned). */
-export async function programSnapshot(db: Database, programId: string): Promise<ProgramRevisionSnapshot | null> {
-  const [p] = await db.select({ id: programs.id }).from(programs).where(eq(programs.id, programId)).limit(1);
-  if (!p) return null;
+// What members follow, apart from what reaches everyone at once (the rutinas' content, the details): when it is the same
+// in two versions, going from one to the other changes nothing for them.
+
+/** A program's: its days in order, each with its rutina. */
+export const sameDays = (a: ProgramRevisionDay[], b: ProgramRevisionDay[]) => {
+  const structure = (days: ProgramRevisionDay[]) => days.map((d) => [d.dayId, d.week, d.position, d.isRestDay, d.isRestDay ? null : d.workoutId]);
+  return same(structure(a), structure(b));
+};
+
+type SnapshotLevel = SkillRevisionSnapshot['levels'][number];
+/** A skill's: its levels in order, each with its rutina and its goals. */
+const sameLevels = (a: SnapshotLevel[], b: SnapshotLevel[]) => {
+  const structure = (levels: SnapshotLevel[]) =>
+    [...levels].sort((x, y) => x.position - y.position).map((l) => [l.levelId, l.workoutId, l.unlockGoals.map((g) => [g.workoutBlockId ?? null, g.exerciseId, g.metric, g.value, g.reps ?? null].join('|')).sort()]);
+  return same(structure(a), structure(b));
+};
+
+/** The current revision of each of these rutinas. */
+async function currentRevisionsOf(db: Database, workoutIds: (string | null)[]): Promise<Map<string, string | null>> {
+  const ids = [...new Set(workoutIds.filter((x): x is string => !!x))];
+  const rows = ids.length ? await db.select({ id: workouts.id, revisionId: workouts.currentRevisionId }).from(workouts).where(inArray(workouts.id, ids)) : [];
+  return new Map(rows.map((r) => [r.id, r.revisionId]));
+}
+
+/** A program as a revision keeps it: its days with their rutinas, each at its version (the details are live, never versioned). */
+export async function programSnapshot(db: Database, programId: string): Promise<ProgramRevisionSnapshot> {
   const days = await db.select().from(programDays).where(eq(programDays.programId, programId)).orderBy(programDays.position);
+  const revisions = await currentRevisionsOf(db, days.map((d) => d.workoutId));
   return {
-    days: days.map((d) => ({ dayId: d.id, week: d.week, position: d.position, isRestDay: d.isRestDay, workoutId: d.isRestDay ? null : d.workoutId })),
+    days: days.map((d) => {
+      const workoutId = d.isRestDay ? null : d.workoutId;
+      return { dayId: d.id, week: d.week, position: d.position, isRestDay: d.isRestDay, workoutId, workoutRevisionId: (workoutId && revisions.get(workoutId)) || null };
+    }),
   };
 }
 
-/** Publish a program: a revision only when its structure (days, their rutinas) changed. Returns the live revision id. */
-export async function publishProgram(db: Database, programId: string, by: string | null): Promise<{ revisionId: string; created: boolean } | null> {
+/** Publish a program: a new revision when it is a version in progress, or when its days changed. The members whose version has these same days go on to it. */
+export async function publishProgram(db: Database, programId: string, by: string | null, { version }: Publishing = {}): Promise<{ revisionId: string; created: boolean } | null> {
   const [[p], snapshot] = await Promise.all([db.select().from(programs).where(eq(programs.id, programId)).limit(1), programSnapshot(db, programId)]);
-  if (!p || !snapshot) return null;
+  if (!p) return null;
   const [cur] = p.currentRevisionId ? await db.select().from(programRevisions).where(eq(programRevisions.id, p.currentRevisionId)).limit(1) : [];
-  if (cur && same(cur.snapshot, snapshot)) return { revisionId: cur.id, created: false };
+  if (cur && !version && sameDays(cur.snapshot.days, snapshot.days)) return { revisionId: cur.id, created: false };
   const now = new Date();
   const id = uuidv7();
-  const number = await nextNumber(db, programRevisions, eq(programRevisions.programId, programId));
+  const [number, followed] = await Promise.all([numberFor(db, 'program', programId, version?.number), followedProgramRevisions(db, programId)]);
+  const alike = followed.filter((r) => sameDays(r.snapshot.days, snapshot.days)).map((r) => r.id);
   await writeTogether(db, [
     db.insert(programRevisions).values({ id, programId, number, snapshot, publishedAt: now, publishedBy: by }),
     db.update(programs).set({ currentRevisionId: id, publishedAt: p.publishedAt ?? now }).where(eq(programs.id, programId)),
+    ...(alike.length ? [db.update(programEnrollments).set({ programRevisionId: id, updatedAt: now }).where(and(inArray(programEnrollments.programRevisionId, alike), isNull(programEnrollments.endedAt)))] : []),
   ]);
   return { revisionId: id, created: true };
 }
 
+/** The versions of a program someone is following now (the ones in the trash are left alone). */
+const followedProgramRevisions = (db: Database, programId: string) =>
+  db
+    .select()
+    .from(programRevisions)
+    .where(
+      and(
+        eq(programRevisions.programId, programId),
+        isNull(programRevisions.deletedAt),
+        sql`exists (select 1 from ${programEnrollments} e where e.program_revision_id = ${programRevisions.id} and e.ended_at is null)`,
+      ),
+    );
+
 export async function skillSnapshot(db: Database, skillId: string): Promise<SkillRevisionSnapshot | null> {
-  const [s] = await db.select().from(skills).where(eq(skills.id, skillId)).limit(1);
+  const [[s], levels] = await Promise.all([
+    db.select().from(skills).where(eq(skills.id, skillId)).limit(1),
+    db.select().from(skillLevels).where(eq(skillLevels.skillId, skillId)).orderBy(skillLevels.position),
+  ]);
   if (!s) return null;
-  const levels = await db.select().from(skillLevels).where(eq(skillLevels.skillId, skillId)).orderBy(skillLevels.position);
+  const revisions = await currentRevisionsOf(db, levels.map((l) => l.workoutId));
   return {
     name: s.name,
     description: s.description,
@@ -194,25 +276,36 @@ export async function skillSnapshot(db: Database, skillId: string): Promise<Skil
     trailerAssetId: s.trailerAssetId,
     thumbnailCrop: s.thumbnailCrop ?? null,
     posterCrop: s.posterCrop ?? null,
-    levels: levels.map((l) => ({ levelId: l.id, position: l.position, name: l.name, workoutId: l.workoutId, unlockGoals: l.unlockGoals ?? [] })),
+    levels: levels.map((l) => ({ levelId: l.id, position: l.position, name: l.name, description: l.description, workoutId: l.workoutId, workoutRevisionId: revisions.get(l.workoutId) ?? null, unlockGoals: l.unlockGoals ?? [] })),
   };
 }
 
-/** Publish a skill: a revision when its details, levels or goals changed. */
-export async function publishSkill(db: Database, skillId: string, by: string | null): Promise<{ revisionId: string; created: boolean } | null> {
+/** Publish a skill: a new revision when it is a version in progress, or when its levels or goals changed. The members whose version has the same ones go on to it. */
+export async function publishSkill(db: Database, skillId: string, by: string | null, { version }: Publishing = {}): Promise<{ revisionId: string; created: boolean } | null> {
   const [[s], snapshot] = await Promise.all([db.select().from(skills).where(eq(skills.id, skillId)).limit(1), skillSnapshot(db, skillId)]);
   if (!s || !snapshot) return null;
   const [cur] = s.currentRevisionId ? await db.select().from(skillRevisions).where(eq(skillRevisions.id, s.currentRevisionId)).limit(1) : [];
-  if (cur && same(cur.snapshot, snapshot)) return { revisionId: cur.id, created: false };
+  if (cur && !version && sameLevels(cur.snapshot.levels, snapshot.levels)) return { revisionId: cur.id, created: false };
   const now = new Date();
   const id = uuidv7();
-  const number = await nextNumber(db, skillRevisions, eq(skillRevisions.skillId, skillId));
+  const [number, followed] = await Promise.all([numberFor(db, 'skill', skillId, version?.number), followedSkillRevisions(db, skillId)]);
+  // The goals written outside the skill are today's for everyone: they are not a difference.
+  const levels = await Promise.all(followed.map((r) => withOutsideGoals(db, skillId, r.snapshot.levels)));
+  const alike = followed.filter((_, i) => sameLevels(levels[i]!, snapshot.levels)).map((r) => r.id);
   await writeTogether(db, [
     db.insert(skillRevisions).values({ id, skillId, number, snapshot, publishedAt: now, publishedBy: by }),
     db.update(skills).set({ currentRevisionId: id, publishedAt: s.publishedAt ?? now }).where(eq(skills.id, skillId)),
+    ...(alike.length ? [db.update(skillProgress).set({ skillRevisionId: id, updatedAt: now }).where(inArray(skillProgress.skillRevisionId, alike))] : []),
   ]);
   return { revisionId: id, created: true };
 }
+
+/** The versions of a skill someone is on now (the ones in the trash are left alone). */
+const followedSkillRevisions = (db: Database, skillId: string) =>
+  db
+    .select()
+    .from(skillRevisions)
+    .where(and(eq(skillRevisions.skillId, skillId), isNull(skillRevisions.deletedAt), sql`exists (select 1 from ${skillProgress} sp where sp.skill_revision_id = ${skillRevisions.id})`));
 
 // --- Visibility: what the trash hides ----------------------------------------------
 
@@ -304,6 +397,7 @@ function workoutSummary(prev: WorkoutRevisionSnapshot | undefined, cur: WorkoutR
       const p = pv.blocks.find((x) => x.workoutBlockId === b.workoutBlockId);
       if (!p) continue;
       if (p.name !== b.name) out.push(`${at}bloque «${name(p)}» → «${name(b)}»`);
+      if (p.blockRevisionId && b.blockRevisionId && p.blockRevisionId !== b.blockRevisionId && p.name === b.name) out.push(`${at}${name(b)}: contenido cambiado`);
       if ((p.savedBlockId ?? null) !== (b.savedBlockId ?? null)) out.push(`${at}${b.savedBlockId ? `${name(b)} ahora es un bloque guardado` : `${name(b)} se desvinculó`}`);
     }
     const kept = v.blocks.filter((b) => prevIds.has(b.workoutBlockId)).map((b) => b.workoutBlockId);
@@ -313,6 +407,12 @@ function workoutSummary(prev: WorkoutRevisionSnapshot | undefined, cur: WorkoutR
   if (!same(cur.variants.filter((v) => prevVs.has(v.workoutVariantId)).map((v) => v.workoutVariantId), prev.variants.filter((v) => curVs.has(v.workoutVariantId)).map((v) => v.workoutVariantId))) out.push('variantes reordenadas');
   return out.length ? out.slice(0, 8) : ['Sin cambios visibles'];
 }
+
+/** The rutinas whose content changed from one version to the next, by id. */
+const editedRutinas = (prev: { workoutId: string | null; workoutRevisionId?: string | null }[], cur: { workoutId: string | null; workoutRevisionId?: string | null }[]) => {
+  const was = new Map(prev.map((x) => [x.workoutId, x.workoutRevisionId]));
+  return new Set(cur.filter((x) => x.workoutId && x.workoutRevisionId && was.get(x.workoutId) && was.get(x.workoutId) !== x.workoutRevisionId).map((x) => x.workoutId!));
+};
 
 async function programSummary(db: Database, prev: ProgramRevisionSnapshot | undefined, cur: ProgramRevisionSnapshot): Promise<string[]> {
   if (!prev) return ['Primera versión'];
@@ -333,6 +433,7 @@ async function programSummary(db: Database, prev: ProgramRevisionSnapshot | unde
   const prevWeeks = Math.max(0, ...prev.days.map((d) => d.week + 1));
   const curWeeks = Math.max(0, ...cur.days.map((d) => d.week + 1));
   if (prevWeeks !== curWeeks) out.push(`${prevWeeks} → ${curWeeks} semanas`);
+  for (const id of editedRutinas(prev.days, cur.days)) out.push(`«${names.get(id) ?? 'rutina'}» editada`);
   return out.length ? out.slice(0, 6) : ['Sin cambios visibles'];
 }
 
@@ -354,6 +455,8 @@ function skillSummary(prev: SkillRevisionSnapshot | undefined, cur: SkillRevisio
     if (!same(strip(p.unlockGoals), strip(l.unlockGoals))) out.push(`nivel «${l.name}»: objetivo cambiado`);
     if (p.workoutId !== l.workoutId) out.push(`nivel «${l.name}»: otra rutina`);
   }
+  const edited = editedRutinas(prev.levels, cur.levels);
+  for (const l of cur.levels) if (edited.has(l.workoutId)) out.push(`nivel «${l.name}»: rutina editada`);
   const kept = cur.levels.filter((l) => prevIds.has(l.levelId)).map((l) => l.levelId);
   const before = prev.levels.filter((l) => curIds.has(l.levelId)).map((l) => l.levelId);
   if (!same(kept, before)) out.push('niveles reordenados');
@@ -389,18 +492,19 @@ async function ownerOf(db: Database, kind: RevisionKind, ownerId: string): Promi
   }
 }
 
+/** The versions of an entity, the last published first (one in progress may be published after another with a higher number). */
 async function revisionRows(db: Database, kind: RevisionKind, ownerId: string) {
   switch (kind) {
     case 'block':
-      return db.select().from(blockRevisions).where(eq(blockRevisions.workoutBlockId, ownerId)).orderBy(desc(blockRevisions.number));
+      return db.select().from(blockRevisions).where(eq(blockRevisions.workoutBlockId, ownerId)).orderBy(desc(blockRevisions.publishedAt), desc(blockRevisions.number));
     case 'saved_block':
-      return db.select().from(blockRevisions).where(eq(blockRevisions.savedBlockId, ownerId)).orderBy(desc(blockRevisions.number));
+      return db.select().from(blockRevisions).where(eq(blockRevisions.savedBlockId, ownerId)).orderBy(desc(blockRevisions.publishedAt), desc(blockRevisions.number));
     case 'workout':
-      return db.select().from(workoutRevisions).where(eq(workoutRevisions.workoutId, ownerId)).orderBy(desc(workoutRevisions.number));
+      return db.select().from(workoutRevisions).where(eq(workoutRevisions.workoutId, ownerId)).orderBy(desc(workoutRevisions.publishedAt), desc(workoutRevisions.number));
     case 'program':
-      return db.select().from(programRevisions).where(eq(programRevisions.programId, ownerId)).orderBy(desc(programRevisions.number));
+      return db.select().from(programRevisions).where(eq(programRevisions.programId, ownerId)).orderBy(desc(programRevisions.publishedAt), desc(programRevisions.number));
     case 'skill':
-      return db.select().from(skillRevisions).where(eq(skillRevisions.skillId, ownerId)).orderBy(desc(skillRevisions.number));
+      return db.select().from(skillRevisions).where(eq(skillRevisions.skillId, ownerId)).orderBy(desc(skillRevisions.publishedAt), desc(skillRevisions.number));
   }
 }
 
@@ -490,8 +594,8 @@ export async function listRevisions(db: Database, kind: RevisionKind, ownerId: s
   return { kind, name: owner.name, revisions: items };
 }
 
-/** One revision with its snapshot («Ver»). */
-export async function revisionDetail(db: Database, kind: RevisionKind, ownerId: string, revisionId: string): Promise<RevisionDetail | null> {
+/** One revision with its snapshot («Ver»). Its rutinas come apart (`rutinasOfRevision`). */
+export async function revisionDetail(db: Database, kind: RevisionKind, ownerId: string, revisionId: string): Promise<Omit<RevisionDetail, 'rutinas' | 'asWas'> | null> {
   const list = await listRevisions(db, kind, ownerId);
   const item = list?.revisions.find((r) => r.id === revisionId);
   if (!list || !item) return null;
@@ -506,21 +610,24 @@ export async function revisionDetail(db: Database, kind: RevisionKind, ownerId: 
 
 // --- Moving members ------------------------------------------------------------------
 
-/** The program days the member has done since they started (a finished session from the day counts). */
-async function doneDays(db: Database, userId: string, startDate: string, dayIds: string[]): Promise<Set<string>> {
-  if (!dayIds.length) return new Set();
+/** The program days each of these members has done since they started (a finished session from the day counts), by enrollment. */
+async function doneDays(db: Database, enrollmentIds: string[], dayIds: string[]): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>(enrollmentIds.map((id) => [id, new Set()]));
+  if (!dayIds.length || !enrollmentIds.length) return out;
   const rows = await db
-    .selectDistinct({ id: workoutLogs.programDayId })
-    .from(workoutLogs)
+    .selectDistinct({ enrollmentId: programEnrollments.id, dayId: workoutLogs.programDayId })
+    .from(programEnrollments)
+    .innerJoin(workoutLogs, eq(workoutLogs.userId, programEnrollments.userId))
     .where(
       and(
-        eq(workoutLogs.userId, userId),
+        inArray(programEnrollments.id, enrollmentIds),
         inArray(workoutLogs.programDayId, dayIds),
         isNotNull(workoutLogs.completedAt),
-        sql`${workoutLogs.completedAt}::date >= ${startDate}::date`,
+        sql`${workoutLogs.completedAt}::date >= ${programEnrollments.startDate}`,
       ),
     );
-  return new Set(rows.map((r) => r.id!));
+  for (const r of rows) out.get(r.enrollmentId)!.add(r.dayId!);
+  return out;
 }
 
 type EnrollmentRow = typeof programEnrollments.$inferSelect;
@@ -531,11 +638,10 @@ type EnrollmentRow = typeof programEnrollments.$inferSelect;
  * nothing is left. Returns the new start position too (the start day's place
  * in the new revision, or 0).
  */
-async function placeOnRevision(db: Database, e: EnrollmentRow, from: ProgramRevisionSnapshot, to: ProgramRevisionSnapshot): Promise<{ outcome: 'same' | 'advance' | 'finish'; startPosition: number }> {
+function placeOnRevision(e: EnrollmentRow, done: Set<string>, from: ProgramRevisionSnapshot, to: ProgramRevisionSnapshot): { outcome: 'same' | 'advance' | 'finish'; startPosition: number } {
   const trains = (d: ProgramRevisionDay) => !d.isRestDay && !!d.workoutId;
   const fromDays = from.days;
   const toDays = to.days;
-  const done = await doneDays(db, e.userId, e.startDate, fromDays.map((d) => d.dayId));
   const remaining = fromDays.filter((d) => d.position >= e.startPosition && trains(d) && !done.has(d.dayId));
   const toIds = new Set(toDays.map((d) => d.dayId));
   const startDay = fromDays.find((d) => d.position === e.startPosition);
@@ -548,6 +654,12 @@ async function placeOnRevision(db: Database, e: EnrollmentRow, from: ProgramRevi
   // Nothing of theirs is left; days new to this revision after their start still count as something to do.
   const fresh = toDays.some((d) => trains(d) && !done.has(d.dayId) && !fromDays.some((x) => x.dayId === d.dayId) && d.position >= startPosition);
   return { outcome: fresh ? 'advance' : 'finish', startPosition };
+}
+
+/** Where each of these members (all on `from`) would land on `to`. */
+async function placesOnRevision(db: Database, members: EnrollmentRow[], from: ProgramRevisionSnapshot, to: ProgramRevisionSnapshot) {
+  const done = await doneDays(db, members.map((e) => e.id), from.days.map((d) => d.dayId));
+  return members.map((e) => ({ id: e.id, ...placeOnRevision(e, done.get(e.id)!, from, to) }));
 }
 
 /** Running enrollments on a program revision (one member's, or everyone's). */
@@ -577,7 +689,20 @@ export async function movePreview(db: Database, kind: 'program' | 'skill', owner
   if (!from || !to) return null;
   const rows = await enrollmentsOn(db, fromRevisionId, userId);
   const out: MovePreview = { total: rows.length, same: 0, advance: 0, finish: 0 };
-  for (const e of rows) out[(await placeOnRevision(db, e, from.snapshot, to.snapshot)).outcome] += 1;
+  for (const p of await placesOnRevision(db, rows, from.snapshot, to.snapshot)) out[p.outcome] += 1;
+  return out;
+}
+
+/** What moving everyone to a version with these days (not published yet) would do: the members on versions with the same days are not in it, they go on by themselves. */
+export async function publishPreview(db: Database, programId: string, days: ProgramRevisionDay[]): Promise<MovePreview> {
+  const out: MovePreview = { total: 0, same: 0, advance: 0, finish: 0 };
+  const others = (await followedProgramRevisions(db, programId)).filter((r) => !sameDays(r.snapshot.days, days));
+  await forAll(others, async (r) => {
+    for (const p of await placesOnRevision(db, await enrollmentsOn(db, r.id), r.snapshot, { days })) {
+      out.total += 1;
+      out[p.outcome] += 1;
+    }
+  });
   return out;
 }
 
@@ -615,34 +740,32 @@ export async function moveMembers(db: Database, kind: 'program' | 'skill', owner
   ]);
   if (!from || !to) return null;
   const rows = await enrollmentsOn(db, fromRevisionId, userId);
-  let moved = 0;
-  for (const e of rows) {
-    const place = await placeOnRevision(db, e, from.snapshot, to.snapshot);
-    await db
-      .update(programEnrollments)
-      .set({
-        programRevisionId: owner.liveId,
-        startPosition: place.startPosition,
-        ...(place.outcome === 'finish' ? { endedAt: new Date() } : {}),
-        updatedAt: new Date(),
-      })
-      .where(eq(programEnrollments.id, e.id));
-    moved += 1;
+  // Everyone landing the same way is written at once.
+  const groups = new Map<string, { startPosition: number; finished: boolean; ids: string[] }>();
+  for (const p of await placesOnRevision(db, rows, from.snapshot, to.snapshot)) {
+    const finished = p.outcome === 'finish';
+    const key = `${p.startPosition}|${finished}`;
+    if (!groups.has(key)) groups.set(key, { startPosition: p.startPosition, finished, ids: [] });
+    groups.get(key)!.ids.push(p.id);
   }
-  return { moved };
+  const now = new Date();
+  await writeTogether(
+    db,
+    [...groups.values()].map((g) =>
+      db
+        .update(programEnrollments)
+        .set({ programRevisionId: to.id, startPosition: g.startPosition, ...(g.finished ? { endedAt: now } : {}), updatedAt: now })
+        .where(inArray(programEnrollments.id, g.ids)),
+    ),
+  );
+  return { moved: rows.length };
 }
 
-/** Move everyone on any older revision of a program or skill to the live one (the «Pasarlas a la nueva» option when publishing). */
+/** Move everyone on any other revision of a program or skill to the live one («Mover a esta versión» when publishing). Whoever is on one in the trash stays hidden there. */
 export async function moveAllToLive(db: Database, kind: 'program' | 'skill', ownerId: string): Promise<number> {
-  const owner = await ownerOf(db, kind, ownerId);
-  if (!owner?.liveId) return 0;
-  const older =
-    kind === 'program'
-      ? (await db.selectDistinct({ id: programEnrollments.programRevisionId }).from(programEnrollments).where(and(isNull(programEnrollments.endedAt), sql`${programEnrollments.programRevisionId} <> ${owner.liveId}`))).map((r) => r.id)
-      : (await db.selectDistinct({ id: skillProgress.skillRevisionId }).from(skillProgress).where(sql`${skillProgress.skillRevisionId} <> ${owner.liveId}`)).map((r) => r.id);
-  const mine = new Set((await revisionRows(db, kind, ownerId)).map((r) => r.id));
+  const followed = await (kind === 'program' ? followedProgramRevisions(db, ownerId) : followedSkillRevisions(db, ownerId));
   let moved = 0;
-  for (const id of older) if (mine.has(id)) moved += (await moveMembers(db, kind, ownerId, id))?.moved ?? 0;
+  for (const r of followed) moved += (await moveMembers(db, kind, ownerId, r.id))?.moved ?? 0;
   return moved;
 }
 
