@@ -202,3 +202,13 @@ summary {
 .builder-card {
   animation: dmtx-card-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+
+/* What covers the canvas while it is published or saved as a version. */
+@keyframes dmtx-working-in {
+  from {
+    opacity: 0;
+  }
+}
+.builder-working {
+  animation: dmtx-working-in 0.12s ease-out;
+}

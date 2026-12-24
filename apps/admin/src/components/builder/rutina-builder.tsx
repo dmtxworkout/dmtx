@@ -6,7 +6,7 @@
 // «Guardar» writes it all. Saving follows use-versioning: a published rutina is
 // never saved onto — its changes go to a new version, published apart.
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type Draft, type RevisionDetail, type SavedBlockListItem, type Workout, type WorkoutDraftInput, type WorkoutRevisionSnapshot } from '@dmtx/schemas';
 import { api } from '@/lib/api';
@@ -30,7 +30,7 @@ import { applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec } from './builder-tools';
 import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody } from './stats-dialog';
-import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
+import { VersionBadge, useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, ICONS, Panel, TopBar, Wire } from './ui';
@@ -93,14 +93,15 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
     });
   }, [ready, w]);
 
-  const reload = useCallback(async () => {
-    const fresh = await api.workouts.get(workout.id);
+  /** Put what the server has now on the canvas. */
+  const show = (fresh: Workout) => {
     qc.setQueryData(['workout', workout.id], fresh);
     reset((cur) => keepWorkoutKeys(cur, workoutFromApi(fresh, null)));
     versioning.reset();
     // Saved or published from a version in progress: it is spent, the live one is what shows now.
     if (draft || revision) versioning.goLive();
-  }, [workout.id, qc, reset, versioning, draft, revision]);
+  };
+  const reload = async () => show(await api.workouts.get(workout.id));
   /** A version in progress goes to the bin (the open one, or another from the panel). */
   const deleteDraft = async (draftId: string) => {
     const name = workout.drafts.find((d) => d.id === draftId)?.name ?? 'esta versión';
@@ -108,30 +109,37 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
     await versioning.remove(draftId);
   };
   /** «Copiar»: a new version in progress from a draft, the live one or a published version, then opened. */
-  const copyFrom = async (source: VersionSource) => {
-    if (source === 'live') return versioning.createFrom(workoutInput(workoutFromApi(workout, null), catalog));
-    if ('draftId' in source) return versioning.createFrom((await api.drafts.get('workout', workout.id, source.draftId)).payload);
-    const rev = await api.revisions.get('workout', workout.id, source.revisionId);
-    return versioning.createFrom(workoutInput(workoutFromRevision(workout, rev.snapshot as WorkoutRevisionSnapshot), catalog));
-  };
+  const copyFrom = (source: VersionSource) =>
+    versioning.createFrom(async () => {
+      if (source === 'live') return workoutInput(workoutFromApi(workout, null), catalog);
+      if ('draftId' in source) return (await api.drafts.get('workout', workout.id, source.draftId)).payload;
+      const rev = await api.revisions.get('workout', workout.id, source.revisionId);
+      return workoutInput(workoutFromRevision(workout, rev.snapshot as WorkoutRevisionSnapshot), catalog);
+    });
+
+  /** Whether a save of the rutina publishes it (and isn't only a draft being written). */
+  const publishes = (status: 'published' | undefined) => (status ?? w.status) === 'published';
 
   const save = useMutation({
     /** Writes the rutina with every variant (the saved-block edits first); the version in progress goes with it. */
     mutationFn: async (status?: 'published') => {
-      if (!payload) return;
+      if (!payload) throw new Error('Todavía está cargando');
       await applySavedEdits({ workouts: { [w.key]: w } }, catalog);
-      await api.workouts.update(workout.id, { ...payload, ...(status ? { status } : {}), draftId: draft?.id });
+      return api.workouts.update(workout.id, { ...payload, ...(status ? { status } : {}), draftId: draft?.id });
     },
-    onSuccess: async () => {
-      toast('Rutina guardada');
-      await reload();
+    // The answer is the rutina as it is now: the bar, the canvas and the toast change together.
+    onSuccess: (fresh, status) => {
+      show(fresh);
+      toast(publishes(status) ? 'Rutina publicada' : 'Rutina guardada');
       qc.invalidateQueries({ queryKey: ['workouts'] });
       qc.invalidateQueries({ queryKey: ['revisions'] });
     },
     onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
   });
 
-  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: save.isPending, saving: versioning.saving, draft: draftRef, save: versioning.save, onSaveLive: () => save.mutate(undefined), onPublish: () => save.mutate(versioning.mode === 'unpublished' ? 'published' : undefined), onDeleteDraft: () => draft && void deleteDraft(draft.id) });
+  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: save.isPending, publishing: publishes(save.variables), saving: versioning.saving, draft: draftRef, save: versioning.save, onSaveLive: () => save.mutate(undefined), onPublish: () => save.mutate(versioning.mode === 'unpublished' ? 'published' : undefined), onDeleteDraft: () => draft && void deleteDraft(draft.id) });
+  /** What the canvas says while it is published, saved or copied as another version. */
+  const working = save.isPending ? (publishes(save.variables) ? `Publicando${draft ? ` ${draft.name}` : ''}…` : 'Guardando…') : versioning.working;
   const leave = useLeaveGuard({ unsaved: versioning.unsaved, save: () => (versioning.mode === 'unpublished' ? save.mutateAsync(undefined) : versioning.save(false)) });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -373,17 +381,18 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
         crumbs={[{ label: 'Rutinas', href: '/rutinas' }, { label: `${w.name || 'Rutina'}${versionSuffix}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
+        status={<VersionBadge status={workout.status} draft={draft} revision={revision} current={workout.currentRevision} />}
         actions={bar}
         right={
           <>
             {/* Where the rutina is used («N usos ▾»: the programs and skills that link it), like the list's cell; nothing when it is used nowhere. */}
             <UsageCell groups={workoutUsageGroups(workout.usedIn)} align="end" empty={null} />
-            <BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} onStats={() => setStatsOpen(true)} onSettings={() => select({ k: 'rutina' })} />
+            <BuilderTools undo={undo} redo={redo} canUndo={canUndo && !working} canRedo={canRedo && !working} onVersions={() => setVersionsOpen(true)} onStats={() => setStatsOpen(true)} onSettings={() => select({ k: 'rutina' })} />
           </>
         }
       />
       {leave.dialog}
-      <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}>
+      <CanvasFrame zoom={zoom} setZoom={setZoom} cardOpen={!!shown} working={working} card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}>
         <div className="flex flex-col items-center">
           <DayNode
             on={sel?.k === 'rutina'}

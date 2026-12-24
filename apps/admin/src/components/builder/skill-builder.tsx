@@ -6,9 +6,9 @@
 // revision when published. Saving follows use-versioning: a published skill is
 // never saved onto — its changes go to a new version, published apart.
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { Draft, MovePreview, RevisionDetail, RutinaConflict, SavedBlockListItem, Skill, SkillDraftInput, SkillGoal, SkillRevisionSnapshot, WorkoutListItem } from '@dmtx/schemas';
+import type { Draft, RevisionDetail, RutinaConflict, SavedBlockListItem, Skill, SkillDraftInput, SkillGoal, SkillRevisionSnapshot, WorkoutListItem } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { Emph } from '@/components/emph';
@@ -33,7 +33,7 @@ import { BuilderTools, EditorCard, HISTORY_ITEM, versionsCard, type CardSpec } f
 import { BlockList, VariantRow, VariantScreenBody } from './variant-screen';
 import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
-import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
+import { VersionBadge, useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
 import { RutinaConflictsDialog, conflictsOf, resolved, type RutinaChoices } from './rutina-conflicts';
 import { SavedBlockPicker } from './saved-block-picker';
@@ -89,7 +89,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   const [pickingSaved, setPickingSaved] = useState<{ l: number; blockKey: string } | null>(null);
   // «Guardar como bloque guardado» on a level's block: which one and the name proposed.
   const [naming, setNaming] = useState<{ l: number; bkey: string; name: string } | null>(null);
-  const [moveAsk, setMoveAsk] = useState<MovePreview | null>(null);
+  const [moveAsk, setMoveAsk] = useState(false);
   // A save refused because a rutina edited here changed elsewhere: which ones, and what was being sent.
   const [conflict, setConflict] = useState<null | { conflicts: RutinaConflict[]; sent: { moveMembers: boolean; status?: 'published'; choices?: RutinaChoices } }>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -133,14 +133,15 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   /** Where else a linked rutina is used, or null (one written here is used nowhere else). */
   const usedElsewhere = (w: WorkoutDraft) => (w.createdHere ? null : sharedWhere(w, null, null));
 
-  const reload = useCallback(async () => {
-    const fresh = await api.skills.get(skill.id);
+  /** Put what the server has now on the canvas. */
+  const show = (fresh: Skill) => {
     qc.setQueryData(['skill', skill.id], fresh);
     reset((cur) => keepSkillKeys(cur, skillFromApi(fresh, null)));
     versioning.reset();
     // Saved or published from a version in progress: it is spent, the live one is what shows now.
     if (draft || revision) versioning.goLive();
-  }, [skill.id, qc, reset, versioning, draft, revision]);
+  };
+  const reload = async () => show(await api.skills.get(skill.id));
   /** A version in progress goes to the bin (the open one, or another from the panel). */
   const deleteDraft = async (draftId: string) => {
     const name = skill.drafts.find((d) => d.id === draftId)?.name ?? 'esta versión';
@@ -148,24 +149,29 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     await versioning.remove(draftId);
   };
   /** «Copiar»: a new version in progress from a draft, the live one or a published version, then opened. */
-  const copyFrom = async (source: VersionSource) => {
-    if (source === 'live') return versioning.createFrom(skillInput(skillFromApi(skill, null), catalog));
-    if ('draftId' in source) return versioning.createFrom((await api.drafts.get('skill', skill.id, source.draftId)).payload);
-    const rev = await api.revisions.get('skill', skill.id, source.revisionId);
-    return versioning.createFrom(skillInput(skillFromRevision(skill, rev.snapshot as SkillRevisionSnapshot), catalog));
-  };
+  const copyFrom = (source: VersionSource) =>
+    versioning.createFrom(async () => {
+      if (source === 'live') return skillInput(skillFromApi(skill, null), catalog);
+      if ('draftId' in source) return (await api.drafts.get('skill', skill.id, source.draftId)).payload;
+      const rev = await api.revisions.get('skill', skill.id, source.revisionId);
+      return skillInput(skillFromRevision(skill, rev.snapshot as SkillRevisionSnapshot), catalog);
+    });
+
+  /** Whether a save of the skill publishes it (and isn't only a draft being written). */
+  const publishes = (sent: { status?: 'published' } | undefined) => (sent?.status ?? s.status) === 'published';
 
   const save = useMutation({
     mutationFn: async ({ moveMembers, status, choices }: { moveMembers: boolean; status?: 'published'; choices?: RutinaChoices }) => {
-      if (!payload) return;
+      if (!payload) throw new Error('Todavía está cargando');
       await applySavedEdits(s, catalog);
       // One left as it is now is only linked.
       const levels = payload.levels.map((l) => (l.workout ? { ...l, workout: resolved(l.workout, choices), workoutId: l.workout.id } : l));
-      await api.skills.update(skill.id, { ...payload, levels, ...(status ? { status } : {}), moveMembers, draftId: draft?.id });
+      return api.skills.update(skill.id, { ...payload, levels, ...(status ? { status } : {}), moveMembers, draftId: draft?.id });
     },
-    onSuccess: async () => {
-      toast(s.status === 'published' ? 'Skill publicado' : 'Skill guardado');
-      await reload();
+    // The answer is the skill as it is now: the bar, the canvas and the toast change together.
+    onSuccess: (fresh, sent) => {
+      show(fresh);
+      toast(publishes(sent) ? 'Skill publicado' : 'Skill guardado');
       qc.invalidateQueries({ queryKey: ['skills'] });
       qc.invalidateQueries({ queryKey: ['revisions'] });
     },
@@ -175,21 +181,15 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
       else toast(e instanceof Error ? e.message : es.app.error, 'error');
     },
   });
-  const askAndSave = async () => {
-    if (s.status === 'published' && skill.onOlderRevision > 0) {
-      const list = await api.revisions.list('skill', skill.id);
-      const older = list.revisions.filter((r) => !r.live && !r.deletedAt && r.members > 0);
-      const total = older.reduce((n, r) => n + r.members, 0);
-      if (total > 0) {
-        setMoveAsk({ total, same: total, advance: 0, finish: 0 });
-        return;
-      }
-    }
-    save.mutate({ moveMembers: false });
+  const askAndSave = () => {
+    if (s.status === 'published' && skill.onOlderRevision > 0) setMoveAsk(true);
+    else save.mutate({ moveMembers: false });
   };
 
-  const publishNow = () => (versioning.mode === 'unpublished' && s.status !== 'published' ? save.mutate({ moveMembers: false, status: 'published' }) : void askAndSave());
-  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: save.isPending, saving: versioning.saving, draft: draftRef, save: versioning.save, onSaveLive: () => save.mutate({ moveMembers: false }), onPublish: publishNow, onDeleteDraft: () => draft && void deleteDraft(draft.id) });
+  const publishNow = () => (versioning.mode === 'unpublished' && s.status !== 'published' ? save.mutate({ moveMembers: false, status: 'published' }) : askAndSave());
+  const bar = versionActions({ mode: versioning.mode, unsaved: versioning.unsaved, busy: save.isPending, publishing: publishes(save.variables), saving: versioning.saving, draft: draftRef, save: versioning.save, onSaveLive: () => save.mutate({ moveMembers: false }), onPublish: publishNow, onDeleteDraft: () => draft && void deleteDraft(draft.id) });
+  /** What the canvas says while it is published, saved or copied as another version. */
+  const working = save.isPending ? (publishes(save.variables) ? `Publicando${draft ? ` ${draft.name}` : ''}…` : 'Guardando…') : versioning.working;
   const leave = useLeaveGuard({ unsaved: versioning.unsaved, save: () => (versioning.mode === 'unpublished' ? save.mutateAsync({ moveMembers: false }) : versioning.save(false)) });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -584,14 +584,16 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
         crumbs={[{ label: 'Skills', href: '/skills' }, { label: `${s.name || 'Skill'}${versionSuffix}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
+        status={<VersionBadge status={skill.status} draft={draft} revision={revision} current={skill.currentRevision} />}
         actions={bar}
-        right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} onSettings={() => select({ k: 'skill' })} />}
+        right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo && !working} canRedo={canRedo && !working} onVersions={() => setVersionsOpen(true)} onSettings={() => select({ k: 'skill' })} />}
       />
       {leave.dialog}
       <CanvasFrame
         zoom={zoom}
         setZoom={setZoom}
         cardOpen={!!shown}
+        working={working}
         card={shown && <EditorCard card={shown} catalog={catalog} onClose={() => select(null)} onRestored={() => void reload()} />}
         banner={
           placing !== null && (
@@ -704,12 +706,12 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
       )}
       {moveAsk && (
         <MoveDialog
-          preview={moveAsk}
+          total={skill.onOlderRevision}
           kind="skill"
           version={draft?.name}
-          onClose={() => setMoveAsk(null)}
+          onClose={() => setMoveAsk(false)}
           onPublish={(moveMembers) => {
-            setMoveAsk(null);
+            setMoveAsk(false);
             save.mutate({ moveMembers });
           }}
         />

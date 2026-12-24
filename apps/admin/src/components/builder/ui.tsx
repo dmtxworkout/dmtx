@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { Popover } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { GorillaWalk } from '@/components/ui/gorilla-loader';
 import type { ActionItem } from '@/components/ui/actions-menu';
 import { Tooltip } from '@/components/ui/icon-button';
 
@@ -365,7 +366,7 @@ export function TopBar({ crumbs, status, note, actions, right }: { crumbs: { lab
             )}
           </span>
         ))}
-        {status}
+        {status && <span className="ml-1 flex shrink-0">{status}</span>}
       </div>
       <div className="flex items-center gap-2.5">
         {right}
@@ -390,7 +391,7 @@ export function TopBar({ crumbs, status, note, actions, right }: { crumbs: { lab
  * (ctrl + wheel) or the control; it slides right with an animation while the
  * card is open, so nothing hides under it.
  */
-export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }: { zoom: number; setZoom: (z: number) => void; cardOpen: boolean; children: ReactNode; card: ReactNode; /** A pill pinned to the top of the frame (a mode like «Copiando el día…»). */ banner?: ReactNode }) {
+export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner, working }: { zoom: number; setZoom: (z: number) => void; cardOpen: boolean; children: ReactNode; card: ReactNode; /** A pill pinned to the top of the frame (a mode like «Copiando el día…»). */ banner?: ReactNode; /** What is being done with the whole canvas («Publicando Versión 3…»): it covers it, and nothing can be edited until it is done. */ working?: string | null }) {
   const frame = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
   const [pan, setPan] = useState<{ x: number; y: number } | null>(null);
@@ -577,9 +578,10 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }:
           </svg>
         </button>
       </div>
-      <div data-no-pan className="contents">
+      <div data-no-pan className="contents" inert={!!working}>
         {card}
       </div>
+      {working && <Working label={working} />}
       {banner && (
         <div role="status" data-no-pan className="pointer-events-none absolute inset-x-0 top-5 z-20 flex justify-center px-4">
           <div className="pointer-events-auto flex max-w-full items-center gap-3 rounded-full bg-ink py-2 pl-4 pr-2 text-[13px] text-white shadow-lg">{banner}</div>
@@ -588,10 +590,33 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }:
       {/* The flow: the card's room, the pan and the zoom are one transform, so opening the card and centring a node is a single slide (two animations against each other bounced). */}
       <div
         ref={flow}
+        inert={!!working}
         className="absolute left-0 top-0 flex w-max flex-col items-center select-text"
         style={{ visibility: pan ? 'visible' : 'hidden', transform: `translate(${(pan?.x ?? 0) + (cardOpen ? CARD_ROOM : 24)}px, ${pan?.y ?? 0}px) scale(${zoom})`, transformOrigin: '0 0', transition: drag.current || !(smooth || turning) ? 'none' : 'transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1)' }}
       >
         {children}
+      </div>
+    </div>
+  );
+}
+
+/** Over the canvas while it is published or saved as a version: the walking gorilla and what is going on, from the very click. */
+function Working({ label }: { label: string }) {
+  // What is on screen is being sent: no undoing, redoing or saving it again meanwhile (captured before the builders' own shortcuts).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || !['s', 'z'].includes(e.key.toLowerCase())) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+  return (
+    <div role="status" data-no-pan className="builder-working absolute inset-0 z-30 flex cursor-progress items-center justify-center bg-[#f9f8f6]/70 px-4">
+      <div className="flex flex-col items-center gap-3 rounded-[22px] border border-line bg-surface px-8 py-6 shadow-[0_24px_48px_-28px_rgba(26,26,23,0.35)] [--gorilla-bg:var(--color-surface)]">
+        <GorillaWalk className="w-14 text-ink" />
+        <span className="text-[14px] font-semibold text-ink">{label}</span>
       </div>
     </div>
   );
