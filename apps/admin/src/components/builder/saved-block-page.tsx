@@ -167,7 +167,7 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
                 {saved.usedIn.programs.length ? ` · ${saved.usedIn.programs.length} ${saved.usedIn.programs.length === 1 ? 'programa publicado' : 'programas publicados'}` : ''}. Lo que guardes aquí cambia en todas.
               </>
             ) : (
-              'Ninguna rutina lo usa todavía: agrégalo desde el «+» de una rutina, «Bloque guardado…».'
+              'Ninguna rutina lo usa todavía: agrégalo desde el + de una rutina, en Bloque guardado.'
             )}
           </div>
           <Panel title="Detalles">

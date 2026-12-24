@@ -11,6 +11,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Draft, MovePreview, RevisionDetail, RutinaConflict, SavedBlockListItem, Skill, SkillDraftInput, SkillGoal, SkillRevisionSnapshot, WorkoutListItem } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
+import { Emph } from '@/components/emph';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -269,7 +270,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   const removeLevel = async (l: number) => {
     const lv = s.levels[l]!;
     const rutina = !lv.workout ? 'El nivel desaparece del skill.' : lv.workout.createdHere ? 'El nivel y su rutina desaparecen del skill.' : `El nivel desaparece del skill. La rutina «${lv.workout.name}» sigue en Rutinas.`;
-    if (!(await confirm({ title: `Eliminar «${lv.name}»`, message: `${rutina} El progreso de quien lo tenía abierto se conserva.`, confirmLabel: 'Eliminar nivel' }))) return;
+    if (!(await confirm({ title: `Eliminar ${lv.name}`, message: `${rutina} El progreso de quien lo tenía abierto se conserva.`, confirmLabel: 'Eliminar nivel' }))) return;
     setS((x) => ({ ...x, levels: x.levels.filter((_, i) => i !== l) }));
     if (sel && 'l' in sel && sel.l >= l) select(null);
   };
@@ -582,7 +583,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
-        crumbs={[{ label: 'Skills', href: '/skills' }, { label: `${s.name || 'Skill'}${versionSuffix}`, title: 'Abrir la configuración', onClick: () => select({ k: 'skill' }) }]}
+        crumbs={[{ label: 'Skills', href: '/skills' }, { label: `${s.name || 'Skill'}${versionSuffix}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
         actions={bar}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} onSettings={() => select({ k: 'skill' })} />}
       />
@@ -596,7 +597,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
           placing !== null && (
             <>
               <span className="min-w-0 truncate">
-                Copiando <span className="font-semibold">{s.levels[placing]?.name ?? 'el nivel'}</span>: haz clic en el nivel tras el que va, o en «Copiar aquí» para ponerlo al final
+                Copiando <span className="font-semibold">{s.levels[placing]?.name ?? 'el nivel'}</span>: haz clic en el nivel tras el que va, o en Copiar aquí para ponerlo al final
               </span>
               <button type="button" onClick={() => setPlacing(null)} className="shrink-0 rounded-full bg-white/15 px-3 py-1 text-[12px] font-semibold hover:bg-white/25">
                 Cancelar
@@ -705,6 +706,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
         <MoveDialog
           preview={moveAsk}
           kind="skill"
+          version={draft?.name}
           onClose={() => setMoveAsk(null)}
           onPublish={(moveMembers) => {
             setMoveAsk(null);
@@ -779,7 +781,7 @@ export function NewSkill() {
                 onFocus={(e) => e.target.select()}
               />
             </div>
-            {error && <p className="text-[13px] text-red-600">{error}</p>}
+            {error && <p className="text-[13px] text-red-600"><Emph text={error} /></p>}
             <div className="flex items-center justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => router.push('/skills')} disabled={busy}>
                 Cancelar

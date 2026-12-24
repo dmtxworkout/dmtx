@@ -95,7 +95,7 @@ export function WorkoutList({
     const ids = [...selected];
     const names = items.filter((w) => ids.includes(w.id)).map((w) => w.name);
     const ok = await confirmDialog({
-      title: ids.length === 1 ? `Eliminar «${names[0]}»` : `Eliminar ${ids.length} rutinas`,
+      title: ids.length === 1 ? `Eliminar ${names[0]}` : `Eliminar ${ids.length} rutinas`,
       message: `${ids.length === 1 ? 'La rutina desaparece' : `${names.join(', ')} desaparecen`} del portal y de la app. Una rutina que use un programa o un skill no se elimina: el aviso dice dónde está.`,
       confirmLabel: ids.length === 1 ? 'Eliminar rutina' : `Eliminar ${ids.length} rutinas`,
     });

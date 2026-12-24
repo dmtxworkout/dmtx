@@ -22,7 +22,6 @@ import type {
   ContentStatus,
   CoverCrop,
   Difficulty,
-  MovePreview,
   Program,
   ProgramDraft,
   ProgramRevisionSnapshot,
@@ -810,15 +809,4 @@ export function skillFromRevision(s: Skill, snap: SkillRevisionSnapshot): SkillS
     })
     .filter((l): l is LevelDraft => !!l);
   return { ...live, name: snap.name, description: snap.description ?? '', difficulty: snap.difficulty ?? null, thumbnailAssetId: snap.thumbnailAssetId, posterAssetId: snap.posterAssetId, trailerAssetId: snap.trailerAssetId, thumbnailCrop: snap.thumbnailCrop, posterCrop: snap.posterCrop, levels };
-}
-
-/** What passing them to the new version does to them, in a sentence. */
-export function moveEffect(p: MovePreview, kind: 'program' | 'skill', to = 'esta versión'): string {
-  if (kind === 'skill') return p.total === 1 ? `Pasa a ${to} y no pierde los niveles que ya abrió.` : `Pasan a ${to} y no pierden los niveles que ya abrieron.`;
-  const parts = [
-    p.same ? `${p.same} ${p.same === 1 ? 'sigue' : 'siguen'} en el mismo día` : null,
-    p.advance ? `${p.advance} ${p.advance === 1 ? 'avanza' : 'avanzan'} a otro día` : null,
-    p.finish ? `${p.finish} ${p.finish === 1 ? 'termina' : 'terminan'} el programa` : null,
-  ].filter((x): x is string => !!x);
-  return `${p.total === 1 ? 'Pasa' : 'Pasan'} a ${to} sin perder lo que ya ${p.total === 1 ? 'hizo' : 'hicieron'}${parts.length ? `: ${listNames(parts)}` : ''}.`;
 }

@@ -11,6 +11,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type Draft, type RevisionDetail, type SavedBlockListItem, type Workout, type WorkoutDraftInput, type WorkoutRevisionSnapshot } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
+import { Emph } from '@/components/emph';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -371,7 +372,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
-        crumbs={[{ label: 'Rutinas', href: '/rutinas' }, { label: `${w.name || 'Rutina'}${versionSuffix}`, title: 'Abrir la configuración', onClick: () => select({ k: 'rutina' }) }]}
+        crumbs={[{ label: 'Rutinas', href: '/rutinas' }, { label: `${w.name || 'Rutina'}${versionSuffix}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
         actions={bar}
         right={
           <>
@@ -526,7 +527,7 @@ export function NewRutina() {
                 onFocus={(e) => e.target.select()}
               />
             </div>
-            {error && <p className="text-[13px] text-red-600">{error}</p>}
+            {error && <p className="text-[13px] text-red-600"><Emph text={error} /></p>}
             <div className="flex items-center justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => router.push('/rutinas')} disabled={busy}>
                 Cancelar

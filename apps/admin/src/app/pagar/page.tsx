@@ -53,7 +53,7 @@ export default function Pagar() {
       <Card className="mt-8 px-6 py-7 text-center">
         <h1 className="text-[20px] font-bold tracking-[-0.02em]">Abre esta página desde la app</h1>
         <p className="mt-2 text-sm text-ink-3">
-          Para suscribirte, toca «Suscribirme» en la app de DMTX.
+          Para suscribirte, toca <strong className="font-semibold">Suscribirme</strong> en la app de DMTX.
         </p>
       </Card>
     );

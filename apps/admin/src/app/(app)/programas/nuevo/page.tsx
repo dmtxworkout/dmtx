@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
+import { Emph } from '@/components/emph';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -63,7 +64,7 @@ export default function NuevoProgramaPage() {
                 onFocus={(e) => e.target.select()}
               />
             </div>
-            {error && <p className="text-[13px] text-red-600">{error}</p>}
+            {error && <p className="text-[13px] text-red-600"><Emph text={error} /></p>}
             <div className="flex items-center justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => router.push('/programas')} disabled={busy}>
                 Cancelar

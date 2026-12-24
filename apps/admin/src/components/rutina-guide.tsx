@@ -265,7 +265,7 @@ function SceneCard() {
           <div className="rounded-md px-2 py-1 text-[14px] font-bold text-accent-dark">Sentadilla</div>
         </div>
         <div className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-ink-2">
-          <span className="text-[13px]">+</span> Crear ejercicio «Sentadila»
+          <span className="text-[13px]">+</span> Crear ejercicio Sentadila
         </div>
       </div>
     </Scene>
@@ -403,7 +403,7 @@ function SceneTyping() {
         @keyframes ${n}-typed { 0%,92%{opacity:1} 100%{opacity:0} }
         .${n} .g-typed { animation:${n}-typed ${total}s linear infinite; }
       `}
-      caption="Mientras escribes el nombre de un ejercicio aparecen los del catálogo que coinciden (también por alias y aunque se te escape una letra). Tab o Enter acepta, Esc cierra. Si no existe, la última opción es «Crear ejercicio» con lo que escribiste."
+      caption="Mientras escribes el nombre de un ejercicio aparecen los del catálogo que coinciden (también por alias y aunque se te escape una letra). Tab o Enter acepta, Esc cierra. Si no existe, la última opción es Crear ejercicio con lo que escribiste."
     >
       <Row n={1}>
         <G>3 rondas</G>
@@ -427,7 +427,7 @@ function SceneTyping() {
         <div className="px-2.5 py-1 text-[12px] font-semibold text-ink">Sentadilla búlgara</div>
         <div className="mt-0.5 border-t border-line-3 px-2.5 pb-0.5 pt-1.5 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-2">Nuevo</div>
         <div className="flex items-center justify-between px-2.5 py-1 text-[12px] font-semibold text-ink">
-          Crear ejercicio «sen» <span className="font-mono text-[9px] font-normal text-muted">nuevo en el catálogo</span>
+          Crear ejercicio sen <span className="font-mono text-[9px] font-normal text-muted">nuevo en el catálogo</span>
         </div>
       </div>
       <div className="g-show g-key absolute right-4 top-3 rounded-md border border-line-2 bg-surface-2 px-2 py-1 font-mono text-[11px] font-semibold text-ink-2 shadow-sm">Tab ⇥</div>
@@ -626,14 +626,14 @@ For time cap 20 min
           </p>
           <p className="text-[13px] leading-relaxed text-ink-2">
             Aparte, cada parte del día puede tener una <strong className="font-semibold">clase en video</strong>: una clase completa,
-            grabada de principio a fin, que el usuario sigue en lugar de la versión guiada. Es opcional; se agrega con el conmutador «Texto | Video» de
-            arriba a la derecha al editar la parte (uno por versión del bloque: «Rutina en video», «Calentamiento en video», «Estiramiento en
-            video» o, con varios bloques, «Metcon en video · Escalada»: cada bloque, y cada versión de un bloque, tiene la suya).
+            grabada de principio a fin, que el usuario sigue en lugar de la versión guiada. Es opcional; se agrega con el conmutador <strong className="font-semibold">Texto | Video</strong> de
+            arriba a la derecha al editar la parte (uno por versión del bloque: <strong className="font-semibold">Rutina en video</strong>, <strong className="font-semibold">Calentamiento en video</strong>, <strong className="font-semibold">Estiramiento en
+            video</strong> o, con varios bloques, <strong className="font-semibold">Metcon en video · Escalada</strong>: cada bloque, y cada versión de un bloque, tiene la suya).
           </p>
           <p className="text-[13px] leading-relaxed text-ink-2">
             Una parte puede tener la rutina escrita, la clase en video o las dos. Con las dos, al empezar el usuario elige
-            «Ver la clase» o «Guiada». Solo con la clase, la ve directamente; solo escrita, la hace guiada. La tarjeta de cada
-            parte dice lo que tiene: sus primeras líneas, «Clase en video · 8:43», o que está vacía.
+            <strong className="font-semibold">Ver la clase</strong> o <strong className="font-semibold">Guiada</strong>. Solo con la clase, la ve directamente; solo escrita, la hace guiada. La tarjeta de cada
+            parte dice lo que tiene: sus primeras líneas, <strong className="font-semibold">Clase en video · 8:43</strong>, o que está vacía.
           </p>
         </>
       ),
@@ -686,7 +686,7 @@ For time cap 20 min
             semana. Una casilla con borde sólido tiene contenido, una discontinua está vacía y las rayadas son días de descanso.
           </p>
           <p className="text-[13px] leading-relaxed text-ink-2">
-            El desplegable «Semana N» cambia de semana, añade una nueva (vacía), duplica una (inserta la copia justo
+            El desplegable <strong className="font-semibold">Semana N</strong> cambia de semana, añade una nueva (vacía), duplica una (inserta la copia justo
             después) o la elimina.
           </p>
           <p className="text-[13px] leading-relaxed text-ink-2">
@@ -707,12 +707,12 @@ For time cap 20 min
         <>
           <p className="text-[13px] leading-relaxed text-ink-2">
             La tarjeta Objetivo no se escribe: lista los ejercicios de la rutina de ese nivel y marcas los que el usuario tiene
-            que lograr, cada uno con su marca. La marca se mide como lo pide la rutina: «10 sentadillas» en repeticiones,
-            «30s plancha» en segundos, «400 m trote» en metros, y «10 sentadillas @45 lb» en repeticiones o en kg. Así el
+            que lograr, cada uno con su marca. La marca se mide como lo pide la rutina: <strong className="font-semibold">10 sentadillas</strong> en repeticiones,
+            <strong className="font-semibold">30s plancha</strong> en segundos, <strong className="font-semibold">400 m trote</strong> en metros, y <strong className="font-semibold">10 sentadillas @45 lb</strong> en repeticiones o en kg. Así el
             objetivo siempre es algo que el nivel entrena. Para pasar al siguiente nivel hay que cumplirlos todos en una misma sesión de la rutina de ese nivel.
           </p>
           <p className="text-[13px] leading-relaxed text-ink-2">
-            Si quitas de la rutina un ejercicio que era objetivo, aparece tachado con «Ya no está en la rutina de este nivel» y no
+            Si quitas de la rutina un ejercicio que era objetivo, aparece tachado con <strong className="font-semibold">Ya no está en la rutina de este nivel</strong> y no
             se puede guardar hasta quitarlo. En el último nivel el objetivo es opcional: la meta final del skill.
           </p>
         </>

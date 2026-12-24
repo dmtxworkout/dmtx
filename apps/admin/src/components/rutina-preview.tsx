@@ -258,6 +258,14 @@ export function skillGoalLabel(g: SkillGoal): string {
   return `${g.exerciseName} ${g.reps ? `${g.reps} reps ` : ''}@${g.value} kg`;
 }
 
+/** A goal's mark alone, for beside its exercise: "12 reps", "45s", "5 reps @60 kg". */
+export function skillGoalMark(g: SkillGoal): string {
+  if (g.metric === 'reps') return `${g.value} reps`;
+  if (g.metric === 'time_seconds') return formatDuration(g.value);
+  if (g.metric === 'distance_meters') return formatDistance(g.value);
+  return `${g.reps ?? 1} reps @${g.value} kg`;
+}
+
 export function pvItem(it: ParsedItem, inSlot = false): PvItem {
   if (it.kind === 'rest') return { kind: 'rest', seconds: it.workSeconds };
   const sets = it.sets && it.sets > 1 ? it.sets : null;
@@ -310,8 +318,8 @@ export function previewFrom(parsed: ParsedRutina, video: { assetId: string | nul
  * The lines a block node shows under its heading: each exercise with its
  * count, at most `max`, plus how many more there are.
  */
-export function previewLines(parsed: ParsedRutina, max = 4): { lines: { reps: string; name: string }[]; more: number; note: string | null } {
-  const out: { reps: string; name: string }[] = [];
+export function previewLines(parsed: ParsedRutina, max = 4): { lines: { reps: string; name: string; exerciseId: string | null }[]; more: number; note: string | null } {
+  const out: { reps: string; name: string; exerciseId: string | null }[] = [];
   let note: string | null = null;
   const walk = (groups: ParsedGroup[]) => {
     for (const g of groups) {
@@ -320,7 +328,7 @@ export function previewLines(parsed: ParsedRutina, max = 4): { lines: { reps: st
         if (it.kind !== 'exercise' || !it.match) continue;
         const pv = pvItem(it, g.type === 'emom');
         if (pv.kind !== 'exercise') continue;
-        out.push({ reps: pv.prefix ?? '', name: `${pv.name}${pv.load ? ` · ${pv.load}` : ''}` });
+        out.push({ reps: pv.prefix ?? '', name: `${pv.name}${pv.load ? ` · ${pv.load}` : ''}`, exerciseId: pv.exerciseId ?? null });
       }
       if (g.children) walk(g.children);
     }

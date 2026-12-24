@@ -38,7 +38,7 @@ export function RutinaConflictsDialog({ conflicts, confirmLabel, onClose, onConf
           <div key={c.id} className="flex flex-col items-start gap-2 rounded-[10px] border border-line-2 px-3 py-2.5">
             <span className="font-semibold text-ink">{c.name}</span>
             <Seg
-              label={`Cuál se queda de «${c.name}»`}
+              label={`Cuál se queda de ${c.name}`}
               size="sm"
               value={keep[c.id] ?? ('' as 'live')}
               onChange={(v) => setKeep((k) => ({ ...k, [c.id]: v }))}

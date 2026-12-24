@@ -5,10 +5,10 @@
 import type { CoverCrop } from '@dmtx/schemas';
 import { useState, type ReactNode } from 'react';
 import type { Catalog } from '@dmtx/core';
-import type { BlockSection } from '@dmtx/schemas';
+import type { BlockSection, SkillGoal } from '@dmtx/schemas';
 import { cn } from '@/lib/utils';
 import { MediaThumb } from '@/components/media-thumb';
-import { VideoPoster, previewLines } from '@/components/rutina-preview';
+import { VideoPoster, previewLines, skillGoalMark } from '@/components/rutina-preview';
 import { DashedButton, GAP, Wire, ring } from './ui';
 import { viewOfBlock, type BlockDraft } from './model';
 import { VariantDialog } from './variant-dialog';
@@ -135,7 +135,7 @@ export function DayNode({ on, onClick, kind, name, meta, cover, coverCrop = null
             {cover ? (
               <MediaThumb assetId={cover} crop={coverCrop} className="h-full w-full" />
             ) : (
-              <span title="Sin portada: agrégala en «Multimedia»" className="flex h-full w-full items-center justify-center">
+              <span title="Sin portada: agrégala en Multimedia" className="flex h-full w-full items-center justify-center">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#b5b0a6" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M4 6h16v12H4zM4 15l5-5 4 4 3-3 4 4M15 9h.01" />
                 </svg>
@@ -177,10 +177,30 @@ export function DayNode({ on, onClick, kind, name, meta, cover, coverCrop = null
   );
 }
 
+/** A block's goals beside their exercise, as the app shows them: the target and the mark. */
+function GoalMark({ goals }: { goals: SkillGoal[] }) {
+  const marks = goals.map(skillGoalMark).join(', ');
+  return (
+    <span className="flex shrink-0 items-center gap-1 font-mono text-[11px] font-semibold text-ink" title={`Objetivo: ${marks}`}>
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-accent">
+        <path d="M13 3.06a9 9 0 1 0 7.94 7.94M12 7a5 5 0 1 0 5 5M12 12l3-3M15 9V6l3-3v3h3l-3 3z" />
+      </svg>
+      <span className="sr-only">Objetivo: </span>
+      {marks}
+    </span>
+  );
+}
+
 /** A block's node: its heading, then a preview of what the member sees (exercises with reps, the note, or the class video). */
 export function BlockNode({ block, catalog, on, onClick, tools }: { block: BlockDraft; catalog: Catalog; on: boolean; onClick: () => void; tools?: NodeTool[] }) {
   const view = viewOfBlock(block, catalog);
   const lines = previewLines(view.parsed, 8);
+  // Each goal goes on its exercise's first line; one whose exercise isn't listed gets a line of its own.
+  const goalsAt = (i: number) => {
+    const id = lines.lines[i]!.exerciseId;
+    return id && lines.lines.findIndex((l) => l.exerciseId === id) === i ? block.goals.filter((g) => g.exerciseId === id) : [];
+  };
+  const looseGoals = block.goals.filter((g) => !lines.lines.some((l) => l.exerciseId === g.exerciseId));
   const isVideo = !!block.videoAssetId && !view.isGuided;
   const tone = SECTION_TONE[block.section];
   return (
@@ -208,12 +228,21 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
           {view.head && <span className={cn('pb-0.5 font-mono text-[11px] font-medium text-ink', block.videoAssetId && 'pt-1')}>{view.head}</span>}
           {lines.lines.map((l, i) => (
             // One line per exercise, the count in front of the name (no columns: «1 min» must not wrap).
-            <span key={i} className="truncate text-[12px] leading-[1.35] text-ink">
-              {l.reps && <span className="font-mono text-[11px] text-ink-2">{l.reps} </span>}
-              {l.name}
+            <span key={i} className="flex w-full items-center justify-between gap-2 text-[12px] leading-[1.35] text-ink">
+              <span className="min-w-0 truncate">
+                {l.reps && <span className="font-mono text-[11px] text-ink-2">{l.reps} </span>}
+                {l.name}
+              </span>
+              {goalsAt(i).length > 0 && <GoalMark goals={goalsAt(i)} />}
             </span>
           ))}
           {lines.more > 0 && <span className="text-[11px] text-muted">y {lines.more} {lines.more === 1 ? 'ejercicio' : 'ejercicios'} más</span>}
+          {looseGoals.map((g, i) => (
+            <span key={`goal-${i}`} className="flex w-full items-center justify-between gap-2 text-[12px] leading-[1.35] text-ink">
+              <span className="min-w-0 truncate">{g.exerciseName}</span>
+              <GoalMark goals={[g]} />
+            </span>
+          ))}
           {lines.note && <span className="text-[10px] italic leading-[1.35] text-ink-3">{lines.note}</span>}
           {!lines.lines.length && !block.videoAssetId && <span className="text-[11px] text-muted">{isVideo ? '' : 'Vacío: escribe el bloque'}</span>}
         </button>

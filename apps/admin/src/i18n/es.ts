@@ -130,7 +130,7 @@ export const es = {
     featured: 'Destacar en Inicio',
     featuredHint: 'Aparece arriba en la app. Si hay varios destacados, se muestra el último que destacaste.',
     trailer: 'Tráiler',
-    trailerHint: 'Opcional. Se ve arriba en la pantalla del programa: la portada horizontal hace de imagen del video y al tocar «play» se reproduce.',
+    trailerHint: 'Opcional. Se ve arriba en la pantalla del programa: la portada horizontal hace de imagen del video y al tocar play se reproduce.',
     startAnyDay: 'Empezar cualquier día',
     startAnyDayHint: 'Al empezar el programa, el usuario elige desde qué semana y día. Si no, siempre empieza en el día 1.',
   },
@@ -166,7 +166,7 @@ export const es = {
     title: 'Bloques guardados',
     new: 'Nuevo bloque guardado',
     subtitle: 'Bloques compartidos por varias rutinas: un cambio llega a todas',
-    empty: 'Aún no hay bloques guardados. En una rutina, abre un bloque y pulsa «Guardar como bloque guardado».',
+    empty: 'Aún no hay bloques guardados. En una rutina, abre un bloque y pulsa Guardar como bloque guardado.',
     count: (n: number) => `${n} bloque${n === 1 ? '' : 's'}`,
   },
   programs: {

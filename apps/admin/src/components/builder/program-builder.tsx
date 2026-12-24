@@ -27,7 +27,7 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
-import { allBlocksOf, blockFromApi, copyVariantDraft, copyWorkoutDraft, fmtMinutes, insertBlock, insertBlockAfter, linkedBlockDraft, listNames, moveBlock, moveEffect, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, keepProgramKeys, liveRutinas, programFromApi, programFromRevision, programInput, programStructureJson, rebased, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type VariantDraft, type WorkoutDraft, copyBlockDraft } from './model';
+import { allBlocksOf, blockFromApi, copyVariantDraft, copyWorkoutDraft, fmtMinutes, insertBlock, insertBlockAfter, linkedBlockDraft, listNames, moveBlock, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, keepProgramKeys, liveRutinas, programFromApi, programFromRevision, programInput, programStructureJson, rebased, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type VariantDraft, type WorkoutDraft, copyBlockDraft } from './model';
 import { BlockChain, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, TOOL_PATHS, VariantPill, WeekNode, fanPos } from './nodes';
 import { VariantRow, VariantScreenBody } from './variant-screen';
 import { VariantDialog } from './variant-dialog';
@@ -681,7 +681,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <TopBar
-        crumbs={[{ label: 'Programas', href: '/programas' }, { label: `${state.name || 'Programa'}${versionSuffix}`, title: 'Abrir la configuración', onClick: () => select({ k: 'program' }) }]}
+        crumbs={[{ label: 'Programas', href: '/programas' }, { label: `${state.name || 'Programa'}${versionSuffix}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
         actions={bar}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} onSettings={() => select({ k: 'program' })} />}
       />
@@ -878,6 +878,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         <MoveDialog
           preview={moveAsk.preview}
           kind="program"
+          version={draft?.name}
           onClose={() => setMoveAsk(null)}
           onPublish={(moveMembers) => {
             setMoveAsk(null);
@@ -954,19 +955,27 @@ function WeekDays({ week, w, state, catalog, onPick, onMove }: { week: DayDraft[
 }
 
 /** Publishing with members on older versions: leave them, or pass them to the new one. */
-export function MoveDialog({ preview, kind, onClose, onPublish }: { preview: MovePreview; kind: 'program' | 'skill'; onClose: () => void; onPublish: (moveMembers: boolean) => void }) {
+export function MoveDialog({ preview, kind, version, onClose, onPublish }: { preview: MovePreview; kind: 'program' | 'skill'; /** The name of the version being published. */ version?: string; onClose: () => void; onPublish: (moveMembers: boolean) => void }) {
   const [choice, setChoice] = useState<'leave' | 'move'>('leave');
-  const one = preview.total === 1;
+  const n = preview.total;
+  const one = n === 1;
+  const people = (x: number, single: string, plural: string) => `${x} ${x === 1 ? single : plural}`;
   return (
-    <Dialog open onClose={onClose} title={one ? '¿Y quien ya lo empezó?' : '¿Y quienes ya lo empezaron?'} className="max-w-lg">
+    <Dialog open onClose={onClose} title={version ? `¿Publicar ${version}?` : '¿Publicar esta versión?'} className="max-w-lg">
       <div className="flex flex-col gap-4 px-5 py-4 text-[13.5px] text-ink-2">
         <p>
-          {one ? '1 persona está' : `${preview.total} personas están`} haciendo una versión anterior de este {kind === 'program' ? 'programa' : 'skill'}.
+          Quienes empiecen a partir de ahora harán esta versión. {people(n, 'persona está', 'personas están')} haciendo {kind === 'program' ? 'el programa' : 'el skill'} en este momento.
         </p>
         {(
           [
-            ['leave', one ? 'Que siga como empezó' : 'Que sigan como empezaron', `${one ? 'Conserva' : 'Conservan'} los ${kind === 'program' ? 'días' : 'niveles'} que ${one ? 'tenía. En la app le sale un aviso para cambiarse cuando quiera.' : 'tenían. En la app les sale un aviso para cambiarse cuando quieran.'}`],
-            ['move', one ? 'Darle los cambios ahora' : 'Darles los cambios ahora', moveEffect(preview, kind)],
+            ['leave', one ? 'Dejarla en la versión que empezó' : 'Dejarlas en la versión que empezaron', one ? 'Termina como empezó. Es lo más seguro, y puede cambiarse desde la app cuando quiera.' : 'Terminan como empezaron. Es lo más seguro, y pueden cambiarse desde la app cuando quieran.'],
+            [
+              'move',
+              one ? 'Pasarla a esta versión' : 'Pasarlas a esta versión',
+              kind === 'program'
+                ? [people(preview.same, 'persona sigue en su día', 'personas siguen en su día'), people(preview.advance, 'avanza al siguiente día', 'avanzan al siguiente día'), people(preview.finish, 'termina el programa', 'terminan el programa')].join(' · ')
+                : `${one ? 'Conserva los niveles que ya abrió' : 'Conservan los niveles que ya abrieron'} y ${one ? 'sigue' : 'siguen'} con los de esta versión.`,
+            ],
           ] as const
         ).map(([v, label, hint]) => (
           <label key={v} className={cn('flex cursor-pointer items-start gap-2.5 rounded-[10px] border px-3 py-2.5', choice === v ? 'border-ink' : 'border-line-2')}>

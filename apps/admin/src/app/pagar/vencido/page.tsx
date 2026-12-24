@@ -9,7 +9,7 @@ export default function Vencido() {
       <Card className="px-6 py-7 text-center">
         <h1 className="text-[20px] font-bold tracking-[-0.02em]">Este enlace ya no sirve</h1>
         <p className="mt-2 text-sm leading-6 text-ink-3">
-          Cierra esta ventana y vuelve a tocar «Suscribirme» en la app.
+          Cierra esta ventana y vuelve a tocar <strong className="font-semibold">Suscribirme</strong> en la app.
         </p>
       </Card>
     </>

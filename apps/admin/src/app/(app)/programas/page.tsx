@@ -61,7 +61,7 @@ export default function ProgramasPage() {
     const ids = [...selected];
     const names = rows.filter((p) => ids.includes(p.id)).map((p) => p.name);
     const ok = await confirm({
-      title: ids.length === 1 ? `Eliminar «${names[0]}»` : `Eliminar ${ids.length} programas`,
+      title: ids.length === 1 ? `Eliminar ${names[0]}` : `Eliminar ${ids.length} programas`,
       message: `${ids.length === 1 ? 'El programa desaparece' : `${names.join(', ')} desaparecen`} del portal y de la app. Los miembros que lo estén siguiendo dejan de verlo. Sus rutinas siguen en Rutinas si están en el catálogo; las escritas solo aquí se retiran.`,
       confirmLabel: ids.length === 1 ? 'Eliminar programa' : `Eliminar ${ids.length} programas`,
     });

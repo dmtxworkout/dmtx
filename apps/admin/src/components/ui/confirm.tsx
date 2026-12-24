@@ -1,6 +1,7 @@
 'use client';
 
 import { type ReactNode, useEffect, useState } from 'react';
+import { Emph } from '@/components/emph';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 
@@ -54,7 +55,7 @@ export function ConfirmHost() {
   return (
     <Dialog open onClose={() => ask.resolve(false)} title={ask.title} className="max-w-sm">
       <div className="flex flex-col gap-4 p-5">
-        <p className="text-[14px] leading-relaxed text-ink-2">{ask.message}</p>
+        <p className="text-[14px] leading-relaxed text-ink-2"><Emph text={ask.message} /></p>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={() => ask.resolve(false)}>
             {ask.cancelLabel}

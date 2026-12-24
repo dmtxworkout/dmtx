@@ -53,7 +53,7 @@ export function VariantScreenBody({ v, extraMuscleIds = [], catalog, exerciseMus
   return (
     <>
       <Panel title="Bloques">
-        {v.blocks.length === 0 ? <p className="text-[13px] text-ink-3">Agrega bloques desde el lienzo con «Nuevo bloque».</p> : <BlockList blocks={v.blocks} catalog={catalog} onBlocks={onBlocks} onOpenBlock={onOpenBlock} />}
+        {v.blocks.length === 0 ? <p className="text-[13px] text-ink-3">Agrega bloques desde el lienzo con el botón Nuevo bloque.</p> : <BlockList blocks={v.blocks} catalog={catalog} onBlocks={onBlocks} onOpenBlock={onOpenBlock} />}
       </Panel>
       <Panel>
         <Row label="Duración estimada">

@@ -18,7 +18,6 @@ import { Dialog } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { RutinaPreview, previewFrom } from '@/components/rutina-preview';
-import { moveEffect } from './model';
 import { Panel, inputClass } from './ui';
 
 /** A version the canvas can show: the live one, or a draft. */
@@ -140,7 +139,7 @@ export function RevisionHistory({
   const move = useMutation({
     mutationFn: (revisionId: string) => api.revisions.move(kind as 'program' | 'skill', ownerId, revisionId),
     onSuccess: (r) => {
-      toast(`${n(r.moved, 'persona pasó', 'personas pasaron')} a la versión publicada`);
+      toast(`${n(r.moved, 'persona pasó', 'personas pasaron')} a la versión en vivo`);
       setMoving(null);
       refresh();
     },
@@ -300,17 +299,18 @@ export function RevisionHistory({
         />
       )}
       {moving && (
-        <Dialog open onClose={() => setMoving(null)} title={`Pasar a la versión publicada a quienes siguen en la ${moving.rev.number}`} className="max-w-lg">
+        <Dialog open onClose={() => setMoving(null)} title={`Pasar a la versión en vivo a quienes siguen en la v${moving.rev.number}`} className="max-w-lg">
           <div className="flex flex-col gap-4 px-5 py-4 text-[13.5px] text-ink-2">
             <p>
-              {n(moving.preview.total, 'persona está', 'personas están')} haciendo la versión {moving.rev.number}. {moveEffect(moving.preview, kind as 'program' | 'skill', 'la versión publicada')}
+              {n(moving.preview.total, 'persona sigue', 'personas siguen')} esta versión.
+              {kind === 'program' ? ` ${moving.preview.same} siguen en el mismo día · ${moving.preview.advance} avanzan · ${moving.preview.finish} terminan.` : ' Los niveles que ya tienen abiertos se conservan.'}
             </p>
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setMoving(null)}>
                 Cancelar
               </Button>
               <Button disabled={move.isPending} onClick={() => move.mutate(moving.rev.id)}>
-                {moving.preview.total === 1 ? 'Darle los cambios' : 'Darles los cambios'}
+                Pasarlas a la versión en vivo
               </Button>
             </div>
           </div>
@@ -363,7 +363,7 @@ function DeleteDialog({ kind, ownerId, rev, name, onClose, onDone }: { kind: Rev
           <div className="flex flex-col gap-2">
             {(
               [
-                ['move', `Pasar a ${rev.members === 1 ? 'esa persona' : `las ${rev.members}`} a la versión publicada y eliminar`],
+                ['move', `Pasar a ${rev.members === 1 ? 'esa persona' : `las ${rev.members}`} a la versión en vivo y eliminar`],
                 ['end', kind === 'program' ? 'Terminar su programa y eliminar' : 'Dejar su progreso oculto y eliminar'],
               ] as const
             ).map(([v, label]) => (
