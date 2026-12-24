@@ -262,7 +262,7 @@ export function RevisionHistory({
                   ? [{ label: 'Copiar como versión nueva', path: P.copy, onClick: () => onCopy('live') }]
                   : []
                 : [
-                    ...(canMove && r.members > 0 ? [{ label: 'Pasar a la versión publicada a quienes siguen aquí', path: P.move, onClick: () => void openMove(r) }] : []),
+                    ...(canMove && r.members > 0 ? [{ label: 'Mover a la versión en vivo', path: P.move, onClick: () => void openMove(r) }] : []),
                     onCopy
                       ? { label: 'Copiar como versión nueva', path: P.copy, onClick: () => onCopy({ revisionId: r.id }) }
                       : {
@@ -299,18 +299,18 @@ export function RevisionHistory({
         />
       )}
       {moving && (
-        <Dialog open onClose={() => setMoving(null)} title={`Pasar a la versión en vivo a quienes siguen en la v${moving.rev.number}`} className="max-w-lg">
+        <Dialog open onClose={() => setMoving(null)} title={'¿Mover a la versión en vivo?'} className="max-w-lg">
           <div className="flex flex-col gap-4 px-5 py-4 text-[13.5px] text-ink-2">
             <p>
-              {n(moving.preview.total, 'persona sigue', 'personas siguen')} esta versión.
-              {kind === 'program' ? ` ${moving.preview.same} siguen en el mismo día · ${moving.preview.advance} avanzan · ${moving.preview.finish} terminan.` : ' Los niveles que ya tienen abiertos se conservan.'}
+              {n(moving.preview.total, 'persona sigue', 'personas siguen')} la versión {moving.rev.number}.
+              {kind === 'program' ? ` ${moving.preview.same} en el mismo día · ${moving.preview.advance} ${moving.preview.advance === 1 ? 'avanza' : 'avanzan'} al siguiente día · ${moving.preview.finish} ${moving.preview.finish === 1 ? 'termina' : 'terminan'} el programa.` : ' Los niveles ya abiertos se conservan y se continúa con los de la versión en vivo.'}
             </p>
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setMoving(null)}>
                 Cancelar
               </Button>
               <Button disabled={move.isPending} onClick={() => move.mutate(moving.rev.id)}>
-                Pasarlas a la versión en vivo
+                Mover a la versión en vivo
               </Button>
             </div>
           </div>
@@ -363,8 +363,8 @@ function DeleteDialog({ kind, ownerId, rev, name, onClose, onDone }: { kind: Rev
           <div className="flex flex-col gap-2">
             {(
               [
-                ['move', `Pasar a ${rev.members === 1 ? 'esa persona' : `las ${rev.members}`} a la versión en vivo y eliminar`],
-                ['end', kind === 'program' ? 'Terminar su programa y eliminar' : 'Dejar su progreso oculto y eliminar'],
+                ['move', 'Mover a la versión en vivo y eliminar'],
+                ['end', kind === 'program' ? 'Terminar el programa y eliminar' : 'Ocultar el progreso y eliminar'],
               ] as const
             ).map(([v, label]) => (
               <label key={v} className={cn('flex cursor-pointer items-center gap-2.5 rounded-[10px] border px-3 py-2', members === v ? 'border-ink' : 'border-line-2')}>

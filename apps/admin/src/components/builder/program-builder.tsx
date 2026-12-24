@@ -958,23 +958,21 @@ function WeekDays({ week, w, state, catalog, onPick, onMove }: { week: DayDraft[
 export function MoveDialog({ preview, kind, version, onClose, onPublish }: { preview: MovePreview; kind: 'program' | 'skill'; /** The name of the version being published. */ version?: string; onClose: () => void; onPublish: (moveMembers: boolean) => void }) {
   const [choice, setChoice] = useState<'leave' | 'move'>('leave');
   const n = preview.total;
-  const one = n === 1;
-  const people = (x: number, single: string, plural: string) => `${x} ${x === 1 ? single : plural}`;
   return (
     <Dialog open onClose={onClose} title={version ? `¿Publicar ${version}?` : '¿Publicar esta versión?'} className="max-w-lg">
       <div className="flex flex-col gap-4 px-5 py-4 text-[13.5px] text-ink-2">
         <p>
-          Quienes empiecen a partir de ahora harán esta versión. {people(n, 'persona está', 'personas están')} haciendo {kind === 'program' ? 'el programa' : 'el skill'} en este momento.
+          Quienes empiecen a partir de ahora harán esta versión. {n} {n === 1 ? 'persona está' : 'personas están'} haciendo {kind === 'program' ? 'el programa' : 'el skill'} en este momento.
         </p>
         {(
           [
-            ['leave', one ? 'Dejarla en la versión que empezó' : 'Dejarlas en la versión que empezaron', one ? 'Termina como empezó. Es lo más seguro, y puede cambiarse desde la app cuando quiera.' : 'Terminan como empezaron. Es lo más seguro, y pueden cambiarse desde la app cuando quieran.'],
+            ['leave', 'Mantener la versión en curso', 'Se termina como se empezó. Es lo más seguro, y el cambio se puede hacer después desde la app.'],
             [
               'move',
-              one ? 'Pasarla a esta versión' : 'Pasarlas a esta versión',
+              'Mover a esta versión',
               kind === 'program'
-                ? [people(preview.same, 'persona sigue en su día', 'personas siguen en su día'), people(preview.advance, 'avanza al siguiente día', 'avanzan al siguiente día'), people(preview.finish, 'termina el programa', 'terminan el programa')].join(' · ')
-                : `${one ? 'Conserva los niveles que ya abrió' : 'Conservan los niveles que ya abrieron'} y ${one ? 'sigue' : 'siguen'} con los de esta versión.`,
+                ? `${preview.same} en el mismo día · ${preview.advance} ${preview.advance === 1 ? 'avanza' : 'avanzan'} al siguiente día · ${preview.finish} ${preview.finish === 1 ? 'termina' : 'terminan'} el programa`
+                : 'Los niveles ya abiertos se conservan y se continúa con los de esta versión.',
             ],
           ] as const
         ).map(([v, label, hint]) => (
