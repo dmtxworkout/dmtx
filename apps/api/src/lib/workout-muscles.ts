@@ -3,6 +3,7 @@ import { blockGroups, blockItems, exerciseEquipment, exerciseMuscles, muscles, s
 import type { Database } from '@dmtx/db';
 import { deriveEquipment, deriveMuscles, isFullBody } from '@dmtx/core';
 import type { MuscleZone } from '@dmtx/schemas';
+import { writeTogether, type Write } from './trips';
 
 /** The exercises of the main blocks of these rutinas: their own blocks' lines and their linked saved blocks' lines. */
 async function mainExercises(db: Database, workoutIds: string[]): Promise<Map<string, string[]>> {
@@ -61,17 +62,21 @@ export async function syncWorkoutMuscles(db: Database, workoutIds: string[], ext
   const zoneOf = new Map<string, MuscleZone | null>(zones.map((z) => [z.id, z.zone]));
   const known = (id: string) => zoneOf.has(id);
 
+  const writes: Write[] = [];
   for (const workoutId of workoutIds) {
     const ids = exercisesOf.get(workoutId) ?? [];
     const hand = (extra ?? manual.filter((m) => m.workoutId === workoutId).map((m) => m.muscleId)).filter(known);
     const derived = deriveMuscles(ids, (id) => musclesOf.get(id) ?? [], [...new Set(hand)]);
-    await db.delete(workoutMuscles).where(eq(workoutMuscles.workoutId, workoutId));
-    if (derived.length) await db.insert(workoutMuscles).values(derived.map((m) => ({ workoutId, ...m })));
-    await db
-      .update(workouts)
-      .set({ fullBody: isFullBody(derived, (id) => zoneOf.get(id) ?? null) })
-      .where(eq(workouts.id, workoutId));
+    writes.push(db.delete(workoutMuscles).where(eq(workoutMuscles.workoutId, workoutId)));
+    if (derived.length) writes.push(db.insert(workoutMuscles).values(derived.map((m) => ({ workoutId, ...m }))));
+    writes.push(
+      db
+        .update(workouts)
+        .set({ fullBody: isFullBody(derived, (id) => zoneOf.get(id) ?? null) })
+        .where(eq(workouts.id, workoutId)),
+    );
   }
+  await writeTogether(db, writes);
 }
 
 /** Store what a saved block works and needs (`muscle_ids`, `equipment_ids`), from its exercises. */
@@ -131,10 +136,13 @@ export async function workoutsWorking(db: Database, muscleId: string): Promise<s
   return rows.map((r) => r.id);
 }
 
-/** A rutina's muscles for the admin. */
-export async function musclesOfWorkout(db: Database, workoutId: string) {
-  return db
-    .select({ muscleId: workoutMuscles.muscleId, role: workoutMuscles.role, manual: workoutMuscles.manual })
-    .from(workoutMuscles)
-    .where(eq(workoutMuscles.workoutId, workoutId));
+/** The muscles of these rutinas for the admin, by rutina. */
+export async function musclesOfWorkouts(db: Database, workoutIds: string[]) {
+  const rows = workoutIds.length
+    ? await db
+        .select({ workoutId: workoutMuscles.workoutId, muscleId: workoutMuscles.muscleId, role: workoutMuscles.role, manual: workoutMuscles.manual })
+        .from(workoutMuscles)
+        .where(inArray(workoutMuscles.workoutId, workoutIds))
+    : [];
+  return new Map(workoutIds.map((id) => [id, rows.filter((r) => r.workoutId === id).map(({ workoutId: _w, ...m }) => m)]));
 }

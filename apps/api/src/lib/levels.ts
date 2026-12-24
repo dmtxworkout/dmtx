@@ -2,7 +2,8 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { savedBlocks, skillLevels, skills, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import type { SkillGoal, SkillRevisionSnapshot, WorkoutVariantInput } from '@dmtx/schemas';
-import { blocksOfWorkouts, serializeWorkoutBlocks } from './blocks';
+import { blocksOfWorkouts } from './blocks';
+import { writeTogether } from './trips';
 
 /*
  * A skill's LEVELS and their rutinas. A level's rutina is its own (written in
@@ -11,20 +12,31 @@ import { blocksOfWorkouts, serializeWorkoutBlocks } from './blocks';
  * program's day.
  */
 
-/** A level's unlock goals: the goals of every block of its rutina (its own, or its saved block's), each with its block — and its variant, when the rutina has several (passing one of them is enough). */
+/** The unlock goals of the levels that are these rutinas, by rutina: the goals of every block (its own, or its saved block's), each with its block — and its variant, when the rutina has several (passing one of them is enough). */
+export async function goalsOfWorkouts(db: Database, workoutIds: string[]): Promise<Map<string, SkillGoal[]>> {
+  const blocks = await blocksOfWorkouts(db, workoutIds);
+  const savedIds = [...new Set([...blocks.values()].flat().map((b) => b.savedBlockId).filter((x): x is string => !!x))];
+  const saved = new Map((savedIds.length ? await db.select({ id: savedBlocks.id, goals: savedBlocks.goals }).from(savedBlocks).where(inArray(savedBlocks.id, savedIds)) : []).map((s) => [s.id, s.goals ?? []]));
+  return new Map(
+    [...blocks].map(([workoutId, its]) => {
+      const several = new Set(its.map((b) => b.variantId)).size > 1;
+      return [workoutId, its.flatMap((b) => ((b.savedBlockId && saved.get(b.savedBlockId)) || (b.goals ?? [])).map((g) => ({ ...g, workoutBlockId: b.id, ...(several ? { workoutVariantId: b.variantId } : {}) })))];
+    }),
+  );
+}
+
+/** The unlock goals of a level that is this rutina (see `goalsOfWorkouts`). */
 export async function levelGoals(db: Database, workoutId: string): Promise<SkillGoal[]> {
-  const blocks = (await blocksOfWorkouts(db, [workoutId])).get(workoutId) ?? [];
-  const variantOf = new Map(blocks.map((b) => [b.id, b.variantId]));
-  const several = new Set(variantOf.values()).size > 1;
-  const full = await serializeWorkoutBlocks(db, blocks);
-  return full.flatMap((b) => b.goals.map((g) => ({ ...g, workoutBlockId: b.id, ...(several ? { workoutVariantId: variantOf.get(b.id) } : {}) })));
+  return (await goalsOfWorkouts(db, [workoutId])).get(workoutId) ?? [];
 }
 
 /** The blocks of these rutinas were written (or a saved block they link): the levels that are them, of any skill, take their goals as they are now. */
 export async function refreshLevelGoals(db: Database, workoutIds: string[]) {
   if (!workoutIds.length) return;
   const levels = await db.selectDistinct({ workoutId: skillLevels.workoutId }).from(skillLevels).where(inArray(skillLevels.workoutId, workoutIds));
-  for (const { workoutId } of levels) await db.update(skillLevels).set({ unlockGoals: await levelGoals(db, workoutId) }).where(eq(skillLevels.workoutId, workoutId));
+  if (!levels.length) return;
+  const goals = await goalsOfWorkouts(db, levels.map((l) => l.workoutId));
+  await writeTogether(db, [...goals].map(([workoutId, unlockGoals]) => db.update(skillLevels).set({ unlockGoals }).where(eq(skillLevels.workoutId, workoutId))));
 }
 
 /**

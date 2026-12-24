@@ -13,6 +13,7 @@ import { retireOrphanedProgramWorkouts } from '../lib/workout-usage';
 import { goallessLevelMessage } from '../lib/levels';
 import { asInputs, changedMeanwhile, conflictMessage, isUuid, linkableRows } from '../lib/held-rutinas';
 import { createApp } from '../lib/openapi';
+import { forAll, writeTogether, type Write } from '../lib/trips';
 import { requireAdmin } from '../middleware/auth';
 
 /** A program slug nobody else has: the base slug, else base-2, base-3, … */
@@ -140,24 +141,27 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
   if (goneDays.length) {
     const goneIds = goneDays.map((d) => d.id);
     // Their sessions stay in the history, but no longer count for any day of the program.
-    await db.update(workoutLogs).set({ programDayRemoved: true }).where(inArray(workoutLogs.programDayId, goneIds));
-    await db.delete(programDays).where(inArray(programDays.id, goneIds));
+    await writeTogether(db, [db.update(workoutLogs).set({ programDayRemoved: true }).where(inArray(workoutLogs.programDayId, goneIds)), db.delete(programDays).where(inArray(programDays.id, goneIds))]);
   }
 
   const linkedKeys = new Set(days.flatMap((d) => (d.isRestDay || !d.workoutKey ? [] : [d.workoutKey])));
   const idByKey = new Map<string, string>();
-  for (const r of await linkableRows(db, linkedOnly(ws, days), { programId: program.id })) {
+  const toWrite = ws.filter((w) => linkedKeys.has(w.key));
+  const only = linkedOnly(ws, days);
+  const rows = await linkableRows(db, [...only, ...toWrite.map((w) => w.id).filter((x): x is string => !!x)], { programId: program.id });
+  await forAll(rows.filter((r) => only.includes(r.id)), async (r) => {
     idByKey.set(r.id, r.id);
-    if (!followsProgram(r, program.id)) continue;
-    if (!r.deletedAt && r.status === program.status && r.difficulty === program.difficulty && (program.status !== 'published' || r.currentRevisionId)) continue;
+    if (!followsProgram(r, program.id)) return;
+    if (!r.deletedAt && r.status === program.status && r.difficulty === program.difficulty && (program.status !== 'published' || r.currentRevisionId)) return;
     await db.update(workouts).set({ status: program.status, difficulty: program.difficulty, deletedAt: null }).where(eq(workouts.id, r.id));
     if (program.status === 'published') await writeBlocksAndRefresh(db, r.id, undefined, undefined, 'published', by);
-  }
-  const toWrite = ws.filter((w) => linkedKeys.has(w.key));
-  const writeOne = async (w: ProgramWorkoutInput) => {
-    const [current] = w.id ? await linkableRows(db, [w.id], { programId: program.id }) : [];
-    if (w.id && !current) return; // Gone from the catalog meanwhile: the day loses it.
-    if (!current && !hasContent(w.variants)) return;
+  });
+  // The new ones get their row first, in turn (each needs a slug nobody has); then every rutina is written at once.
+  const writing = new Map<string, () => Promise<void>>();
+  for (const w of [...toWrite.filter((x) => !x.id), ...toWrite.filter((x) => !!x.id)]) {
+    const current = w.id ? rows.find((r) => r.id === w.id) : undefined;
+    if (w.id && !current) continue; // Gone from the catalog meanwhile: the day loses it.
+    if (!current && !hasContent(w.variants)) continue;
     const name = w.name.trim();
     const own = current ? followsProgram(current, program.id) : true;
     const listed = w.listed ?? current?.listed ?? false;
@@ -172,28 +176,28 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
       // Written here and kept out of the catalog: the program's status and difficulty. Listed: its own.
       ...(own && !listed ? { status: program.status, difficulty: program.difficulty } : { ...(w.status ? { status: w.status } : {}), ...(w.difficulty ? { difficulty: w.difficulty } : {}) }),
     };
-    let id: string;
     if (current) {
-      id = current.id;
-      await db.update(workouts).set({ ...values, deletedAt: null, updatedAt: new Date() }).where(eq(workouts.id, id));
-    } else {
-      const [row] = await db
-        .insert(workouts)
-        .values({ ...values, status: program.status, difficulty: program.difficulty, ownerProgramId: program.id, slug: await uniqueSlug(db, slugify(name)) })
-        .returning({ id: workouts.id });
-      if (!row) throw new Error('No se pudo crear la rutina del día');
-      id = row.id;
+      idByKey.set(w.key, current.id);
+      writing.set(current.id, async () => {
+        const [row] = await db.update(workouts).set({ ...values, deletedAt: null, updatedAt: new Date() }).where(eq(workouts.id, current.id)).returning({ status: workouts.status });
+        await writeBlocksAndRefresh(db, current.id, w.variants, w.extraMuscleIds, row?.status ?? 'draft', by);
+      });
+      continue;
     }
-    idByKey.set(w.key, id);
-    const [after] = await db.select({ status: workouts.status }).from(workouts).where(eq(workouts.id, id)).limit(1);
-    await writeBlocksAndRefresh(db, id, w.variants, w.extraMuscleIds, after?.status ?? 'draft', by);
-  };
-  for (const w of toWrite.filter((x) => !x.id)) await writeOne(w);
-  for (const w of toWrite.filter((x) => !!x.id)) await writeOne(w);
+    const [row] = await db
+      .insert(workouts)
+      .values({ ...values, status: program.status, difficulty: program.difficulty, ownerProgramId: program.id, slug: await uniqueSlug(db, slugify(name)) })
+      .returning({ id: workouts.id });
+    if (!row) throw new Error('No se pudo crear la rutina del día');
+    idByKey.set(w.key, row.id);
+    writing.set(row.id, () => writeBlocksAndRefresh(db, row.id, w.variants, w.extraMuscleIds, program.status, by));
+  }
+  await forAll([...writing.values()], (write) => write());
 
   // Days: only the ones that changed are written; new ones are created.
   const byId = new Map(existingDays.map((d) => [d.id, d]));
   let lostLinks = goneDays.some((d) => !!d.workoutId);
+  const dayWrites: Write[] = [];
   for (let i = 0; i < days.length; i += 1) {
     const d = days[i]!;
     const current = d.id ? byId.get(d.id) : undefined;
@@ -201,12 +205,10 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
     const dayValues = { position: i, week: d.week, isRestDay: d.isRestDay, workoutId };
     if (current) {
       if (current.workoutId && current.workoutId !== workoutId) lostLinks = true;
-      if (current.position !== i || current.week !== d.week || current.isRestDay !== d.isRestDay || current.workoutId !== workoutId) await db.update(programDays).set(dayValues).where(eq(programDays.id, current.id));
-    } else {
-      const [row] = await db.insert(programDays).values({ programId: program.id, ...dayValues }).returning({ id: programDays.id });
-      if (!row) throw new Error('No se pudo crear el día');
-    }
+      if (current.position !== i || current.week !== d.week || current.isRestDay !== d.isRestDay || current.workoutId !== workoutId) dayWrites.push(db.update(programDays).set(dayValues).where(eq(programDays.id, current.id)));
+    } else dayWrites.push(db.insert(programDays).values({ programId: program.id, ...dayValues }));
   }
+  await writeTogether(db, dayWrites);
   if (lostLinks) await retireOrphanedProgramWorkouts(db, program.id);
 }
 
@@ -378,21 +380,22 @@ programsRoute.openapi(
       input.days = normalizeDays(input.days);
       const long = longWeekMessage(input.days);
       if (long) return c.json({ error: long }, 400);
-      const goalless = await goallessLevelMessage(db, input.workouts ?? []);
-      if (goalless) return c.json({ error: goalless }, 400);
     }
     const status = input.status ?? now.status;
-    // Published (now or already): no empty day, no block pointing at a video that is gone, no catalog rutina that isn't published.
-    if (status === 'published') {
+    const sent = input.days ? (input.workouts ?? []) : [];
+    const unpublishable = async () => {
       const days = input.days ?? (await loadFull(db, now)).days.map((d) => ({ id: d.id, week: d.week, isRestDay: d.isRestDay, workoutKey: d.workoutId }));
-      const problem = await unpublishableMessage(db, id, input.days ? (input.workouts ?? []) : [], days);
-      if (problem) return c.json({ error: problem }, 400);
-    }
+      return unpublishableMessage(db, id, sent, days);
+    };
+    const [goalless, problem, conflicts] = await Promise.all([
+      goallessLevelMessage(db, sent),
+      // Published (now or already): no empty day, no block pointing at a video that is gone, no catalog rutina that isn't published.
+      status === 'published' ? unpublishable() : null,
+      changedMeanwhile(db, sent, { programId: id }),
+    ]);
+    if (goalless ?? problem) return c.json({ error: (goalless ?? problem)! }, 400);
     // A rutina edited here that someone changed elsewhere since: nothing is written until the admin says which one stays.
-    if (input.days !== undefined) {
-      const conflicts = await changedMeanwhile(db, input.workouts ?? [], { programId: id });
-      if (conflicts.length) return c.json({ error: conflictMessage(conflicts), conflicts }, 409);
-    }
+    if (conflicts.length) return c.json({ error: conflictMessage(conflicts), conflicts }, 409);
     const set: PgUpdateSetSource<typeof programs> = { updatedAt: new Date() };
     if (input.name !== undefined) set.name = input.name;
     if (input.slug !== undefined) set.slug = input.slug;
@@ -420,7 +423,7 @@ programsRoute.openapi(
         .set({ status: row.status, difficulty: row.difficulty })
         .where(and(eq(workouts.ownerProgramId, row.id), eq(workouts.listed, false), isNull(workouts.deletedAt)))
         .returning({ id: workouts.id });
-      if (row.status === 'published') for (const w of own) await writeBlocksAndRefresh(db, w.id, undefined, undefined, 'published', by);
+      if (row.status === 'published') await forAll(own, (w) => writeBlocksAndRefresh(db, w.id, undefined, undefined, 'published', by));
     }
     // The details above are live. A revision is created only when the structure (days, their rutinas) changed;
     // members on older revisions stay where they are unless the admin asked to pass them to the new one.

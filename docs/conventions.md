@@ -19,6 +19,7 @@ Follow the **exercises** slice as the template. To add, say, `equipment`:
 - **Spanish copy:** only from `src/i18n/es.ts`.
 - **API handlers:** read `c.get('db')` (per-request Drizzle). Soft-delete via `deleted_at`; filter `isNull(<table>.deletedAt)` on reads. Return `422` on validation errors (the `createApp()` default hook does this).
 - **Server-only boundary:** never import `@dmtx/db` or `@dmtx/auth` (server entry) from admin/mobile — ESLint will fail the build.
+- **Database trips** — every query is an HTTP request of its own (Neon's HTTP driver), so a slow save is one that waits for many in a row. Read what you need for all the rows at once (`inArray`, `Promise.all`), never inside a loop; send writes that belong together with `writeTogether` (one request, one transaction; give new rows a `uuidv7()` id so later writes can point at them) and work on separate rutinas with `forAll` (`apps/api/src/lib/trips.ts`).
 
 ## Type-safety without codegen
 

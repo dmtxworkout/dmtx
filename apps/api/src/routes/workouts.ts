@@ -8,13 +8,14 @@ import type { RevisionRef, WorkoutBlockInput, WorkoutVariant, WorkoutVariantInpu
 import { createApp } from '../lib/openapi';
 import { blocksOfVariants, blocksOfWorkouts, groupsByOwner, missingVideosMessage, refreshWorkoutCaches, replaceGroups, serializeWorkoutBlocks } from '../lib/blocks';
 import { publishSavedBlock, publishWorkout, visibleLog } from '../lib/revisions';
-import { musclesOfWorkout, syncSavedBlockTags, syncWorkoutMuscles } from '../lib/workout-muscles';
+import { musclesOfWorkouts, syncSavedBlockTags, syncWorkoutMuscles } from '../lib/workout-muscles';
 import { workoutUsage } from '../lib/workout-usage';
 import { goallessLevelMessage, refreshLevelGoals } from '../lib/levels';
 import { syncWorkoutVariants, tagsOfVariants, variantRowsOf } from '../lib/variants';
 import { requireAdmin } from '../middleware/auth';
 import { deleteDraft, draftRefsByOwner } from '../lib/drafts';
 import { contentVersion } from '../lib/content-version';
+import { forAll } from '../lib/trips';
 
 const errorSchema = z.object({ error: z.string() });
 const idParam = z.object({ id: z.uuid() });
@@ -45,16 +46,16 @@ export async function variantsOfWorkouts(db: Database, workoutIds: string[], wit
   const rows = await variantRowsOf(db, workoutIds);
   const all = [...rows.values()].flat();
   const [tags, blocks] = await Promise.all([tagsOfVariants(db, all.map((v) => v.id)), withBlocks ? blocksOfVariants(db, all.map((v) => v.id)) : null]);
-  const out = new Map<string, (WorkoutVariantRef | WorkoutVariant)[]>();
-  for (const [workoutId, vs] of rows) {
-    const list: (WorkoutVariantRef | WorkoutVariant)[] = [];
-    for (const v of vs) {
-      const base: WorkoutVariantRef = { id: v.id, position: v.position, tags: tags.get(v.id) ?? [], format: v.format, estimatedDurationSeconds: v.estimatedDurationSeconds, hasVideo: v.hasVideo, isGuided: v.isGuided };
-      list.push(blocks ? { ...base, blocks: await serializeWorkoutBlocks(db, blocks.get(v.id) ?? []) } : base);
-    }
-    out.set(workoutId, list);
-  }
-  return out;
+  const whole = new Map((blocks ? await serializeWorkoutBlocks(db, [...blocks.values()].flat()) : []).map((b) => [b.id, b]));
+  return new Map(
+    [...rows].map(([workoutId, vs]) => [
+      workoutId,
+      vs.map((v): WorkoutVariantRef | WorkoutVariant => {
+        const base: WorkoutVariantRef = { id: v.id, position: v.position, tags: tags.get(v.id) ?? [], format: v.format, estimatedDurationSeconds: v.estimatedDurationSeconds, hasVideo: v.hasVideo, isGuided: v.isGuided };
+        return blocks ? { ...base, blocks: (blocks.get(v.id) ?? []).map((b) => whole.get(b.id)!) } : base;
+      }),
+    ]),
+  );
 }
 
 export function workoutBase(w: WorkoutRow, createdInProgram: { id: string; name: string } | null, currentRevision: RevisionRef | null) {
@@ -87,10 +88,10 @@ export function workoutBase(w: WorkoutRow, createdInProgram: { id: string; name:
 export async function loadWorkouts(db: Database, rows: WorkoutRow[], exceptProgramId?: string, exceptSkillId?: string) {
   if (!rows.length) return [];
   const ids = rows.map((w) => w.id);
-  const [written, usage, refs, variants, drafts] = await Promise.all([programsWritingThese(db, rows), workoutUsage(db, ids, exceptProgramId, exceptSkillId), workoutRevisionRefs(db, rows.map((w) => w.currentRevisionId)), variantsOfWorkouts(db, ids, true), draftRefsByOwner(db, 'workout', ids)]);
+  const [written, usage, refs, variants, drafts, muscleRows] = await Promise.all([programsWritingThese(db, rows), workoutUsage(db, ids, exceptProgramId, exceptSkillId), workoutRevisionRefs(db, rows.map((w) => w.currentRevisionId)), variantsOfWorkouts(db, ids, true), draftRefsByOwner(db, 'workout', ids), musclesOfWorkouts(db, ids)]);
   const out = [];
   for (const w of rows) {
-    const muscles = await musclesOfWorkout(db, w.id);
+    const muscles = muscleRows.get(w.id) ?? [];
     const its = variants.get(w.id) ?? [];
     out.push({
       ...workoutBase(w, written.get(w.id) ?? null, (w.currentRevisionId && refs.get(w.currentRevisionId)) || null),
@@ -140,10 +141,16 @@ export async function currentBlockInputs(db: Database, workoutId: string): Promi
 export async function writeBlocksAndRefresh(db: Database, workoutId: string, variants: WorkoutVariantInput[] | undefined, extraMuscleIds: string[] | undefined, status: string, by: string | null) {
   if (variants !== undefined) await syncWorkoutVariants(db, workoutId, variants);
   else if (!((await variantRowsOf(db, [workoutId])).get(workoutId) ?? []).length) await syncWorkoutVariants(db, workoutId, []);
-  await refreshWorkoutCaches(db, [workoutId]);
-  if (variants !== undefined) await refreshLevelGoals(db, [workoutId]);
-  if (variants !== undefined || extraMuscleIds !== undefined) await syncWorkoutMuscles(db, [workoutId], extraMuscleIds);
-  if (status === 'published') await publishWorkout(db, workoutId, by);
+  // Each reads the blocks just written and stores something of its own.
+  await forAll(
+    [
+      () => refreshWorkoutCaches(db, [workoutId]),
+      ...(variants !== undefined ? [() => refreshLevelGoals(db, [workoutId])] : []),
+      ...(variants !== undefined || extraMuscleIds !== undefined ? [() => syncWorkoutMuscles(db, [workoutId], extraMuscleIds)] : []),
+      ...(status === 'published' ? [() => publishWorkout(db, workoutId, by)] : []),
+    ],
+    async (follow) => void (await follow()),
+  );
 }
 
 export const workoutsRoute = createApp();

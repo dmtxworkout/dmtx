@@ -31,6 +31,8 @@ import type {
   SkillRevisionSnapshot,
   WorkoutRevisionSnapshot,
 } from '@dmtx/schemas';
+import { uuidv7 } from 'uuidv7';
+import { writeTogether, type Write } from './trips';
 
 /*
  * Revisions: immutable snapshots created on publish. Sessions, enrollments and
@@ -58,43 +60,52 @@ async function nextNumber(db: Database, table: typeof blockRevisions | typeof wo
  * saved block does that). Returns whether anything new was published.
  */
 export async function publishWorkout(db: Database, workoutId: string, by: string | null): Promise<{ created: boolean }> {
-  const [w] = await db.select().from(workouts).where(eq(workouts.id, workoutId)).limit(1);
+  const liveVariant = and(eq(workoutVariants.workoutId, workoutId), isNull(workoutVariants.deletedAt));
+  const [[w], variants, blocks, tagRows] = await Promise.all([
+    db.select().from(workouts).where(eq(workouts.id, workoutId)).limit(1),
+    db.select().from(workoutVariants).where(liveVariant).orderBy(workoutVariants.position, workoutVariants.createdAt),
+    db
+      .select({ block: workoutBlocks })
+      .from(workoutBlocks)
+      .innerJoin(workoutVariants, eq(workoutVariants.id, workoutBlocks.variantId))
+      .where(and(liveVariant, isNull(workoutBlocks.deletedAt)))
+      .orderBy(workoutBlocks.position)
+      .then((rows) => rows.map((r) => r.block)),
+    db
+      .select({ workoutVariantId: workoutVariantTags.workoutVariantId, variantId: workoutVariantTags.variantId })
+      .from(workoutVariantTags)
+      .innerJoin(workoutVariants, eq(workoutVariants.id, workoutVariantTags.workoutVariantId))
+      .where(liveVariant),
+  ]);
   if (!w) return { created: false };
-  const variants = await db
-    .select()
-    .from(workoutVariants)
-    .where(and(eq(workoutVariants.workoutId, workoutId), isNull(workoutVariants.deletedAt)))
-    .orderBy(workoutVariants.position, workoutVariants.createdAt);
-  const variantIds = variants.map((v) => v.id);
-  const blocks = variantIds.length
-    ? await db
-        .select()
-        .from(workoutBlocks)
-        .where(and(inArray(workoutBlocks.variantId, variantIds), isNull(workoutBlocks.deletedAt)))
-        .orderBy(workoutBlocks.position)
-    : [];
-  const tagRows = variantIds.length ? await db.select().from(workoutVariantTags).where(inArray(workoutVariantTags.workoutVariantId, variantIds)) : [];
-  let created = false;
+  const own = blocks.filter((b) => !b.savedBlockId);
+  const ownIds = own.map((b) => b.id);
+  const currentIds = own.map((b) => b.currentRevisionId).filter((x): x is string => !!x);
+  const [blockNow, blockNumbers, [liveNow]] = await Promise.all([
+    currentIds.length ? db.select().from(blockRevisions).where(inArray(blockRevisions.id, currentIds)) : [],
+    ownIds.length ? db.select({ id: blockRevisions.workoutBlockId, n: sql<number>`max(${blockRevisions.number})` }).from(blockRevisions).where(inArray(blockRevisions.workoutBlockId, ownIds)).groupBy(blockRevisions.workoutBlockId) : [],
+    w.currentRevisionId ? db.select().from(workoutRevisions).where(eq(workoutRevisions.id, w.currentRevisionId)).limit(1) : [],
+  ]);
   const now = new Date();
-  for (const b of blocks) {
-    if (b.savedBlockId) continue;
-    const [cur] = b.currentRevisionId ? await db.select().from(blockRevisions).where(eq(blockRevisions.id, b.currentRevisionId)).limit(1) : [];
+  const writes: Write[] = [];
+  for (const b of own) {
+    const cur = blockNow.find((r) => r.id === b.currentRevisionId);
     if (cur && cur.sourceText === b.sourceText && cur.videoAssetId === b.videoAssetId && same(cur.goals, b.goals) && cur.name === b.name) continue;
-    const [rev] = await db
-      .insert(blockRevisions)
-      .values({
+    const id = uuidv7();
+    writes.push(
+      db.insert(blockRevisions).values({
+        id,
         workoutBlockId: b.id,
-        number: await nextNumber(db, blockRevisions, eq(blockRevisions.workoutBlockId, b.id)),
+        number: Number(blockNumbers.find((r) => r.id === b.id)?.n ?? 0) + 1,
         name: b.name,
         sourceText: b.sourceText,
         videoAssetId: b.videoAssetId,
         goals: b.goals ?? [],
         publishedAt: now,
         publishedBy: by,
-      })
-      .returning({ id: blockRevisions.id });
-    await db.update(workoutBlocks).set({ currentRevisionId: rev!.id }).where(eq(workoutBlocks.id, b.id));
-    created = true;
+      }),
+      db.update(workoutBlocks).set({ currentRevisionId: id }).where(eq(workoutBlocks.id, b.id)),
+    );
   }
   const snapshot: WorkoutRevisionSnapshot = {
     name: w.name,
@@ -111,16 +122,15 @@ export async function publishWorkout(db: Database, workoutId: string, by: string
       blocks: blocks.filter((b) => b.variantId === v.id).map((b) => ({ workoutBlockId: b.id, savedBlockId: b.savedBlockId, position: b.position, section: b.section, name: b.name })),
     })),
   };
-  const [cur] = w.currentRevisionId ? await db.select().from(workoutRevisions).where(eq(workoutRevisions.id, w.currentRevisionId)).limit(1) : [];
-  if (!cur || !same(cur.snapshot, snapshot)) {
-    const [rev] = await db
-      .insert(workoutRevisions)
-      .values({ workoutId, number: await nextNumber(db, workoutRevisions, eq(workoutRevisions.workoutId, workoutId)), snapshot, publishedAt: now, publishedBy: by })
-      .returning({ id: workoutRevisions.id });
-    await db.update(workouts).set({ currentRevisionId: rev!.id, publishedAt: w.publishedAt ?? now }).where(eq(workouts.id, workoutId));
-    created = true;
+  if (!liveNow || !same(liveNow.snapshot, snapshot)) {
+    const id = uuidv7();
+    writes.push(
+      db.insert(workoutRevisions).values({ id, workoutId, number: await nextNumber(db, workoutRevisions, eq(workoutRevisions.workoutId, workoutId)), snapshot, publishedAt: now, publishedBy: by }),
+      db.update(workouts).set({ currentRevisionId: id, publishedAt: w.publishedAt ?? now }).where(eq(workouts.id, workoutId)),
+    );
   }
-  return { created };
+  await writeTogether(db, writes);
+  return { created: writes.length > 0 };
 }
 
 /** Publish a saved block: a revision of the saved block only, when its content changed. */
@@ -157,18 +167,18 @@ export async function programSnapshot(db: Database, programId: string): Promise<
 
 /** Publish a program: a revision only when its structure (days, their rutinas) changed. Returns the live revision id. */
 export async function publishProgram(db: Database, programId: string, by: string | null): Promise<{ revisionId: string; created: boolean } | null> {
-  const [p] = await db.select().from(programs).where(eq(programs.id, programId)).limit(1);
-  const snapshot = await programSnapshot(db, programId);
+  const [[p], snapshot] = await Promise.all([db.select().from(programs).where(eq(programs.id, programId)).limit(1), programSnapshot(db, programId)]);
   if (!p || !snapshot) return null;
   const [cur] = p.currentRevisionId ? await db.select().from(programRevisions).where(eq(programRevisions.id, p.currentRevisionId)).limit(1) : [];
   if (cur && same(cur.snapshot, snapshot)) return { revisionId: cur.id, created: false };
   const now = new Date();
-  const [rev] = await db
-    .insert(programRevisions)
-    .values({ programId, number: await nextNumber(db, programRevisions, eq(programRevisions.programId, programId)), snapshot, publishedAt: now, publishedBy: by })
-    .returning({ id: programRevisions.id });
-  await db.update(programs).set({ currentRevisionId: rev!.id, publishedAt: p.publishedAt ?? now }).where(eq(programs.id, programId));
-  return { revisionId: rev!.id, created: true };
+  const id = uuidv7();
+  const number = await nextNumber(db, programRevisions, eq(programRevisions.programId, programId));
+  await writeTogether(db, [
+    db.insert(programRevisions).values({ id, programId, number, snapshot, publishedAt: now, publishedBy: by }),
+    db.update(programs).set({ currentRevisionId: id, publishedAt: p.publishedAt ?? now }).where(eq(programs.id, programId)),
+  ]);
+  return { revisionId: id, created: true };
 }
 
 export async function skillSnapshot(db: Database, skillId: string): Promise<SkillRevisionSnapshot | null> {
@@ -190,18 +200,18 @@ export async function skillSnapshot(db: Database, skillId: string): Promise<Skil
 
 /** Publish a skill: a revision when its details, levels or goals changed. */
 export async function publishSkill(db: Database, skillId: string, by: string | null): Promise<{ revisionId: string; created: boolean } | null> {
-  const [s] = await db.select().from(skills).where(eq(skills.id, skillId)).limit(1);
-  const snapshot = await skillSnapshot(db, skillId);
+  const [[s], snapshot] = await Promise.all([db.select().from(skills).where(eq(skills.id, skillId)).limit(1), skillSnapshot(db, skillId)]);
   if (!s || !snapshot) return null;
   const [cur] = s.currentRevisionId ? await db.select().from(skillRevisions).where(eq(skillRevisions.id, s.currentRevisionId)).limit(1) : [];
   if (cur && same(cur.snapshot, snapshot)) return { revisionId: cur.id, created: false };
   const now = new Date();
-  const [rev] = await db
-    .insert(skillRevisions)
-    .values({ skillId, number: await nextNumber(db, skillRevisions, eq(skillRevisions.skillId, skillId)), snapshot, publishedAt: now, publishedBy: by })
-    .returning({ id: skillRevisions.id });
-  await db.update(skills).set({ currentRevisionId: rev!.id, publishedAt: s.publishedAt ?? now }).where(eq(skills.id, skillId));
-  return { revisionId: rev!.id, created: true };
+  const id = uuidv7();
+  const number = await nextNumber(db, skillRevisions, eq(skillRevisions.skillId, skillId));
+  await writeTogether(db, [
+    db.insert(skillRevisions).values({ id, skillId, number, snapshot, publishedAt: now, publishedBy: by }),
+    db.update(skills).set({ currentRevisionId: id, publishedAt: s.publishedAt ?? now }).where(eq(skills.id, skillId)),
+  ]);
+  return { revisionId: id, created: true };
 }
 
 // --- Visibility: what the trash hides ----------------------------------------------

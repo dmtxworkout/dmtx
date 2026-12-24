@@ -14,6 +14,8 @@ import {
 } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import { Catalog, blockCaches, goalsFrom, parseRutina, toBlockInput } from '@dmtx/core';
+import { uuidv7 } from 'uuidv7';
+import { writeTogether, type Write } from './trips';
 import type { BlockContentInput, BlockGroup, BlockGroupInput, RevisionRef, SavedBlock, WorkoutBlock, WorkoutBlockInput } from '@dmtx/schemas';
 
 /*
@@ -30,13 +32,16 @@ type ItemRow = typeof blockItems.$inferSelect;
 
 export type BlockOwner = { workoutBlockId: string; savedBlockId?: undefined } | { savedBlockId: string; workoutBlockId?: undefined };
 
-/** Insert a block's groups (parts, groups, loose lines) with their items, level by level. */
-export async function insertGroups(db: Database, owner: BlockOwner, groups: BlockGroupInput[], parentGroupId: string | null = null): Promise<void> {
-  if (!groups.length) return;
-  const rows = await db
-    .insert(blockGroups)
-    .values(
-      groups.map((g, i) => ({
+/** The writes that replace a block's groups (parts, groups, loose lines) and their items with these. */
+function groupWrites(db: Database, owner: BlockOwner, groups: BlockGroupInput[]): Write[] {
+  const rows: (typeof blockGroups.$inferInsert)[] = [];
+  const items: (typeof blockItems.$inferInsert)[] = [];
+  // A group always comes before the ones inside it.
+  const add = (list: BlockGroupInput[], parentGroupId: string | null) => {
+    for (const [i, g] of list.entries()) {
+      const id = uuidv7();
+      rows.push({
+        id,
         workoutBlockId: owner.workoutBlockId ?? null,
         savedBlockId: owner.savedBlockId ?? null,
         parentGroupId,
@@ -48,44 +53,40 @@ export async function insertGroups(db: Database, owner: BlockOwner, groups: Bloc
         notes: g.notes ?? null,
         format: g.kind === 'part' ? (g.format ?? null) : null,
         formatConfig: g.kind === 'part' ? (g.formatConfig ?? null) : null,
-      })),
-    )
-    .returning({ id: blockGroups.id, position: blockGroups.position });
-  const idAt = new Map(rows.map((r) => [r.position, r.id]));
-  const items = groups.flatMap((g, i) => {
-    const groupId = idAt.get(i);
-    if (!groupId) return [];
-    return g.items.map((it, j) => ({
-      groupId,
-      position: j,
-      kind: it.kind,
-      exerciseId: it.exerciseId ?? null,
-      measure: it.measure ?? null,
-      sets: it.sets ?? null,
-      reps: it.reps ?? null,
-      workSeconds: it.workSeconds ?? null,
-      distanceMeters: it.distanceMeters ?? null,
-      restBetweenSeconds: it.restBetweenSeconds ?? null,
-      tempoOverride: it.tempoOverride ?? null,
-      loadPrescription: it.loadPrescription ?? null,
-      perSide: it.perSide,
-      intervalIndex: it.intervalIndex ?? null,
-      notes: it.notes ?? null,
-    }));
-  });
-  if (items.length) await db.insert(blockItems).values(items);
-  await Promise.all(
-    groups.map((g, i) => {
-      const groupId = idAt.get(i);
-      return groupId && g.groups?.length ? insertGroups(db, owner, g.groups, groupId) : Promise.resolve();
-    }),
-  );
+      });
+      for (const [j, it] of g.items.entries()) {
+        items.push({
+          groupId: id,
+          position: j,
+          kind: it.kind,
+          exerciseId: it.exerciseId ?? null,
+          measure: it.measure ?? null,
+          sets: it.sets ?? null,
+          reps: it.reps ?? null,
+          workSeconds: it.workSeconds ?? null,
+          distanceMeters: it.distanceMeters ?? null,
+          restBetweenSeconds: it.restBetweenSeconds ?? null,
+          tempoOverride: it.tempoOverride ?? null,
+          loadPrescription: it.loadPrescription ?? null,
+          perSide: it.perSide,
+          intervalIndex: it.intervalIndex ?? null,
+          notes: it.notes ?? null,
+        });
+      }
+      if (g.groups?.length) add(g.groups, id);
+    }
+  };
+  add(groups, null);
+  return [
+    db.delete(blockGroups).where(owner.workoutBlockId ? eq(blockGroups.workoutBlockId, owner.workoutBlockId) : eq(blockGroups.savedBlockId, owner.savedBlockId!)),
+    ...(rows.length ? [db.insert(blockGroups).values(rows)] : []),
+    ...(items.length ? [db.insert(blockItems).values(items)] : []),
+  ];
 }
 
 /** Replace a block's groups with these. */
 export async function replaceGroups(db: Database, owner: BlockOwner, groups: BlockGroupInput[]): Promise<void> {
-  await db.delete(blockGroups).where(owner.workoutBlockId ? eq(blockGroups.workoutBlockId, owner.workoutBlockId) : eq(blockGroups.savedBlockId, owner.savedBlockId!));
-  await insertGroups(db, owner, groups);
+  await writeTogether(db, groupWrites(db, owner, groups));
 }
 
 function serializeItem(it: ItemRow) {
@@ -234,63 +235,56 @@ export async function missingVideosMessage(db: Database, blocks: { label: string
   return bad ? `${bad.label} tiene un video que ya no está en la biblioteca. Elige otro o quítalo antes de publicar.` : null;
 }
 
+/** Of these saved blocks, the ones that can be linked: they exist and are not in the trash. */
+export async function linkableSavedBlocks(db: Database, ids: (string | null | undefined)[]): Promise<Set<string>> {
+  const wanted = [...new Set(ids.filter((x): x is string => !!x))];
+  if (!wanted.length) return new Set();
+  const rows = await db.select({ id: savedBlocks.id }).from(savedBlocks).where(and(inArray(savedBlocks.id, wanted), isNull(savedBlocks.deletedAt)));
+  return new Set(rows.map((r) => r.id));
+}
+
 /**
- * Write a variant's blocks as the admin sent them, in order: a block with an id
- * is kept and updated (its content rewritten, or its link set), new ones are
- * created, the rest are retired (soft-deleted: the sessions done on them keep
- * their revision). A linked block never has content of its own. A block sent
- * with the id of another variant's block (a copy made in the builder) is a new
- * block here.
+ * The writes that leave a variant's blocks as the admin sent them, in order: a
+ * block with an id is kept and updated (its content rewritten, or its link
+ * set), new ones are created, the rest are retired (soft-deleted: the sessions
+ * done on them keep their revision). A linked block never has content of its
+ * own. A block sent with the id of another variant's block (a copy made in the
+ * builder) is a new block here. `existing`: the variant's live blocks now;
+ * `live`: the saved blocks that can be linked.
  */
-export async function syncWorkoutBlocks(db: Database, workoutId: string, variantId: string, inputs: WorkoutBlockInput[]): Promise<WorkoutBlockRow[]> {
-  const existing = await db.select().from(workoutBlocks).where(and(eq(workoutBlocks.variantId, variantId), isNull(workoutBlocks.deletedAt)));
+export async function blockWrites(db: Database, workoutId: string, variantId: string, inputs: WorkoutBlockInput[], existing: WorkoutBlockRow[], live: Set<string>): Promise<Write[]> {
   const byId = new Map(existing.map((b) => [b.id, b]));
   const keep = new Set(inputs.map((b) => b.id).filter((id): id is string => !!id && byId.has(id)));
   const gone = existing.filter((b) => !keep.has(b.id)).map((b) => b.id);
-  if (gone.length) await db.update(workoutBlocks).set({ deletedAt: new Date() }).where(inArray(workoutBlocks.id, gone));
-
-  // A saved block must exist (and not be in the trash) to be linked.
-  const savedIds = [...new Set(inputs.map((b) => b.savedBlockId).filter((x): x is string => !!x))];
-  const live = new Set(
-    savedIds.length ? (await db.select({ id: savedBlocks.id }).from(savedBlocks).where(and(inArray(savedBlocks.id, savedIds), isNull(savedBlocks.deletedAt)))).map((r) => r.id) : [],
+  const writes = await Promise.all(
+    inputs.map(async (b, i): Promise<Write[]> => {
+      const linked = b.savedBlockId && live.has(b.savedBlockId) ? b.savedBlockId : null;
+      const content = linked
+        ? null
+        : await contentValues(db, { sourceText: b.sourceText, format: b.format, groups: b.groups, videoAssetId: b.videoAssetId, goals: b.goals });
+      const values = {
+        position: i,
+        section: b.section,
+        name: b.name?.trim() || null,
+        savedBlockId: linked,
+        sourceText: content?.sourceText ?? null,
+        videoAssetId: content?.videoAssetId ?? null,
+        goals: content?.goals ?? [],
+        format: content?.format ?? null,
+        durationSeconds: content?.durationSeconds ?? null,
+        hasVideo: content?.hasVideo ?? false,
+        isGuided: content?.isGuided ?? false,
+      };
+      const current = b.id ? byId.get(b.id) : undefined;
+      const id = current?.id ?? uuidv7();
+      return [
+        current ? db.update(workoutBlocks).set({ ...values, updatedAt: new Date() }).where(eq(workoutBlocks.id, id)) : db.insert(workoutBlocks).values({ id, workoutId, variantId, ...values }),
+        // A linked block keeps no groups of its own; an own block's are rewritten from what was sent.
+        ...groupWrites(db, { workoutBlockId: id }, content?.groups ?? []),
+      ];
+    }),
   );
-
-  for (const [i, b] of inputs.entries()) {
-    const current = b.id ? byId.get(b.id) : undefined;
-    const linked = b.savedBlockId && live.has(b.savedBlockId) ? b.savedBlockId : null;
-    const content = linked
-      ? null
-      : await contentValues(db, { sourceText: b.sourceText, format: b.format, groups: b.groups, videoAssetId: b.videoAssetId, goals: b.goals });
-    const values = {
-      position: i,
-      section: b.section,
-      name: b.name?.trim() || null,
-      savedBlockId: linked,
-      sourceText: content?.sourceText ?? null,
-      videoAssetId: content?.videoAssetId ?? null,
-      goals: content?.goals ?? [],
-      format: content?.format ?? null,
-      durationSeconds: content?.durationSeconds ?? null,
-      hasVideo: content?.hasVideo ?? false,
-      isGuided: content?.isGuided ?? false,
-    };
-    let id: string;
-    if (current) {
-      id = current.id;
-      await db.update(workoutBlocks).set({ ...values, updatedAt: new Date() }).where(eq(workoutBlocks.id, id));
-    } else {
-      const [row] = await db.insert(workoutBlocks).values({ workoutId, variantId, ...values }).returning({ id: workoutBlocks.id });
-      if (!row) throw new Error('No se pudo crear el bloque');
-      id = row.id;
-    }
-    // A linked block keeps no groups of its own; an own block's are rewritten from what was sent.
-    await replaceGroups(db, { workoutBlockId: id }, content?.groups ?? []);
-  }
-  return db
-    .select()
-    .from(workoutBlocks)
-    .where(and(eq(workoutBlocks.variantId, variantId), isNull(workoutBlocks.deletedAt)))
-    .orderBy(workoutBlocks.position);
+  return [...(gone.length ? [db.update(workoutBlocks).set({ deletedAt: new Date() }).where(inArray(workoutBlocks.id, gone))] : []), ...writes.flat()];
 }
 
 const pickCaches = (s: SavedBlockRow) => ({ format: s.format, durationSeconds: s.durationSeconds, hasVideo: s.hasVideo, isGuided: s.isGuided });
@@ -327,25 +321,29 @@ export async function refreshWorkoutCaches(db: Database, workoutIds: string[]): 
     const duration = mine.reduce((s, b) => s + (b.durationSeconds ?? 0), 0);
     return { format: main.find((b) => b.format)?.format ?? null, estimatedDurationSeconds: duration > 0 ? duration : null, hasVideo: mine.some((b) => b.hasVideo), isGuided: main.some((b) => b.isGuided) };
   };
+  const writes: Write[] = [];
   for (const workoutId of workoutIds) {
     const mine = variantRows.filter((v) => v.workoutId === workoutId);
     const all: Caches[] = [];
     for (const v of mine) {
       const c = cachesOf(v.id);
       all.push(c);
-      if (c.format !== v.format || c.estimatedDurationSeconds !== v.estimatedDurationSeconds || c.hasVideo !== v.hasVideo || c.isGuided !== v.isGuided) await db.update(workoutVariants).set(c).where(eq(workoutVariants.id, v.id));
+      if (c.format !== v.format || c.estimatedDurationSeconds !== v.estimatedDurationSeconds || c.hasVideo !== v.hasVideo || c.isGuided !== v.isGuided) writes.push(db.update(workoutVariants).set(c).where(eq(workoutVariants.id, v.id)));
     }
     const first = all[0];
-    await db
-      .update(workouts)
-      .set({
-        format: first?.format ?? null,
-        estimatedDurationSeconds: first?.estimatedDurationSeconds ?? null,
-        hasVideo: all.some((c) => c.hasVideo),
-        isGuided: all.some((c) => c.isGuided),
-      })
-      .where(eq(workouts.id, workoutId));
+    writes.push(
+      db
+        .update(workouts)
+        .set({
+          format: first?.format ?? null,
+          estimatedDurationSeconds: first?.estimatedDurationSeconds ?? null,
+          hasVideo: all.some((c) => c.hasVideo),
+          isGuided: all.some((c) => c.isGuided),
+        })
+        .where(eq(workouts.id, workoutId)),
+    );
   }
+  await writeTogether(db, writes);
 }
 
 /** The rutinas linking any of these saved blocks (to refresh them when a saved block changes). */

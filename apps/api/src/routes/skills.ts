@@ -7,7 +7,8 @@ import { createSkillSchema, paginated, paginationQuerySchema, rutinaConflictsSch
 import type { RevisionRef, SkillLevelInput } from '@dmtx/schemas';
 import { allBlocks, blockLabels, hasContent, loadWorkouts, uniqueSlug, writeBlocksAndRefresh } from './workouts';
 import { missingVideosMessage } from '../lib/blocks';
-import { goallessLevelMessage, haveGoals, levelGoals } from '../lib/levels';
+import { goallessLevelMessage, goalsOfWorkouts, haveGoals } from '../lib/levels';
+import { forAll, writeTogether } from '../lib/trips';
 import { retireOrphanedSkillWorkouts } from '../lib/workout-usage';
 import { moveAllToLive, publishSkill, visibleProgress } from '../lib/revisions';
 import { asInputs, changedMeanwhile, conflictMessage, linkableRows } from '../lib/held-rutinas';
@@ -97,50 +98,70 @@ async function loadFull(db: Database, s: SkillRow) {
  * ones are never deleted. The unlock goals are read back from the blocks.
  */
 async function syncLevels(db: Database, skill: SkillRow, levels: SkillLevelInput[], by: string | null) {
-  const existing = await db.select().from(skillLevels).where(eq(skillLevels.skillId, skill.id));
+  const wanted = levels.map((l) => l.workout?.id ?? l.workoutId).filter((x): x is string => !!x);
+  const [existing, linkable] = await Promise.all([db.select().from(skillLevels).where(eq(skillLevels.skillId, skill.id)), linkableRows(db, wanted, { skillId: skill.id })]);
   const keep = new Set(levels.map((l) => l.id).filter((id): id is string => !!id));
   const gone = existing.filter((l) => !keep.has(l.id));
   if (gone.length) await db.delete(skillLevels).where(inArray(skillLevels.id, gone.map((l) => l.id)));
   const byId = new Map(existing.map((l) => [l.id, l]));
-  for (let i = 0; i < levels.length; i += 1) {
-    const l = levels[i]!;
+  // First every level gets its rutina's row, in turn (a new one needs a slug nobody has); then what is in them is written at once.
+  const places: { workoutId: string; write: () => Promise<void> }[] = [];
+  for (const l of levels) {
     const current = l.id ? byId.get(l.id) : undefined;
-    const workoutId = await writeLevelWorkout(db, skill, l, current?.workoutId ?? null, by);
-    const levelValues = { position: i, name: l.name, description: l.description ?? null, workoutId, unlockGoals: await levelGoals(db, workoutId), thumbnailAssetId: l.thumbnailAssetId ?? null };
-    if (current) await db.update(skillLevels).set(levelValues).where(eq(skillLevels.id, current.id));
-    else await db.insert(skillLevels).values({ skillId: skill.id, ...levelValues });
+    const row = linkable.find((r) => r.id === (l.workout?.id ?? l.workoutId));
+    // A level left without a rutina keeps the row it had, unless another level took it.
+    const place = !row && !(l.workout && hasContent(l.workout.variants)) && current && !wanted.includes(current.workoutId) ? await liveWorkoutRow(db, current.workoutId) : undefined;
+    places.push(await placeLevelWorkout(db, skill, l, row, place, by));
   }
+  await forAll(places, (p) => p.write());
+  const goals = await goalsOfWorkouts(db, [...new Set(places.map((p) => p.workoutId))]);
+  await writeTogether(
+    db,
+    levels.map((l, i) => {
+      const { workoutId } = places[i]!;
+      const current = l.id ? byId.get(l.id) : undefined;
+      const levelValues = { position: i, name: l.name, description: l.description ?? null, workoutId, unlockGoals: goals.get(workoutId) ?? [], thumbnailAssetId: l.thumbnailAssetId ?? null };
+      return current ? db.update(skillLevels).set(levelValues).where(eq(skillLevels.id, current.id)) : db.insert(skillLevels).values({ skillId: skill.id, ...levelValues });
+    }),
+  );
   await retireOrphanedSkillWorkouts(db, skill.id);
 }
 
 const liveWorkoutRow = async (db: Database, id: string | null | undefined): Promise<WorkoutRow | undefined> =>
   id ? (await db.select().from(workouts).where(and(eq(workouts.id, id), isNull(workouts.deletedAt))).limit(1))[0] : undefined;
 
-/** Write a level's rutina and return its id. A level always has a row: one without a rutina yet keeps an empty one of its own. */
-async function writeLevelWorkout(db: Database, skill: SkillRow, l: SkillLevelInput, currentId: string | null, by: string | null): Promise<string> {
+/**
+ * The rutina a level is, and what is left to write in it. `row`: the one it
+ * names, if it can be linked; `place`: the empty one it already had. A level
+ * always has a row: one without a rutina yet keeps an empty one of its own.
+ */
+async function placeLevelWorkout(db: Database, skill: SkillRow, l: SkillLevelInput, row: WorkoutRow | undefined, place: WorkoutRow | undefined, by: string | null): Promise<{ workoutId: string; write: () => Promise<void> }> {
   const w = l.workout;
-  const [row] = await linkableRows(db, [w?.id ?? l.workoutId].filter((x): x is string => !!x), { skillId: skill.id });
-  // Only linked: it stays as it is.
-  if (!w && row && !followsSkill(row, skill.id)) return row.id;
-  if (w && row && !followsSkill(row, skill.id)) {
-    const [after] = await db
-      .update(workouts)
-      .set({
-        name: w.name.trim(),
-        description: w.description?.trim() ? w.description : null,
-        thumbnailAssetId: w.thumbnailAssetId ?? null,
-        posterAssetId: w.posterAssetId ?? null,
-        thumbnailCrop: w.thumbnailAssetId ? (w.thumbnailCrop ?? null) : null,
-        posterCrop: w.posterAssetId ? (w.posterCrop ?? null) : null,
-        ...(w.listed !== undefined ? { listed: w.listed } : {}),
-        ...(w.status ? { status: w.status } : {}),
-        ...(w.difficulty ? { difficulty: w.difficulty } : {}),
-        updatedAt: new Date(),
-      })
-      .where(eq(workouts.id, row.id))
-      .returning({ status: workouts.status });
-    await writeBlocksAndRefresh(db, row.id, w.variants, w.extraMuscleIds, after?.status ?? row.status, by);
-    return row.id;
+  if (row && !followsSkill(row, skill.id)) {
+    return {
+      workoutId: row.id,
+      write: async () => {
+        // Only linked: it stays as it is.
+        if (!w) return;
+        const [after] = await db
+          .update(workouts)
+          .set({
+            name: w.name.trim(),
+            description: w.description?.trim() ? w.description : null,
+            thumbnailAssetId: w.thumbnailAssetId ?? null,
+            posterAssetId: w.posterAssetId ?? null,
+            thumbnailCrop: w.thumbnailAssetId ? (w.thumbnailCrop ?? null) : null,
+            posterCrop: w.posterAssetId ? (w.posterCrop ?? null) : null,
+            ...(w.listed !== undefined ? { listed: w.listed } : {}),
+            ...(w.status ? { status: w.status } : {}),
+            ...(w.difficulty ? { difficulty: w.difficulty } : {}),
+            updatedAt: new Date(),
+          })
+          .where(eq(workouts.id, row.id))
+          .returning({ status: workouts.status });
+        await writeBlocksAndRefresh(db, row.id, w.variants, w.extraMuscleIds, after?.status ?? row.status, by);
+      },
+    };
   }
   const values = {
     name: `${skill.name} · ${l.name}`,
@@ -154,17 +175,25 @@ async function writeLevelWorkout(db: Database, skill: SkillRow, l: SkillLevelInp
   };
   // Its own, not edited: only what it takes from the skill and the level, when that changed.
   if (!w && row) {
-    const same = !row.deletedAt && (Object.keys(values) as (keyof typeof values)[]).every((k) => row[k] === values[k]);
-    if (!same) await db.update(workouts).set({ ...values, deletedAt: null, updatedAt: new Date() }).where(eq(workouts.id, row.id));
-    if (skill.status === 'published' && (!same || !row.currentRevisionId)) await writeBlocksAndRefresh(db, row.id, undefined, undefined, 'published', by);
-    return row.id;
+    return {
+      workoutId: row.id,
+      write: async () => {
+        const same = !row.deletedAt && (Object.keys(values) as (keyof typeof values)[]).every((k) => row[k] === values[k]);
+        if (!same) await db.update(workouts).set({ ...values, deletedAt: null, updatedAt: new Date() }).where(eq(workouts.id, row.id));
+        if (skill.status === 'published' && (!same || !row.currentRevisionId)) await writeBlocksAndRefresh(db, row.id, undefined, undefined, 'published', by);
+      },
+    };
   }
   // Its own rutina, or (nothing written yet) the empty row that keeps its place.
-  const place = row ?? (w && hasContent(w.variants) ? undefined : await liveWorkoutRow(db, currentId));
-  if (place && followsSkill(place, skill.id)) {
-    await db.update(workouts).set({ ...values, deletedAt: null, updatedAt: new Date() }).where(eq(workouts.id, place.id));
-    await writeBlocksAndRefresh(db, place.id, w?.variants ?? [], w?.extraMuscleIds, skill.status, by);
-    return place.id;
+  const own = row ?? place;
+  if (own && followsSkill(own, skill.id)) {
+    return {
+      workoutId: own.id,
+      write: async () => {
+        await db.update(workouts).set({ ...values, deletedAt: null, updatedAt: new Date() }).where(eq(workouts.id, own.id));
+        await writeBlocksAndRefresh(db, own.id, w?.variants ?? [], w?.extraMuscleIds, skill.status, by);
+      },
+    };
   }
   const [created] = await db
     .insert(workouts)
@@ -173,8 +202,7 @@ async function writeLevelWorkout(db: Database, skill: SkillRow, l: SkillLevelInp
   if (!created) throw new Error('No se pudo crear la rutina del nivel');
   // Its variants and blocks are new too, also when the rutina sent was retired meanwhile (a version in progress may still carry it).
   const variants = (w?.variants ?? []).map((v) => ({ ...v, id: undefined, blocks: v.blocks.map((b) => ({ ...b, id: undefined })) }));
-  await writeBlocksAndRefresh(db, created.id, variants, w?.extraMuscleIds, skill.status, by);
-  return created.id;
+  return { workoutId: created.id, write: () => writeBlocksAndRefresh(db, created.id, variants, w?.extraMuscleIds, skill.status, by) };
 }
 
 /** The levels for the checks: a rutina only linked comes with what it has now (one that is gone leaves its level without any). */
@@ -338,12 +366,15 @@ skillsRoute.openapi(
     const status = input.status ?? now.status;
     // Checked before anything is written: the levels sent, or the ones it has.
     const levels = input.levels && (await withLinked(db, id, input.levels));
-    const problem =
-      (input.levels ? (repeatedRutinaMessage(levels!) ?? (await goallessLevelMessage(db, input.levels.flatMap((l) => l.workout ?? []), id))) : null) ??
-      (status === 'published' ? await unpublishableMessage(db, id, levels ?? savedLevels((await loadFull(db, now)).levels)) : null);
+    const sent = (input.levels ?? []).flatMap((l) => l.workout ?? []);
+    const [goalless, unpublishable, conflicts] = await Promise.all([
+      goallessLevelMessage(db, sent, id),
+      status === 'published' ? (levels ? unpublishableMessage(db, id, levels) : loadFull(db, now).then((full) => unpublishableMessage(db, id, savedLevels(full.levels)))) : null,
+      changedMeanwhile(db, sent, { skillId: id }),
+    ]);
+    const problem = (levels ? repeatedRutinaMessage(levels) : null) ?? goalless ?? unpublishable;
     if (problem) return c.json({ error: problem }, 400);
     // A rutina edited here that someone changed elsewhere since: nothing is written until the admin says which one stays.
-    const conflicts = await changedMeanwhile(db, (input.levels ?? []).flatMap((l) => l.workout ?? []), { skillId: id });
     if (conflicts.length) return c.json({ error: conflictMessage(conflicts), conflicts }, 409);
     const set: PgUpdateSetSource<typeof skills> = { updatedAt: new Date() };
     if (input.name !== undefined) set.name = input.name;
@@ -370,7 +401,7 @@ skillsRoute.openapi(
         .set({ status: row.status, difficulty: row.difficulty ?? 'beginner' })
         .where(and(eq(workouts.ownerSkillId, row.id), eq(workouts.listed, false), isNull(workouts.deletedAt)))
         .returning({ id: workouts.id });
-      if (row.status === 'published') for (const w of own) await writeBlocksAndRefresh(db, w.id, undefined, undefined, 'published', by);
+      if (row.status === 'published') await forAll(own, (w) => writeBlocksAndRefresh(db, w.id, undefined, undefined, 'published', by));
     }
     if (row.status === 'published') {
       await publishSkill(db, row.id, by);
