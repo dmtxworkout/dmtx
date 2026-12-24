@@ -166,7 +166,17 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
           options={[
             { value: 'text', label: 'Texto' },
             { value: 'video', label: 'Video' },
-            { value: 'goal', label: block.goals.length ? `Objetivo · ${block.goals.length}` : 'Objetivo' },
+            {
+              value: 'goal',
+              label: block.goals.length ? (
+                <span className="inline-flex items-center gap-1.5">
+                  Objetivo
+                  <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold leading-none text-white">{block.goals.length}</span>
+                </span>
+              ) : (
+                'Objetivo'
+              ),
+            },
           ]}
         />
         {parsed.diagnostics.some((d) => d.severity === 'error') && <span className="text-[12px] font-medium text-accent-dark">Hay errores en el texto</span>}

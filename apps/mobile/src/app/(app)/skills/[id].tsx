@@ -12,7 +12,6 @@ import { api } from '../../../lib/api';
 import { useTrackActivity } from '../../../lib/activity';
 import { es } from '../../../i18n';
 import { LikeButton } from '../../../components/like-button';
-import { LevelGoals } from '../../../components/level-goal';
 import { CollectionDownloadButton } from '../../../components/collection-download-button';
 import { ChevronRightIcon, DownloadCircleIcon } from '../../../components/icons';
 import { ConfirmDialog } from '../../../components/confirm';
@@ -191,9 +190,6 @@ export default function SkillDetalle() {
                     ) : null}
                     {open ? <ChevronRightIcon size={18} color={colors.ink4} /> : null}
                   </Pressable>
-                  {/* What opens the next level, a row of its own under the level */}
-                  {!l.locked ? <LevelGoals goals={l.unlockGoals} last={i === s.levels.length - 1} className="mt-3" /> : null}
-
                 </View>
               );
             })}

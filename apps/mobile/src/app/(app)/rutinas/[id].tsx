@@ -12,7 +12,7 @@ import { BodyMap } from '../../../components/body-map';
 import { useTrackActivity } from '../../../lib/activity';
 import { DownloadButton } from '../../../components/download-button';
 import { LikeButton } from '../../../components/like-button';
-import { goalMark, goalTarget, listOf } from '../../../components/level-goal';
+import { GoalMark, goalMark, goalTarget, type LevelGoal } from '../../../components/level-goal';
 import { useStickyHeader } from '../../../components/sticky-header';
 import { api } from '../../../lib/api';
 import { canDownload, useDownload } from '../../../lib/downloads';
@@ -253,8 +253,8 @@ export default function RutinaDetalle() {
   ) : null;
   const { header: stickyHeader, onScroll, titleRef, onTitleLayout } = useStickyHeader(loaded ? headingOf(loaded).title : '', actions);
   const [sheet, setSheet] = useState<
-    | { kind: 'exercise'; exercise: PlayerExercise; lines: string[]; notes: string | null }
-    | { kind: 'alternatives'; item: WorkoutItem; target: string }
+    | { kind: 'exercise'; exercise: PlayerExercise; lines: string[]; notes: string | null; goals: LevelGoal[] }
+    | { kind: 'alternatives'; item: WorkoutItem; target: string; goals: LevelGoal[] }
     // A main block, tapped: play it, or log its results.
     | { kind: 'block'; block: WorkoutBlock }
     | null
@@ -338,9 +338,11 @@ export default function RutinaDetalle() {
       params: { id: w.id, ...(w.variantId ? { variant: w.variantId } : {}), ...(blockMode ? { mode: blockMode } : {}), ...(as ? { day: as } : {}), ...(skill ? { skill } : {}), ...(b ? { block: b.id } : {}) },
     });
   }
-  // Its goals (a skill level's, or its blocks' own): next to the reps of the exercise that counts («objetivo 12 reps»).
+  // Its goals (a skill level's, or its blocks' own): listed under «Lo que necesitas», and each mark beside its exercise.
   const goals = w.partOf?.kind === 'skill' ? (w.partOf.goals ?? []) : w.blocks.flatMap((b) => b.goals);
   const goalsOf = (b: WorkoutBlock, it: WorkoutItem) => goals.filter((g) => g.exerciseId === it.exerciseId && (!g.workoutBlockId || g.workoutBlockId === b.id));
+  /** The ones of the variant on screen. */
+  const goalsHere = goals.filter((g) => !g.workoutBlockId || w.blocks.some((b) => b.id === g.workoutBlockId));
   const sheetItem = sheet?.kind === 'alternatives' ? sheet.item : null;
 
   /**
@@ -449,9 +451,8 @@ export default function RutinaDetalle() {
                     const restAfter = it.restBetweenSeconds && (ownRounds || multi) ? it.restBetweenSeconds : null;
                     // Under the name: what to do, and the goal on this exercise (reached, or the best so far).
                     const meta = [target, sub].filter(Boolean).join(' · ') + (swaps[it.id] ? '  ·  alternativa' : '');
-                    const itGoals = goalsOf(b, it);
-                    const goalMet = itGoals.length > 0 && itGoals.every((g) => g.met);
-                    const goalBest = itGoals.find((g) => !g.met && g.best != null);
+                    // Its goals are the original's: an alternative done instead doesn't count for them.
+                    const itGoals = swaps[it.id] ? [] : goalsOf(b, it);
                     // The next exercise starting its own rounds stands apart (a gap, no line through).
                     const nextIt = u.items[ii + 1];
                     const nextOwn = !multi && !!nextIt && nextIt.kind === 'exercise' && !!nextIt.sets && nextIt.sets > 1;
@@ -466,33 +467,29 @@ export default function RutinaDetalle() {
                             <Text className="py-1 font-bold text-[17px] text-ink">{ownRounds} rondas</Text>
                           </View>
                         ) : null}
-                        <Pressable disabled={!ex} onPress={() => ex && setSheet({ kind: 'exercise', exercise: ex, lines, notes: it.notes })} className="flex-row items-center gap-3">
+                        <Pressable disabled={!ex} onPress={() => ex && setSheet({ kind: 'exercise', exercise: ex, lines, notes: it.notes, goals: itGoals })} className="flex-row items-center gap-3">
                           <Rail top={multi || (ii > 0 && !ownRounds) || !!ownRounds} bottom={joinBelow || !!restAfter}>
                             <View className="my-2 rounded-full border-[3px] border-bg">
                               <Thumb uri={ex?.thumbnailUrl} className="h-12 w-12" radius={24} />
                             </View>
                           </Rail>
                           <View className="min-w-0 flex-1 gap-0.5">
-                            <Text numberOfLines={2} className="font-semibold text-[16px] text-ink">
-                              {ex?.name ?? 'Ejercicio'}
-                            </Text>
+                            <View className="flex-row items-start gap-2">
+                              <Text numberOfLines={2} className="min-w-0 flex-1 font-semibold text-[16px] leading-5 text-ink">
+                                {ex?.name ?? 'Ejercicio'}
+                              </Text>
+                              {/* The exercise has a goal: the mark to reach, on the name's line, with a check once reached */}
+                              <GoalMark goals={itGoals} />
+                            </View>
                             {meta ? (
                               <Text numberOfLines={1} className="font-mono text-[12px] text-ink-3">
                                 {meta}
                               </Text>
                             ) : null}
-                            {/* A goal on this exercise, on its own line: the mark to reach, and a check once reached or the best so far */}
-                            {itGoals.length ? (
-                              <View className="flex-row items-baseline gap-1.5">
-                                <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-accent">{w.partOf?.kind !== 'skill' ? 'Objetivo' : w.partOf.lastLevel ? 'Para completar el skill' : 'Para pasar de nivel'}</Text>
-                                <Text className={`font-mono-semibold text-[13px] ${goalMet ? 'text-ink-3' : 'text-ink'}`}>{listOf(itGoals.map((g) => goalTarget(g, units)))}</Text>
-                                {goalMet ? <Text className="font-mono-semibold text-[12px] text-accent">✓</Text> : goalBest ? <Text className="font-mono text-[11px] text-ink-3">· mejor {goalMark(goalBest, goalBest.best!, units)}</Text> : null}
-                              </View>
-                            ) : null}
                           </View>
                           {original?.alternatives?.length ? (
                             <Pressable
-                              onPress={() => setSheet({ kind: 'alternatives', item: it, target })}
+                              onPress={() => setSheet({ kind: 'alternatives', item: it, target, goals: goalsOf(b, it) })}
                               hitSlop={8}
                               accessibilityLabel="Ver alternativas"
                               className={`h-9 w-9 items-center justify-center rounded-full ${swaps[it.id] ? 'bg-accent' : 'bg-surface-2'}`}
@@ -586,6 +583,21 @@ export default function RutinaDetalle() {
             <Text className="font-sans text-[14px] leading-6 text-ink">{w.equipment.length ? w.equipment.join(' · ') : 'Sin equipo'}</Text>
           </View>
 
+          {/* What to reach: each goal's exercise and mark, with a check once reached or the member's best so far */}
+          {goalsHere.length ? (
+            <View className="gap-1.5">
+              <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-ink-3">{goalsHere.length === 1 ? 'Objetivo' : 'Objetivos'}</Text>
+              <View>
+                {goalsHere.map((g, i) => (
+                  <Text key={i} className="font-sans text-[14px] leading-6 text-ink">
+                    {g.exerciseName} <Text className="font-semibold">{goalTarget(g, units)}</Text>
+                    {g.met ? <Text className="text-success"> ✓</Text> : g.best != null ? <Text className="text-ink-3"> · tu mejor {goalMark(g, g.best, units)}</Text> : null}
+                  </Text>
+                ))}
+              </View>
+            </View>
+          ) : null}
+
           {/* The blocks, in order: the warm-up, each main block, the stretch */}
           {tabs ? (
             <View className="pt-2">
@@ -665,7 +677,7 @@ export default function RutinaDetalle() {
           ]}
         />
       ) : null}
-      {sheet?.kind === 'exercise' ? <ExerciseSheet exercise={sheet.exercise} lines={sheet.lines} notes={sheet.notes} onClose={() => setSheet(null)} /> : null}
+      {sheet?.kind === 'exercise' ? <ExerciseSheet exercise={sheet.exercise} lines={sheet.lines} notes={sheet.notes} goals={sheet.goals} onClose={() => setSheet(null)} /> : null}
       {sheet?.kind === 'block' ? (
         <Sheet title={blockTitle(sheet.block)} onClose={() => setSheet(null)}>
           <View className="pb-2">
@@ -718,6 +730,7 @@ export default function RutinaDetalle() {
           original={sheetItem.exercise}
           current={swaps[sheetItem.id] ?? sheetItem.exercise}
           target={sheet?.kind === 'alternatives' ? sheet.target : ''}
+          goals={sheet?.kind === 'alternatives' ? sheet.goals : []}
           onPick={(e) => {
             swapExercise(w.id, sheetItem.id, e.id === sheetItem.exercise!.id ? null : e);
             setSheet(null);

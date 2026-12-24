@@ -3,9 +3,11 @@ import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Thumb } from './ui';
 import { Markdown } from './markdown';
+import { GoalMark, goalTarget, listOf, type LevelGoal } from './level-goal';
 import { VideoPhase } from './video-phase';
-import { BackIcon, CheckIcon, CloseIcon, PlayIcon } from './icons';
+import { BackIcon, CheckIcon, CloseIcon, PlayIcon, TargetIcon } from './icons';
 import { useColors } from '../theme';
+import { useUnits } from '../lib/units-context';
 import type { PlayerExercise } from '../lib/types';
 
 /**
@@ -76,16 +78,19 @@ export function ExerciseSheet({
   exercise,
   lines,
   notes,
+  goals = [],
   onClose,
 }: {
   exercise: PlayerExercise;
   lines: string[];
   notes?: string | null;
+  /** Its goals in this block, if any. */
+  goals?: LevelGoal[];
   onClose: () => void;
 }) {
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <ExerciseView exercise={exercise} lines={lines} notes={notes} onClose={onClose} />
+      <ExerciseView exercise={exercise} lines={lines} notes={notes} goals={goals} onClose={onClose} />
     </Modal>
   );
 }
@@ -95,12 +100,15 @@ function ExerciseView({
   exercise,
   lines,
   notes,
+  goals = [],
   onClose,
   onBack,
 }: {
   exercise: PlayerExercise;
   lines: string[];
   notes?: string | null;
+  /** Its goals in this block, if any. */
+  goals?: LevelGoal[];
   onClose: () => void;
   onBack?: () => void;
 }) {
@@ -132,6 +140,7 @@ function ExerciseView({
             ))}
           </View>
         ) : null}
+        <GoalMark goals={goals} whole />
         {notes ? <Text className="font-sans text-[14px] leading-6 text-ink">{notes}</Text> : null}
         {exercise.description ? <Markdown text={exercise.description} /> : null}
         {exercise.cues.length ? (
@@ -163,6 +172,7 @@ export function AlternativesSheet({
   original,
   current,
   target,
+  goals = [],
   onPick,
   onClose,
 }: {
@@ -170,10 +180,13 @@ export function AlternativesSheet({
   current: PlayerExercise;
   /** What the rutina asks («10 reps»), shown under each option. */
   target: string;
+  /** The original's goals in this block: an alternative doesn't count for them. */
+  goals?: LevelGoal[];
   onPick: (exercise: PlayerExercise) => void;
   onClose: () => void;
 }) {
   const colors = useColors();
+  const { units } = useUnits();
   // An option up close, inside the same sheet (a second sheet over this one misbehaves on iOS).
   const [info, setInfo] = useState<PlayerExercise | null>(null);
   const row = (e: PlayerExercise) => {
@@ -230,13 +243,22 @@ export function AlternativesSheet({
               hitSlop={10}
               className="h-9 w-9 items-center justify-center rounded-full bg-surface-2"
             >
-              <CloseIcon size={20} color={colors.white} />
+              <CloseIcon size={20} color={colors.ink} />
             </Pressable>
           </View>
           <Text className="font-sans text-[13px] leading-5 text-ink-3">
             Si no tienes el equipo o prefieres otra opción, cámbialo por una de estas. Se mantienen
             las series y repeticiones.
           </Text>
+          {goals.some((g) => !g.met) ? (
+            <View className="mt-1 flex-row items-center gap-2.5 rounded-2xl bg-surface-2 px-3.5 py-3">
+              <TargetIcon size={20} color={colors.accent} />
+              <Text className="flex-1 font-sans text-[13px] leading-5 text-ink-2">
+                El objetivo ({listOf(goals.map((g) => goalTarget(g, units)))}) es con {original.name}: con una
+                alternativa no cuenta.
+              </Text>
+            </View>
+          ) : null}
           <Text className="pt-3 font-mono-semibold text-[10px] uppercase tracking-widest text-accent">
             De la rutina
           </Text>

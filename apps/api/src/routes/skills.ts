@@ -3,13 +3,14 @@ import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import { skillLevels, skillProgress, skillRevisions, skills, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
-import { createSkillSchema, paginated, paginationQuerySchema, skillListItemSchema, skillSchema, slugify, updateSkillSchema } from '@dmtx/schemas';
+import { createSkillSchema, paginated, paginationQuerySchema, rutinaConflictsSchema, skillListItemSchema, skillSchema, slugify, updateSkillSchema } from '@dmtx/schemas';
 import type { RevisionRef, SkillLevelInput } from '@dmtx/schemas';
 import { allBlocks, blockLabels, hasContent, loadWorkouts, uniqueSlug, writeBlocksAndRefresh } from './workouts';
 import { missingVideosMessage } from '../lib/blocks';
 import { goallessLevelMessage, haveGoals, levelGoals } from '../lib/levels';
 import { retireOrphanedSkillWorkouts } from '../lib/workout-usage';
 import { moveAllToLive, publishSkill, visibleProgress } from '../lib/revisions';
+import { asInputs, changedMeanwhile, conflictMessage, linkableRows } from '../lib/held-rutinas';
 import { createApp } from '../lib/openapi';
 import { requireAdmin } from '../middleware/auth';
 import { deleteDraft, listDrafts } from '../lib/drafts';
@@ -90,7 +91,8 @@ async function loadFull(db: Database, s: SkillRow) {
  * Write the skill's levels, each with its rutina. A linked rutina is updated in
  * place, as a program does with its days' (it is one rutina wherever it is
  * used); one written here takes the level's name and the skill's status and
- * difficulty. Levels with an id are updated, new ones created, the rest
+ * difficulty. A level that only names its rutina (`workoutId`, not edited in
+ * the builder) links it without writing it. Levels with an id are updated, new ones created, the rest
  * deleted. Rutinas written here that no level is any more are retired; linked
  * ones are never deleted. The unlock goals are read back from the blocks.
  */
@@ -117,7 +119,9 @@ const liveWorkoutRow = async (db: Database, id: string | null | undefined): Prom
 /** Write a level's rutina and return its id. A level always has a row: one without a rutina yet keeps an empty one of its own. */
 async function writeLevelWorkout(db: Database, skill: SkillRow, l: SkillLevelInput, currentId: string | null, by: string | null): Promise<string> {
   const w = l.workout;
-  const row = await liveWorkoutRow(db, w?.id);
+  const [row] = await linkableRows(db, [w?.id ?? l.workoutId].filter((x): x is string => !!x), { skillId: skill.id });
+  // Only linked: it stays as it is.
+  if (!w && row && !followsSkill(row, skill.id)) return row.id;
   if (w && row && !followsSkill(row, skill.id)) {
     const [after] = await db
       .update(workouts)
@@ -148,10 +152,17 @@ async function writeLevelWorkout(db: Database, skill: SkillRow, l: SkillLevelInp
     // Reached through the skill only, never as a rutina of the catalog.
     listed: false,
   };
+  // Its own, not edited: only what it takes from the skill and the level, when that changed.
+  if (!w && row) {
+    const same = !row.deletedAt && (Object.keys(values) as (keyof typeof values)[]).every((k) => row[k] === values[k]);
+    if (!same) await db.update(workouts).set({ ...values, deletedAt: null, updatedAt: new Date() }).where(eq(workouts.id, row.id));
+    if (skill.status === 'published' && (!same || !row.currentRevisionId)) await writeBlocksAndRefresh(db, row.id, undefined, undefined, 'published', by);
+    return row.id;
+  }
   // Its own rutina, or (nothing written yet) the empty row that keeps its place.
   const place = row ?? (w && hasContent(w.variants) ? undefined : await liveWorkoutRow(db, currentId));
   if (place && followsSkill(place, skill.id)) {
-    await db.update(workouts).set({ ...values, updatedAt: new Date() }).where(eq(workouts.id, place.id));
+    await db.update(workouts).set({ ...values, deletedAt: null, updatedAt: new Date() }).where(eq(workouts.id, place.id));
     await writeBlocksAndRefresh(db, place.id, w?.variants ?? [], w?.extraMuscleIds, skill.status, by);
     return place.id;
   }
@@ -164,6 +175,14 @@ async function writeLevelWorkout(db: Database, skill: SkillRow, l: SkillLevelInp
   const variants = (w?.variants ?? []).map((v) => ({ ...v, id: undefined, blocks: v.blocks.map((b) => ({ ...b, id: undefined })) }));
   await writeBlocksAndRefresh(db, created.id, variants, w?.extraMuscleIds, skill.status, by);
   return created.id;
+}
+
+/** The levels for the checks: a rutina only linked comes with what it has now (one that is gone leaves its level without any). */
+async function withLinked(db: Database, skillId: string | null, levels: SkillLevelInput[]): Promise<SkillLevelInput[]> {
+  const only = levels.flatMap((l) => (!l.workout && l.workoutId ? [l.workoutId] : []));
+  if (!only.length) return levels;
+  const inputs = await asInputs(db, await linkableRows(db, only, skillId ? { skillId } : {}));
+  return levels.map((l) => (l.workout ? l : { ...l, workout: inputs.find((w) => w.id === l.workoutId) ?? null }));
 }
 
 /** The same rutina on two levels: passing one would pass the other at once. */
@@ -269,7 +288,8 @@ skillsRoute.openapi(
   async (c) => {
     const db = c.get('db');
     const input = c.req.valid('json');
-    const problem = repeatedRutinaMessage(input.levels) ?? (await goallessLevelMessage(db, input.levels.flatMap((l) => l.workout ?? []))) ?? (input.status === 'published' ? await unpublishableMessage(db, null, input.levels) : null);
+    const levels = await withLinked(db, null, input.levels);
+    const problem = repeatedRutinaMessage(levels) ?? (await goallessLevelMessage(db, input.levels.flatMap((l) => l.workout ?? []))) ?? (input.status === 'published' ? await unpublishableMessage(db, null, levels) : null);
     if (problem) return c.json({ error: problem }, 400);
     const [row] = await db
       .insert(skills)
@@ -306,6 +326,7 @@ skillsRoute.openapi(
       200: { description: 'Actualizada', content: { 'application/json': { schema: skillSchema } } },
       400: { description: 'No se puede publicar', content: { 'application/json': { schema: errorSchema } } },
       404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
+      409: { description: 'Una rutina editada aquí cambió en otra parte', content: { 'application/json': { schema: rutinaConflictsSchema } } },
     },
   }),
   async (c) => {
@@ -316,10 +337,14 @@ skillsRoute.openapi(
     if (!now) return c.json({ error: 'No encontrado' }, 404);
     const status = input.status ?? now.status;
     // Checked before anything is written: the levels sent, or the ones it has.
+    const levels = input.levels && (await withLinked(db, id, input.levels));
     const problem =
-      (input.levels ? (repeatedRutinaMessage(input.levels) ?? (await goallessLevelMessage(db, input.levels.flatMap((l) => l.workout ?? []), id))) : null) ??
-      (status === 'published' ? await unpublishableMessage(db, id, input.levels ?? savedLevels((await loadFull(db, now)).levels)) : null);
+      (input.levels ? (repeatedRutinaMessage(levels!) ?? (await goallessLevelMessage(db, input.levels.flatMap((l) => l.workout ?? []), id))) : null) ??
+      (status === 'published' ? await unpublishableMessage(db, id, levels ?? savedLevels((await loadFull(db, now)).levels)) : null);
     if (problem) return c.json({ error: problem }, 400);
+    // A rutina edited here that someone changed elsewhere since: nothing is written until the admin says which one stays.
+    const conflicts = await changedMeanwhile(db, (input.levels ?? []).flatMap((l) => l.workout ?? []), { skillId: id });
+    if (conflicts.length) return c.json({ error: conflictMessage(conflicts), conflicts }, 409);
     const set: PgUpdateSetSource<typeof skills> = { updatedAt: new Date() };
     if (input.name !== undefined) set.name = input.name;
     if (input.slug !== undefined) set.slug = input.slug;

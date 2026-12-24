@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { ContentStatus, Draft, DraftKind, DraftPayload, DraftRef } from '@dmtx/schemas';
+import type { ContentStatus, Draft, DraftKind, DraftPayload, DraftRef, ProgramWorkout } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -64,6 +64,7 @@ export function useVersioning<P extends DraftPayload>({
   payloadJson,
   publishedJson,
   draftJson,
+  rutinas,
 }: {
   kind: DraftKind;
   ownerId: string;
@@ -78,6 +79,8 @@ export function useVersioning<P extends DraftPayload>({
   publishedJson: string | null;
   /** The open draft as loaded, as that JSON. */
   draftJson: string | null;
+  /** The rutinas on the canvas as the server has them (a program's, a skill's), for a version saved from it to be opened with. */
+  rutinas?: () => ProgramWorkout[];
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -96,7 +99,7 @@ export function useVersioning<P extends DraftPayload>({
   const unsaved = !!payloadJson && !!reference && payloadJson !== reference;
   const invalidate = () => qc.invalidateQueries({ queryKey: [kind, ownerId] });
   /** What a draft holds now, for whoever opens it next (the builder page reads it from here instead of loading it). */
-  const remember = (ref: DraftRef, p: DraftPayload) => qc.setQueryData<Draft>(['draft', kind, ownerId, ref.id], { ...ref, kind, payload: p });
+  const remember = (ref: DraftRef, p: DraftPayload) => qc.setQueryData<Draft>(['draft', kind, ownerId, ref.id], { ...ref, kind, payload: p, rutinas: rutinas?.() ?? [] });
 
   /** «Guardar» on the open draft. */
   const write = useMutation({
@@ -123,10 +126,10 @@ export function useVersioning<P extends DraftPayload>({
     },
     onSuccess: ({ ref, payload: sent, json }, from) => {
       toast(`Guardado como ${ref.name}`);
-      remember(ref, sent);
       void invalidate();
       const href = versionHref(pathname, { draftId: ref.id });
       if (from) return router.push(href);
+      remember(ref, sent);
       // A new version of what is on screen: the canvas goes on as that version (what was typed meanwhile is still to save).
       touched.current = true;
       saved.current = json;

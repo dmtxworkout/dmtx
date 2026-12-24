@@ -15,6 +15,8 @@ import { revisionRefSchema, workoutSchema, workoutVariantInputSchema } from './w
 export const programWorkoutInputSchema = z.object({
   key: z.string().min(1).max(60),
   id: uuidSchema.optional(),
+  /** The `contentVersion` this edit started from: refused (409) if the rutina has changed since. Without it, it is written as sent. */
+  baseVersion: z.string().max(80).optional(),
   /** Every rutina has a name: it is what the member sees on the day and on the rutina's screen. */
   name: z.string().trim().min(1).max(200),
   description: z.string().max(5000).nullish(),
@@ -49,7 +51,11 @@ export const programDayInputSchema = z.object({
   /** Its week (0-based). */
   week: z.number().int().min(0).max(199).default(0),
   isRestDay: z.boolean().default(false),
-  /** The day's rutina; null on a rest day or an empty day. */
+  /**
+   * The day's rutina; null on a rest day or an empty day. A rutina's id that is
+   * not among `workouts` links it as it is, without writing it: what the
+   * builder sends for the ones not edited here.
+   */
   workoutKey: z.string().max(60).nullish(),
 });
 export type ProgramDayInput = z.infer<typeof programDayInputSchema>;
@@ -88,12 +94,18 @@ export const updateProgramSchema = updateSchemaOf(createProgramSchema).extend({
   /** Publishing a version in progress: it is removed once applied (what it made is the new revision). */
   draftId: uuidSchema.optional(),
 });
+/** A rutina sent with edits that someone changed elsewhere meanwhile (409): `version` is what it is now. */
+export const rutinaConflictSchema = z.object({ id: uuidSchema, name: z.string(), version: z.string() });
+export type RutinaConflict = z.infer<typeof rutinaConflictSchema>;
+export const rutinaConflictsSchema = z.object({ error: z.string(), conflicts: z.array(rutinaConflictSchema) });
 export type UpdateProgramInput = z.infer<typeof updateProgramSchema>;
 
 /**
  * The editor's unpublished work, saved as it goes: everything «Publicar» would
- * send, kept on the program and never applied until then. Its rutinas carry
- * the editor's keys (an id, or `new-N` for one not created yet).
+ * send, kept on the program and never applied until then. Its `workouts` are
+ * the rutinas written or edited in it, under the editor's keys (an id, or
+ * `new-N` for one not created yet); the rest are only linked by the days, so
+ * they always have what they have today.
  */
 export const programDraftSchema = createProgramSchema;
 export type ProgramDraft = z.infer<typeof programDraftSchema>;

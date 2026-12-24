@@ -2,6 +2,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { createDraftSchema, draftKindSchema, draftListSchema, draftRefSchema, draftSchema, updateDraftSchema } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
 import { createDraft, deleteDraft, getDraft, listDrafts, ownerExists, parsePayload, updateDraft } from '../lib/drafts';
+import { rutinasOfDraft } from '../lib/held-rutinas';
 import { requireAdmin } from '../middleware/auth';
 
 const errorSchema = z.object({ error: z.string() });
@@ -78,7 +79,7 @@ draftsRoute.openapi(
     const { kind, ownerId, draftId } = c.req.valid('param');
     const d = await getDraft(db, kind, ownerId, draftId);
     if (!d) return c.json({ error: 'No encontrado' }, 404);
-    return c.json(d, 200);
+    return c.json({ ...d, rutinas: await rutinasOfDraft(db, kind, ownerId, d.payload) }, 200);
   },
 );
 

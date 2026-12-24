@@ -6,9 +6,9 @@
 // revision when published. Saving follows use-versioning: a published skill is
 // never saved onto — its changes go to a new version, published apart.
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { Draft, MovePreview, RevisionDetail, SavedBlockListItem, Skill, SkillDraftInput, SkillGoal, SkillRevisionSnapshot, WorkoutListItem } from '@dmtx/schemas';
+import type { Draft, MovePreview, RevisionDetail, RutinaConflict, SavedBlockListItem, Skill, SkillDraftInput, SkillGoal, SkillRevisionSnapshot, WorkoutListItem } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { Button } from '@/components/ui/button';
@@ -19,12 +19,13 @@ import { Switch } from '@/components/ui/switch';
 import { MediaField } from '@/components/media-field';
 import { RichTextField } from '@/components/rich-text';
 import { RutinaPicker } from '@/components/rutina-picker';
+import { ActionsMenu } from '@/components/ui/actions-menu';
 import { useVariants } from '@/components/ui/variant-picker';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
-import { allBlocksOf, blockFromApi, blockInput, blocksDuration, copyBlockDraft, copyWorkoutDraft, fmtMinutes, heldWorkoutInput, hydrateLinkedBlocks, insertBlock, insertBlockAfter, isOrphanLinked, keepSkillKeys, linkedBlockDraft, listNames, moveBlock, newBlockDraft, newKey, newWorkoutDraft, sharedWhere, skillFromApi, skillFromRevision, workoutFromApi, type BlockDraft, type LevelDraft, type SkillState, type VariantDraft, type WorkoutDraft } from './model';
+import { allBlocksOf, blockFromApi, blockInput, blocksDuration, copyBlockDraft, copyWorkoutDraft, fmtMinutes, hydrateLinkedBlocks, insertBlock, insertBlockAfter, isOrphanLinked, keepSkillKeys, levelRutinaInput, linkedBlockDraft, listNames, liveRutinas, moveBlock, newBlockDraft, newKey, newWorkoutDraft, rebased, sharedWhere, skillFromApi, skillFromRevision, viewOfBlock, workoutFromApi, type BlockDraft, type LevelDraft, type SkillState, type VariantDraft, type WorkoutDraft } from './model';
 import { BlockChain, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, VariantPill, fanPos } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, HISTORY_ITEM, versionsCard, type CardSpec } from './builder-tools';
@@ -33,6 +34,7 @@ import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { useUndoable } from './use-undoable';
+import { RutinaConflictsDialog, conflictsOf, resolved, type RutinaChoices } from './rutina-conflicts';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, DashedButton, Field, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
 import { FEATURED_HINT, StatusFields, SwitchRows } from './workout-panels';
@@ -40,7 +42,7 @@ import { stampedName } from '@/lib/utils';
 
 type Sel = { k: 'skill' } | { k: 'level'; l: number } | { k: 'block'; l: number; b: string; /** Opened to write its goal. */ goal?: boolean };
 
-const skillInput = (s: SkillState, catalog: Parameters<typeof blockInput>[1]) => ({
+const skillInput = (s: SkillState, catalog: Parameters<typeof blockInput>[1]): SkillDraftInput => ({
   name: s.name,
   description: s.description || null,
   difficulty: s.difficulty,
@@ -55,8 +57,7 @@ const skillInput = (s: SkillState, catalog: Parameters<typeof blockInput>[1]) =>
     id: l.id,
     name: l.name,
     description: l.description || null,
-    // A rutina written here goes by its skill and level.
-    workout: l.workout && { ...heldWorkoutInput(l.workout, catalog), ...(l.workout.createdHere ? { name: `${s.name} · ${l.name}`.slice(0, 200), description: null } : {}) },
+    ...levelRutinaInput(l.workout, `${s.name} · ${l.name}`, catalog),
   })),
 });
 
@@ -75,7 +76,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   const draftPayload = (draft?.payload as SkillDraftInput | undefined) ?? null;
   const revisionSnapshot = (revision?.snapshot as SkillRevisionSnapshot | undefined) ?? null;
   /** What the canvas shows at open: the draft, the published version asked for, or the live one. */
-  const initialState = () => (draftPayload ? skillFromApi(skill, draftPayload) : revisionSnapshot ? skillFromRevision(skill, revisionSnapshot) : skillFromApi(skill, null));
+  const initialState = () => (draftPayload ? skillFromApi(skill, draftPayload, draft?.rutinas) : revisionSnapshot ? skillFromRevision(skill, revisionSnapshot) : skillFromApi(skill, null));
   const router = useRouter();
   const qc = useQueryClient();
   const variantList = useVariants();
@@ -88,6 +89,8 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   // «Guardar como bloque guardado» on a level's block: which one and the name proposed.
   const [naming, setNaming] = useState<{ l: number; bkey: string; name: string } | null>(null);
   const [moveAsk, setMoveAsk] = useState<MovePreview | null>(null);
+  // A save refused because a rutina edited here changed elsewhere: which ones, and what was being sent.
+  const [conflict, setConflict] = useState<null | { conflicts: RutinaConflict[]; sent: { moveMembers: boolean; status?: 'published'; choices?: RutinaChoices } }>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
   // «Estadísticas» of a level: shown in the card in the editor's place until a node is clicked.
   const [stats, setStats] = useState<StatsTarget | null>(null);
@@ -112,11 +115,11 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
 
   // What is live and what the draft holds, to know when there is something to save; see use-versioning.
   const publishedJson = useMemo(() => (ready ? JSON.stringify(skillInput(revisionSnapshot ? skillFromRevision(skill, revisionSnapshot) : skillFromApi(skill, null), catalog)) : null), [skill, revisionSnapshot, catalog, ready]);
-  const draftJson = useMemo(() => (ready && draftPayload ? JSON.stringify(skillInput(skillFromApi(skill, draftPayload), catalog)) : null), [skill, draftPayload, catalog, ready]);
+  const draftJson = useMemo(() => (ready && draftPayload ? JSON.stringify(skillInput(skillFromApi(skill, draftPayload, draft?.rutinas), catalog)) : null), [skill, draftPayload, draft?.rutinas, catalog, ready]);
   const payload = useMemo(() => (ready ? skillInput(s, catalog) : null), [s, catalog, ready]);
   const payloadJson = payload ? JSON.stringify(payload) : null;
   const draftRef = draft ? { id: draft.id, name: draft.name, createdAt: draft.createdAt, updatedAt: draft.updatedAt, updatedBy: draft.updatedBy } : null;
-  const versioning = useVersioning({ kind: 'skill', ownerId: skill.id, status: skill.status, draft: draftRef, payload, payloadJson, publishedJson, draftJson });
+  const versioning = useVersioning({ kind: 'skill', ownerId: skill.id, status: skill.status, draft: draftRef, payload, payloadJson, publishedJson, draftJson, rutinas: () => liveRutinas(s.levels.flatMap((l) => l.workout ?? [])) });
 
   useEffect(() => {
     const all = s.levels.flatMap(blocksOfLevel);
@@ -126,22 +129,8 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     });
   }, [ready, s]);
 
-  // A version in progress holds what a linked rutina has, not where else it is used: asked for the ones no live level has.
-  const [usage, setUsage] = useState<Record<string, WorkoutDraft['usedIn']>>({});
-  const asked = useRef(new Set<string>());
-  useEffect(() => {
-    for (const { workout: w } of s.levels) {
-      if (!w?.id || w.createdHere || asked.current.has(w.id) || skill.levels.some((l) => l.workoutId === w.id)) continue;
-      const id = w.id;
-      asked.current.add(id);
-      void api.workouts
-        .get(id)
-        .then((full) => setUsage((u) => ({ ...u, [id]: { ...full.usedIn, skills: full.usedIn.skills.filter((x) => x.id !== skill.id) } })))
-        .catch(() => asked.current.delete(id));
-    }
-  }, [s, skill]);
   /** Where else a linked rutina is used, or null (one written here is used nowhere else). */
-  const usedElsewhere = (w: WorkoutDraft) => (w.createdHere ? null : sharedWhere({ ...w, usedIn: (w.id && usage[w.id]) || w.usedIn }, null, null));
+  const usedElsewhere = (w: WorkoutDraft) => (w.createdHere ? null : sharedWhere(w, null, null));
 
   const reload = useCallback(async () => {
     const fresh = await api.skills.get(skill.id);
@@ -166,10 +155,12 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   };
 
   const save = useMutation({
-    mutationFn: async ({ moveMembers, status }: { moveMembers: boolean; status?: 'published' }) => {
+    mutationFn: async ({ moveMembers, status, choices }: { moveMembers: boolean; status?: 'published'; choices?: RutinaChoices }) => {
       if (!payload) return;
       await applySavedEdits(s, catalog);
-      await api.skills.update(skill.id, { ...payload, ...(status ? { status } : {}), moveMembers, draftId: draft?.id });
+      // One left as it is now is only linked.
+      const levels = payload.levels.map((l) => (l.workout ? { ...l, workout: resolved(l.workout, choices), workoutId: l.workout.id } : l));
+      await api.skills.update(skill.id, { ...payload, levels, ...(status ? { status } : {}), moveMembers, draftId: draft?.id });
     },
     onSuccess: async () => {
       toast(s.status === 'published' ? 'Skill publicado' : 'Skill guardado');
@@ -177,7 +168,11 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
       qc.invalidateQueries({ queryKey: ['skills'] });
       qc.invalidateQueries({ queryKey: ['revisions'] });
     },
-    onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
+    onError: (e, sent) => {
+      const conflicts = conflictsOf(e);
+      if (conflicts) setConflict({ conflicts, sent });
+      else toast(e instanceof Error ? e.message : es.app.error, 'error');
+    },
   });
   const askAndSave = async () => {
     if (s.status === 'published' && skill.onOlderRevision > 0) {
@@ -225,8 +220,8 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   const newRutina = (l: number) => placeRutina(l, newWorkoutDraft(stampedName('Rutina'), s.difficulty ?? 'beginner', s.status));
   const useExisting = async (l: number, picked: WorkoutListItem) => {
     try {
-      const w = workoutFromApi(await api.workouts.get(picked.id));
-      placeRutina(l, { ...w, usedIn: { ...w.usedIn, skills: w.usedIn.skills.filter((x) => x.id !== skill.id) } });
+      const w = await api.workouts.get(picked.id);
+      placeRutina(l, workoutFromApi({ ...w, usedIn: { ...w.usedIn, skills: w.usedIn.skills.filter((x) => x.id !== skill.id) } }));
     } catch (e) {
       toast(e instanceof Error ? e.message : es.app.error, 'error');
     }
@@ -327,6 +322,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
         const fresh = await api.workouts.saveBlock(lv.workout.id, b.id, name);
         const fb = fresh.variants.flatMap((v) => v.blocks).find((x) => x.id === b.id);
         if (fb) replaceBlock(l, bkey, () => ({ ...blockFromApi(fb), key: bkey }));
+        setS((x) => ({ ...x, levels: x.levels.map((y, i) => (i === l && y.workout ? { ...y, workout: rebased(y.workout, fresh) } : y)) }));
       } else {
         const input = blockInput(b, catalog);
         const saved = await api.savedBlocks.create({ name, sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals });
@@ -430,8 +426,25 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     if (!card) {
       const blocks = blocksOfLevel(lv);
       const mains = blocks.filter((b) => b.section === 'main');
-      // «Agregar objetivo» opens the first work block without one (its «Objetivo» tab).
-      const goalBlock = mains.find((b) => !b.goals.length) ?? mains[0];
+      // «Agregar o editar objetivo»: the work blocks, each with the goals it has; one opens on its «Objetivo» tab.
+      const goalItems = (wk?.variants ?? []).flatMap((v) =>
+        v.blocks
+          .filter((b) => b.section === 'main')
+          .map((b) => {
+            const view = viewOfBlock(b, catalog);
+            const empty = !b.text.trim();
+            return {
+              disabled: empty,
+              onSelect: () => select({ k: 'block', l, b: b.key, goal: true }),
+              label: (
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate text-ink">{hasVariants(wk!) ? `${variantLabel(v)} · ${view.title}` : view.title}</span>
+                  <span className="truncate text-[12px] font-normal text-ink-3">{b.goals.length ? b.goals.map(goalText).join(', ') : empty ? 'Sin ejercicios todavía' : 'Sin objetivo'}</span>
+                </span>
+              ),
+            };
+          }),
+      );
       const where = wk && usedElsewhere(wk);
       const vm = wk?.variants.find((v) => v.key === openAlt);
       const choice = (title: string, fn: () => void) => (
@@ -508,7 +521,13 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                 ) : (
                   <p className="text-[12.5px] text-ink-3">Sin objetivo todavía: hace falta uno para publicar.</p>
                 )}
-                {goalBlock && <DashedButton label="Agregar objetivo" onClick={() => select({ k: 'block', l, b: goalBlock.key, goal: true })} className={cardButton} />}
+                <ActionsMenu
+                  label={mains.some((b) => b.goals.length) ? 'Agregar o editar objetivo' : 'Agregar objetivo'}
+                  items={goalItems}
+                  align="left"
+                  className="h-9 rounded-[10px] border-[1.5px] border-dashed border-faint-2 bg-white/60 px-4.5 text-[13px] font-normal text-ink-2 hover:border-ink-3"
+                  menuClassName="w-80"
+                />
               </Panel>
             )}
           </>
@@ -690,6 +709,17 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
           onPublish={(moveMembers) => {
             setMoveAsk(null);
             save.mutate({ moveMembers });
+          }}
+        />
+      )}
+      {conflict && (
+        <RutinaConflictsDialog
+          conflicts={conflict.conflicts}
+          confirmLabel={s.status === 'published' || conflict.sent.status ? 'Publicar' : 'Guardar'}
+          onClose={() => setConflict(null)}
+          onConfirm={(choices) => {
+            setConflict(null);
+            save.mutate({ ...conflict.sent, choices: { ...conflict.sent.choices, ...choices } });
           }}
         />
       )}

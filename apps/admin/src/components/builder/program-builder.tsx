@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Catalog } from '@dmtx/core';
 import { PROGRAM_WEEK_MAX_DAYS } from '@dmtx/schemas';
-import type { Draft, MovePreview, Program, ProgramDraft, ProgramRevisionSnapshot, RevisionDetail, SavedBlockListItem, WorkoutListItem } from '@dmtx/schemas';
+import type { Draft, MovePreview, Program, ProgramDraft, ProgramRevisionSnapshot, RevisionDetail, RutinaConflict, SavedBlockListItem, WorkoutListItem } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { cn, stampedName } from '@/lib/utils';
@@ -27,7 +27,7 @@ import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
-import { allBlocksOf, blockFromApi, copyVariantDraft, copyWorkoutDraft, fmtMinutes, insertBlock, insertBlockAfter, linkedBlockDraft, listNames, moveBlock, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, keepProgramKeys, programFromApi, programFromRevision, programInput, programStructureJson, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type VariantDraft, type WorkoutDraft, copyBlockDraft } from './model';
+import { allBlocksOf, blockFromApi, copyVariantDraft, copyWorkoutDraft, fmtMinutes, insertBlock, insertBlockAfter, linkedBlockDraft, listNames, moveBlock, moveEffect, newBlockDraft, newKey, newWorkoutDraft, hydrateLinkedBlocks, isOrphanLinked, keepProgramKeys, liveRutinas, programFromApi, programFromRevision, programInput, programStructureJson, rebased, sharedWhere, workoutDuration, workoutFromApi, type BlockDraft, type DayDraft, type ProgramState, type VariantDraft, type WorkoutDraft, copyBlockDraft } from './model';
 import { BlockChain, DayBranch, DayNode, HeadNode, NewVariantMenu, Pill, TOOL_PATHS, VariantPill, WeekNode, fanPos } from './nodes';
 import { VariantRow, VariantScreenBody } from './variant-screen';
 import { VariantDialog } from './variant-dialog';
@@ -36,6 +36,7 @@ import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
 import { BuilderTools, EditorCard, versionsCard, type CardSpec, HISTORY_ITEM } from './builder-tools';
 import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
+import { RutinaConflictsDialog, conflictsOf, resolved, type RutinaChoices } from './rutina-conflicts';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, DashedButton, Field, ICONS, Panel, Row, TopBar, Wire, inputClass } from './ui';
 import { FEATURED_HINT, StatusFields, SwitchRows, WorkoutAppPanel, WorkoutDetailsPanel, WorkoutMediaPanel } from './workout-panels';
@@ -49,7 +50,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const draftPayload = (draft?.payload as ProgramDraft | undefined) ?? null;
   const revisionSnapshot = (revision?.snapshot as ProgramRevisionSnapshot | undefined) ?? null;
   /** What the canvas shows at open: the draft, the published version asked for, or the live one. */
-  const initialState = () => (draftPayload ? programFromApi(program, draftPayload) : revisionSnapshot ? programFromRevision(program, revisionSnapshot) : programFromApi(program, null));
+  const initialState = () => (draftPayload ? programFromApi(program, draftPayload, draft?.rutinas) : revisionSnapshot ? programFromRevision(program, revisionSnapshot) : programFromApi(program, null));
   const qc = useQueryClient();
   const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
   const { state, setState, reset, undo, redo, canUndo, canRedo } = useUndoable<ProgramState>(initialState);
@@ -82,15 +83,17 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   // «Duplicar variante…»: the day and the variant being copied for another tag.
   const [duplicating, setDuplicating] = useState<{ w: number; d: number; v: string } | null>(null);
   const [moveAsk, setMoveAsk] = useState<null | { preview: MovePreview; onlyOnce: boolean }>(null);
+  // A save refused because a rutina edited here changed elsewhere: which ones, and what was being sent.
+  const [conflict, setConflict] = useState<null | { conflicts: RutinaConflict[]; sent: { moveMembers: boolean; status?: 'published'; choices?: RutinaChoices } }>(null);
 
   // What is live and what the open draft holds, to know when there is something to save; see use-versioning.
   const publishedJson = useMemo(() => (ready ? JSON.stringify(programInput(revisionSnapshot ? programFromRevision(program, revisionSnapshot) : programFromApi(program, null), catalog)) : null), [program, revisionSnapshot, catalog, ready]);
-  const draftJson = useMemo(() => (ready && draftPayload ? JSON.stringify(programInput(programFromApi(program, draftPayload), catalog)) : null), [program, draftPayload, catalog, ready]);
+  const draftJson = useMemo(() => (ready && draftPayload ? JSON.stringify(programInput(programFromApi(program, draftPayload, draft?.rutinas), catalog)) : null), [program, draftPayload, draft?.rutinas, catalog, ready]);
   const payload = useMemo(() => (ready ? programInput(state, catalog) : null), [state, catalog, ready]);
   const payloadJson = payload ? JSON.stringify(payload) : null;
   // On a published program, a change to the settings alone (no day or rutina touched) is saved live: the API makes no version for it.
   const settingsOnly = useMemo(() => !!payload && !!publishedJson && !draft && !revision && programStructureJson(payload) === programStructureJson(JSON.parse(publishedJson) as ProgramDraft), [payload, publishedJson, draft, revision]);
-  const versioning = useVersioning({ kind: 'program', ownerId: program.id, status: program.status, draft: draft ? { id: draft.id, name: draft.name, createdAt: draft.createdAt, updatedAt: draft.updatedAt, updatedBy: draft.updatedBy } : null, payload, payloadJson, publishedJson, draftJson });
+  const versioning = useVersioning({ kind: 'program', ownerId: program.id, status: program.status, draft: draft ? { id: draft.id, name: draft.name, createdAt: draft.createdAt, updatedAt: draft.updatedAt, updatedBy: draft.updatedBy } : null, payload, payloadJson, publishedJson, draftJson, rutinas: () => liveRutinas(Object.values(state.workouts)) });
 
   // A linked block the draft could not fill in (see hydrateLinkedBlocks): fetched once the page is up.
   useEffect(() => {
@@ -115,10 +118,10 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
 
   // --- Publish: apply everything (the saved-block edits first), then pass members along when asked.
   const publish = useMutation({
-    mutationFn: async ({ moveMembers, status }: { moveMembers: boolean; status?: 'published' }) => {
+    mutationFn: async ({ moveMembers, status, choices }: { moveMembers: boolean; status?: 'published'; choices?: RutinaChoices }) => {
       if (!payload) return;
       await applySavedEdits(state, catalog);
-      await api.programs.update(program.id, { ...payload, ...(status ? { status } : {}), moveMembers, draftId: draft?.id });
+      await api.programs.update(program.id, { ...payload, workouts: payload.workouts.flatMap((w) => resolved(w, choices) ?? []), ...(status ? { status } : {}), moveMembers, draftId: draft?.id });
     },
     onSuccess: async () => {
       toast(state.status === 'published' ? 'Programa publicado' : 'Programa guardado');
@@ -126,7 +129,11 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
       qc.invalidateQueries({ queryKey: ['programs'] });
       qc.invalidateQueries({ queryKey: ['revisions'] });
     },
-    onError: (e) => toast(e instanceof Error ? e.message : es.app.error, 'error'),
+    onError: (e, sent) => {
+      const conflicts = conflictsOf(e);
+      if (conflicts) setConflict({ conflicts, sent });
+      else toast(e instanceof Error ? e.message : es.app.error, 'error');
+    },
   });
   const askAndPublish = async () => {
     if (state.status === 'published' && program.onOlderRevision > 0) {
@@ -391,6 +398,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         const fresh = await api.workouts.saveBlock(w.id, b.id, name);
         const fb = fresh.variants.flatMap((v) => v.blocks).find((x) => x.id === b.id);
         if (fb) patchBlocks(wkey, vkey, (blocks) => blocks.map((x) => (x.key === bkey ? { ...blockFromApi(fb), key: bkey } : x)));
+        setState((s) => ({ ...s, workouts: { ...s.workouts, [wkey]: rebased(s.workouts[wkey]!, fresh) } }));
       } else {
         const { blockInput } = await import('./model');
         const input = blockInput(b, catalog);
@@ -877,6 +885,17 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           }}
         />
       )}
+      {conflict && (
+        <RutinaConflictsDialog
+          conflicts={conflict.conflicts}
+          confirmLabel={state.status === 'published' || conflict.sent.status ? 'Publicar' : 'Guardar'}
+          onClose={() => setConflict(null)}
+          onConfirm={(choices) => {
+            setConflict(null);
+            publish.mutate({ ...conflict.sent, choices: { ...conflict.sent.choices, ...choices } });
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -937,14 +956,17 @@ function WeekDays({ week, w, state, catalog, onPick, onMove }: { week: DayDraft[
 /** Publishing with members on older versions: leave them, or pass them to the new one. */
 export function MoveDialog({ preview, kind, onClose, onPublish }: { preview: MovePreview; kind: 'program' | 'skill'; onClose: () => void; onPublish: (moveMembers: boolean) => void }) {
   const [choice, setChoice] = useState<'leave' | 'move'>('leave');
-  const n = preview.total;
+  const one = preview.total === 1;
   return (
-    <Dialog open onClose={onClose} title={`${n} ${n === 1 ? 'persona sigue' : 'personas siguen'} la versión anterior`} className="max-w-lg">
+    <Dialog open onClose={onClose} title={one ? '¿Y quien ya lo empezó?' : '¿Y quienes ya lo empezaron?'} className="max-w-lg">
       <div className="flex flex-col gap-4 px-5 py-4 text-[13.5px] text-ink-2">
+        <p>
+          {one ? '1 persona está' : `${preview.total} personas están`} haciendo una versión anterior de este {kind === 'program' ? 'programa' : 'skill'}.
+        </p>
         {(
           [
-            ['leave', n === 1 ? 'Dejarla en su versión' : 'Dejarlas en su versión', 'Siguen lo que empezaron. Podrán cambiarse desde la app, o tú desde el historial.'],
-            ['move', n === 1 ? 'Pasarla a la nueva' : 'Pasarlas a la nueva', kind === 'program' ? `${preview.same} siguen en el mismo día · ${preview.advance} avanzan · ${preview.finish} terminan` : 'Los niveles que ya tienen abiertos se conservan.'],
+            ['leave', one ? 'Que siga como empezó' : 'Que sigan como empezaron', `${one ? 'Conserva' : 'Conservan'} los ${kind === 'program' ? 'días' : 'niveles'} que ${one ? 'tenía. En la app le sale un aviso para cambiarse cuando quiera.' : 'tenían. En la app les sale un aviso para cambiarse cuando quieran.'}`],
+            ['move', one ? 'Darle los cambios ahora' : 'Darles los cambios ahora', moveEffect(preview, kind)],
           ] as const
         ).map(([v, label, hint]) => (
           <label key={v} className={cn('flex cursor-pointer items-start gap-2.5 rounded-[10px] border px-3 py-2.5', choice === v ? 'border-ink' : 'border-line-2')}>

@@ -22,10 +22,12 @@ import type {
   ContentStatus,
   CoverCrop,
   Difficulty,
+  MovePreview,
   Program,
   ProgramDraft,
   ProgramRevisionSnapshot,
   ProgramWorkout,
+  ProgramWorkoutInput,
   RevisionRef,
   Skill,
   SkillDraftInput,
@@ -98,6 +100,10 @@ export interface WorkoutDraft {
   createdHere: boolean;
   usedIn: WorkoutUsage;
   currentRevision: RevisionRef | null;
+  /** The rutina as the server has it: while nothing here differs from it, the program or skill holding it only links it (see `isUntouched`). None on a new one. */
+  live?: Workout | ProgramWorkout;
+  /** The `contentVersion` the edits started from; the server refuses them if the rutina has changed since. */
+  baseVersion?: string;
 }
 
 /** A day: a rest day, empty, or one rutina (its variants are what the member picks between). */
@@ -227,7 +233,7 @@ export function blocksFromInput(blocks: WorkoutBlockInput[], base: BlockDraft[])
   });
 }
 
-type WorkoutInputLike = Omit<WorkoutDraftInput, 'variants' | 'status' | 'difficulty'> & { key: string; id?: string; variants: WorkoutVariantInput[]; status?: ContentStatus; difficulty?: Difficulty };
+type WorkoutInputLike = Omit<WorkoutDraftInput, 'variants' | 'status' | 'difficulty'> & { key: string; id?: string; baseVersion?: string; variants: WorkoutVariantInput[]; status?: ContentStatus; difficulty?: Difficulty };
 
 /** The variants as the draft kept them, each block filled in from the saved copy where the draft does not carry it (see `blocksFromInput`). */
 export function variantsFromInput(variants: WorkoutVariantInput[], base: VariantDraft[]): VariantDraft[] {
@@ -253,9 +259,11 @@ export function workoutFromInput(w: WorkoutInputLike, base: WorkoutDraft | undef
     featured: w.featured ?? base?.featured ?? false,
     extraMuscleIds: w.extraMuscleIds ?? base?.extraMuscleIds ?? [],
     variants: variantsFromInput(w.variants, base?.variants ?? []),
-    createdHere: base?.createdHere ?? true,
+    createdHere: base ? base.createdHere : !w.id,
     usedIn: base?.usedIn ?? { programs: [], skills: [] },
     currentRevision: base?.currentRevision ?? null,
+    live: base?.live,
+    baseVersion: w.baseVersion,
   };
 }
 
@@ -280,6 +288,8 @@ function workoutFromSaved(w: Workout | ProgramWorkout): WorkoutDraft {
     createdHere: 'createdHere' in w ? w.createdHere : false,
     usedIn: w.usedIn,
     currentRevision: w.currentRevision,
+    live: w,
+    baseVersion: w.contentVersion,
   };
 }
 
@@ -382,9 +392,9 @@ export function linkedBlockDraft(saved: { id: string; name: string; sourceText: 
 
 /**
  * The program as the builder holds it: the draft (the version in progress) when there is one
- * (the admin's unpublished work), else what is published. The draft's rutinas
- * come without the saved blocks' names and usage, so those are read from the
- * published copy of each rutina when it exists.
+ * (the admin's unpublished work), else what is published. The draft carries only
+ * the rutinas edited in it (without the saved blocks' names and usage): those it
+ * just links, and what the others lack, come from `rutinas`, as they are today.
  */
 /** Days (saved or from a draft) grouped into weeks, in order. */
 export function weeksOf(days: { id?: string; week: number; isRestDay: boolean; workoutKey?: string | null; workoutId?: string | null }[]): DayDraft[][] {
@@ -397,8 +407,8 @@ export function weeksOf(days: { id?: string; week: number; isRestDay: boolean; w
   return weeks.filter((w) => w.length);
 }
 
-export function programFromApi(p: Program, d: ProgramDraft | null = null): ProgramState {
-  const published = Object.fromEntries(p.workouts.map((w) => [w.id, workoutFromSaved(w)]));
+export function programFromApi(p: Program, d: ProgramDraft | null = null, rutinas: ProgramWorkout[] = []): ProgramState {
+  const published = Object.fromEntries([...p.workouts, ...rutinas].map((w) => [w.id, workoutFromSaved(w)]));
   if (!d) {
     return {
       name: p.name,
@@ -430,17 +440,19 @@ export function programFromApi(p: Program, d: ProgramDraft | null = null): Progr
     thumbnailCrop: d.thumbnailCrop ?? null,
     posterCrop: d.posterCrop ?? null,
     trailerAssetId: d.trailerAssetId ?? null,
-    weeks: weeksOf(d.days),
+    // A rutina deleted since is no longer the day's.
+    weeks: weeksOf(d.days.map((x) => (x.workoutKey && !workouts[x.workoutKey] ? { ...x, workoutKey: null } : x))),
     workouts,
   };
 }
 
 /** The skill as the builder holds it: its draft (the version in progress) when there is one, else what is saved. */
-export function skillFromApi(s: Skill, d: SkillDraftInput | null = null): SkillState {
+export function skillFromApi(s: Skill, d: SkillDraftInput | null = null, live: ProgramWorkout[] = []): SkillState {
   const saved = skillFromSaved(s);
   if (!d) return saved;
   const byId = new Map(saved.levels.filter((l) => l.id).map((l) => [l.id!, l]));
-  const rutinas = new Map(saved.levels.flatMap((l) => (l.workout?.id ? [[l.workout.id, l.workout] as const] : [])));
+  // As they are today: the live levels', and the ones this version links or edits.
+  const rutinas = new Map([...saved.levels.flatMap((l) => (l.workout?.id ? [[l.workout.id, l.workout] as const] : [])), ...live.map((w) => [w.id, workoutFromSaved(w)] as const)]);
   return {
     name: d.name,
     description: d.description ?? '',
@@ -460,8 +472,7 @@ export function skillFromApi(s: Skill, d: SkillDraftInput | null = null): SkillS
         id: l.id,
         name: l.name,
         description: l.description ?? '',
-        // One with an id that no live level has is a rutina of the portal this version links.
-        workout: w ? { ...workoutFromInput(w, known, { status: d.status, difficulty: d.difficulty ?? 'beginner' }), createdHere: w.id ? (known?.createdHere ?? false) : true } : null,
+        workout: w ? workoutFromInput(w, known, { status: d.status, difficulty: d.difficulty ?? 'beginner' }) : ((l.workoutId && rutinas.get(l.workoutId)) || null),
       };
     }),
   };
@@ -579,9 +590,10 @@ const daysInput = (weeks: DayDraft[][]) =>
   weeks.filter((week) => week.length).flatMap((week, w) => week.map((d) => ({ id: d.id, week: w, isRestDay: d.isRestDay, workoutKey: d.isRestDay ? null : d.workoutKey })));
 
 /** A rutina as the program or the skill that holds it sends it; only a listed one keeps a status and difficulty of its own. */
-export const heldWorkoutInput = (w: WorkoutDraft, catalog: Catalog) => ({
-  key: w.key,
+const heldWorkoutInput = (w: WorkoutDraft, catalog: Catalog): ProgramWorkoutInput => ({
+  key: w.id ?? w.key,
   id: w.id,
+  baseVersion: w.id ? w.baseVersion : undefined,
   name: w.name,
   description: w.description || null,
   thumbnailAssetId: w.thumbnailAssetId,
@@ -594,6 +606,45 @@ export const heldWorkoutInput = (w: WorkoutDraft, catalog: Catalog) => ({
   extraMuscleIds: w.extraMuscleIds,
   variants: w.variants.map((v) => variantInput(v, catalog)),
 });
+
+// What each rutina object sends, kept while that object lives: an edit makes a new one for its rutina only.
+const sentBy = new WeakMap<object, { catalog: Catalog; input: ProgramWorkoutInput; content: string }>();
+function heldOf(w: WorkoutDraft, catalog: Catalog) {
+  const known = sentBy.get(w);
+  if (known?.catalog === catalog) return known;
+  const input = heldWorkoutInput(w, catalog);
+  const { key: _key, baseVersion: _base, extraMuscleIds, ...rest } = input;
+  const made = { catalog, input, content: JSON.stringify({ ...rest, extraMuscleIds: [...(extraMuscleIds ?? [])].sort() }) };
+  sentBy.set(w, made);
+  return made;
+}
+const liveDrafts = new WeakMap<object, WorkoutDraft>();
+function liveDraftOf(live: Workout | ProgramWorkout): WorkoutDraft {
+  const known = liveDrafts.get(live) ?? workoutFromSaved(live);
+  liveDrafts.set(live, known);
+  return known;
+}
+
+/** Whether a rutina is just as the server has it: then whoever holds it links it, and it keeps what it has the day this is published. `levelNamed`: its name and description are the level's, not compared. */
+export function isUntouched(w: WorkoutDraft, catalog: Catalog, levelNamed = false): boolean {
+  if (!w.id || !w.live) return false;
+  const was = liveDraftOf(w.live);
+  if (!levelNamed || (w.name === was.name && w.description === was.description)) return heldOf(w, catalog).content === heldOf(was, catalog).content;
+  return heldOf({ ...w, name: was.name, description: was.description }, catalog).content === heldOf(was, catalog).content;
+}
+
+/** The rutinas on the canvas as the server has them: what a version saved from it is opened with. */
+export const liveRutinas = (ws: WorkoutDraft[]): ProgramWorkout[] => ws.flatMap((w) => (w.live ? [{ ...w.live, createdHere: w.createdHere }] : []));
+
+/** After an action that wrote a rutina on the server at once («Guardar como bloque guardado»): what it has now is where its edits start from. */
+export const rebased = (w: WorkoutDraft, fresh: Workout): WorkoutDraft => ({ ...w, live: { ...fresh, usedIn: w.usedIn }, baseVersion: fresh.contentVersion });
+
+/** A level's rutina as the skill sends it: whole when it was written or edited here, else only its id. One written here goes by its skill and level. */
+export function levelRutinaInput(w: WorkoutDraft | null, name: string, catalog: Catalog): { workout: ProgramWorkoutInput | null; workoutId?: string } {
+  if (!w) return { workout: null };
+  if (isUntouched(w, catalog, w.createdHere)) return { workout: null, workoutId: w.id };
+  return { workout: { ...heldOf(w, catalog).input, ...(w.createdHere ? { name: name.slice(0, 200), description: null } : {}) } };
+}
 
 /** The publish payload of a program (also what a draft version holds). */
 export function programInput(s: ProgramState, catalog: Catalog): ProgramDraft {
@@ -611,9 +662,10 @@ export function programInput(s: ProgramState, catalog: Catalog): ProgramDraft {
     thumbnailCrop: s.thumbnailCrop,
     posterCrop: s.posterCrop,
     trailerAssetId: s.trailerAssetId,
+    // Only the ones written or edited here: the days link the rest by id.
     workouts: Object.values(s.workouts)
-      .filter((w) => linked.has(w.key))
-      .map((w) => heldWorkoutInput(w, catalog)),
+      .filter((w) => linked.has(w.key) && !isUntouched(w, catalog))
+      .map((w) => heldOf(w, catalog).input),
     days,
   };
 }
@@ -739,6 +791,8 @@ export function copyWorkoutDraft(src: WorkoutDraft, name = src.name): WorkoutDra
     createdHere: true,
     usedIn: { programs: [], skills: [] },
     currentRevision: null,
+    live: undefined,
+    baseVersion: undefined,
     variants: src.variants.map((v) => copyVariantDraft(v, v.variantIds)),
   };
 }
@@ -756,4 +810,15 @@ export function skillFromRevision(s: Skill, snap: SkillRevisionSnapshot): SkillS
     })
     .filter((l): l is LevelDraft => !!l);
   return { ...live, name: snap.name, description: snap.description ?? '', difficulty: snap.difficulty ?? null, thumbnailAssetId: snap.thumbnailAssetId, posterAssetId: snap.posterAssetId, trailerAssetId: snap.trailerAssetId, thumbnailCrop: snap.thumbnailCrop, posterCrop: snap.posterCrop, levels };
+}
+
+/** What passing them to the new version does to them, in a sentence. */
+export function moveEffect(p: MovePreview, kind: 'program' | 'skill', to = 'esta versión'): string {
+  if (kind === 'skill') return p.total === 1 ? `Pasa a ${to} y no pierde los niveles que ya abrió.` : `Pasan a ${to} y no pierden los niveles que ya abrieron.`;
+  const parts = [
+    p.same ? `${p.same} ${p.same === 1 ? 'sigue' : 'siguen'} en el mismo día` : null,
+    p.advance ? `${p.advance} ${p.advance === 1 ? 'avanza' : 'avanzan'} a otro día` : null,
+    p.finish ? `${p.finish} ${p.finish === 1 ? 'termina' : 'terminan'} el programa` : null,
+  ].filter((x): x is string => !!x);
+  return `${p.total === 1 ? 'Pasa' : 'Pasan'} a ${to} sin perder lo que ya ${p.total === 1 ? 'hizo' : 'hicieron'}${parts.length ? `: ${listNames(parts)}` : ''}.`;
 }

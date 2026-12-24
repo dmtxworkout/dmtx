@@ -77,6 +77,15 @@ export function ChevronLeftIcon({ size = 20, color }: IconProps) {
 }
 
 /** Two arrows chasing each other: swap for an alternative. */
+/** A goal to reach: a target with an arrow in it. */
+export function TargetIcon({ size = 20, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M13 3.06a9 9 0 1 0 7.94 7.94M12 7a5 5 0 1 0 5 5M12 12l3-3M15 9V6l3-3v3h3l-3 3z" {...line(color)} />
+    </Svg>
+  );
+}
+
 export function SwapIcon({ size = 20, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">

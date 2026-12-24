@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { draftRefSchema } from '../common';
-import { programDraftSchema } from './program';
+import { programDraftSchema, programWorkoutSchema } from './program';
 import { skillDraftSchema } from './skill';
 import { workoutDraftSchema } from './workout';
 
@@ -20,8 +20,8 @@ export type DraftKind = z.infer<typeof draftKindSchema>;
 export const draftPayloadSchema = z.union([programDraftSchema, workoutDraftSchema, skillDraftSchema]);
 export type DraftPayload = z.infer<typeof draftPayloadSchema>;
 
-/** A draft with what it holds. */
-export const draftSchema = draftRefSchema.extend({ kind: draftKindSchema, payload: draftPayloadSchema });
+/** A draft with what it holds, and the rutinas it links or edits as they are today (none for a rutina's own). */
+export const draftSchema = draftRefSchema.extend({ kind: draftKindSchema, payload: draftPayloadSchema, rutinas: z.array(programWorkoutSchema) });
 export type Draft = z.infer<typeof draftSchema>;
 
 // The request bodies carry the payload untouched (`z.unknown()`): a union of the three

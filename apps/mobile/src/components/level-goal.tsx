@@ -1,8 +1,10 @@
 import { Text, View } from 'react-native';
 import type { SkillGoal } from '@dmtx/schemas';
 import { mmss } from '../lib/format';
-import { formatDistance, formatWeight, type Units } from '../lib/units';
 import { useUnits } from '../lib/units-context';
+import { useColors } from '../theme';
+import { CheckCircleIcon, TargetIcon } from './icons';
+import { formatDistance, formatWeight, type Units } from '../lib/units';
 
 /** A level's goal with how far this member got towards it (their best session of the level). */
 export type LevelGoal = SkillGoal & { best: number | null; met: boolean };
@@ -23,38 +25,20 @@ export const goalTarget = (g: SkillGoal, units: Units) =>
 export const listOf = (parts: string[]) =>
   parts.length <= 1 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}`;
 
-/**
- * On the skill screen, under an open level: what opens the next one (or the
- * skill's last goal), one line per goal with the exercise and the mark to
- * reach. The member's best is not shown here; the level's rutina says the goal
- * next to each exercise's reps («10 reps · objetivo 12 reps»).
- */
-export function LevelGoals({ goals, last, blocks = [], className = '' }: { goals: LevelGoal[]; last: boolean; blocks?: BlockNames; className?: string }) {
+/** An exercise's goals beside or under it: the target (a check once reached) and the mark. `whole` spells it out, with the member's best so far. */
+export function GoalMark({ goals, whole = false }: { goals: LevelGoal[]; whole?: boolean }) {
   const { units } = useUnits();
+  const colors = useColors();
   if (!goals.length) return null;
-  const several = new Set(goals.map((g) => g.workoutBlockId ?? '')).size > 1;
+  const met = goals.every((g) => g.met);
+  const marks = listOf(goals.map((g) => goalTarget(g, units)));
+  const best = goals.find((g) => !g.met && g.best != null);
   return (
-    <View className={`gap-0.5 ${className}`}>
-      <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-ink-3">
-        {last ? 'Para completar el skill' : 'Para pasar al siguiente nivel'}
-      </Text>
-      {goals.map((g, i) => (
-        <Text key={i} numberOfLines={1} className="font-sans text-[14px] leading-6 text-ink">
-          {several && goalPlace(g, blocks) ? <Text className="text-ink-3">{goalPlace(g, blocks)} · </Text> : null}
-          {g.exerciseName} <Text className="font-semibold">{goalTarget(g, units)}</Text>
-        </Text>
-      ))}
+    <View className="h-5 flex-row items-center gap-1.5" accessible accessibilityLabel={`Objetivo: ${marks}${met ? ', cumplido' : ''}`}>
+      {met ? <CheckCircleIcon size={18} color={colors.success} filled /> : <TargetIcon size={18} color={colors.accent} />}
+      {whole ? <Text className="font-mono text-[13px] text-ink-2">Objetivo</Text> : null}
+      <Text className={`font-mono-semibold text-[13px] ${met && !whole ? 'text-ink-3' : 'text-ink'}`}>{marks}</Text>
+      {whole && best ? <Text className="font-mono text-[13px] text-ink-3">· tu mejor {goalMark(best, best.best!, units)}</Text> : null}
     </View>
   );
 }
-
-/** The blocks a goal may belong to, as the screen knows them: their names, in order. */
-export type BlockNames = { id: string; name: string }[];
-
-/** Where a goal belongs, as the member reads it: its block's name («Fuerza»; null with no block, or an unknown one). */
-export const goalPlace = (g: SkillGoal, blocks: BlockNames = []): string | null => {
-  if (!g.workoutBlockId) return null;
-  return blocks.find((b) => b.id === g.workoutBlockId)?.name ?? null;
-};
-
-

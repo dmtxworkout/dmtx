@@ -20,8 +20,10 @@ export const skillLevelInputSchema = z.object({
   id: uuidSchema.optional(),
   name: z.string().min(1).max(200),
   description: z.string().max(2000).nullish(),
-  /** Its rutina; null while the level has none (it keeps the skill from publishing). */
+  /** Its rutina, when it was written or edited here. Null when it is only linked (`workoutId`), or while the level has none (it keeps the skill from publishing). */
   workout: programWorkoutInputSchema.nullable(),
+  /** With `workout: null`: the rutina it links as it is, without writing it. */
+  workoutId: uuidSchema.nullish(),
   thumbnailAssetId: uuidSchema.nullish(),
 });
 export type SkillLevelInput = z.infer<typeof skillLevelInputSchema>;

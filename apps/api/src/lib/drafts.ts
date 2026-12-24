@@ -81,7 +81,7 @@ export async function draftCounts(db: Database, kind: DraftKind, ownerIds: strin
   return new Map(rows.map((r) => [r.owner, r.n]));
 }
 
-export async function getDraft(db: Database, kind: DraftKind, ownerId: string, draftId: string): Promise<Draft | null> {
+export async function getDraft(db: Database, kind: DraftKind, ownerId: string, draftId: string): Promise<Omit<Draft, 'rutinas'> | null> {
   const t = TABLE[kind];
   const [row] = (await db.select().from(t).where(and(eq(t.id, draftId), eq(OWNER_COLUMN[kind], ownerId))).limit(1)) as DraftRow[];
   if (!row) return null;

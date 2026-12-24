@@ -14,6 +14,7 @@ import { goallessLevelMessage, refreshLevelGoals } from '../lib/levels';
 import { syncWorkoutVariants, tagsOfVariants, variantRowsOf } from '../lib/variants';
 import { requireAdmin } from '../middleware/auth';
 import { deleteDraft, draftRefsByOwner } from '../lib/drafts';
+import { contentVersion } from '../lib/content-version';
 
 const errorSchema = z.object({ error: z.string() });
 const idParam = z.object({ id: z.uuid() });
@@ -89,12 +90,15 @@ export async function loadWorkouts(db: Database, rows: WorkoutRow[], exceptProgr
   const [written, usage, refs, variants, drafts] = await Promise.all([programsWritingThese(db, rows), workoutUsage(db, ids, exceptProgramId, exceptSkillId), workoutRevisionRefs(db, rows.map((w) => w.currentRevisionId)), variantsOfWorkouts(db, ids, true), draftRefsByOwner(db, 'workout', ids)]);
   const out = [];
   for (const w of rows) {
+    const muscles = await musclesOfWorkout(db, w.id);
+    const its = variants.get(w.id) ?? [];
     out.push({
       ...workoutBase(w, written.get(w.id) ?? null, (w.currentRevisionId && refs.get(w.currentRevisionId)) || null),
-      muscles: await musclesOfWorkout(db, w.id),
+      muscles,
+      contentVersion: await contentVersion(w, muscles.filter((m) => m.manual).map((m) => m.muscleId), its),
       usedIn: usage.get(w.id) ?? { programs: [], skills: [] },
       drafts: drafts.get(w.id) ?? [],
-      variants: variants.get(w.id) ?? [],
+      variants: its,
     });
   }
   return out;

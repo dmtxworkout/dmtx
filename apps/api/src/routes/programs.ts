@@ -3,7 +3,7 @@ import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import { programDays, programEnrollments, programRevisions, programs, workoutLogs, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
-import { createProgramSchema, paginated, paginationQuerySchema, PROGRAM_WEEK_MAX_DAYS, programListItemSchema, programSchema, slugify, updateProgramSchema } from '@dmtx/schemas';
+import { createProgramSchema, paginated, paginationQuerySchema, PROGRAM_WEEK_MAX_DAYS, programListItemSchema, programSchema, rutinaConflictsSchema, slugify, updateProgramSchema } from '@dmtx/schemas';
 import type { ProgramDayInput, ProgramWorkoutInput, RevisionRef } from '@dmtx/schemas';
 import { allBlocks, blockLabels, hasContent, loadWorkouts, uniqueSlug, writeBlocksAndRefresh } from './workouts';
 import { missingVideosMessage } from '../lib/blocks';
@@ -11,6 +11,7 @@ import { moveAllToLive, publishProgram, visibleEnrollment } from '../lib/revisio
 import { deleteDraft, draftCounts, listDrafts } from '../lib/drafts';
 import { retireOrphanedProgramWorkouts } from '../lib/workout-usage';
 import { goallessLevelMessage } from '../lib/levels';
+import { asInputs, changedMeanwhile, conflictMessage, isUuid, linkableRows } from '../lib/held-rutinas';
 import { createApp } from '../lib/openapi';
 import { requireAdmin } from '../middleware/auth';
 
@@ -114,15 +115,19 @@ const dayBlocks = (ws: ProgramWorkoutInput[], days: ProgramDayInput[]) => {
 /** A rutina written in this program and kept out of the catalog follows the program's status and difficulty. */
 const followsProgram = (w: Pick<WorkoutRow, 'ownerProgramId' | 'listed'>, programId: string) => w.ownerProgramId === programId && !w.listed;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The rutinas the days link by id without the request carrying them: linked as they are, not written. */
+function linkedOnly(ws: ProgramWorkoutInput[], days: ProgramDayInput[]): string[] {
+  const sent = new Set(ws.map((w) => w.key));
+  return [...new Set(days.flatMap((d) => (!d.isRestDay && d.workoutKey && !sent.has(d.workoutKey) && isUuid(d.workoutKey) ? [d.workoutKey] : [])))];
+}
 
 /**
  * Write the program's rutinas and days. Each rutina in the request is updated
  * in place (it is one rutina wherever it is used) or, without an id, created as
  * written in this program; a rutina with nothing in it is not created and the
- * day pointing at it loses it. A day may also link an existing rutina by id
- * without it being in the request (the builder's autosave sends only the
- * rutinas that changed). Days with an id are updated, new ones created, the
+ * day pointing at it loses it. A rutina the days link by id without it being
+ * in the request (one not edited in the builder) is linked, not written: one
+ * written here still takes the program's status and difficulty. Days with an id are updated, new ones created, the
  * rest deleted; each day's rutina is set to the one sent. Rutinas written here
  * that no day links any more are retired (unless listed in the catalog). A
  * published program publishes the revisions of the rutinas written here.
@@ -141,18 +146,16 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
 
   const linkedKeys = new Set(days.flatMap((d) => (d.isRestDay || !d.workoutKey ? [] : [d.workoutKey])));
   const idByKey = new Map<string, string>();
-  const sentKeys = new Set(ws.map((w) => w.key));
-  const alreadyLinked = new Set(existingDays.map((d) => d.workoutId).filter((x): x is string => !!x));
-  const linkOnly = [...linkedKeys].filter((k) => !sentKeys.has(k) && UUID.test(k));
-  for (const k of linkOnly) if (alreadyLinked.has(k)) idByKey.set(k, k);
-  const toCheck = linkOnly.filter((k) => !alreadyLinked.has(k));
-  if (toCheck.length) {
-    const live = await db.select({ id: workouts.id }).from(workouts).where(and(inArray(workouts.id, toCheck), isNull(workouts.deletedAt)));
-    for (const r of live) idByKey.set(r.id, r.id);
+  for (const r of await linkableRows(db, linkedOnly(ws, days), { programId: program.id })) {
+    idByKey.set(r.id, r.id);
+    if (!followsProgram(r, program.id)) continue;
+    if (!r.deletedAt && r.status === program.status && r.difficulty === program.difficulty && (program.status !== 'published' || r.currentRevisionId)) continue;
+    await db.update(workouts).set({ status: program.status, difficulty: program.difficulty, deletedAt: null }).where(eq(workouts.id, r.id));
+    if (program.status === 'published') await writeBlocksAndRefresh(db, r.id, undefined, undefined, 'published', by);
   }
   const toWrite = ws.filter((w) => linkedKeys.has(w.key));
   const writeOne = async (w: ProgramWorkoutInput) => {
-    const [current] = w.id ? await db.select().from(workouts).where(and(eq(workouts.id, w.id), isNull(workouts.deletedAt))).limit(1) : [];
+    const [current] = w.id ? await linkableRows(db, [w.id], { programId: program.id }) : [];
     if (w.id && !current) return; // Gone from the catalog meanwhile: the day loses it.
     if (!current && !hasContent(w.variants)) return;
     const name = w.name.trim();
@@ -172,7 +175,7 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
     let id: string;
     if (current) {
       id = current.id;
-      await db.update(workouts).set({ ...values, updatedAt: new Date() }).where(eq(workouts.id, id));
+      await db.update(workouts).set({ ...values, deletedAt: null, updatedAt: new Date() }).where(eq(workouts.id, id));
     } else {
       const [row] = await db
         .insert(workouts)
@@ -234,6 +237,25 @@ const emptyDayMessage = (days: ProgramDayInput[]): string | null => {
   const labels = dayLabels(days).filter((_, i) => !days[i]!.isRestDay && !days[i]!.workoutKey);
   return labels.length ? `No se puede publicar: ${labels.join(', ')} ${labels.length === 1 ? 'está vacío' : 'están vacíos'}. Ponle una rutina o márcalo como descanso.` : null;
 };
+
+/** What keeps a program from publishing: an empty day, a rutina that is gone or isn't published, a block's video that is gone. */
+async function unpublishableMessage(db: Database, programId: string | null, sent: ProgramWorkoutInput[], days: ProgramDayInput[]): Promise<string | null> {
+  const empty = emptyDayMessage(days);
+  if (empty) return empty;
+  const only = linkedOnly(sent, days);
+  const rows = await linkableRows(db, [...only, ...sent.map((w) => w.id).filter((x): x is string => !!x)], programId ? { programId } : {});
+  const there = new Set(rows.map((r) => r.id));
+  const labels = dayLabels(days);
+  const gone = labels.filter((_, i) => {
+    const key = days[i]!.isRestDay ? null : days[i]!.workoutKey;
+    if (!key) return false;
+    const w = sent.find((x) => x.key === key);
+    return w ? !!w.id && !there.has(w.id) : !there.has(key);
+  });
+  if (gone.length) return `No se puede publicar: la rutina de ${gone.join(', ')} ya no existe. Elige otra o márcalo como descanso.`;
+  const ws = [...sent, ...(await asInputs(db, rows.filter((r) => only.includes(r.id))))];
+  return (await missingVideosMessage(db, dayBlocks(ws, days))) ?? (programId ? await unpublishedDaysMessage(db, programId, ws, days) : null);
+}
 
 export const programsRoute = createApp();
 programsRoute.use('*', requireAdmin);
@@ -303,7 +325,7 @@ programsRoute.openapi(
     const long = longWeekMessage(input.days);
     if (long) return c.json({ error: long }, 400);
     if (input.status === 'published') {
-      const problem = emptyDayMessage(input.days) ?? (await missingVideosMessage(db, dayBlocks(input.workouts, input.days)));
+      const problem = await unpublishableMessage(db, null, input.workouts, input.days);
       if (problem) return c.json({ error: problem }, 400);
     }
     const [row] = await db
@@ -342,6 +364,7 @@ programsRoute.openapi(
       200: { description: 'Actualizado', content: { 'application/json': { schema: programSchema } } },
       400: { description: 'No se puede publicar', content: { 'application/json': { schema: errorSchema } } },
       404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
+      409: { description: 'Una rutina editada aquí cambió en otra parte', content: { 'application/json': { schema: rutinaConflictsSchema } } },
     },
   }),
   async (c) => {
@@ -361,18 +384,14 @@ programsRoute.openapi(
     const status = input.status ?? now.status;
     // Published (now or already): no empty day, no block pointing at a video that is gone, no catalog rutina that isn't published.
     if (status === 'published') {
-      let ws: ProgramWorkoutInput[];
-      let days: ProgramDayInput[];
-      if (input.days !== undefined) {
-        ws = input.workouts ?? [];
-        days = input.days;
-      } else {
-        const full = await loadFull(db, now);
-        ws = full.workouts.map((w) => ({ key: w.id, id: w.id, name: w.name, variants: w.variants.map((v) => ({ id: v.id, variantIds: v.tags.map((t) => t.id), blocks: v.blocks.map((b) => ({ ...b, groups: [], goals: [] })) })) }));
-        days = full.days.map((d) => ({ id: d.id, week: d.week, isRestDay: d.isRestDay, workoutKey: d.workoutId }));
-      }
-      const problem = emptyDayMessage(days) ?? (await missingVideosMessage(db, dayBlocks(ws, days))) ?? (await unpublishedDaysMessage(db, id, ws, days));
+      const days = input.days ?? (await loadFull(db, now)).days.map((d) => ({ id: d.id, week: d.week, isRestDay: d.isRestDay, workoutKey: d.workoutId }));
+      const problem = await unpublishableMessage(db, id, input.days ? (input.workouts ?? []) : [], days);
       if (problem) return c.json({ error: problem }, 400);
+    }
+    // A rutina edited here that someone changed elsewhere since: nothing is written until the admin says which one stays.
+    if (input.days !== undefined) {
+      const conflicts = await changedMeanwhile(db, input.workouts ?? [], { programId: id });
+      if (conflicts.length) return c.json({ error: conflictMessage(conflicts), conflicts }, 409);
     }
     const set: PgUpdateSetSource<typeof programs> = { updatedAt: new Date() };
     if (input.name !== undefined) set.name = input.name;

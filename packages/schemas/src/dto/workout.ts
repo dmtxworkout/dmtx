@@ -255,6 +255,8 @@ export const workoutSchema = z.object({
   /** Where else it is used: the programs whose days link it (with the days, 1-based) and the skills whose levels are it. Editing it changes it there too. */
   usedIn: workoutUsageSchema,
   currentRevision: revisionRefSchema.nullable(),
+  /** Changes whenever something the builders write does (not a saved block's own content): how an edit knows the rutina is still the one it started from. */
+  contentVersion: z.string(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   /** Its variants in order, each with its blocks; at least one. */
@@ -283,6 +285,7 @@ export const workoutListItemSchema = workoutSchema
     variants: true,
     muscles: true,
     drafts: true,
+    contentVersion: true,
   })
   .extend({
     /** Its variants without their blocks. */
