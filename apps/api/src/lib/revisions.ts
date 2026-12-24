@@ -152,9 +152,7 @@ export async function publishWorkout(db: Database, workoutId: string, by: string
       blocks: blocks.filter((b) => b.variantId === v.id).map((b) => ({ workoutBlockId: b.id, savedBlockId: b.savedBlockId, position: b.position, section: b.section, name: b.name, blockRevisionId: blockRevisionOf.get(b.id) ?? null })),
     })),
   };
-  // A version from before the blocks' content was kept says nothing of it: the blocks written above do.
-  const contentChanged = writes.length > 0;
-  if (version || !liveNow || contentChanged || !same(withoutUnkept(liveNow.snapshot, liveNow.snapshot), withoutUnkept(snapshot, liveNow.snapshot))) {
+  if (version || !liveNow || !same(liveNow.snapshot, snapshot)) {
     const id = uuidv7();
     writes.push(
       db.insert(workoutRevisions).values({ id, workoutId, number: await numberFor(db, 'workout', workoutId, version?.number), snapshot, publishedAt: now, publishedBy: by }),
@@ -163,12 +161,6 @@ export async function publishWorkout(db: Database, workoutId: string, by: string
   }
   await writeTogether(db, writes);
   return { created: writes.length > 0 };
-}
-
-/** A rutina's snapshot without the block contents that `older` never kept, to compare the two. */
-function withoutUnkept(snapshot: WorkoutRevisionSnapshot, older: WorkoutRevisionSnapshot): WorkoutRevisionSnapshot {
-  if (older.variants.some((v) => v.blocks.some((b) => b.blockRevisionId !== undefined))) return snapshot;
-  return { ...snapshot, variants: snapshot.variants.map((v) => ({ ...v, blocks: v.blocks.map(({ blockRevisionId: _unkept, ...b }) => b) })) };
 }
 
 /** Publish a saved block: a revision of the saved block only, when its content changed. */
@@ -196,9 +188,11 @@ export async function publishSavedBlock(db: Database, savedBlockId: string, by: 
 // What members follow, apart from what reaches everyone at once (the rutinas' content, the details): when it is the same
 // in two versions, going from one to the other changes nothing for them.
 
+/** A day by its place and its rutina, whatever that rutina had inside. */
+type DayPlace = Omit<ProgramRevisionDay, 'workoutRevisionId'>;
 /** A program's: its days in order, each with its rutina. */
-export const sameDays = (a: ProgramRevisionDay[], b: ProgramRevisionDay[]) => {
-  const structure = (days: ProgramRevisionDay[]) => days.map((d) => [d.dayId, d.week, d.position, d.isRestDay, d.isRestDay ? null : d.workoutId]);
+export const sameDays = (a: DayPlace[], b: DayPlace[]) => {
+  const structure = (days: DayPlace[]) => days.map((d) => [d.dayId, d.week, d.position, d.isRestDay, d.isRestDay ? null : d.workoutId]);
   return same(structure(a), structure(b));
 };
 
@@ -409,7 +403,7 @@ function workoutSummary(prev: WorkoutRevisionSnapshot | undefined, cur: WorkoutR
 }
 
 /** The rutinas whose content changed from one version to the next, by id. */
-const editedRutinas = (prev: { workoutId: string | null; workoutRevisionId?: string | null }[], cur: { workoutId: string | null; workoutRevisionId?: string | null }[]) => {
+const editedRutinas = (prev: { workoutId: string | null; workoutRevisionId: string | null }[], cur: { workoutId: string | null; workoutRevisionId: string | null }[]) => {
   const was = new Map(prev.map((x) => [x.workoutId, x.workoutRevisionId]));
   return new Set(cur.filter((x) => x.workoutId && x.workoutRevisionId && was.get(x.workoutId) && was.get(x.workoutId) !== x.workoutRevisionId).map((x) => x.workoutId!));
 };
@@ -638,8 +632,8 @@ type EnrollmentRow = typeof programEnrollments.$inferSelect;
  * nothing is left. Returns the new start position too (the start day's place
  * in the new revision, or 0).
  */
-function placeOnRevision(e: EnrollmentRow, done: Set<string>, from: ProgramRevisionSnapshot, to: ProgramRevisionSnapshot): { outcome: 'same' | 'advance' | 'finish'; startPosition: number } {
-  const trains = (d: ProgramRevisionDay) => !d.isRestDay && !!d.workoutId;
+function placeOnRevision(e: EnrollmentRow, done: Set<string>, from: { days: DayPlace[] }, to: { days: DayPlace[] }): { outcome: 'same' | 'advance' | 'finish'; startPosition: number } {
+  const trains = (d: DayPlace) => !d.isRestDay && !!d.workoutId;
   const fromDays = from.days;
   const toDays = to.days;
   const remaining = fromDays.filter((d) => d.position >= e.startPosition && trains(d) && !done.has(d.dayId));
@@ -657,7 +651,7 @@ function placeOnRevision(e: EnrollmentRow, done: Set<string>, from: ProgramRevis
 }
 
 /** Where each of these members (all on `from`) would land on `to`. */
-async function placesOnRevision(db: Database, members: EnrollmentRow[], from: ProgramRevisionSnapshot, to: ProgramRevisionSnapshot) {
+async function placesOnRevision(db: Database, members: EnrollmentRow[], from: { days: DayPlace[] }, to: { days: DayPlace[] }) {
   const done = await doneDays(db, members.map((e) => e.id), from.days.map((d) => d.dayId));
   return members.map((e) => ({ id: e.id, ...placeOnRevision(e, done.get(e.id)!, from, to) }));
 }
@@ -694,7 +688,7 @@ export async function movePreview(db: Database, kind: 'program' | 'skill', owner
 }
 
 /** What moving everyone to a version with these days (not published yet) would do: the members on versions with the same days are not in it, they go on by themselves. */
-export async function publishPreview(db: Database, programId: string, days: ProgramRevisionDay[]): Promise<MovePreview> {
+export async function publishPreview(db: Database, programId: string, days: DayPlace[]): Promise<MovePreview> {
   const out: MovePreview = { total: 0, same: 0, advance: 0, finish: 0 };
   const others = (await followedProgramRevisions(db, programId)).filter((r) => !sameDays(r.snapshot.days, days));
   await forAll(others, async (r) => {

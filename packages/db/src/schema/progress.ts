@@ -24,7 +24,7 @@ export const workoutLogs = pgTable(
     // The variant it was («Gym», «Casa»): the one its block belongs to.
     workoutVariantId: uuid().references(() => workoutVariants.id, { onDelete: 'set null' }),
     workoutRevisionId: uuid().references(() => workoutRevisions.id, { onDelete: 'set null' }),
-    // The block this session is (one session per block); null on a session of an older app build.
+    // The block this session is (one session per block).
     workoutBlockId: uuid().references(() => workoutBlocks.id, { onDelete: 'set null' }),
     blockRevisionId: uuid().references(() => blockRevisions.id, { onDelete: 'set null' }),
     // Trained from a program's day: that day counts as done (the same rutina may sit on several days).
@@ -34,7 +34,7 @@ export const workoutLogs = pgTable(
     // The block's name as it was («Fuerza»); null for an unnamed one.
     blockName: text(),
     format: workoutFormatEnum(),
-    // Followed the video class or guided exercise by exercise (null: logged before modes existed).
+    // Followed the video class or guided exercise by exercise.
     mode: trainingModeEnum(),
     startedAt: timestamp({ withTimezone: true }),
     completedAt: timestamp({ withTimezone: true }),

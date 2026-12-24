@@ -28,8 +28,8 @@ export const workoutRevisionBlockSchema = z.object({
   position: z.number().int(),
   section: blockSectionSchema,
   name: z.string().nullable(),
-  /** The content it had: its own block revision (none on a linked saved block, nor on versions from before this was kept). */
-  blockRevisionId: uuidSchema.nullish(),
+  /** The content it had: its own block revision (null on a linked saved block). */
+  blockRevisionId: uuidSchema.nullable(),
 });
 export type WorkoutRevisionBlock = z.infer<typeof workoutRevisionBlockSchema>;
 
@@ -61,8 +61,8 @@ export const programRevisionDaySchema = z.object({
   position: z.number().int(),
   isRestDay: z.boolean(),
   workoutId: uuidSchema.nullable(),
-  /** The version its rutina had (none on versions from before this was kept): to open the program as it was. Members always get the rutina as it is today. */
-  workoutRevisionId: uuidSchema.nullish(),
+  /** The version its rutina had (null on a rest day): to open the program as it was. Members always get the rutina as it is today. */
+  workoutRevisionId: uuidSchema.nullable(),
 });
 export type ProgramRevisionDay = z.infer<typeof programRevisionDaySchema>;
 
@@ -94,8 +94,8 @@ export const skillRevisionSnapshotSchema = z.object({
       workoutId: uuidSchema,
       unlockGoals: z.array(skillGoalSchema),
       /** As a program's day keeps it (`workoutRevisionId`), and the level's own description. */
-      workoutRevisionId: uuidSchema.nullish(),
-      description: z.string().nullish(),
+      workoutRevisionId: uuidSchema.nullable(),
+      description: z.string().nullable(),
     }),
   ),
 });

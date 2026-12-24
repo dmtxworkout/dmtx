@@ -45,8 +45,8 @@ export interface InProgress {
   variantId: string | null;
   blockId: string;
   programDayId: string | null;
-  /** The skill it is trained as a level of (missing in sessions kept before this was written down). */
-  skillId?: string | null;
+  /** The skill it is trained as a level of (null outside a skill). */
+  skillId: string | null;
   /** For the prompt: the program, skill or rutina it belongs to («Fuerza base», «Core en casa»). */
   title: string;
   startedAt: number;

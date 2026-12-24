@@ -323,7 +323,7 @@ async function goalsReached(db: Database, userId: string, workoutId: string, log
 
 // --- Skills: the member's revision, levels and progress -----------------------------
 
-type SkillLevelSnap = SkillRevisionSnapshot['levels'][number];
+type SkillLevelSnap = Omit<SkillRevisionSnapshot['levels'][number], 'description' | 'workoutRevisionId'>;
 
 /**
  * The levels a member follows of a skill: the ones of their revision when they
@@ -1730,8 +1730,7 @@ async function dayProgressOf(db: Database, userId: string, startDate: string, da
   const progress = new Map<string, DayProgress>();
   for (const d of days) {
     const mine = logged.filter((l) => l.programDayId === d.day.id);
-    // A session without its block (an older app) counts as the whole day; a warm-up or stretch logged counts for nothing.
-    const whole = mine.some((l) => !l.workoutBlockId);
+    // A warm-up or stretch logged counts for nothing.
     // With several variants, the day stands by the one furthest along (the member may have started one and switched).
     let best: DayProgress = { done: false, blocks: 1, blocksDone: 0, variantId: null };
     const vs = d.workout ? (variants.get(d.workout.id) ?? []) : [];
@@ -1739,7 +1738,7 @@ async function dayProgressOf(db: Database, userId: string, startDate: string, da
     for (const v of candidates) {
       const main = v ? (mains.get(v.id) ?? new Set<string>()) : new Set<string>();
       const total = Math.max(1, main.size);
-      const blocksDone = whole ? total : new Set(mine.map((l) => l.workoutBlockId).filter((id): id is string => !!id && (main.has(id) || main.size === 0))).size;
+      const blocksDone = new Set(mine.map((l) => l.workoutBlockId).filter((id): id is string => !!id && (main.has(id) || main.size === 0))).size;
       const here: DayProgress = { done: blocksDone >= total, blocks: total, blocksDone: Math.min(total, blocksDone), variantId: blocksDone > 0 ? (v?.id ?? null) : null };
       if (v === candidates[0] || here.blocksDone / here.blocks > best.blocksDone / best.blocks) best = here;
     }

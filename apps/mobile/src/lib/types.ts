@@ -121,7 +121,7 @@ export interface SessionLog {
   /** The variant it was («Gym», «Casa»). */
   workoutVariantId?: string | null;
   workoutName: string;
-  /** The block the session is of («Fuerza»); null on a session of an older app build. */
+  /** The block the session is of («Fuerza»). */
   workoutBlockId: string | null;
   blockName: string | null;
   /** The block's format when it was done (a Tabata's or EMOM's rows are intervals). */
@@ -371,7 +371,7 @@ export interface PlayView {
   partOf?: PartOf | null;
   /** The variant the block belongs to, saved with the session. */
   variantId?: string | null;
-  /** The block this is a view of (null on a rutina kept before blocks existed). */
+  /** The block this is a view of (null on a rutina left without any). */
   block: WorkoutBlock | null;
   /** The rutina's live revision, saved with the session. */
   revisionId: string | null;

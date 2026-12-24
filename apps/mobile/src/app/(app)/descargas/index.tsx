@@ -3,7 +3,6 @@ import { ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   formatBytes,
-  ownersOf,
   useDownloads,
   type Download,
   type DownloadOwner,
@@ -47,15 +46,15 @@ export default function Descargas() {
   // One group per program or skill that asked for any of the downloads.
   const groups = new Map<string, Group>();
   for (const d of downloads) {
-    for (const o of ownersOf(d)) {
+    for (const o of d.owners) {
       if (o.key === 'self') continue;
       const g = groups.get(o.key) ?? { owner: o, items: [] };
       g.items.push(d);
       groups.set(o.key, g);
     }
   }
-  // The rutinas the member downloaded on their own (also those from before collections were told apart).
-  const own = downloads.filter((d) => ownersOf(d).some((o) => o.key === 'self'));
+  // The rutinas the member downloaded on their own.
+  const own = downloads.filter((d) => d.owners.some((o) => o.key === 'self'));
 
   // The download whose control was tapped: asked about before acting.
   const [asking, setAsking] = useState<Download | null>(null);

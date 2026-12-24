@@ -186,7 +186,7 @@ function SessionsScreen({
     name: blockTitle(b),
     done: blockDone(workout, b, programDayId),
   }));
-  // The block a session is of, as the players see it (a session of an older build, without its block: the first block).
+  // The block a session is of, as the players see it (one whose block is gone from the rutina: the first block).
   const scoped = (s: SessionLog | null): PlayView => {
     const b = blockOf(workout, s ? s.workoutBlockId : newBlock) ?? workout.blocks[0];
     return b ? playView(workout, b) : { id: workout.id, name: workout.name, partOf: workout.partOf ?? null, block: null, revisionId: workout.revisionId ?? null, format: workout.format, formatConfig: null, hasVideo: false, isGuided: false, video: null, estimatedDurationSeconds: workout.estimatedDurationSeconds, blocks: [], goals: [], lastLog: workout.lastLog };

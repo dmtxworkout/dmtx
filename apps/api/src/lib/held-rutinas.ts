@@ -90,7 +90,7 @@ export async function rutinasOfRevision(db: Database, ownerId: string, detail: P
   return { rutinas, asWas: past.map((w) => ({ ...w, baseVersion: only.get(w.id!)!.contentVersion })) };
 }
 
-/** Rutinas as these versions of them had them, shaped as inputs. A block whose content was not kept has today's; one that is also gone is left out. A linked saved block goes by its id: it is always today's. */
+/** Rutinas as these versions of them had them, shaped as inputs. A block whose version was deleted from its history has today's content; one that is also gone is left out. A linked saved block goes by its id: it is always today's. */
 async function asTheyWere(db: Database, versions: { id: string; snapshot: WorkoutRevisionSnapshot }[]): Promise<ProgramWorkoutInput[]> {
   const kept = versions.flatMap((v) => v.snapshot.variants.flatMap((x) => x.blocks.flatMap((b) => b.blockRevisionId ?? [])));
   const [contents, today] = await Promise.all([

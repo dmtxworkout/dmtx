@@ -34,7 +34,7 @@ export const createWorkoutLogSchema = z.object({
   workoutId: z.uuid(),
   /** The variant of the rutina it was («Gym», «Casa»); filled from the block when the app does not send it. */
   workoutVariantId: z.uuid().nullish(),
-  /** The block of the rutina this session is; null on an older copy that does not know its blocks. */
+  /** The block of the rutina this session is (null on a rutina left without any). */
   workoutBlockId: z.uuid().nullish(),
   workoutRevisionId: z.uuid().nullish(),
   blockRevisionId: z.uuid().nullish(),

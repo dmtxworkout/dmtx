@@ -75,8 +75,8 @@ export interface Download {
   thumbnailUrl: string | null;
   durationSeconds: number | null;
   quality: DownloadQuality;
-  /** Who wants it on the phone; an entry from before this field counts as the member's own. */
-  owners?: DownloadOwner[];
+  /** Who wants it on the phone. */
+  owners: DownloadOwner[];
   /** Of the whole entry: done when every video is, error when any failed. */
   status: DownloadStatus;
   fraction: number;
@@ -277,15 +277,13 @@ export async function initDownloads() {
   void pump();
 }
 
-/** A download's owners (an entry from before the field is the member's own). */
-export const ownersOf = (d: Download): DownloadOwner[] => (d.owners?.length ? d.owners : [SELF_OWNER]);
 /** The owners of a download other than `key`: who else keeps it on the phone. */
-export const otherOwners = (d: Download, key: string): DownloadOwner[] => ownersOf(d).filter((o) => o.key !== key);
+export const otherOwners = (d: Download, key: string): DownloadOwner[] => d.owners.filter((o) => o.key !== key);
 
 function addOwner(id: string, owner: DownloadOwner) {
   const d = items.find((x) => x.id === id);
-  if (!d || ownersOf(d).some((o) => o.key === owner.key)) return;
-  patchItem(id, { owners: [...ownersOf(d), owner] });
+  if (!d || d.owners.some((o) => o.key === owner.key)) return;
+  patchItem(id, { owners: [...d.owners, owner] });
   save();
 }
 
@@ -363,8 +361,7 @@ export async function removeAllDownloads() {
 export async function releaseDownload(id: string, ownerKey: string) {
   const d = items.find((x) => x.id === id);
   if (!d) return;
-  // An entry from before owners were kept may well be this collection's: it goes as it always did.
-  const left = d.owners?.length ? otherOwners(d, ownerKey) : [];
+  const left = otherOwners(d, ownerKey);
   if (!left.length) await removeDownloadEntry(id);
   else {
     patchItem(id, { owners: left });
@@ -393,7 +390,7 @@ export async function redownload(ids: string[]) {
   for (const id of ids) {
     const d = items.find((x) => x.id === id);
     if (!d) continue;
-    const [first, ...rest] = ownersOf(d);
+    const [first, ...rest] = d.owners;
     await removeDownloadEntry(id);
     enqueueDownload(d.workout, first);
     rest.forEach((o) => addOwner(id, o));
@@ -431,7 +428,7 @@ function saveCollections() {
   }
 }
 /** Any download names this owner. */
-export const hasDownloadsFor = (key: string) => items.some((d) => ownersOf(d).some((o) => o.key === key));
+export const hasDownloadsFor = (key: string) => items.some((d) => d.owners.some((o) => o.key === key));
 
 /** Keep (or refresh) a collection's detail for offline use — only while some download is its. */
 export function rememberCollection(key: string, detail: Collection) {
