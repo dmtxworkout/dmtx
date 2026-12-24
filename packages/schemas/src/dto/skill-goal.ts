@@ -25,6 +25,8 @@ export const skillGoalSchema = z.object({
    * that block (blocks are done and logged apart).
    */
   workoutBlockId: uuidSchema.nullish(),
+  /** On a level whose rutina has several variants: the goal's variant. The level passes with one variant's goals. */
+  workoutVariantId: uuidSchema.nullish(),
 });
 export type SkillGoal = z.infer<typeof skillGoalSchema>;
 /** A rutina's goals are the same marks: what the user works towards (a level's also unlock the next one). */

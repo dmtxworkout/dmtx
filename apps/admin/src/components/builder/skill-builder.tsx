@@ -1,13 +1,14 @@
 'use client';
 
 // The skill page: the skill at the top, its levels as branches (each one a
-// rutina) and their blocks under them; levels and goals are pinned by the skill's
+// name, a description and a rutina: written here, or any of the portal linked,
+// as on a program's day) and their blocks under them; levels and goals are pinned by the skill's
 // revision when published. Saving follows use-versioning: a published skill is
 // never saved onto — its changes go to a new version, published apart.
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { Draft, MovePreview, RevisionDetail, SavedBlockListItem, Skill, SkillDraftInput, SkillRevisionSnapshot } from '@dmtx/schemas';
+import type { Draft, MovePreview, RevisionDetail, SavedBlockListItem, Skill, SkillDraftInput, SkillGoal, SkillRevisionSnapshot, WorkoutListItem } from '@dmtx/schemas';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { Button } from '@/components/ui/button';
@@ -17,15 +18,17 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { MediaField } from '@/components/media-field';
 import { RichTextField } from '@/components/rich-text';
+import { RutinaPicker } from '@/components/rutina-picker';
+import { useVariants } from '@/components/ui/variant-picker';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm';
 import { useCatalog } from './catalog';
 import { BlockEditor, SaveBlockDialog, blockMenu } from './block-editor';
-import { blockFromApi, blockInput, copyBlockDraft, copyVariantDraft, hydrateLinkedBlocks, insertBlock, insertBlockAfter, isOrphanLinked, keepSkillKeys, linkedBlockDraft, moveBlock, newBlockDraft, newKey, newWorkoutDraft, skillFromApi, skillFromRevision, type BlockDraft, type LevelDraft, type SkillState } from './model';
-import { BlockChain, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, fanPos } from './nodes';
+import { allBlocksOf, blockFromApi, blockInput, blocksDuration, copyBlockDraft, copyWorkoutDraft, fmtMinutes, heldWorkoutInput, hydrateLinkedBlocks, insertBlock, insertBlockAfter, isOrphanLinked, keepSkillKeys, linkedBlockDraft, listNames, moveBlock, newBlockDraft, newKey, newWorkoutDraft, sharedWhere, skillFromApi, skillFromRevision, workoutFromApi, type BlockDraft, type LevelDraft, type SkillState, type VariantDraft, type WorkoutDraft } from './model';
+import { BlockChain, DayBranch, DayNode, HeadNode, Pill, TOOL_PATHS, VariantPill, fanPos } from './nodes';
 import { MoveDialog, applySavedEdits } from './program-builder';
 import { BuilderTools, EditorCard, HISTORY_ITEM, versionsCard, type CardSpec } from './builder-tools';
-import { VariantRow, VariantScreenBody } from './variant-screen';
+import { BlockList, VariantRow, VariantScreenBody } from './variant-screen';
 import type { VersionSource } from './revision-history';
 import { STATS_ICON, StatsBody, type StatsTarget } from './stats-dialog';
 import { useLeaveGuard, useVersioning, versionActions } from './use-versioning';
@@ -35,7 +38,7 @@ import { CanvasFrame, DashedButton, Field, ICONS, Panel, PlusDot, Row, TopBar, W
 import { FEATURED_HINT, StatusFields, SwitchRows } from './workout-panels';
 import { stampedName } from '@/lib/utils';
 
-type Sel = { k: 'skill' } | { k: 'level'; l: number } | { k: 'block'; l: number; b: string };
+type Sel = { k: 'skill' } | { k: 'level'; l: number } | { k: 'block'; l: number; b: string; /** Opened to write its goal. */ goal?: boolean };
 
 const skillInput = (s: SkillState, catalog: Parameters<typeof blockInput>[1]) => ({
   name: s.name,
@@ -48,11 +51,25 @@ const skillInput = (s: SkillState, catalog: Parameters<typeof blockInput>[1]) =>
   thumbnailCrop: s.thumbnailCrop,
   posterCrop: s.posterCrop,
   trailerAssetId: s.trailerAssetId,
-  levels: s.levels.map((l) => ({ id: l.id, name: l.name, description: l.description || null, blocks: blocksOfLevel(l).map((b) => blockInput(b, catalog)) })),
+  levels: s.levels.map((l) => ({
+    id: l.id,
+    name: l.name,
+    description: l.description || null,
+    // A rutina written here goes by its skill and level.
+    workout: l.workout && { ...heldWorkoutInput(l.workout, catalog), ...(l.workout.createdHere ? { name: `${s.name} · ${l.name}`.slice(0, 200), description: null } : {}) },
+  })),
 });
 
-/** A level's rutina has one variant: its blocks are the level's. */
-const blocksOfLevel = (l: LevelDraft): BlockDraft[] => l.workout.variants[0]?.blocks ?? [];
+/** The blocks of a level's rutina, variant by variant. */
+const blocksOfLevel = (l: LevelDraft): BlockDraft[] => (l.workout ? allBlocksOf(l.workout) : []);
+
+/** «Nivel 2 · Negativas»; a level still called «Nivel 2» is not said twice. */
+const levelTitle = (l: number, name: string) => (!name.trim() || name.trim() === `Nivel ${l + 1}` ? `Nivel ${l + 1}` : `Nivel ${l + 1} · ${name}`);
+
+/** Whether a rutina's variants fan out on the canvas and list in the panel: several, or one with a tag. */
+const hasVariants = (wk: WorkoutDraft) => wk.variants.length > 1 || wk.variants[0]!.variantIds.length > 0;
+
+const goalText = (g: SkillGoal) => `${g.exerciseName} · ${g.metric === 'load_kg' ? `${g.reps ?? 1} reps @ ${g.value} kg` : `${g.value} ${g.metric === 'reps' ? 'reps' : g.metric === 'time_seconds' ? 'seg' : 'm'}`}`;
 
 export function SkillBuilder({ skill, draft, revision = null, openSettings = false }: { skill: Skill; /** Opens on the skill's settings card (a skill just created). */ openSettings?: boolean; /** The version in progress on the canvas (`?v=` in the URL), or the live one. */ draft: Draft | null; /** A published version on the canvas (`?r=`): read like the live one, saved only as a new version. */ revision?: RevisionDetail | null }) {
   const draftPayload = (draft?.payload as SkillDraftInput | undefined) ?? null;
@@ -61,6 +78,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   const initialState = () => (draftPayload ? skillFromApi(skill, draftPayload) : revisionSnapshot ? skillFromRevision(skill, revisionSnapshot) : skillFromApi(skill, null));
   const router = useRouter();
   const qc = useQueryClient();
+  const variantList = useVariants();
   const { catalog, exerciseMuscles, exerciseMedia, ready, refetch } = useCatalog();
   const { state: s, setState: setS, reset, undo, redo, canUndo, canRedo } = useUndoable<SkillState>(initialState);
   const [sel, setSel] = useState<Sel | null>(openSettings ? { k: 'skill' } : null);
@@ -73,21 +91,24 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   const [versionsOpen, setVersionsOpen] = useState(false);
   // «Estadísticas» of a level: shown in the card in the editor's place until a node is clicked.
   const [stats, setStats] = useState<StatsTarget | null>(null);
-  // The level's rutina open on the card's second screen (its blocks and length).
-  const [openAlt, setOpenAlt] = useState(false);
+  // The variant of the level's rutina open on the card's second screen, by its key.
+  const [openAlt, setOpenAlt] = useState<string | null>(null);
+  // «Usar una rutina existente»: the level it is for.
+  const [picking, setPicking] = useState<number | null>(null);
   const select = (s: Sel | null) => {
-    setOpenAlt(false);
+    setOpenAlt(null);
     setVersionsOpen(false);
     setStats(null);
     setSel(s);
   };
-  /** The rutina screen of level `l`, from the panel's row or a crumb. */
-  const openRutina = (l: number) => {
-    setVersionsOpen(false);
-    setStats(null);
-    setSel({ k: 'level', l });
-    setOpenAlt(true);
+  /** A variant's screen, from its pill, its row or a crumb. */
+  const openVariant = (l: number, vkey: string) => {
+    select({ k: 'level', l });
+    setOpenAlt(vkey);
   };
+  /** A variant's tags as names («Gym», «Casa»), and as one label. */
+  const variantNames = (v: VariantDraft) => v.variantIds.map((id) => variantList.find((x) => x.id === id)?.name).filter((n): n is string => !!n);
+  const variantLabel = (v: VariantDraft) => listNames(variantNames(v)) || 'Sin etiqueta';
 
   // What is live and what the draft holds, to know when there is something to save; see use-versioning.
   const publishedJson = useMemo(() => (ready ? JSON.stringify(skillInput(revisionSnapshot ? skillFromRevision(skill, revisionSnapshot) : skillFromApi(skill, null), catalog)) : null), [skill, revisionSnapshot, catalog, ready]);
@@ -101,9 +122,26 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     const all = s.levels.flatMap(blocksOfLevel);
     if (!ready || !all.some(isOrphanLinked)) return;
     void hydrateLinkedBlocks(all).then((fixed) => {
-      if (fixed.size) setS((x) => ({ ...x, levels: x.levels.map((lv) => ({ ...lv, workout: { ...lv.workout, variants: lv.workout.variants.map((v) => ({ ...v, blocks: v.blocks.map((b) => fixed.get(b.key) ?? b) })) } })) }));
+      if (fixed.size) setS((x) => ({ ...x, levels: x.levels.map((lv) => ({ ...lv, workout: lv.workout && { ...lv.workout, variants: lv.workout.variants.map((v) => ({ ...v, blocks: v.blocks.map((b) => fixed.get(b.key) ?? b) })) } })) }));
     });
   }, [ready, s]);
+
+  // A version in progress holds what a linked rutina has, not where else it is used: asked for the ones no live level has.
+  const [usage, setUsage] = useState<Record<string, WorkoutDraft['usedIn']>>({});
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    for (const { workout: w } of s.levels) {
+      if (!w?.id || w.createdHere || asked.current.has(w.id) || skill.levels.some((l) => l.workoutId === w.id)) continue;
+      const id = w.id;
+      asked.current.add(id);
+      void api.workouts
+        .get(id)
+        .then((full) => setUsage((u) => ({ ...u, [id]: { ...full.usedIn, skills: full.usedIn.skills.filter((x) => x.id !== skill.id) } })))
+        .catch(() => asked.current.delete(id));
+    }
+  }, [s, skill]);
+  /** Where else a linked rutina is used, or null (one written here is used nowhere else). */
+  const usedElsewhere = (w: WorkoutDraft) => (w.createdHere ? null : sharedWhere({ ...w, usedIn: (w.id && usage[w.id]) || w.usedIn }, null, null));
 
   const reload = useCallback(async () => {
     const fresh = await api.skills.get(skill.id);
@@ -170,11 +208,32 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
 
   const patch = (p: Partial<SkillState>) => setS((x) => ({ ...x, ...p }));
   const patchLevel = (l: number, p: Partial<LevelDraft>) => setS((x) => ({ ...x, levels: x.levels.map((lv, i) => (i === l ? { ...lv, ...p } : lv)) }));
-  const patchBlocks = (l: number, fn: (blocks: BlockDraft[]) => BlockDraft[]) => setS((x) => ({ ...x, levels: x.levels.map((lv, i) => (i === l ? { ...lv, workout: { ...lv.workout, variants: lv.workout.variants.map((v, vi) => (vi === 0 ? { ...v, blocks: fn(v.blocks) } : v)) } } : lv)) }));
-  const patchBlock = (l: number, bkey: string, p: Partial<BlockDraft>) => patchBlocks(l, (blocks) => blocks.map((b) => (b.key === bkey ? { ...b, ...p } : b)));
+  /** The blocks of one variant of the level's rutina. A linked rutina is edited as it is: it changes wherever it is used. */
+  const patchBlocks = (l: number, vkey: string, fn: (blocks: BlockDraft[]) => BlockDraft[]) =>
+    setS((x) => ({ ...x, levels: x.levels.map((lv, i) => (i === l && lv.workout ? { ...lv, workout: { ...lv.workout, variants: lv.workout.variants.map((v) => (v.key === vkey ? { ...v, blocks: fn(v.blocks) } : v)) } } : lv)) }));
+  /** The variant holding a block. */
+  const variantWith = (l: number, bkey: string) => s.levels[l]?.workout?.variants.find((v) => v.blocks.some((b) => b.key === bkey));
+  const replaceBlock = (l: number, bkey: string, fn: (b: BlockDraft) => BlockDraft) => {
+    const v = variantWith(l, bkey);
+    if (v) patchBlocks(l, v.key, (blocks) => blocks.map((b) => (b.key === bkey ? fn(b) : b)));
+  };
+  /** The level's rutina, in place of the one it had. */
+  const placeRutina = (l: number, workout: WorkoutDraft) => {
+    patchLevel(l, { workout });
+    select({ k: 'level', l });
+  };
+  const newRutina = (l: number) => placeRutina(l, newWorkoutDraft(stampedName('Rutina'), s.difficulty ?? 'beginner', s.status));
+  const useExisting = async (l: number, picked: WorkoutListItem) => {
+    try {
+      const w = workoutFromApi(await api.workouts.get(picked.id));
+      placeRutina(l, { ...w, usedIn: { ...w.usedIn, skills: w.usedIn.skills.filter((x) => x.id !== skill.id) } });
+    } catch (e) {
+      toast(e instanceof Error ? e.message : es.app.error, 'error');
+    }
+  };
   const addLevel = (at: number) => {
     const n = s.levels.length + 1;
-    const level: LevelDraft = { key: newKey('lvl'), name: `Nivel ${n}`, description: '', workout: newWorkoutDraft(stampedName('Rutina'), s.difficulty ?? 'beginner', s.status) };
+    const level: LevelDraft = { key: newKey('lvl'), name: `Nivel ${n}`, description: '', workout: null };
     setS((x) => {
       const levels = [...x.levels];
       levels.splice(at, 0, level);
@@ -183,7 +242,8 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     select({ k: 'level', l: at });
   };
   // «Copiar nivel a…»: a mode (like the program's day copy). The copy — a new level with a copy of the
-  // level's rutina, its own blocks copied and its saved blocks linked — goes after the level clicked, or
+  // level's rutina (also of a linked one: two levels never share a rutina), its own blocks copied and its
+  // saved blocks linked — goes after the level clicked, or
   // at the end through «Copiar aquí». Escape or «Cancelar» leaves the mode.
   const [placing, setPlacing] = useState<number | null>(null);
   useEffect(() => {
@@ -202,7 +262,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
       key: newKey('lvl'),
       name,
       description: src.description,
-      workout: { ...src.workout, key: newKey('new'), id: undefined, name: `${s.name} · ${name}`, createdHere: true, usedIn: { programs: [], skills: [] }, currentRevision: null, variants: src.workout.variants.map((v) => copyVariantDraft(v, v.variantIds)) },
+      workout: src.workout && copyWorkoutDraft(src.workout),
     };
     setS((x) => {
       const levels = [...x.levels];
@@ -212,7 +272,9 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     setPlacing(null);
   };
   const removeLevel = async (l: number) => {
-    if (!(await confirm({ title: `Eliminar «${s.levels[l]!.name}»`, message: 'El nivel y su rutina desaparecen del skill. El progreso de quien lo tenía abierto se conserva por id.', confirmLabel: 'Eliminar nivel' }))) return;
+    const lv = s.levels[l]!;
+    const rutina = !lv.workout ? 'El nivel desaparece del skill.' : lv.workout.createdHere ? 'El nivel y su rutina desaparecen del skill.' : `El nivel desaparece del skill. La rutina «${lv.workout.name}» sigue en Rutinas.`;
+    if (!(await confirm({ title: `Eliminar «${lv.name}»`, message: `${rutina} El progreso de quien lo tenía abierto se conserva.`, confirmLabel: 'Eliminar nivel' }))) return;
     setS((x) => ({ ...x, levels: x.levels.filter((_, i) => i !== l) }));
     if (sel && 'l' in sel && sel.l >= l) select(null);
   };
@@ -227,49 +289,48 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     });
     select({ k: 'level', l: to });
   };
-  const addBlock = (l: number, section: BlockDraft['section']) => {
+  const addBlock = (l: number, vkey: string, section: BlockDraft['section']) => {
     const b = newBlockDraft(section);
-    patchBlocks(l, (blocks) => insertBlock(blocks, b));
+    patchBlocks(l, vkey, (blocks) => insertBlock(blocks, b));
     select({ k: 'block', l, b: b.key });
   };
-  const addBlockAfter = (l: number, afterKey: string | null) => {
+  const addBlockAfter = (l: number, vkey: string, afterKey: string | null) => {
     const b = newBlockDraft('main');
-    patchBlocks(l, (blocks) => insertBlockAfter(blocks, afterKey, b));
+    patchBlocks(l, vkey, (blocks) => insertBlockAfter(blocks, afterKey, b));
     select({ k: 'block', l, b: b.key });
   };
   const linkSaved = (l: number, bkey: string, sb: SavedBlockListItem) => {
     const b = linkedBlockDraft({ ...sb, usedIn: sb.usedIn.workouts.length + 1 });
-    patchBlocks(l, (blocks) => blocks.map((x) => (x.key === bkey ? { ...b, key: bkey, section: x.section } : x)));
+    replaceBlock(l, bkey, (x) => ({ ...b, key: bkey, section: x.section }));
   };
-  const duplicateBlock = (l: number, bkey: string) => {
-    const blocks = blocksOfLevel(s.levels[l]!);
-    const at = blocks.findIndex((b) => b.key === bkey);
-    if (at < 0) return;
-    const copy = copyBlockDraft(blocks[at]!);
-    patchBlocks(l, (bs) => [...bs.slice(0, at + 1), copy, ...bs.slice(at + 1)]);
-  };
+  const duplicateBlock = (l: number, vkey: string, bkey: string) =>
+    patchBlocks(l, vkey, (blocks) => {
+      const at = blocks.findIndex((b) => b.key === bkey);
+      return at < 0 ? blocks : [...blocks.slice(0, at + 1), copyBlockDraft(blocks[at]!), ...blocks.slice(at + 1)];
+    });
   const removeBlock = async (l: number, bkey: string) => {
-    const b = blocksOfLevel(s.levels[l]!).find((x) => x.key === bkey);
-    if (!(await confirm({ title: 'Eliminar este bloque', message: b?.savedBlockId ? 'El bloque guardado deja de estar en este nivel; sigue existiendo en Bloques guardados.' : 'El bloque desaparece del nivel.', confirmLabel: 'Eliminar' }))) return;
-    patchBlocks(l, (blocks) => blocks.filter((x) => x.key !== bkey));
+    const v = variantWith(l, bkey);
+    const b = v?.blocks.find((x) => x.key === bkey);
+    if (!v || !b) return;
+    if (!(await confirm({ title: 'Eliminar este bloque', message: b.savedBlockId ? 'El bloque guardado deja de estar en este nivel; sigue existiendo en Bloques guardados.' : 'El bloque desaparece de la rutina del nivel.', confirmLabel: 'Eliminar' }))) return;
+    patchBlocks(l, v.key, (blocks) => blocks.filter((x) => x.key !== bkey));
     if (sel?.k === 'block' && sel.b === bkey) select(null);
   };
   // «Desvincular»: a copy of the saved block's content, made here. It reaches the server with the draft / on publish, never before.
-  const unlink = (l: number, bkey: string) => {
-    patchBlocks(l, (blocks) => blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: null, savedBlock: null, editingSaved: false, currentRevision: null, name: x.name ?? x.savedBlock?.name ?? null } : x)));
-  };
+  const unlink = (l: number, bkey: string) =>
+    replaceBlock(l, bkey, (x) => ({ ...x, savedBlockId: null, savedBlock: null, editingSaved: false, currentRevision: null, name: x.name ?? x.savedBlock?.name ?? null }));
   const saveAs = async (l: number, bkey: string, name: string) => {
     const lv = s.levels[l]!;
     const b = blocksOfLevel(lv).find((x) => x.key === bkey)!;
     try {
-      if (lv.workout.id && b.id) {
+      if (lv.workout?.id && b.id) {
         const fresh = await api.workouts.saveBlock(lv.workout.id, b.id, name);
         const fb = fresh.variants.flatMap((v) => v.blocks).find((x) => x.id === b.id);
-        if (fb) patchBlocks(l, (blocks) => blocks.map((x) => (x.key === bkey ? { ...blockFromApi(fb), key: bkey } : x)));
+        if (fb) replaceBlock(l, bkey, () => ({ ...blockFromApi(fb), key: bkey }));
       } else {
         const input = blockInput(b, catalog);
         const saved = await api.savedBlocks.create({ name, sourceText: input.sourceText, format: input.format, groups: input.groups, videoAssetId: input.videoAssetId, goals: input.goals });
-        patchBlocks(l, (blocks) => blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: saved.id, savedBlock: { id: saved.id, name: saved.name, usedIn: 1 }, currentRevision: saved.currentRevision } : x)));
+        replaceBlock(l, bkey, (x) => ({ ...x, savedBlockId: saved.id, savedBlock: { id: saved.id, name: saved.name, usedIn: 1 }, currentRevision: saved.currentRevision }));
       }
       qc.invalidateQueries({ queryKey: ['saved-blocks'] });
       toast(`Bloque guardado «${name}» creado`);
@@ -333,21 +394,24 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     const l = sel.l;
     const lv = s.levels[l]!;
     const isLast = l === s.levels.length - 1;
-    const lvBlocks = blocksOfLevel(lv);
+    const wk = lv.workout;
+    const levelLabel = levelTitle(l, lv.name);
     if (sel.k === 'block') {
-      const b = lvBlocks.find((x) => x.key === sel.b);
-      if (b) {
+      const v = variantWith(l, sel.b);
+      const b = v?.blocks.find((x) => x.key === sel.b);
+      if (wk && v && b) {
         const title = b.savedBlock?.name || b.name?.trim() || (b.section === 'warmup' ? 'Calentamiento' : b.section === 'cooldown' ? 'Estiramiento' : 'Bloque');
         card = {
           icon: ICONS.block,
           title,
-          // Where we are: the level › its rutina › this block.
-          crumbs: [{ label: `Nivel ${l + 1} · ${lv.name}`, onClick: () => select({ k: 'level', l }) }, { label: 'Rutina', onClick: () => openRutina(l) }, { label: title }],
+          // Where we are: the level › the variant (when its rutina has any) › this block.
+          crumbs: [{ label: levelLabel, onClick: () => select({ k: 'level', l }) }, ...(hasVariants(wk) ? [{ label: variantLabel(v), onClick: () => openVariant(l, v.key) }] : []), { label: title }],
           body: (
             <BlockEditor
               key={b.key}
               block={b}
-              onChange={(p) => patchBlock(l, b.key, p)}
+              onChange={(p) => replaceBlock(l, b.key, (x) => ({ ...x, ...p }))}
+              openGoal={sel.goal}
               catalog={catalog}
               exerciseMedia={exerciseMedia}
               goalsKind="level"
@@ -364,8 +428,18 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
       }
     }
     if (!card) {
-      const goals = lvBlocks.flatMap((b) => b.goals);
-      const levelLabel = `Nivel ${l + 1} · ${lv.name}`;
+      const blocks = blocksOfLevel(lv);
+      const mains = blocks.filter((b) => b.section === 'main');
+      // «Agregar objetivo» opens the first work block without one (its «Objetivo» tab).
+      const goalBlock = mains.find((b) => !b.goals.length) ?? mains[0];
+      const where = wk && usedElsewhere(wk);
+      const vm = wk?.variants.find((v) => v.key === openAlt);
+      const choice = (title: string, fn: () => void) => (
+        <button type="button" onClick={fn} className="flex items-center rounded-[14px] border border-line bg-surface px-4 py-3.5 text-left hover:border-ink-3">
+          <span className="text-[14px] font-semibold text-ink">{title}</span>
+        </button>
+      );
+      const cardButton = 'h-9 self-start rounded-[10px] text-[13px]';
       card = {
         icon: ICONS.level,
         title: lv.name,
@@ -374,42 +448,98 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
           <>
             <Panel>
               <Field label="Nombre del nivel" htmlFor={`l-${lv.key}`}>
-                <input id={`l-${lv.key}`} value={lv.name} onChange={(e) => patchLevel(l, { name: e.target.value, workout: { ...lv.workout, name: `${s.name} · ${e.target.value}` } })} className={inputClass} />
+                <input id={`l-${lv.key}`} value={lv.name} onChange={(e) => patchLevel(l, { name: e.target.value })} className={inputClass} />
               </Field>
               <Field label="Descripción">
                 <RichTextField value={lv.description} onChange={(description) => patchLevel(l, { description })} placeholder="Qué se trabaja en este nivel…" />
               </Field>
             </Panel>
-            {/* The level's rutina: its blocks and length on the card's second screen, like a variant on the program's day. */}
-            <Panel>
-              <VariantRow label="Rutina" blocks={lvBlocks} catalog={catalog} onOpen={() => setOpenAlt(true)} />
-            </Panel>
-            <Panel title={isLast ? 'Meta final del skill' : 'Para pasar al siguiente nivel'}>
-              {goals.length ? (
-                <ul className="flex flex-col gap-1 text-[13px] text-ink">
-                  {goals.map((g, i) => (
-                    <li key={i}>
-                      ✓ {g.exerciseName} · {g.metric === 'load_kg' ? `${g.reps ?? 1} reps @ ${g.value} kg` : `${g.value} ${g.metric === 'reps' ? 'reps' : g.metric === 'time_seconds' ? 'seg' : 'm'}`}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-[12.5px] text-ink-3">{isLast ? 'Opcional: el último nivel no desbloquea otro.' : 'Sin objetivo todavía: ábrelo en un bloque, pestaña «Objetivo». Un nivel sin objetivo no deja publicar.'}</p>
-              )}
-            </Panel>
+            {!wk ? (
+              // The same as an empty day of a program, without the rest day.
+              <Panel title="Rutina">
+                {choice('Usar una rutina existente', () => setPicking(l))}
+                {choice('Crear una rutina nueva', () => newRutina(l))}
+              </Panel>
+            ) : (
+              <Panel
+                title={
+                  <span className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 truncate">{wk.createdHere ? 'Rutina' : wk.name}</span>
+                    {!hasVariants(wk) && blocks.length > 0 && (
+                      <span className="shrink-0 text-[12px] font-normal text-ink-3">
+                        {blocks.length === 1 ? '1 bloque' : `${blocks.length} bloques`} · {fmtMinutes(blocksDuration(blocks, catalog))}
+                      </span>
+                    )}
+                  </span>
+                }
+              >
+                {where && <p className="text-[12.5px] leading-relaxed text-ink-3">También se usa en {where}. Lo que cambies aquí cambia allá.</p>}
+                {hasVariants(wk) ? (
+                  <div className="flex flex-col gap-1.5">
+                    {wk.variants.map((v) => (
+                      <VariantRow key={v.key} label={variantLabel(v)} blocks={v.blocks} catalog={catalog} onOpen={() => setOpenAlt(v.key)} />
+                    ))}
+                  </div>
+                ) : (
+                  <>
+                    {blocks.length > 0 && <BlockList blocks={blocks} catalog={catalog} onBlocks={(next) => patchBlocks(l, wk.variants[0]!.key, () => next)} onOpenBlock={(b) => select({ k: 'block', l, b: b.key })} />}
+                    <DashedButton label="Agregar bloque" onClick={() => addBlock(l, wk.variants[0]!.key, 'main')} className={cardButton} />
+                  </>
+                )}
+              </Panel>
+            )}
+            {wk && mains.length > 0 && (
+              <Panel title={isLast ? 'Meta final del skill (opcional)' : `Para pasar al nivel ${l + 2}`}>
+                {mains.some((b) => b.goals.length) ? (
+                  <ul className="flex flex-col gap-1 text-[13px] text-ink">
+                    {wk.variants.flatMap((v) =>
+                      v.blocks.flatMap((b) =>
+                        b.goals.map((g, i) => (
+                          <li key={`${b.key}-${i}`}>
+                            <button type="button" onClick={() => select({ k: 'block', l, b: b.key, goal: true })} className="text-left hover:underline">
+                              ✓ {goalText(g)}
+                              {hasVariants(wk) && <span className="text-ink-3"> · {variantLabel(v)}</span>}
+                            </button>
+                          </li>
+                        )),
+                      ),
+                    )}
+                  </ul>
+                ) : (
+                  !isLast && <p className="text-[12.5px] text-ink-3">Sin objetivo todavía: hace falta uno para publicar.</p>
+                )}
+                {goalBlock && <DashedButton label="Agregar objetivo" onClick={() => select({ k: 'block', l, b: goalBlock.key, goal: true })} className={cardButton} />}
+              </Panel>
+            )}
           </>
         ),
-        screen: openAlt
-          ? {
-              crumbs: [{ label: levelLabel, onClick: () => setOpenAlt(false) }, { label: 'Rutina' }],
-              onBack: () => setOpenAlt(false),
-              body: <VariantScreenBody v={lv.workout.variants[0]!} catalog={catalog} exerciseMuscles={exerciseMuscles} muscles={false} onBlocks={(blocks) => patchBlocks(l, () => blocks)} onOpenBlock={(b) => select({ k: 'block', l, b: b.key })} />,
-            }
-          : null,
+        screen:
+          wk && vm
+            ? {
+                crumbs: [{ label: levelLabel, onClick: () => setOpenAlt(null) }, { label: variantLabel(vm) }],
+                onBack: () => setOpenAlt(null),
+                body: (
+                  <VariantScreenBody
+                    v={vm}
+                    extraMuscleIds={wk.extraMuscleIds}
+                    catalog={catalog}
+                    exerciseMuscles={exerciseMuscles}
+                    onBlocks={(next) => patchBlocks(l, vm.key, () => next)}
+                    onExtraChange={(extraMuscleIds) => patchLevel(l, { workout: { ...wk, extraMuscleIds } })}
+                    onOpenBlock={(b) => select({ k: 'block', l, b: b.key })}
+                  />
+                ),
+              }
+            : null,
+        history: wk?.id && !wk.createdHere ? { kind: 'workout', ownerId: wk.id } : null,
         menu: [
           { label: 'Subir', disabled: l === 0, onSelect: () => moveLevel(l, -1) },
           { label: 'Bajar', disabled: isLast, onSelect: () => moveLevel(l, 1) },
           { label: 'Copiar nivel a…', onSelect: () => setPlacing(l) },
+          ...(wk ? [{ label: 'Usar otra rutina', onSelect: () => setPicking(l) }] : []),
+          HISTORY_ITEM,
+          // A copy for this level alone: from there on, changes stay here.
+          ...(wk && !wk.createdHere ? [{ label: 'Desvincular', onSelect: () => placeRutina(l, copyWorkoutDraft(wk)) }] : []),
           { label: 'Eliminar nivel', danger: true, onSelect: () => void removeLevel(l) },
         ],
       };
@@ -433,7 +563,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
-        crumbs={[{ label: 'Skills', href: '/skills' }, { label: `${s.name || 'Skill'}${versionSuffix}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
+        crumbs={[{ label: 'Skills', href: '/skills' }, { label: `${s.name || 'Skill'}${versionSuffix}`, title: 'Abrir la configuración', onClick: () => select({ k: 'skill' }) }]}
         actions={bar}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} onSettings={() => select({ k: 'skill' })} />}
       />
@@ -467,42 +597,80 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
         {s.levels.length > 0 && <Wire />}
         {/* The skill's wire splits into one branch per level. */}
         <div className="flex items-start gap-6">
-          {s.levels.map((lv, l) => (
-            <DayBranch key={lv.key} fan={fanPos(l, s.levels.length)} pill={<Pill>Nivel {l + 1}</Pill>}>
-              <DayNode
-                on={sel?.k === 'level' && sel.l === l}
-                onClick={() => (placing !== null ? placeCopy(l) : select({ k: 'level', l }))}
-                target={placing !== null}
-                kind="rutina"
-                name={lv.name}
-                meta={blocksOfLevel(lv).length ? '' : 'Sin bloques'}
-                cover={null}
-                // What the level's «···» offers, on the canvas too: the levels run left to right here, so Subir / Bajar are arrows along the row.
-                tools={[
-                  ...(l > 0 ? [{ label: 'Mover a la izquierda', path: TOOL_PATHS.left, onClick: () => moveLevel(l, -1) }] : []),
-                  ...(l < s.levels.length - 1 ? [{ label: 'Mover a la derecha', path: TOOL_PATHS.right, onClick: () => moveLevel(l, 1) }] : []),
-                  ...(lv.workout.id ? [{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStats({ workoutId: lv.workout.id!, title: lv.name }) }] : []),
-                  { label: 'Copiar nivel a…', path: TOOL_PATHS.copy, onClick: () => setPlacing(l) },
-                  { label: 'Eliminar nivel', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeLevel(l) },
-                ]}
-              />
+          {s.levels.map((lv, l) => {
+            const wk = lv.workout;
+            /** A variant's blocks chained under it (`wired`: a wire before the first slot; a variant branch draws its own). */
+            const chain = (v: VariantDraft, wired: boolean) => (
               <BlockChain
-                blocks={blocksOfLevel(lv)}
+                blocks={v.blocks}
                 catalog={catalog}
+                wired={wired}
                 isOn={(b) => sel?.k === 'block' && sel.l === l && sel.b === b.key}
                 onOpen={(b) => select({ k: 'block', l, b: b.key })}
                 tools={(b) => [
-                  ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(l, b.key) }] : []),
+                  ...(b.section === 'main' ? [{ label: 'Duplicar bloque', path: TOOL_PATHS.copy, onClick: () => duplicateBlock(l, v.key, b.key) }] : []),
                   { label: 'Eliminar bloque', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeBlock(l, b.key) },
                 ]}
-                onAdd={(section) => addBlock(l, section)}
-                onInsertAfter={(key) => addBlockAfter(l, key)}
-                onMove={(key, dir) => patchBlocks(l, (blocks) => moveBlock(blocks, key, dir))}
+                onAdd={(section) => addBlock(l, v.key, section)}
+                onInsertAfter={(key) => addBlockAfter(l, v.key, key)}
+                onMove={(key, dir) => patchBlocks(l, v.key, (blocks) => moveBlock(blocks, key, dir))}
               />
-            </DayBranch>
-          ))}
+            );
+            return (
+              <DayBranch key={lv.key} fan={fanPos(l, s.levels.length)} pill={<Pill>Nivel {l + 1}</Pill>}>
+                <DayNode
+                  on={sel?.k === 'level' && sel.l === l && !openAlt}
+                  onClick={() => (placing !== null ? placeCopy(l) : select({ k: 'level', l }))}
+                  target={placing !== null}
+                  // Without a rutina yet it reads like an empty day: a click offers one.
+                  kind={wk ? 'rutina' : 'empty'}
+                  name={lv.name}
+                  meta={wk && !wk.createdHere ? wk.name : ''}
+                  cover={wk && !wk.createdHere ? wk.thumbnailAssetId : null}
+                  coverCrop={wk && !wk.createdHere ? wk.thumbnailCrop : null}
+                  shared={!!wk && !!usedElsewhere(wk)}
+                  // What the level's «···» offers, on the canvas too: the levels run left to right here, so Subir / Bajar are arrows along the row.
+                  tools={[
+                    ...(l > 0 ? [{ label: 'Mover a la izquierda', path: TOOL_PATHS.left, onClick: () => moveLevel(l, -1) }] : []),
+                    ...(l < s.levels.length - 1 ? [{ label: 'Mover a la derecha', path: TOOL_PATHS.right, onClick: () => moveLevel(l, 1) }] : []),
+                    ...(wk?.id ? [{ label: 'Estadísticas', path: TOOL_PATHS.stats, onClick: () => setStats({ workoutId: wk.id!, title: lv.name }) }] : []),
+                    { label: 'Copiar nivel a…', path: TOOL_PATHS.copy, onClick: () => setPlacing(l) },
+                    { label: 'Eliminar nivel', path: TOOL_PATHS.trash, danger: true, onClick: () => void removeLevel(l) },
+                  ]}
+                />
+                {wk && hasVariants(wk) ? (
+                  <>
+                    <Wire />
+                    <div className="flex items-start gap-6">
+                      {wk.variants.map((v, i) => (
+                        <DayBranch
+                          key={v.key}
+                          fan={fanPos(i, wk.variants.length)}
+                          join
+                          pill={<VariantPill names={variantNames(v)} fallback="Sin etiqueta" on={(sel?.k === 'level' && sel.l === l && openAlt === v.key) || (sel?.k === 'block' && sel.l === l && v.blocks.some((b) => b.key === sel.b))} onClick={() => openVariant(l, v.key)} />}
+                        >
+                          {chain(v, false)}
+                        </DayBranch>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  wk && chain(wk.variants[0]!, true)
+                )}
+              </DayBranch>
+            );
+          })}
         </div>
       </CanvasFrame>
+      <RutinaPicker
+        open={picking !== null}
+        onClose={() => setPicking(null)}
+        onPick={(w) => picking !== null && void useExisting(picking, w)}
+        current={picking !== null ? (s.levels[picking]?.workout?.id ?? null) : null}
+        excludeIds={s.levels.flatMap((lv, i) => (i !== picking && lv.workout?.id ? [lv.workout.id] : []))}
+        title="Rutina del nivel"
+        currentLabel="este nivel"
+      />
       <SavedBlockPicker open={pickingSaved !== null} onClose={() => setPickingSaved(null)} onPick={(sb) => pickingSaved && linkSaved(pickingSaved.l, pickingSaved.blockKey, sb)} />
       {naming && (
         <SaveBlockDialog

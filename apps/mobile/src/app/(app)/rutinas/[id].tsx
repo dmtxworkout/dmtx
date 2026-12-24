@@ -192,7 +192,7 @@ export default function RutinaDetalle() {
   // `day`: opened from a program's day; it goes on to the session, which marks that day done.
   // `variant`: the variant to show («Gym», «Casa»); the first without it. Picked on the screen, it goes on to the session too.
   // `program`: the program whose screen it was opened from (a rutina that is also in the catalog does not say it itself).
-  const { id, day, variant, program: fromProgram } = useLocalSearchParams<{ id: string; day?: string; variant?: string; program?: string }>();
+  const { id, day, skill, variant, program: fromProgram } = useLocalSearchParams<{ id: string; day?: string; skill?: string; variant?: string; program?: string }>();
   // A session of this rutina left half-way: «Continuar» asks whether to pick it up or start the block over.
   const kept = useKeptSession();
   const [askResume, setAskResume] = useState(false);
@@ -203,8 +203,9 @@ export default function RutinaDetalle() {
   const active = useAccess();
   const qc = useQueryClient();
   const q = useQuery({
-    queryKey: ['workout', id, variant ?? null, day ?? null],
-    queryFn: () => api.workout(id, variant, day),
+    // Where it was opened from (a program's day, a skill's level) is part of what it says.
+    queryKey: ['workout', id, variant ?? null, day ?? skill ?? null],
+    queryFn: () => api.workout(id, variant, day, skill),
     // Another variant picked: the one on screen stays until it arrives.
     placeholderData: (prev) => (prev?.id === id ? prev : undefined),
   });
@@ -213,12 +214,12 @@ export default function RutinaDetalle() {
   useEffect(() => {
     if (!arrived?.variantId || (arrived.variants?.length ?? 0) < 2) return;
     // Opened without saying which: kept under its own variant too, to come back to it.
-    if (!variant) qc.setQueryData(['workout', id, arrived.variantId, day ?? null], arrived);
+    if (!variant) qc.setQueryData(['workout', id, arrived.variantId, day ?? skill ?? null], arrived);
     for (const v of arrived.variants ?? []) {
       if (v.id === arrived.variantId) continue;
-      void qc.prefetchQuery({ queryKey: ['workout', id, v.id, day ?? null], queryFn: () => api.workout(id, v.id, day), staleTime: 5 * 60_000 });
+      void qc.prefetchQuery({ queryKey: ['workout', id, v.id, day ?? skill ?? null], queryFn: () => api.workout(id, v.id, day, skill), staleTime: 5 * 60_000 });
     }
-  }, [arrived, variant, id, day, qc]);
+  }, [arrived, variant, id, day, skill, qc]);
   useTrackActivity('view_workout', id);
   // Saved for offline use: the page opens from the copy kept with the download when the API cannot be reached.
   const download = useDownload(id);
@@ -298,7 +299,7 @@ export default function RutinaDetalle() {
   const resumeKept = (k: NonNullable<typeof kept>) =>
     router.push({
       pathname: '/(app)/entrenar/[id]',
-      params: { id: w.id, block: k.blockId, resume: '1', ...(k.variantId ? { variant: k.variantId } : {}), ...(k.programDayId ? { day: k.programDayId } : {}) },
+      params: { id: w.id, block: k.blockId, resume: '1', ...(k.variantId ? { variant: k.variantId } : {}), ...(k.programDayId ? { day: k.programDayId } : {}), ...(k.skillId ? { skill: k.skillId } : {}) },
     });
   // Not joined to its program, and never said «Solo esta rutina»: «Empezar» asks. Without the API (or its answer) it just starts.
   const toJoin = programQ.data && !programQ.isError && !programQ.data.enrollment ? programQ.data : null;
@@ -334,7 +335,7 @@ export default function RutinaDetalle() {
     const blockMode = b ? (b.video ? (b.groups.length ? mode : 'class') : 'guided') : undefined;
     router.push({
       pathname: '/(app)/entrenar/[id]',
-      params: { id: w.id, ...(w.variantId ? { variant: w.variantId } : {}), ...(blockMode ? { mode: blockMode } : {}), ...(as ? { day: as } : {}), ...(b ? { block: b.id } : {}) },
+      params: { id: w.id, ...(w.variantId ? { variant: w.variantId } : {}), ...(blockMode ? { mode: blockMode } : {}), ...(as ? { day: as } : {}), ...(skill ? { skill } : {}), ...(b ? { block: b.id } : {}) },
     });
   }
   // Its goals (a skill level's, or its blocks' own): next to the reps of the exercise that counts («objetivo 12 reps»).
@@ -674,7 +675,7 @@ export default function RutinaDetalle() {
                 key: 'history',
                 label: 'Ver historial',
                 icon: <ListIcon size={20} color={colors.ink} />,
-                go: () => router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: w.id, block: sheet.block.id, ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}) } }),
+                go: () => router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: w.id, block: sheet.block.id, ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}), ...(skill ? { skill } : {}) } }),
               },
               // The warm-up and the stretch carry no marks: nothing to log by hand.
               ...(sheet.block.section === 'main'
@@ -683,7 +684,7 @@ export default function RutinaDetalle() {
                       key: 'log',
                       label: 'Registrar sesión',
                       icon: <CheckCircleIcon size={20} color={colors.ink} />,
-                      go: () => router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: w.id, block: sheet.block.id, new: '1', ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}) } }),
+                      go: () => router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: w.id, block: sheet.block.id, new: '1', ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}), ...(skill ? { skill } : {}) } }),
                     },
                   ]
                 : []),

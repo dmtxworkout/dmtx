@@ -5,11 +5,12 @@ import { programDays, programEnrollments, programRevisions, programs, workoutLog
 import type { Database } from '@dmtx/db';
 import { createProgramSchema, paginated, paginationQuerySchema, PROGRAM_WEEK_MAX_DAYS, programListItemSchema, programSchema, slugify, updateProgramSchema } from '@dmtx/schemas';
 import type { ProgramDayInput, ProgramWorkoutInput, RevisionRef } from '@dmtx/schemas';
-import { allBlocks, blockLabels, loadWorkouts, uniqueSlug, writeBlocksAndRefresh } from './workouts';
+import { allBlocks, blockLabels, hasContent, loadWorkouts, uniqueSlug, writeBlocksAndRefresh } from './workouts';
 import { missingVideosMessage } from '../lib/blocks';
 import { moveAllToLive, publishProgram, visibleEnrollment } from '../lib/revisions';
 import { deleteDraft, draftCounts, listDrafts } from '../lib/drafts';
 import { retireOrphanedProgramWorkouts } from '../lib/workout-usage';
+import { goallessLevelMessage } from '../lib/levels';
 import { createApp } from '../lib/openapi';
 import { requireAdmin } from '../middleware/auth';
 
@@ -151,10 +152,9 @@ async function syncDays(db: Database, program: ProgramRow, ws: ProgramWorkoutInp
   }
   const toWrite = ws.filter((w) => linkedKeys.has(w.key));
   const writeOne = async (w: ProgramWorkoutInput) => {
-    const hasContent = allBlocks(w.variants).some((b) => b.savedBlockId || b.groups.length || b.videoAssetId || b.sourceText?.trim());
     const [current] = w.id ? await db.select().from(workouts).where(and(eq(workouts.id, w.id), isNull(workouts.deletedAt))).limit(1) : [];
     if (w.id && !current) return; // Gone from the catalog meanwhile: the day loses it.
-    if (!current && !hasContent) return;
+    if (!current && !hasContent(w.variants)) return;
     const name = w.name.trim();
     const own = current ? followsProgram(current, program.id) : true;
     const listed = w.listed ?? current?.listed ?? false;
@@ -355,6 +355,8 @@ programsRoute.openapi(
       input.days = normalizeDays(input.days);
       const long = longWeekMessage(input.days);
       if (long) return c.json({ error: long }, 400);
+      const goalless = await goallessLevelMessage(db, input.workouts ?? []);
+      if (goalless) return c.json({ error: goalless }, 400);
     }
     const status = input.status ?? now.status;
     // Published (now or already): no empty day, no block pointing at a video that is gone, no catalog rutina that isn't published.

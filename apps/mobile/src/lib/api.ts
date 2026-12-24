@@ -95,10 +95,12 @@ export const api = {
     const qs = p.toString();
     return req<Browse>(`/app/browse${qs ? `?${qs}` : ''}`);
   },
-  /** A rutina with one of its variants' blocks: the one asked for, else the first. */
-  /** A rutina for the player; `day`: opened from that program day, so only its sessions count as done. */
-  workout: (id: string, variant?: string | null, day?: string | null) => {
-    const qs = [variant ? `variant=${encodeURIComponent(variant)}` : '', day ? `day=${encodeURIComponent(day)}` : ''].filter(Boolean).join('&');
+  /**
+   * A rutina with one of its variants' blocks (the one asked for, else the first). `day`: opened from that program day,
+   * so only its sessions count as done; `skill`: opened from a level of that skill, whose goals it brings.
+   */
+  workout: (id: string, variant?: string | null, day?: string | null, skill?: string | null) => {
+    const qs = [variant ? `variant=${encodeURIComponent(variant)}` : '', day ? `day=${encodeURIComponent(day)}` : '', skill ? `skill=${encodeURIComponent(skill)}` : ''].filter(Boolean).join('&');
     return req<WorkoutDetail>(`/app/workouts/${id}${qs ? `?${qs}` : ''}`);
   },
   program: (id: string) => req<ProgramDetail>(`/app/programs/${id}`),

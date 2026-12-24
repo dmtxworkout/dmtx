@@ -1,5 +1,5 @@
 import { and, count, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
-import { activityEvents, profiles, programDays, programs, skillLevels, skillProgress, skills, workoutLogs } from '@dmtx/db';
+import { activityEvents, profiles, programDays, programs, skillLevels, skillProgress, skills, workoutLogs, workouts } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 
 const unique = <T,>(xs: (T | null | undefined)[]) => [...new Set(xs.filter((x): x is T => x != null))];
@@ -98,7 +98,8 @@ export async function loadUserActivity(db: Database, userId: string) {
 
   // Skills: those started, by a level unlocked or a session on a level's rutina.
   const skillHits = doneIds.length
-    ? await db.selectDistinct({ id: skillLevels.skillId }).from(skillLevels).where(inArray(skillLevels.workoutId, doneIds))
+    ? // Only a rutina written in the skill says so: a linked one may have been done on its own or in a program.
+      await db.selectDistinct({ id: skillLevels.skillId }).from(skillLevels).innerJoin(workouts, and(eq(workouts.id, skillLevels.workoutId), eq(workouts.ownerSkillId, skillLevels.skillId))).where(inArray(skillLevels.workoutId, doneIds))
     : [];
   const hitIds = skillHits.map((s) => s.id);
   const skillIds = unique([...hitIds, ...progress.map((p) => p.skillId)]);

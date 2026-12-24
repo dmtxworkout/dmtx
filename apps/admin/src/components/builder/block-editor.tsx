@@ -91,10 +91,12 @@ export interface BlockEditorProps {
   onCatalogChanged?: () => void;
   /** The name is edited elsewhere (a saved block's page). */
   hideName?: boolean;
+  /** Open on «Objetivo» (from the level's «Agregar objetivo»). */
+  openGoal?: boolean;
 }
 
-export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exerciseMedia, goalsKind = 'rutina', isLastLevel = false, onRemove, onUnlink, onPickSaved, onCatalogChanged, hideName = false }: BlockEditorProps) {
-  const [tab, setTab] = useState<'text' | 'video' | 'goal'>(block.mode === 'video' && !block.text.trim() ? 'video' : 'text');
+export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exerciseMedia, goalsKind = 'rutina', isLastLevel = false, onRemove, onUnlink, onPickSaved, onCatalogChanged, hideName = false, openGoal = false }: BlockEditorProps) {
+  const [tab, setTab] = useState<'text' | 'video' | 'goal'>(openGoal ? 'goal' : block.mode === 'video' && !block.text.trim() ? 'video' : 'text');
   const [creating, setCreating] = useState<string | null>(null);
   // A recognised exercise is edited from the text (a click on its name) with the full form:
   // on the card's second screen when there is one, else in a dialog here.

@@ -17,7 +17,6 @@ import {
   toBlockInput,
   type ParsedRutina,
 } from '@dmtx/core';
-import { stampedName } from '@/lib/utils';
 import type {
   BlockSection,
   ContentStatus,
@@ -131,7 +130,8 @@ export interface LevelDraft {
   id?: string;
   name: string;
   description: string;
-  workout: WorkoutDraft;
+  /** Its rutina: written in the skill (`createdHere`) or linked, one rutina wherever it is used. Null until one is picked. */
+  workout: WorkoutDraft | null;
 }
 
 export interface SkillState {
@@ -440,6 +440,7 @@ export function skillFromApi(s: Skill, d: SkillDraftInput | null = null): SkillS
   const saved = skillFromSaved(s);
   if (!d) return saved;
   const byId = new Map(saved.levels.filter((l) => l.id).map((l) => [l.id!, l]));
+  const rutinas = new Map(saved.levels.flatMap((l) => (l.workout?.id ? [[l.workout.id, l.workout] as const] : [])));
   return {
     name: d.name,
     description: d.description ?? '',
@@ -452,16 +453,15 @@ export function skillFromApi(s: Skill, d: SkillDraftInput | null = null): SkillS
     posterCrop: d.posterCrop ?? null,
     trailerAssetId: d.trailerAssetId ?? null,
     levels: d.levels.map((l) => {
-      const base = l.id ? byId.get(l.id) : undefined;
-      const workout = base?.workout ?? newWorkoutDraft(stampedName('Rutina'), d.difficulty ?? 'beginner', d.status);
-      const v = workout.variants[0]!;
+      const w = l.workout;
+      const known = w?.id ? rutinas.get(w.id) : undefined;
       return {
-        key: base?.key ?? newKey('lvl'),
+        key: (l.id && byId.get(l.id)?.key) || newKey('lvl'),
         id: l.id,
         name: l.name,
         description: l.description ?? '',
-        // A level's rutina has one variant: the level's blocks are its.
-        workout: { ...workout, name: `${d.name} · ${l.name}`, description: l.description ?? '', status: d.status, difficulty: d.difficulty ?? 'beginner', variants: [{ ...v, blocks: blocksFromInput(l.blocks, v.blocks) }] },
+        // One with an id that no live level has is a rutina of the portal this version links.
+        workout: w ? { ...workoutFromInput(w, known, { status: d.status, difficulty: d.difficulty ?? 'beginner' }), createdHere: w.id ? (known?.createdHere ?? false) : true } : null,
       };
     }),
   };
@@ -484,25 +484,7 @@ function skillFromSaved(s: Skill): SkillState {
       id: l.id,
       name: l.name,
       description: l.description ?? '',
-      workout: {
-        key: l.workoutId,
-        id: l.workoutId,
-        name: `${s.name} · ${l.name}`,
-        description: l.description ?? '',
-        thumbnailAssetId: null,
-        posterAssetId: null,
-        thumbnailCrop: null,
-        posterCrop: null,
-        listed: false,
-        status: s.status,
-        difficulty: s.difficulty ?? 'beginner',
-        featured: false,
-        extraMuscleIds: [],
-        variants: [{ key: `${l.workoutId}:v`, variantIds: [], blocks: l.blocks.map(blockFromApi) }],
-        createdHere: true,
-        usedIn: { programs: [], skills: [] },
-        currentRevision: null,
-      },
+      workout: l.workout ? workoutFromSaved(l.workout) : null,
     })),
   };
 }
@@ -528,7 +510,7 @@ export const keepWorkoutKeys = (before: WorkoutDraft, after: WorkoutDraft): Work
 
 export const keepSkillKeys = (before: SkillState, after: SkillState): SkillState => ({
   ...after,
-  levels: keepKeys(before.levels, after.levels, (b, a) => ({ ...a, workout: keepWorkoutKeys(b.workout, a.workout) })),
+  levels: keepKeys(before.levels, after.levels, (b, a) => ({ ...a, workout: b.workout && a.workout && (!b.workout.id || b.workout.id === a.workout.id) ? keepWorkoutKeys(b.workout, a.workout) : a.workout })),
 });
 
 /** The days keep theirs, and each day's rutina its variants' and blocks' (the rutinas themselves go by id: the days point at them). */
@@ -596,6 +578,23 @@ const daysInput = (weeks: DayDraft[][]) =>
   // Empty weeks exist only in the editor: the saved numbering skips them.
   weeks.filter((week) => week.length).flatMap((week, w) => week.map((d) => ({ id: d.id, week: w, isRestDay: d.isRestDay, workoutKey: d.isRestDay ? null : d.workoutKey })));
 
+/** A rutina as the program or the skill that holds it sends it; only a listed one keeps a status and difficulty of its own. */
+export const heldWorkoutInput = (w: WorkoutDraft, catalog: Catalog) => ({
+  key: w.key,
+  id: w.id,
+  name: w.name,
+  description: w.description || null,
+  thumbnailAssetId: w.thumbnailAssetId,
+  posterAssetId: w.posterAssetId,
+  thumbnailCrop: w.thumbnailCrop,
+  posterCrop: w.posterCrop,
+  listed: w.listed,
+  status: w.listed ? w.status : undefined,
+  difficulty: w.listed ? w.difficulty : undefined,
+  extraMuscleIds: w.extraMuscleIds,
+  variants: w.variants.map((v) => variantInput(v, catalog)),
+});
+
 /** The publish payload of a program (also what a draft version holds). */
 export function programInput(s: ProgramState, catalog: Catalog): ProgramDraft {
   const days = daysInput(s.weeks);
@@ -614,21 +613,7 @@ export function programInput(s: ProgramState, catalog: Catalog): ProgramDraft {
     trailerAssetId: s.trailerAssetId,
     workouts: Object.values(s.workouts)
       .filter((w) => linked.has(w.key))
-      .map((w) => ({
-        key: w.key,
-        id: w.id,
-        name: w.name,
-        description: w.description || null,
-        thumbnailAssetId: w.thumbnailAssetId,
-        posterAssetId: w.posterAssetId,
-        thumbnailCrop: w.thumbnailCrop,
-        posterCrop: w.posterCrop,
-        listed: w.listed,
-        status: w.listed ? w.status : undefined,
-        difficulty: w.listed ? w.difficulty : undefined,
-        extraMuscleIds: w.extraMuscleIds,
-        variants: w.variants.map((v) => variantInput(v, catalog)),
-      })),
+      .map((w) => heldWorkoutInput(w, catalog)),
     days,
   };
 }
@@ -762,6 +747,13 @@ export function copyWorkoutDraft(src: WorkoutDraft, name = src.name): WorkoutDra
 export function skillFromRevision(s: Skill, snap: SkillRevisionSnapshot): SkillState {
   const live = skillFromApi(s, null);
   const byId = new Map(live.levels.filter((l) => l.id).map((l) => [l.id!, l]));
-  const levels = [...snap.levels].sort((a, b) => a.position - b.position).map((l) => { const base = byId.get(l.levelId); return base ? { ...base, name: l.name } : null; }).filter((l): l is LevelDraft => !!l);
+  const levels = [...snap.levels]
+    .sort((a, b) => a.position - b.position)
+    .map((l) => {
+      const base = byId.get(l.levelId);
+      // The rutina it had then, while some level still has it; else the level comes without one, as a program's day does.
+      return base ? { ...base, name: l.name, workout: live.levels.find((x) => x.workout?.id === l.workoutId)?.workout ?? null } : null;
+    })
+    .filter((l): l is LevelDraft => !!l);
   return { ...live, name: snap.name, description: snap.description ?? '', difficulty: snap.difficulty ?? null, thumbnailAssetId: snap.thumbnailAssetId, posterAssetId: snap.posterAssetId, trailerAssetId: snap.trailerAssetId, thumbnailCrop: snap.thumbnailCrop, posterCrop: snap.posterCrop, levels };
 }

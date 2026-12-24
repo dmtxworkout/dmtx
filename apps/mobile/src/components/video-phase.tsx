@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { QuitQuestion } from './quit-question';
 import { BottomSheet } from './bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEvent } from 'expo';
@@ -357,6 +358,19 @@ export function VideoPhase({
         onClose={resume}
         backdropClassName="bg-transparent"
         supportedOrientations={['portrait', 'landscape']}
+        overlay={
+          menu === 'quit' ? (
+            <QuitQuestion
+              canSave={false}
+              message="Puedes tomar un descanso y seguir cuando quieras. ¿Igual quieres salir?"
+              onStay={() => setMenu('paused')}
+              onDiscard={() => {
+                setMenu(null);
+                onExit();
+              }}
+            />
+          ) : null
+        }
       >
         <View className="gap-3">
           <Text className="pb-2 text-center font-bold text-[18px] text-ink">Sesión en pausa</Text>
@@ -383,35 +397,6 @@ export function VideoPhase({
           />
           <Button label="Salir" variant="surface" onPress={() => setMenu('quit')} />
         </View>
-        {menu === 'quit' ? (
-          <View className="absolute inset-0 items-center justify-center bg-black/60 px-8">
-            <View className="w-full max-w-[360px] gap-4 rounded-3xl bg-surface-2 p-6">
-              <Text className="text-center font-bold text-[18px] text-ink">
-                ¿Salir de la sesión?
-              </Text>
-              <Text className="text-center font-sans text-[14px] leading-6 text-ink-2">
-                Puedes tomar un descanso y seguir cuando quieras. ¿Igual quieres salir?
-              </Text>
-              <View className="flex-row gap-3">
-                <Button
-                  label="No"
-                  variant="surface"
-                  className="flex-1"
-                  onPress={() => setMenu('paused')}
-                />
-                <Button
-                  label="Sí, salir"
-                  variant="light"
-                  className="flex-1"
-                  onPress={() => {
-                    setMenu(null);
-                    onExit();
-                  }}
-                />
-              </View>
-            </View>
-          </View>
-        ) : null}
       </BottomSheet>
     </View>
   );

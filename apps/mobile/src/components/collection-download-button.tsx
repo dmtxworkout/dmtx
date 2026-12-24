@@ -65,6 +65,8 @@ export function CollectionDownloadButton({
   const [fetching, setFetching] = useState(false);
   const [ask, setAsk] = useState<'delete' | 'cancel' | null>(null);
 
+  // A skill's rutinas come as its levels (their name and goals), also when the rutina is linked from elsewhere.
+  const skill = owner.key.startsWith('skill:') ? owner.key.slice('skill:'.length) : null;
   async function downloadMissing() {
     setFetching(true);
     try {
@@ -75,7 +77,7 @@ export function CollectionDownloadButton({
           enqueueDownload(
             d
               ? d.workout
-              : await qc.fetchQuery({ queryKey: ['workout', w.id], queryFn: () => api.workout(w.id) }),
+              : await qc.fetchQuery({ queryKey: ['workout', w.id, null, skill], queryFn: () => api.workout(w.id, null, null, skill) }),
             owner,
           );
       }

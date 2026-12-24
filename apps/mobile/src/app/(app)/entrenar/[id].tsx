@@ -34,11 +34,12 @@ import { es, formatLabel } from '../../../i18n';
 export default function Entrenar() {
   // `mode`: picked on the rutina screen (a block's «Clase en video» or its guide), so no choice here.
   // `day`: the program day this is trained from, saved with the session so that day counts as done.
+  // `skill`: the skill it is trained as a level of.
   // `block`: the block of the rutina to play; the first main block without it.
   // `variant`: the variant the block belongs to («Gym», «Casa»); the rutina's first without it.
   // `resume`: pick up the session kept on the phone (left half-way when the app closed) where it was.
-  const { id, mode, day, block, variant, resume } = useLocalSearchParams<{ id: string; mode?: TrainingMode; day?: string; block?: string; variant?: string; resume?: string }>();
-  const q = useQuery({ queryKey: ['workout', id, variant ?? null, day ?? null], queryFn: () => api.workout(id, variant, day) });
+  const { id, mode, day, skill, block, variant, resume } = useLocalSearchParams<{ id: string; mode?: TrainingMode; day?: string; skill?: string; block?: string; variant?: string; resume?: string }>();
+  const q = useQuery({ queryKey: ['workout', id, variant ?? null, day ?? skill ?? null], queryFn: () => api.workout(id, variant, day, skill) });
   useTrackActivity('start_workout', id);
   // Saved for offline use: without the API it plays from the copy kept with
   // the download, and the demos play from the phone either way.
@@ -77,7 +78,7 @@ export default function Entrenar() {
 /** What a player keeps on the phone about the session it plays (see lib/in-progress.ts). */
 export interface Keep {
   /** The session's identity and start. */
-  base: Pick<InProgress, 'workoutId' | 'variantId' | 'blockId' | 'programDayId' | 'title' | 'startedAt'>;
+  base: Pick<InProgress, 'workoutId' | 'variantId' | 'blockId' | 'programDayId' | 'skillId' | 'title' | 'startedAt'>;
   /** A block of several parts: the ones already done and which one this is. */
   partIndex: number;
   partResults: PartResult[];
@@ -273,7 +274,7 @@ function Session({
   const exit = () => leave(router, workout.id);
   /** What the players keep on the phone about this session (its identity and, for several parts, where it is). */
   const keep = (partIndex: number, partResults: PartResult[], resumed: boolean): Keep => ({
-    base: { workoutId: workout.id, variantId: view.variantId ?? null, blockId: block.id, programDayId, title: workout.partOf?.name ?? workout.name, startedAt },
+    base: { workoutId: workout.id, variantId: view.variantId ?? null, blockId: block.id, programDayId, skillId: workout.partOf?.kind === 'skill' ? workout.partOf.id : null, title: workout.partOf?.name ?? workout.name, startedAt },
     partIndex,
     partResults,
     resume: resumed ? (resume?.player ?? null) : null,

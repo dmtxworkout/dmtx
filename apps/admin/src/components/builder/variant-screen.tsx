@@ -24,38 +24,43 @@ const CHEVRON = (
   </svg>
 );
 
-/** The variant's screen: Bloques first, then its length, then the muscles it works (its blocks' plus the rutina's hand-picked ones). */
-export function VariantScreenBody({ v, extraMuscleIds = [], catalog, exerciseMuscles, onBlocks, onExtraChange, onOpenBlock, muscles = true }: { v: VariantDraft; /** The rutina's hand-picked muscles, shared by its variants. */ extraMuscleIds?: string[]; catalog: Catalog; exerciseMuscles: Map<string, string[]>; onBlocks: (blocks: BlockDraft[]) => void; onExtraChange?: (extraMuscleIds: string[]) => void; onOpenBlock: (b: BlockDraft) => void; /** Off for a skill's level: its rutina keeps no muscles of its own. */ muscles?: boolean }) {
-  // Drag and drop among the work blocks (dnd-kit: the rows slide out of the way while one is in hand, so the list previews where it will land). The warm-up stays first and the stretch last.
-  const blocks = orderBlocks(v.blocks);
+/**
+ * A variant's blocks as rows opening their editor. Drag and drop among the work blocks (dnd-kit: the rows slide out of
+ * the way while one is in hand, so the list previews where it will land); the warm-up stays first and the stretch last.
+ */
+export function BlockList({ blocks: all, catalog, onBlocks, onOpenBlock }: { blocks: BlockDraft[]; catalog: Catalog; onBlocks: (blocks: BlockDraft[]) => void; onOpenBlock: (b: BlockDraft) => void }) {
+  const blocks = orderBlocks(all);
   const mains = blocks.filter((b) => b.section === 'main');
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const onDragEnd = ({ active, over }: DragEndEvent) => {
-    if (over && active.id !== over.id) onBlocks(moveBlockTo(v.blocks, String(active.id), String(over.id)));
+    if (over && active.id !== over.id) onBlocks(moveBlockTo(all, String(active.id), String(over.id)));
   };
+  return (
+    <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis, restrictToParentElement]} onDragEnd={onDragEnd}>
+      <SortableContext items={mains.map((b) => b.key)} strategy={verticalListSortingStrategy}>
+        <div className="flex flex-col gap-1">
+          {blocks.map((b) => (
+            <BlockRow key={b.key} b={b} catalog={catalog} movable={b.section === 'main' && mains.length > 1} onOpen={() => onOpenBlock(b)} />
+          ))}
+        </div>
+      </SortableContext>
+    </DndContext>
+  );
+}
+
+/** The variant's screen: Bloques first, then its length, then the muscles it works (its blocks' plus the rutina's hand-picked ones). */
+export function VariantScreenBody({ v, extraMuscleIds = [], catalog, exerciseMuscles, onBlocks, onExtraChange, onOpenBlock }: { v: VariantDraft; /** The rutina's hand-picked muscles, shared by its variants. */ extraMuscleIds?: string[]; catalog: Catalog; exerciseMuscles: Map<string, string[]>; onBlocks: (blocks: BlockDraft[]) => void; onExtraChange: (extraMuscleIds: string[]) => void; onOpenBlock: (b: BlockDraft) => void }) {
   return (
     <>
       <Panel title="Bloques">
-        {blocks.length === 0 ? (
-          <p className="text-[13px] text-ink-3">Agrega bloques desde el lienzo con «Nuevo bloque».</p>
-        ) : (
-          <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis, restrictToParentElement]} onDragEnd={onDragEnd}>
-            <SortableContext items={mains.map((b) => b.key)} strategy={verticalListSortingStrategy}>
-              <div className="flex flex-col gap-1">
-                {blocks.map((b) => (
-                  <BlockRow key={b.key} b={b} catalog={catalog} movable={b.section === 'main' && mains.length > 1} onOpen={() => onOpenBlock(b)} />
-                ))}
-              </div>
-            </SortableContext>
-          </DndContext>
-        )}
+        {v.blocks.length === 0 ? <p className="text-[13px] text-ink-3">Agrega bloques desde el lienzo con «Nuevo bloque».</p> : <BlockList blocks={v.blocks} catalog={catalog} onBlocks={onBlocks} onOpenBlock={onOpenBlock} />}
       </Panel>
       <Panel>
         <Row label="Duración estimada">
           <span className="font-mono text-[13px] text-ink-2">{fmtMinutes(blocksDuration(v.blocks, catalog))}</span>
         </Row>
       </Panel>
-      {muscles && <WorkoutMusclesPanel blocks={v.blocks} extraMuscleIds={extraMuscleIds} onExtraChange={(ids) => onExtraChange?.(ids)} catalog={catalog} exerciseMuscles={exerciseMuscles} />}
+      <WorkoutMusclesPanel blocks={v.blocks} extraMuscleIds={extraMuscleIds} onExtraChange={onExtraChange} catalog={catalog} exerciseMuscles={exerciseMuscles} />
     </>
   );
 }
@@ -106,10 +111,11 @@ export function VariantRow({ label, blocks, catalog, onOpen, action }: { label: 
     <div className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 hover:border-ink-3">
       <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 flex-col text-left">
         <span className="flex min-w-0 items-center text-[14px] font-semibold text-ink">{label}</span>
-        <span className="truncate text-[12px] text-ink-3">
-          {n === 0 ? 'Sin bloques' : n === 1 ? '1 bloque' : `${n} bloques`}
-          {n > 0 && ` · ${fmtMinutes(blocks.reduce((s, b) => s + (viewOfBlock(b, catalog).durationSeconds ?? 0), 0))}`}
-        </span>
+        {n > 0 && (
+          <span className="truncate text-[12px] text-ink-3">
+            {n === 1 ? '1 bloque' : `${n} bloques`} · {fmtMinutes(blocks.reduce((s, b) => s + (viewOfBlock(b, catalog).durationSeconds ?? 0), 0))}
+          </span>
+        )}
       </button>
       {action && (
         <button type="button" onClick={action.onClick} className="shrink-0 text-[12px] font-medium text-ink-3 hover:text-accent-dark">

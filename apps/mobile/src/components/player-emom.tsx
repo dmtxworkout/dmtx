@@ -8,7 +8,7 @@ import { useSessionSave } from '../lib/session-save';
 import { saveLog } from '../lib/pending-logs';
 import { beginInProgress, clearInProgress, releaseInProgress, updateInProgress, type EmomSnapshot } from '../lib/in-progress';
 import { partialLog } from '../lib/partial-session';
-import { QuitQuestion } from './step-player';
+import { QuitQuestion } from './quit-question';
 import { SummaryScreen } from './player';
 import { BottomSheet } from './bottom-sheet';
 import { MarkEditor, type MarkSpec, type MarkValues } from './marks-sheet';

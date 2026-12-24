@@ -6,10 +6,10 @@ import type { WorkoutUsage } from '@dmtx/schemas';
 /**
  * Where rutinas are used: the programs whose days link each one (with the
  * days, counted from 1 across the program) and the skills whose levels are it.
- * `exceptProgramId` leaves one program out (the one being edited). Deleted
+ * `exceptProgramId` / `exceptSkillId` leave one out (the one being edited). Deleted
  * programs and skills do not count.
  */
-export async function workoutUsage(db: Database, workoutIds: string[], exceptProgramId?: string): Promise<Map<string, WorkoutUsage>> {
+export async function workoutUsage(db: Database, workoutIds: string[], exceptProgramId?: string, exceptSkillId?: string): Promise<Map<string, WorkoutUsage>> {
   const out = new Map<string, WorkoutUsage>(workoutIds.map((id) => [id, { programs: [], skills: [] }]));
   if (!workoutIds.length) return out;
   const [days, levels] = await Promise.all([
@@ -33,6 +33,7 @@ export async function workoutUsage(db: Database, workoutIds: string[], exceptPro
     else u.programs.push({ id: d.programId, name: d.programName, days: [d.position + 1] });
   }
   for (const l of levels) {
+    if (l.skillId === exceptSkillId) continue;
     const u = out.get(l.workoutId)!;
     if (!u.skills.some((s) => s.id === l.skillId)) u.skills.push({ id: l.skillId, name: l.skillName });
   }
@@ -62,4 +63,17 @@ export async function retireOrphanedProgramWorkouts(db: Database, programId: str
   const gone = ids.filter((id) => !keep.has(id));
   if (!gone.length) return;
   await db.update(workouts).set({ deletedAt: new Date() }).where(inArray(workouts.id, gone));
+}
+
+/** The same for the rutinas written in a skill that no level (of a live skill) nor program day links any more. */
+export async function retireOrphanedSkillWorkouts(db: Database, skillId: string) {
+  const written = await db
+    .select({ id: workouts.id })
+    .from(workouts)
+    .where(and(eq(workouts.ownerSkillId, skillId), eq(workouts.listed, false), isNull(workouts.deletedAt)));
+  if (!written.length) return;
+  const ids = written.map((w) => w.id);
+  const usage = await workoutUsage(db, ids);
+  const gone = ids.filter((id) => !usage.get(id)!.programs.length && !usage.get(id)!.skills.length);
+  if (gone.length) await db.update(workouts).set({ deletedAt: new Date() }).where(inArray(workouts.id, gone));
 }

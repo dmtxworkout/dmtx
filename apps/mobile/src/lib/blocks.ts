@@ -125,6 +125,8 @@ export const blockFields = (v: PlayView) => ({
   blockName: v.block?.name ?? null,
   workoutRevisionId: v.revisionId,
   blockRevisionId: v.block?.revisionId ?? null,
+  // Trained as a skill's level: that skill advances, also when its rutina is used elsewhere.
+  skillId: v.partOf?.kind === 'skill' ? v.partOf.id : null,
 });
 
 /** Whether a view has exercises the app can guide. */

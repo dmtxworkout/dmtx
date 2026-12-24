@@ -142,7 +142,7 @@ export function DayNode({ on, onClick, kind, name, meta, cover, coverCrop = null
               </span>
             )}
             {shared && (
-              <span title="Esta rutina está en más días o programas" className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-surface">
+              <span title="Esta rutina se usa en más lugares" className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-surface">
                 <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9c3618" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
                   <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" />
                 </svg>

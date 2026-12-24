@@ -15,11 +15,10 @@ import { Loader } from '@/components/ui/gorilla-loader';
 
 const COLS = 'grid-cols-[58px_minmax(0,1fr)_100px_110px] items-center gap-3 px-3';
 
-/** Where a rutina is used: the programs and the skills that link it. */
 /**
- * Pick a rutina for a program's day: any rutina of the portal (the catalog's
+ * Pick a rutina for a program's day or a skill's level: any rutina of the portal (the catalog's
  * and the ones written in programs), searched by name, as a table (name, «N usos»
- * with where it is used, and status). The day then links that very
+ * with where it is used, and status). It then links that very
  * rutina: editing it edits it wherever it is used.
  */
 export function RutinaPicker({
@@ -28,14 +27,18 @@ export function RutinaPicker({
   onPick,
   current,
   excludeIds = [],
+  title = 'Rutina del día',
+  currentLabel = 'este día',
 }: {
   open: boolean;
   onClose: () => void;
   onPick: (w: WorkoutListItem) => void;
-  /** The day's rutina now (marked). */
+  /** The rutina it has now (marked with `currentLabel`). */
   current: string | null;
-  /** Rutinas not offered (e.g. the skills' levels, which the API already leaves out). */
+  /** Rutinas not offered (the ones on the skill's other levels); those written in a skill the API already leaves out. */
   excludeIds?: string[];
+  title?: string;
+  currentLabel?: string;
 }) {
   const [search, setSearch] = useState('');
   const q = useQuery({
@@ -46,7 +49,7 @@ export function RutinaPicker({
   });
   const items = (q.data?.data ?? []).filter((w) => !excludeIds.includes(w.id));
   return (
-    <Dialog open={open} onClose={onClose} title="Rutina del día" className="max-w-2xl md:h-[min(85vh,40rem)]">
+    <Dialog open={open} onClose={onClose} title={title} className="max-w-2xl md:h-[min(85vh,40rem)]">
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="border-b border-line-3 px-5 py-3">
           <Input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar rutina por nombre…" />
@@ -88,7 +91,7 @@ export function RutinaPicker({
                 )}
                 <span className="flex min-w-0 items-center gap-2">
                   <span className="truncate text-[13.5px] font-semibold text-ink">{w.name}</span>
-                  {w.id === current && <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-accent-dark">este día</span>}
+                  {w.id === current && <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-accent-dark">{currentLabel}</span>}
                 </span>
                 <UsageCell groups={workoutUsageGroups(w.usedIn)} align="end" />
                 <span>

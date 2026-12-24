@@ -433,8 +433,9 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }:
   }, []);
 
   /** Zoom keeping the flow point under (cx, cy) — frame coordinates, the card's room taken out — where it is. */
-  const [smooth, setSmooth] = useState(true);
-  const smoothRef = useRef(true);
+  // Off until something moves it on purpose: on load the flow appears in its place (animated, it flew in from the left edge).
+  const [smooth, setSmooth] = useState(false);
+  const smoothRef = useRef(false);
   const zoomAt = useCallback((next: number, cx: number, cy: number, animated = false) => {
     const z = zoomRef.current;
     if (next === z) return;
@@ -528,6 +529,9 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }:
     wasOpen.current = cardOpen;
   }, [cardOpen, clamp]);
 
+  // The very render that opens or closes the card already slides: without it the card's room was applied at once, and the flow jumped before sliding back.
+  const turning = wasOpen.current !== cardOpen;
+
   // A click on a node centres it horizontally in the room beside the card (animated).
   const onClickCapture = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
@@ -585,7 +589,7 @@ export function CanvasFrame({ zoom, setZoom, cardOpen, children, card, banner }:
       <div
         ref={flow}
         className="absolute left-0 top-0 flex w-max flex-col items-center select-text"
-        style={{ visibility: pan ? 'visible' : 'hidden', transform: `translate(${(pan?.x ?? 0) + (cardOpen ? CARD_ROOM : 24)}px, ${pan?.y ?? 0}px) scale(${zoom})`, transformOrigin: '0 0', transition: drag.current || !smooth ? 'none' : 'transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1)' }}
+        style={{ visibility: pan ? 'visible' : 'hidden', transform: `translate(${(pan?.x ?? 0) + (cardOpen ? CARD_ROOM : 24)}px, ${pan?.y ?? 0}px) scale(${zoom})`, transformOrigin: '0 0', transition: drag.current || !(smooth || turning) ? 'none' : 'transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1)' }}
       >
         {children}
       </div>

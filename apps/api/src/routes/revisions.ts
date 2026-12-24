@@ -172,9 +172,14 @@ async function restoreFrom(db: Database, kind: RevisionKind, ownerId: string, re
     })
     .where(eq(skills.id, ownerId));
   const levels = await db.select().from(skillLevels).where(eq(skillLevels.skillId, ownerId));
+  // A level goes back to the rutina it had, with its goals, while that rutina still exists.
+  const live = new Set((await db.select({ id: workouts.id }).from(workouts).where(and(inArray(workouts.id, s.levels.map((l) => l.workoutId)), isNull(workouts.deletedAt)))).map((w) => w.id));
   for (const l of s.levels) {
     if (!levels.some((x) => x.id === l.levelId)) continue;
-    await db.update(skillLevels).set({ position: l.position, name: l.name, unlockGoals: l.unlockGoals }).where(eq(skillLevels.id, l.levelId));
+    await db
+      .update(skillLevels)
+      .set({ position: l.position, name: l.name, ...(live.has(l.workoutId) ? { workoutId: l.workoutId, unlockGoals: l.unlockGoals } : {}) })
+      .where(eq(skillLevels.id, l.levelId));
   }
   await publishSkill(db, ownerId, by);
   return true;

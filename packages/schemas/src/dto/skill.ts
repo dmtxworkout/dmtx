@@ -1,23 +1,27 @@
 import { z } from 'zod';
 import { contentStatusSchema, difficultySchema } from '../enums';
 import { coverCropSchema, slugSchema, uuidSchema, updateSchemaOf, draftRefSchema } from '../common';
-import { revisionRefSchema, workoutBlockInputSchema, workoutBlockSchema } from './workout';
+import { revisionRefSchema } from './workout';
+import { programWorkoutInputSchema, programWorkoutSchema } from './program';
 import { skillGoalSchema } from './skill-goal';
 
 export { SKILL_GOAL_METRIC, skillGoalMetricSchema, skillGoalSchema, rutinaGoalSchema, type SkillGoalMetric, type SkillGoal, type RutinaGoal } from './skill-goal';
 
 /**
- * A level as the admin saves it: its rutina's blocks (each written in the
- * editor, with its parsed groups and the goals of its «Objetivo»). The API owns
- * the level's workout row; the level's unlock goals are the goals of every
- * block of its rutina, each stamped with its block.
+ * A level as the admin saves it: its own name and description, and one rutina,
+ * whole, like a program's day. With an `id` that rutina is updated in place (it
+ * is one rutina wherever it is used); without one it is created, written in
+ * this skill: it follows the level's name and the skill's status and
+ * difficulty. The level's unlock goals are the goals of every block of its
+ * rutina, each stamped with its block.
  */
 export const skillLevelInputSchema = z.object({
   /** Present for a level that already exists; missing levels are deleted. */
   id: uuidSchema.optional(),
   name: z.string().min(1).max(200),
   description: z.string().max(2000).nullish(),
-  blocks: z.array(workoutBlockInputSchema).default([]),
+  /** Its rutina; null while the level has none (it keeps the skill from publishing). */
+  workout: programWorkoutInputSchema.nullable(),
   thumbnailAssetId: uuidSchema.nullish(),
 });
 export type SkillLevelInput = z.infer<typeof skillLevelInputSchema>;
@@ -64,7 +68,8 @@ export const skillLevelSchema = z.object({
   /** The goals of its blocks, each with its block (`workoutBlockId`). */
   unlockGoals: z.array(skillGoalSchema),
   thumbnailAssetId: uuidSchema.nullable(),
-  blocks: z.array(workoutBlockSchema),
+  /** Its rutina, whole; `createdHere` when it was written in this skill, else it is linked. Null while it has none. */
+  workout: programWorkoutSchema.nullable(),
 });
 export type SkillLevel = z.infer<typeof skillLevelSchema>;
 

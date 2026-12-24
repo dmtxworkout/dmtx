@@ -124,12 +124,13 @@ function useScrollTitle(screen: string, name: string) {
  * corrected (its marks too) or removed, and «Registrar sesión» adds one.
  * Sessions count like any other: the program's day, the history, the skills
  * (a skill level's goals are read from the results, which is why they are
- * always on the form). `day`: the program day it was opened from.
+ * always on the form). `day`: the program day it was opened from; `skill`: the
+ * skill whose level it is.
  */
 export default function Sesiones() {
   // `block`: the block of the rutina a new session is of; `new=1` opens on its form (from the block's «Registrar»), not the list.
-  const { workoutId, day, session, block, variant, new: startNew } = useLocalSearchParams<{ workoutId: string; day?: string; session?: string; block?: string; variant?: string; new?: string }>();
-  const q = useQuery({ queryKey: ['workout', workoutId, variant ?? null, day ?? null], queryFn: () => api.workout(workoutId, variant, day) });
+  const { workoutId, day, skill, session, block, variant, new: startNew } = useLocalSearchParams<{ workoutId: string; day?: string; skill?: string; session?: string; block?: string; variant?: string; new?: string }>();
+  const q = useQuery({ queryKey: ['workout', workoutId, variant ?? null, day ?? skill ?? null], queryFn: () => api.workout(workoutId, variant, day, skill) });
   // Saved for offline use: from the copy kept with the download when the API cannot be reached.
   const download = useDownload(workoutId);
   const workout = q.data ?? (download?.status === 'done' ? download.workout : undefined);

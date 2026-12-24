@@ -673,7 +673,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <TopBar
-        crumbs={[{ label: 'Programas', href: '/programas' }, { label: `${state.name || 'Programa'}${versionSuffix}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
+        crumbs={[{ label: 'Programas', href: '/programas' }, { label: `${state.name || 'Programa'}${versionSuffix}`, title: 'Abrir la configuración', onClick: () => select({ k: 'program' }) }]}
         actions={bar}
         right={<BuilderTools undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} onVersions={() => setVersionsOpen(true)} onSettings={() => select({ k: 'program' })} />}
       />
@@ -972,9 +972,9 @@ export function MoveDialog({ preview, kind, onClose, onPublish }: { preview: Mov
  * «Editar en todas»: the saved blocks edited in this session are saved before
  * the program (one write each; the rutinas read them through the link).
  */
-export async function applySavedEdits(state: { workouts: Record<string, WorkoutDraft> } | { levels: { workout: WorkoutDraft }[] }, catalog: Catalog) {
+export async function applySavedEdits(state: { workouts: Record<string, WorkoutDraft> } | { levels: { workout: WorkoutDraft | null }[] }, catalog: Catalog) {
   const { blockInput } = await import('./model');
-  const drafts = 'workouts' in state ? Object.values(state.workouts) : state.levels.map((l) => l.workout);
+  const drafts = 'workouts' in state ? Object.values(state.workouts) : state.levels.flatMap((l) => l.workout ?? []);
   const done = new Set<string>();
   for (const w of drafts) {
     for (const b of allBlocksOf(w)) {

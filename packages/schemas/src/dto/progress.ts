@@ -40,6 +40,8 @@ export const createWorkoutLogSchema = z.object({
   blockRevisionId: z.uuid().nullish(),
   /** Trained from a program's day: that day is marked done (the same rutina may be on several days). */
   programDayId: z.uuid().nullish(),
+  /** Trained from a skill's level: that skill advances (its rutina may also be used elsewhere). */
+  skillId: z.uuid().nullish(),
   workoutName: z.string(),
   /** The block's name as it was («Fuerza»); null for an unnamed one. */
   blockName: z.string().nullish(),

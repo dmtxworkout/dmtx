@@ -371,7 +371,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
-        crumbs={[{ label: 'Rutinas', href: '/rutinas' }, { label: `${w.name || 'Rutina'}${versionSuffix}`, title: 'Ver las versiones', onClick: () => setVersionsOpen((v) => !v) }]}
+        crumbs={[{ label: 'Rutinas', href: '/rutinas' }, { label: `${w.name || 'Rutina'}${versionSuffix}`, title: 'Abrir la configuración', onClick: () => select({ k: 'rutina' }) }]}
         actions={bar}
         right={
           <>

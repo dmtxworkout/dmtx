@@ -7,7 +7,7 @@ import { useSessionSave } from '../lib/session-save';
 import { saveLog } from '../lib/pending-logs';
 import { beginInProgress, clearInProgress, releaseInProgress, updateInProgress, type AmrapSnapshot } from '../lib/in-progress';
 import { partialLog } from '../lib/partial-session';
-import { QuitQuestion } from './step-player';
+import { QuitQuestion } from './quit-question';
 import { SummaryScreen } from './player';
 import { amrapItems, amrapResults, amrapTotal, amrapWeights, roundReps, splitTotal } from './amrap-score';
 import { entriesOfParts, resultsOfParts, useResultsEditor, type ResultsPart } from './results-editor';

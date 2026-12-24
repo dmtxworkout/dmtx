@@ -18,7 +18,7 @@ export function ResumeSessionPrompt() {
     acknowledgeInProgress();
     router.push({
       pathname: '/(app)/rutinas/[id]',
-      params: { id: left.workoutId, ...(left.variantId ? { variant: left.variantId } : {}), ...(left.programDayId ? { day: left.programDayId } : {}) },
+      params: { id: left.workoutId, ...(left.variantId ? { variant: left.variantId } : {}), ...(left.programDayId ? { day: left.programDayId } : {}), ...(left.skillId ? { skill: left.skillId } : {}) },
     });
   };
   return (

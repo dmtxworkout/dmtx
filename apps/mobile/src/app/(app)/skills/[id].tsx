@@ -138,7 +138,7 @@ export default function SkillDetalle() {
                   <Pressable
                     disabled={!open}
                     onPress={() =>
-                      away ? setOfflineNotice(true) : l.workout && router.push(`/(app)/rutinas/${l.workout.id}`)
+                      away ? setOfflineNotice(true) : l.workout && router.push({ pathname: '/(app)/rutinas/[id]', params: { id: l.workout.id, skill: s.id } })
                     }
                     className="flex-row items-center gap-3"
                   >
@@ -213,7 +213,7 @@ export default function SkillDetalle() {
             variant="primary"
             className="flex-1"
             disabled={!current?.workout}
-            onPress={() => current?.workout && router.push(`/(app)/rutinas/${current.workout.id}`)}
+            onPress={() => current?.workout && router.push({ pathname: '/(app)/rutinas/[id]', params: { id: current.workout.id, skill: s.id } })}
           />
         )}
       </View>

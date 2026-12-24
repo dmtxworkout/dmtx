@@ -10,6 +10,7 @@ import { blocksOfVariants, blocksOfWorkouts, groupsByOwner, missingVideosMessage
 import { publishSavedBlock, publishWorkout, visibleLog } from '../lib/revisions';
 import { musclesOfWorkout, syncSavedBlockTags, syncWorkoutMuscles } from '../lib/workout-muscles';
 import { workoutUsage } from '../lib/workout-usage';
+import { goallessLevelMessage, refreshLevelGoals } from '../lib/levels';
 import { syncWorkoutVariants, tagsOfVariants, variantRowsOf } from '../lib/variants';
 import { requireAdmin } from '../middleware/auth';
 import { deleteDraft, draftRefsByOwner } from '../lib/drafts';
@@ -82,10 +83,10 @@ export function workoutBase(w: WorkoutRow, createdInProgram: { id: string; name:
 }
 
 /** Whole rutinas for the admin: details, muscles, usage and their variants with their blocks. */
-export async function loadWorkouts(db: Database, rows: WorkoutRow[], exceptProgramId?: string) {
+export async function loadWorkouts(db: Database, rows: WorkoutRow[], exceptProgramId?: string, exceptSkillId?: string) {
   if (!rows.length) return [];
   const ids = rows.map((w) => w.id);
-  const [written, usage, refs, variants, drafts] = await Promise.all([programsWritingThese(db, rows), workoutUsage(db, ids, exceptProgramId), workoutRevisionRefs(db, rows.map((w) => w.currentRevisionId)), variantsOfWorkouts(db, ids, true), draftRefsByOwner(db, 'workout', ids)]);
+  const [written, usage, refs, variants, drafts] = await Promise.all([programsWritingThese(db, rows), workoutUsage(db, ids, exceptProgramId, exceptSkillId), workoutRevisionRefs(db, rows.map((w) => w.currentRevisionId)), variantsOfWorkouts(db, ids, true), draftRefsByOwner(db, 'workout', ids)]);
   const out = [];
   for (const w of rows) {
     out.push({
@@ -120,6 +121,9 @@ export const blockLabels = (name: string, blocks: WorkoutBlockInput[]) =>
 /** Every block of a rutina's variants as sent, for the checks that look at them all. */
 export const allBlocks = (variants: WorkoutVariantInput[]) => variants.flatMap((v) => v.blocks);
 
+/** Whether a rutina as sent has something in it: a block with text, exercises, a class or a saved block. */
+export const hasContent = (variants: WorkoutVariantInput[]) => allBlocks(variants).some((b) => !!b.savedBlockId || b.groups.length > 0 || !!b.videoAssetId || !!b.sourceText?.trim());
+
 /** The blocks a rutina has now, shaped as inputs (what the missing-video check wants when nothing was sent). */
 export async function currentBlockInputs(db: Database, workoutId: string): Promise<WorkoutBlockInput[]> {
   return ((await blocksOfWorkouts(db, [workoutId])).get(workoutId) ?? []).map((b) => ({ section: b.section, name: b.name, savedBlockId: b.savedBlockId, videoAssetId: b.videoAssetId, groups: [], goals: [] }));
@@ -133,6 +137,7 @@ export async function writeBlocksAndRefresh(db: Database, workoutId: string, var
   if (variants !== undefined) await syncWorkoutVariants(db, workoutId, variants);
   else if (!((await variantRowsOf(db, [workoutId])).get(workoutId) ?? []).length) await syncWorkoutVariants(db, workoutId, []);
   await refreshWorkoutCaches(db, [workoutId]);
+  if (variants !== undefined) await refreshLevelGoals(db, workoutId);
   if (variants !== undefined || extraMuscleIds !== undefined) await syncWorkoutMuscles(db, [workoutId], extraMuscleIds);
   if (status === 'published') await publishWorkout(db, workoutId, by);
 }
@@ -258,6 +263,8 @@ workoutsRoute.openapi(
     const [now] = await db.select().from(workouts).where(and(eq(workouts.id, id), isNull(workouts.deletedAt))).limit(1);
     if (!now) return c.json({ error: 'No encontrado' }, 404);
     const status = input.status ?? now.status;
+    const goalless = input.variants ? await goallessLevelMessage(db, [{ id, variants: input.variants }]) : null;
+    if (goalless) return c.json({ error: goalless }, 400);
     // Published (now or already): every video the blocks point at must still be in the library.
     if (status === 'published') {
       const blocks = input.variants ? allBlocks(input.variants) : await currentBlockInputs(db, id);

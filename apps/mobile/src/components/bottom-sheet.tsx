@@ -36,7 +36,7 @@ export function BottomSheet({
   panelClassName?: string;
   /** The dim over the screen (`bg-transparent` for none). */
   backdropClassName?: string;
-  /** Drawn over everything in the modal (a question on top of the sheet). */
+  /** A question in the panel's place, in the middle of the screen: the panel slides away while it is there, and back after. */
   overlay?: ReactNode;
   supportedOrientations?: ModalProps['supportedOrientations'];
   /** The panel rises with the keyboard (a sheet with text fields). */
@@ -100,7 +100,7 @@ export function BottomSheet({
             <Pressable className="flex-1" onPress={() => close()} accessibilityLabel="Cerrar" />
           </Animated.View>
         ) : null}
-        {shown ? (
+        {shown && !overlay ? (
           <Animated.View
             entering={SlideInDown.duration(280)}
             exiting={SlideOutDown.duration(EXIT_MS)}
@@ -111,7 +111,11 @@ export function BottomSheet({
             {typeof children === 'function' ? children(close) : children}
           </Animated.View>
         ) : null}
-        {overlay}
+        {overlay ? (
+          <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(EXIT_MS)} className="absolute inset-0">
+            {overlay}
+          </Animated.View>
+        ) : null}
       </KeyboardAvoidingView>
     </Modal>
   );
