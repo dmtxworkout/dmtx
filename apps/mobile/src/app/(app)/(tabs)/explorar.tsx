@@ -85,6 +85,8 @@ export default function Explorar() {
     // Typing or changing a filter keeps the results on screen until the new ones are in.
     placeholderData: keepPreviousData,
   });
+  // The chips and the first results come in together. Filters that fail don't hold the results back.
+  const loading = browse.isLoading || (filters.isLoading && filters.failureCount === 0);
 
   const zoneList = filters.data?.zones ?? [];
   const musclesOf = (zone: string) => zoneList.find((z) => z.zone === zone)?.muscles ?? [];
@@ -168,7 +170,7 @@ export default function Explorar() {
       </View>
 
       {/* Where to train: a chip per variant, by the search (the filters sheet has it too). */}
-      {variants.length > 1 ? (
+      {!loading && variants.length > 1 ? (
         <View className="flex-row gap-2 px-5 pb-3">
           {[{ variant: null as string | null, name: 'Todo' }, ...variants.map((p) => ({ variant: p.id as string | null, name: p.name }))].map((p) => {
             const on = variant === p.variant;
@@ -188,8 +190,8 @@ export default function Explorar() {
       ) : null}
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerClassName="gap-5 pb-6 pt-1">
-        {/* The screen is up at once; the first results come behind the loader. */}
-        {browse.isLoading ? (
+        {/* The screen is up at once; the chips and the first results come behind the loader. */}
+        {loading ? (
           <View className="pt-24">
             <Loading />
           </View>

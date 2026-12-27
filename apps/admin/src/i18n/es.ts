@@ -126,6 +126,7 @@ export const es = {
     thumbnail: 'Portada',
     thumbnailWide: 'Horizontal · 16:9',
     thumbnailTall: 'Vertical · 9:16',
+    thumbnailFromVideoHint: 'Si falta, la app muestra una imagen del video de la rutina.',
     thumbnailTallHint: 'Opcional. Se usa arriba en Inicio cuando está destacado y en las filas de pósters de la app; si falta, la app usa la horizontal.',
     featured: 'Destacar en Inicio',
     featuredHint: 'Aparece arriba en la app. Si hay varios destacados, se muestra el último que destacaste.',

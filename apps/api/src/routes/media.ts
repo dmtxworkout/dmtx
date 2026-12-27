@@ -11,11 +11,13 @@ import {
   mediaEnvironment,
   imagesDirectUpload,
   imagesGet,
+  imagesUpload,
   streamCaptions,
   streamCaptionsVtt,
   streamCreateUpload,
   streamDelete,
   streamDeleteCaptions,
+  streamFrame,
   streamGenerateCaptions,
   streamUploadCaptions,
 } from '../lib/cloudflare';
@@ -538,6 +540,46 @@ mediaRoute.openapi(
       .returning();
     if (!row) return c.json({ error: 'No encontrado' }, 404);
     return c.json(await serializeAsset(c.env, row), 200);
+  },
+);
+
+// --- A frame of a video, kept as an image (to use as a cover) ---------------
+// A copy, not a link: the cover stays as it is when the video changes or goes.
+mediaRoute.openapi(
+  createRoute({
+    method: 'post',
+    path: '/{id}/frame',
+    tags: ['media'],
+    request: { params: idParam, body: { content: { 'application/json': { schema: z.object({ seconds: z.number().int().min(0).max(24 * 3600) }) } } } },
+    responses: {
+      201: { description: 'La imagen creada', content: { 'application/json': { schema: assetSchema } } },
+      404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
+    },
+  }),
+  async (c) => {
+    const { id } = c.req.valid('param');
+    const { seconds } = c.req.valid('json');
+    const db = c.get('db');
+    const [video] = await db
+      .select()
+      .from(mediaAssets)
+      .where(and(eq(mediaAssets.id, id), eq(mediaAssets.kind, 'video'), eq(mediaAssets.processingStatus, 'ready'), isNull(mediaAssets.deletedAt)))
+      .limit(1);
+    if (!video) return c.json({ error: 'No encontrado' }, 404);
+    // The video's own size, its long side at most 1920.
+    const [w, h] = [video.width ?? 1920, video.height ?? 1080];
+    const scale = Math.min(1, 1920 / Math.max(w, h));
+    const size = { width: Math.round(w * scale), height: Math.round(h * scale) };
+    const at = `${Math.floor(seconds / 60)}.${String(seconds % 60).padStart(2, '0')}`;
+    const name = `${video.name.replace(/\.[a-z0-9]{2,5}$/i, '')} ${at}.jpg`;
+    const file = await streamFrame(c.env, video.externalId, seconds, size);
+    const { id: externalId } = await imagesUpload(c.env, name, file);
+    const [row] = await db
+      .insert(mediaAssets)
+      .values({ externalId, uploadedIn: mediaEnvironment(c.env), name, kind: 'image', mimeType: 'image/jpeg', sizeBytes: file.size, ...size, processingStatus: 'ready', folderId: video.folderId })
+      .returning();
+    if (!row) throw new Error('No se pudo guardar el fotograma');
+    return c.json(await serializeAsset(c.env, row), 201);
   },
 );
 

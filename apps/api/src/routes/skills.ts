@@ -175,10 +175,15 @@ async function placeLevelWorkout(db: Database, skill: SkillRow, l: SkillLevelInp
     description: l.description ?? null,
     difficulty: skill.difficulty ?? ('beginner' as const),
     status: skill.status,
-    thumbnailAssetId: l.thumbnailAssetId ?? null,
     ownerSkillId: skill.id,
     // Reached through the skill only, never as a rutina of the catalog.
     listed: false,
+  };
+  const covers = {
+    thumbnailAssetId: w?.thumbnailAssetId ?? null,
+    posterAssetId: w?.posterAssetId ?? null,
+    thumbnailCrop: w?.thumbnailAssetId ? (w.thumbnailCrop ?? null) : null,
+    posterCrop: w?.posterAssetId ? (w.posterCrop ?? null) : null,
   };
   // Its own, not edited: only what it takes from the skill and the level, when that changed.
   if (!w && row) {
@@ -197,14 +202,14 @@ async function placeLevelWorkout(db: Database, skill: SkillRow, l: SkillLevelInp
     return {
       workoutId: own.id,
       write: async () => {
-        await db.update(workouts).set({ ...values, deletedAt: null, updatedAt: new Date() }).where(eq(workouts.id, own.id));
+        await db.update(workouts).set({ ...values, ...covers, deletedAt: null, updatedAt: new Date() }).where(eq(workouts.id, own.id));
         await writeBlocksAndRefresh(db, own.id, w?.variants ?? [], w?.extraMuscleIds, skill.status, by);
       },
     };
   }
   const [created] = await db
     .insert(workouts)
-    .values({ ...values, slug: await uniqueSlug(db, slugify(`${skill.name} ${l.name}`)) })
+    .values({ ...values, ...covers, slug: await uniqueSlug(db, slugify(`${skill.name} ${l.name}`)) })
     .returning({ id: workouts.id });
   if (!created) throw new Error('No se pudo crear la rutina del nivel');
   // Its variants and blocks are new too, also when the rutina sent was retired meanwhile (a version in progress may still carry it).

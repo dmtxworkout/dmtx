@@ -366,7 +366,7 @@ export function MediaField({
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] font-semibold text-ink">{dragging ? 'Suelta el archivo aquí' : aspect ? `${label} · ${aspect}` : label}</span>
-            <span className="block truncate text-[11.5px] text-muted">{help ?? `Agregar ${kind === 'image' ? 'imagen' : 'video'}, o arrastra un archivo aquí`}</span>
+            <span className="block truncate text-[11.5px] text-muted">{help ?? (kind === 'image' ? 'Elige una imagen o un fotograma de un video' : 'Agregar video, o arrastra un archivo aquí')}</span>
           </span>
         </button>
         {error && <p className="mt-1 px-2 text-xs text-accent-dark">{error}</p>}

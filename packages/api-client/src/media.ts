@@ -256,6 +256,10 @@ export function mediaApi(http: Http) {
     update(id: string, input: { name?: string; altText?: string | null; folderId?: string | null; posterSeconds?: number | null }): Promise<MediaAsset> {
       return http.request(`/api/media/${id}`, { method: 'PATCH', body: JSON.stringify(input) });
     },
+    /** A frame of a video kept as an image of its own, beside the video in the library (to use as a cover). */
+    frame(id: string, seconds: number): Promise<MediaAsset> {
+      return http.request(`/api/media/${id}/frame`, { method: 'POST', body: JSON.stringify({ seconds }) });
+    },
     usage(id: string): Promise<{ items: MediaUsageItem[] }> {
       return http.request(`/api/media/${id}/usage`);
     },

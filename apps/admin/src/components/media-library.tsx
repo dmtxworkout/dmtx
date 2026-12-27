@@ -248,7 +248,8 @@ export function MediaBrowser({
   onKindChange?: (kind: MediaKindFilter) => void;
   selectable: 'single' | 'multi';
   selected: string[];
-  onSelectedChange: (ids: string[]) => void;
+  /** With the kind of the file just marked (a single pick may be of either). */
+  onSelectedChange: (ids: string[], kind?: MediaAsset['kind']) => void;
   /** With this, clicking a tile opens the file (the checkbox still marks it); without it, clicking marks. */
   onOpen?: (id: string) => void;
   /** Tiles (the picker) or Shopify-style rows with alt text, date, size, where each file is used and «Reemplazar». */
@@ -296,7 +297,7 @@ export function MediaBrowser({
 
   const toggle = (id: string) => {
     if (selected.includes(id)) onSelectedChange(selected.filter((x) => x !== id));
-    else onSelectedChange(selectable === 'single' ? [id] : [...selected, id]);
+    else onSelectedChange(selectable === 'single' ? [id] : [...selected, id], items.find((m) => m.id === id)?.kind);
   };
 
   const accepted = (f: File) =>
@@ -332,7 +333,7 @@ export function MediaBrowser({
         ),
       );
       // What was just uploaded is what you came for: mark it.
-      onSelectedChange(selectable === 'single' ? ids.slice(0, 1) : [...selected, ...ids]);
+      onSelectedChange(selectable === 'single' ? ids.slice(0, 1) : [...selected, ...ids], chosen[0]!.type.startsWith('video/') ? 'video' : 'image');
     } catch (e) {
       if (!isUploadDeclined(e)) setError(e instanceof Error ? e.message : es.app.error);
     } finally {

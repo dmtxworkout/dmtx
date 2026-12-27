@@ -38,7 +38,7 @@ import { useUndoable } from './use-undoable';
 import { RutinaConflictsDialog, conflictsOf, resolved, type RutinaChoices } from './rutina-conflicts';
 import { SavedBlockPicker } from './saved-block-picker';
 import { CanvasFrame, DashedButton, Field, ICONS, Panel, PlusDot, Row, TopBar, Wire, inputClass } from './ui';
-import { FEATURED_HINT, StatusFields, SwitchRows } from './workout-panels';
+import { FEATURED_HINT, StatusFields, SwitchRows, WorkoutMediaPanel } from './workout-panels';
 import { stampedName } from '@/lib/utils';
 
 type Sel = { k: 'skill' } | { k: 'level'; l: number } | { k: 'block'; l: number; b: string; /** Opened to write its goal. */ goal?: boolean };
@@ -502,6 +502,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                 )}
               </Panel>
             )}
+            {wk && <WorkoutMediaPanel w={wk} onChange={(p) => patchLevel(l, { workout: { ...wk, ...p } })} />}
             {wk && mains.length > 0 && (
               <Panel title={isLast ? 'Para completar el skill' : `Para pasar al nivel ${l + 2}`}>
                 {mains.some((b) => b.goals.length) ? (
@@ -648,8 +649,8 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                   kind={wk ? 'rutina' : 'empty'}
                   name={lv.name}
                   meta={wk && !wk.createdHere ? wk.name : ''}
-                  cover={wk && !wk.createdHere ? wk.thumbnailAssetId : null}
-                  coverCrop={wk && !wk.createdHere ? wk.thumbnailCrop : null}
+                  cover={wk?.thumbnailAssetId ?? null}
+                  coverCrop={wk?.thumbnailCrop ?? null}
                   shared={!!wk && !!usedElsewhere(wk)}
                   // What the level's «···» offers, on the canvas too: the levels run left to right here, so Subir / Bajar are arrows along the row.
                   tools={[

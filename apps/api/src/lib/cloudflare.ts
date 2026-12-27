@@ -48,6 +48,15 @@ export async function imagesDirectUpload(env: Env, name: string): Promise<{ id: 
   return cfRequest(env, '/images/v2/direct_upload', { method: 'POST', body: form });
 }
 
+/** Store an image this API already has in hand (a frame of a video). */
+export async function imagesUpload(env: Env, name: string, file: Blob): Promise<{ id: string }> {
+  const form = new FormData();
+  form.set('file', file, name);
+  form.set('requireSignedURLs', 'false');
+  form.set('metadata', JSON.stringify({ name: remoteName(env, name), environment: mediaEnvironment(env) }));
+  return cfRequest(env, '/images/v1', { method: 'POST', body: form });
+}
+
 export interface ImageInfo {
   id: string;
   filename: string;
@@ -166,6 +175,14 @@ export async function streamToken(env: Env, uid: string, ttlSeconds = 24 * 3600)
   );
   const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', await signingKey(env), enc.encode(`${header}.${payload}`));
   return `${header}.${payload}.${b64url(sig)}`;
+}
+
+/** A video's frame at a second, as a JPEG at the size given (Stream renders up to 2000 px a side). */
+export async function streamFrame(env: Env, uid: string, seconds: number, size: { width: number; height: number }): Promise<Blob> {
+  const token = await streamToken(env, uid);
+  const res = await fetch(`https://customer-${env.CF_STREAM_CUSTOMER_CODE}.cloudflarestream.com/${token}/thumbnails/thumbnail.jpg?time=${seconds}s&width=${size.width}&height=${size.height}`);
+  if (!res.ok) throw new Error(`Cloudflare Stream no dio el fotograma (HTTP ${res.status})`);
+  return res.blob();
 }
 
 /** `posterSeconds`: the moment of the video the poster frame is taken from (the admin picks it; one second in by default). */
