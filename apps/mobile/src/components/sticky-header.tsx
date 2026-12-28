@@ -65,7 +65,7 @@ export function useStickyHeader(title: string, right?: ReactNode) {
           // Opened from a link (nothing behind it): Inicio.
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(app)/(tabs)/inicio'))}
           hitSlop={10}
-          className="h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm"
+          className="h-10 w-10 items-center justify-center rounded-full bg-bg shadow-sm"
           accessibilityLabel="Volver"
         >
           <BackIcon size={22} color={colors.ink} />
@@ -74,7 +74,7 @@ export function useStickyHeader(title: string, right?: ReactNode) {
           pointerEvents="none"
           numberOfLines={1}
           style={fade}
-          className="flex-1 text-center font-bold text-[16px] text-ink"
+          className="flex-1 text-center font-subheading text-[16px] text-ink"
         >
           {title}
         </Animated.Text>

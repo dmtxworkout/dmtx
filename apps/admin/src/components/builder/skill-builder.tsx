@@ -366,7 +366,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
           </Panel>
           <Panel title="Multimedia">
             <MediaField kind="video" variant="bar" label="Tráiler" value={s.trailerAssetId} onChange={(trailerAssetId) => patch({ trailerAssetId })} help={es.fields.trailerHint} />
-            <MediaField kind="image" variant="bar" label="Horizontal" aspect="16:9" value={s.thumbnailAssetId} onChange={(id) => patch({ thumbnailAssetId: id, thumbnailCrop: id ? s.thumbnailCrop : null })} crop={s.thumbnailCrop} onCropChange={(thumbnailCrop) => patch({ thumbnailCrop })} />
+            <MediaField kind="image" variant="bar" label="Horizontal" aspect="16:9" value={s.thumbnailAssetId} onChange={(id) => patch({ thumbnailAssetId: id, thumbnailCrop: id ? s.thumbnailCrop : null })} crop={s.thumbnailCrop} onCropChange={(thumbnailCrop) => patch({ thumbnailCrop })} help={es.fields.thumbnailWideHint} />
             <MediaField kind="image" variant="bar" label="Vertical" aspect="9:16" value={s.posterAssetId} onChange={(id) => patch({ posterAssetId: id, posterCrop: id ? s.posterCrop : null })} crop={s.posterCrop} onCropChange={(posterCrop) => patch({ posterCrop })} />
           </Panel>
           <Panel title="Estado">
@@ -468,6 +468,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                 <RichTextField value={lv.description} onChange={(description) => patchLevel(l, { description })} placeholder="Qué se trabaja en este nivel…" />
               </Field>
             </Panel>
+            {wk && <WorkoutMediaPanel w={wk} onChange={(p) => patchLevel(l, { workout: { ...wk, ...p } })} />}
             {!wk ? (
               // The same as an empty day of a program, without the rest day.
               <Panel title="Rutina">
@@ -502,7 +503,6 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
                 )}
               </Panel>
             )}
-            {wk && <WorkoutMediaPanel w={wk} onChange={(p) => patchLevel(l, { workout: { ...wk, ...p } })} />}
             {wk && mains.length > 0 && (
               <Panel title={isLast ? 'Para completar el skill' : `Para pasar al nivel ${l + 2}`}>
                 {mains.some((b) => b.goals.length) ? (

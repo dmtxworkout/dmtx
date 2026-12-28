@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { CreateWorkoutLogInput, SetResultInput, TrainingMode } from '@dmtx/schemas';
-import { Loading } from '../../../components/ui';
+import { Button, Loading } from '../../../components/ui';
 import { SummaryScreen } from '../../../components/player';
 import { entriesOfSteps, partHeading, toResult, valuesOf } from '../../../components/results-editor';
 import { amrapItems } from '../../../components/amrap-score';
@@ -381,11 +381,9 @@ function Session({
     if (!videoUri) {
       return (
         <View className="flex-1 items-center justify-center gap-4 bg-bg px-8">
-          <Text className="text-center font-extrabold text-[20px] text-ink">{sessionTitle(workout)}</Text>
+          <Text className="text-center font-heading text-[20px] text-ink">{sessionTitle(workout)}</Text>
           <Text className="text-center font-sans text-[14px] leading-6 text-ink-3">El video todavía se está preparando. Vuelve en unos minutos.</Text>
-          <Pressable onPress={exit} className="h-12 items-center justify-center rounded-xl bg-surface-2 px-6">
-            <Text className="font-semibold text-[15px] text-ink">Volver</Text>
-          </Pressable>
+          <Button label="Volver" className="px-8" onPress={exit} />
         </View>
       );
     }
@@ -407,7 +405,7 @@ function Session({
   if (phase === 'finished') {
     return (
       <View className="flex-1 items-center justify-center gap-4 bg-bg px-8">
-        <Text className="text-center font-extrabold text-[24px] text-ink">¡{block.name ? 'Bloque' : 'Rutina'} completad{block.name ? 'o' : 'a'}!</Text>
+        <Text className="text-center font-heading text-[24px] text-ink">¡{block.name ? 'Bloque' : 'Rutina'} completad{block.name ? 'o' : 'a'}!</Text>
         <Text className="text-center font-sans text-[14px] leading-6 text-ink-3">{sessionTitle(workout, block.name)}</Text>
         <Pressable onPress={exit} className="h-12 items-center justify-center rounded-xl bg-accent px-8">
           <Text className="font-bold text-[15px] text-white">Volver</Text>
@@ -629,7 +627,7 @@ function Player({
   if (session.steps.length === 0) {
     return (
       <View className="flex-1 items-center justify-center gap-4 bg-bg px-8">
-        <Text className="text-center font-extrabold text-[20px] text-ink">{sessionTitle(workout)}</Text>
+        <Text className="text-center font-heading text-[20px] text-ink">{sessionTitle(workout)}</Text>
         <Text className="text-center font-sans text-[14px] leading-6 text-ink-3">Este bloque es un video, no tiene reproductor por pasos.</Text>
         <Pressable onPress={() => leave(router, workout.id)} className="h-12 items-center justify-center rounded-xl bg-surface-2 px-6">
           <Text className="font-semibold text-[15px] text-ink">Volver</Text>

@@ -5,7 +5,7 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        // The palettes live in src/theme.ts and src/global.css (light / dark).
+        // Set by the brand (src/lib/brand.tsx), in the phone's light or dark mode.
         'bg': 'rgb(var(--bg) / <alpha-value>)',
         'surface': 'rgb(var(--surface) / <alpha-value>)',
         'surface-2': 'rgb(var(--surface-2) / <alpha-value>)',
@@ -18,21 +18,13 @@ module.exports = {
         'ink-4': 'rgb(var(--ink-4) / <alpha-value>)',
         'accent': 'rgb(var(--accent) / <alpha-value>)',
         'accent-hover': 'rgb(var(--accent-hover) / <alpha-value>)',
+        // What reads on the accent.
+        'on-accent': 'rgb(var(--on-accent) / <alpha-value>)',
         'success': 'rgb(var(--success) / <alpha-value>)',
         'placeholder': 'rgb(var(--placeholder) / <alpha-value>)',
       },
-      fontFamily: {
-        // Archivo (loaded via @expo-google-fonts/archivo)
-        sans: ['Archivo_400Regular'],
-        medium: ['Archivo_500Medium'],
-        semibold: ['Archivo_600SemiBold'],
-        bold: ['Archivo_700Bold'],
-        extrabold: ['Archivo_800ExtraBold'],
-        // IBM Plex Mono
-        mono: ['IBMPlexMono_400Regular'],
-        'mono-medium': ['IBMPlexMono_500Medium'],
-        'mono-semibold': ['IBMPlexMono_600SemiBold'],
-      },
+      // The brand's typefaces (src/lib/brand.tsx says which face each one is).
+      fontFamily: Object.fromEntries(['sans', 'medium', 'semibold', 'bold', 'heading', 'subheading', 'mono', 'mono-medium', 'mono-semibold', 'button'].map((k) => [k, [`var(--font-${k})`]])),
     },
   },
   plugins: [],

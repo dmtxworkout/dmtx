@@ -1,6 +1,6 @@
 'use client';
 
-import { type DragEvent, useEffect, useRef, useState } from 'react';
+import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MediaAsset } from '@dmtx/api-client';
 import { api } from '@/lib/api';
@@ -37,9 +37,8 @@ export function MediaField({
   onCropChange,
   hideLabel = false,
   help,
-  fallbackSrc = null,
-  fallbackNote,
   compact = false,
+  inPlace,
 }: {
   kind: 'image' | 'video';
   label: string;
@@ -58,11 +57,10 @@ export function MediaField({
   hideLabel?: boolean;
   /** What the field is for: an info icon beside the label shows it on hover. */
   help?: string;
-  /** Image only: what the app shows while the field is empty (e.g. a frame of the video), and a line saying so. */
-  fallbackSrc?: string | null;
-  fallbackNote?: string;
   /** A small tile (a row of covers): empty, it shows just the «+». */
   compact?: boolean;
+  /** `bar`, empty: what is shown meanwhile (the logo the app ships with), in the «+»'s place. */
+  inPlace?: ReactNode;
 }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   // The field's asset while its bytes are still travelling (from the global queue).
@@ -149,8 +147,6 @@ export function MediaField({
     if (justPicked.current && misfit) setCropOpen(true);
     justPicked.current = false;
   }, [ready, misfit]);
-  // Empty, but the app has something to show in its place: the field shows it, marked as automatic.
-  const fallback = !value && !inFlight ? fallbackSrc : null;
   const remove = () => {
     onCropChange?.(null);
     onChange(null);
@@ -362,7 +358,7 @@ export function MediaField({
         >
           {/* The «+» sits in a frame of the image's shape: a wide one for 16:9, a narrow upright one for 9:16, so the rows tell apart at a glance. */}
           <span className="flex h-10 w-[72px] flex-none items-center justify-center rounded-md bg-surface-2">
-            <span className={cn('flex items-center justify-center rounded-[3px] text-[14px] leading-none text-ink-3', aspect === '9:16' ? 'h-8 w-[18px] bg-line-2' : aspect === '16:9' ? 'h-[30px] w-[54px] bg-line-2' : 'h-8 w-8')}>+</span>
+            {inPlace ?? <span className={cn('flex items-center justify-center rounded-[3px] text-[14px] leading-none text-ink-3', aspect === '9:16' ? 'h-8 w-[18px] bg-line-2' : aspect === '16:9' ? 'h-[30px] w-[54px] bg-line-2' : 'h-8 w-8')}>+</span>}
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] font-semibold text-ink">{dragging ? 'Suelta el archivo aquí' : aspect ? `${label} · ${aspect}` : label}</span>
@@ -524,21 +520,9 @@ export function MediaField({
             ? 'border-accent bg-accent-tint/40'
             : poster
               ? 'border-line bg-black'
-              : fallback
-                ? 'border-dashed border-line-3 bg-black'
-                : 'border-dashed border-line-2 bg-surface-3 hover:bg-surface-2',
+              : 'border-dashed border-line-2 bg-surface-3 hover:bg-surface-2',
         )}
       >
-        {fallback && (
-          <>
-            <FadeImg src={fallback} className="opacity-80" />
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-3 pb-2.5 pt-8 text-left text-[11.5px] leading-4 text-white/80">
-              <span className="font-semibold text-white">{fallbackNote ?? 'Automática'}</span>
-              <br />
-              Haz clic o arrastra una imagen para usar otra.
-            </div>
-          </>
-        )}
         {poster && (crop && framable ? <FramedImage src={poster} crop={crop} /> : <FadeImg src={poster} className={kind === 'video' ? 'opacity-90' : undefined} />)}
         {ready && kind === 'video' && ccBadge && <span className="absolute left-2 top-2 z-10">{ccBadge}</span>}
         {ready && kind === 'video' && (
@@ -548,7 +532,7 @@ export function MediaField({
             </svg>
           </span>
         )}
-        {!value && !inFlight && !fallback && (
+        {!value && !inFlight && (
           <div className="px-4 text-xs text-muted">
             <svg
               viewBox="0 0 24 24"

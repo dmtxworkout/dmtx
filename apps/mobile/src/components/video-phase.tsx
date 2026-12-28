@@ -373,7 +373,7 @@ export function VideoPhase({
         }
       >
         <View className="gap-3">
-          <Text className="pb-2 text-center font-bold text-[18px] text-ink">Sesión en pausa</Text>
+          <Text className="pb-2 text-center font-subheading text-[18px] text-ink">Sesión en pausa</Text>
           <Button label="Reanudar" onPress={resume} />
           {resumeKey ? (
             <Button

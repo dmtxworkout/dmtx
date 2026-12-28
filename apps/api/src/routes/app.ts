@@ -43,6 +43,8 @@ import { tagsOfVariants, tagsOfWorkouts, variantRowsOf } from '../lib/variants';
 import { moveMembers, movePreview, visibleEnrollment, visibleLog, visibleProgress } from '../lib/revisions';
 import { tagsForExercises } from './taxonomy';
 import { resolveMediaUrls } from '../lib/media';
+import { getWelcome } from '../lib/welcome';
+import { familiesInUse, getBrand, listBrandFonts } from '../lib/brand';
 import type { ResolvedMedia } from '../lib/media';
 import { resolveEntitlement } from '../lib/entitlement';
 import { REPORT_TIME_ZONE } from '../lib/activity-rollup';
@@ -75,26 +77,6 @@ const cover = (m: Map<string, ResolvedMedia>, id: string | null, crop: CoverCrop
   const trim = `trim=${f(crop.y)};${f(1 - crop.x - crop.w)};${f(1 - crop.y - crop.h)};${f(crop.x)}`;
   return u.replace(/\/([^/]*)$/, `/${trim},$1`);
 };
-
-/**
- * A rutina's covers: the ones the admin set, else a frame of its class video
- * (Stream's, taken one second in). The frame stands in for the horizontal
- * cover (rows and cards always have something) and, when the video is
- * vertical, for the vertical one too, so the rutina screen frames it upright.
- * That frame's link carries the video's playback token, so only a member with
- * access gets it.
- */
-const workoutCovers = (m: Map<string, ResolvedMedia>, w: WorkoutRow, access: boolean, firstVideo: string | null): Covers => {
-  const own = coversOf(m, w);
-  if (!access || w.thumbnailAssetId) return own;
-  const video = firstVideo;
-  const frame = video ? (m.get(video)?.poster ?? null) : null;
-  if (!video || !frame) return own;
-  const vertical = (m.get(video)?.aspect ?? 1) < 1;
-  return { thumbnailUrl: own.thumbnailUrl ?? frame, posterUrl: own.posterUrl ?? (vertical ? frame : null) };
-};
-const workoutCover = (m: Map<string, ResolvedMedia>, w: WorkoutRow, access: boolean, firstVideo: string | null): string | null =>
-  workoutCovers(m, w, access, firstVideo).thumbnailUrl;
 
 /** A piece's two covers: the horizontal (16:9) one and the optional vertical (9:16) one, each as framed. */
 type Covers = { thumbnailUrl: string | null; posterUrl: string | null };
@@ -602,20 +584,6 @@ async function workoutIdsByTags(db: Database, f: { equipment?: string }): Promis
   return blocks.map((b) => b.id);
 }
 
-/** The first class video of each rutina (its first block's with one, own or saved), the frame that stands in for a missing cover. */
-async function firstVideoOf(db: Database, workoutIds: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  if (!workoutIds.length) return out;
-  const rows = await db
-    .select({ workoutId: workoutBlocks.workoutId, position: workoutBlocks.position, video: sql<string | null>`coalesce(${savedBlocks.videoAssetId}, ${workoutBlocks.videoAssetId})` })
-    .from(workoutBlocks)
-    .leftJoin(savedBlocks, eq(savedBlocks.id, workoutBlocks.savedBlockId))
-    .where(and(inArray(workoutBlocks.workoutId, workoutIds), isNull(workoutBlocks.deletedAt)))
-    .orderBy(workoutBlocks.workoutId, workoutBlocks.position);
-  for (const r of rows) if (r.video && !out.has(r.workoutId)) out.set(r.workoutId, r.video);
-  return out;
-}
-
 
 // --- Browsing by what content works -------------------------------------------
 
@@ -878,16 +846,12 @@ async function loadCatalog(db: Database, env: Env, f: CatalogFilter) {
   const dayCountBy = new Map(dayCounts.map((r) => [r.programId, r.value]));
   const weekCountBy = new Map(dayCounts.map((r) => [r.programId, r.weeks]));
 
-  const firstVideos = f.access ? await firstVideoOf(db, wRows.filter((w) => !w.thumbnailAssetId).map((w) => w.id)) : new Map<string, string>();
   const wVariantTags = await tagsOfWorkouts(db, wRows.map((w) => w.id));
-  const media = await resolveMediaUrls(db, env, [
-    ...[...wRows, ...pRows, ...sRows].flatMap((r) => [r.thumbnailAssetId, r.posterAssetId]),
-    ...firstVideos.values(),
-  ]);
+  const media = await resolveMediaUrls(db, env, [...wRows, ...pRows, ...sRows].flatMap((r) => [r.thumbnailAssetId, r.posterAssetId]));
 
   return {
     workouts: inRank(wRows, rank?.workout).map((w) => ({
-      ...workoutCard(w, workoutCovers(media, w, f.access, firstVideos.get(w.id) ?? null), wVariantTags.get(w.id) ?? []),
+      ...workoutCard(w, coversOf(media, w), wVariantTags.get(w.id) ?? []),
       ...(wTags.get(w.id) ?? { muscles: [], equipment: [] }),
       partOf: owners.get(w.id) ?? null,
     })),
@@ -955,6 +919,30 @@ const profileDto = (p: typeof profiles.$inferSelect | undefined) => ({
 });
 
 export const appRoute = createApp();
+
+// GET /api/app/welcome — the first screen, before signing in: no session.
+appRoute.get('/welcome', async (c) => {
+  const db = c.get('db');
+  const { imageAssetId, ...screen } = await getWelcome(db);
+  const media = await resolveMediaUrls(db, c.env, [imageAssetId]);
+  const imageUrl = url(media, imageAssetId);
+  return c.json({ ...screen, image: imageUrl ? { url: imageUrl, aspect: aspect(media, imageAssetId) } : null });
+});
+
+// GET /api/app/brand — what the app is drawn with (colors, typefaces, buttons, logos): no session either.
+appRoute.get('/brand', async (c) => {
+  const db = c.get('db');
+  const [{ logoAssetId, logoDarkAssetId, markAssetId, markDarkAssetId, ...brand }, welcome, fonts] = await Promise.all([getBrand(db), getWelcome(db), listBrandFonts(db)]);
+  const media = await resolveMediaUrls(db, c.env, [logoAssetId, logoDarkAssetId, markAssetId, markDarkAssetId]);
+  const image = (id: string | null) => (id && media.has(id) ? { url: url(media, id)!, aspect: aspect(media, id) } : null);
+  // Only what is drawn with: the phone downloads and keeps each file.
+  const used = familiesInUse({ ...brand, logoAssetId, logoDarkAssetId, markAssetId, markDarkAssetId }, welcome);
+  return c.json({
+    brand,
+    fonts: fonts.filter((f) => used.has(f.family)).map(({ id, family, weight, italic, path }) => ({ id, family, weight, italic, path })),
+    images: { logo: image(logoAssetId), logoDark: image(logoDarkAssetId), mark: image(markAssetId), markDark: image(markDarkAssetId) },
+  });
+});
 
 // GET /api/app/me — session user + entitlement (does not require access).
 appRoute.use('/me', requireUser);
@@ -1548,7 +1536,6 @@ appRoute.get('/workouts/:id', async (c) => {
   const askedSkill = z.uuid().safeParse(c.req.query('skill'));
   const level = await levelGoalsOf(db, userId, w, askedSkill.success ? askedSkill.data : null);
   const owner: PartOf | null = level ? { kind: 'skill', id: level.skill.id, name: level.skill.name, label: level.level.name || `Nivel ${level.position}`, level: level.position } : ((await ownersOf(db, [w])).get(w.id) ?? null);
-  const firstVideo = videoIds.find((v) => !!v) ?? null;
 
   return c.json({
     id: w.id,
@@ -1566,8 +1553,8 @@ appRoute.get('/workouts/:id', async (c) => {
     tags: variant.tags,
     variants,
     estimatedDurationSeconds: variant.durationSeconds,
-    // The vertical (9:16) cover, when there is one (or the frame of a vertical class video): the screen's top shows it cut square.
-    ...workoutCovers(media, w, !locked, firstVideo),
+    // The vertical (9:16) cover, when there is one: the screen's top shows it cut square.
+    ...coversOf(media, w),
     // The admin attached a video that is still uploading or processing.
     videoPending: !locked && videoIds.some((vid) => !!vid && !url(media, vid)),
     revisionId: w.currentRevisionId,
@@ -1656,22 +1643,15 @@ export interface DayProgress {
   variantId: string | null;
 }
 
-/** The covers of the days' rutinas to resolve (their own, or a frame of their first class video). */
-async function dayCoverIds(db: Database, days: DayRow[], access: boolean): Promise<(string | null)[]> {
-  const ws = days.flatMap((d) => (d.workout ? [d.workout] : []));
-  const videos = access ? await firstVideoOf(db, ws.filter((w) => !w.thumbnailAssetId).map((w) => w.id)) : new Map<string, string>();
-  return ws.flatMap((w) => [w.thumbnailAssetId, videos.get(w.id) ?? null]);
-}
-
 /**
  * The days for the app: each with its rutina (`workout`, with its variants so
  * the member picks the one for where they are) and, while following the
  * program, how far along it is and with which variant.
  */
-async function programDaysJson(db: Database, days: DayRow[], media: Map<string, ResolvedMedia>, access: boolean, progress?: Map<string, DayProgress>) {
+async function programDaysJson(db: Database, days: DayRow[], media: Map<string, ResolvedMedia>, progress?: Map<string, DayProgress>) {
   const ids = days.flatMap((d) => (d.workout ? [d.workout.id] : []));
-  const [videos, variants] = await Promise.all([access ? firstVideoOf(db, ids) : new Map<string, string>(), variantSummaries(db, ids)]);
-  const summary = (w: WorkoutRow) => workoutSummary(w, workoutCover(media, w, access, videos.get(w.id) ?? null), variants.get(w.id) ?? []);
+  const variants = await variantSummaries(db, ids);
+  const summary = (w: WorkoutRow) => workoutSummary(w, cover(media, w.thumbnailAssetId, w.thumbnailCrop), variants.get(w.id) ?? []);
   return days.map(({ day: d, workout: w }) => {
     const p = progress?.get(d.id);
     return {
@@ -1783,7 +1763,7 @@ appRoute.get('/programs/:id', async (c) => {
   const [rev] = running ? await db.select().from(programRevisions).where(eq(programRevisions.id, running.programRevisionId)).limit(1) : [];
   const access = !!c.get('access');
   const days = rev ? await revisionDaysOf(db, rev.snapshot) : await programDaysOf(db, p.id);
-  const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, p.posterAssetId, p.trailerAssetId, ...(await dayCoverIds(db, days, access))]);
+  const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, p.posterAssetId, p.trailerAssetId, ...days.map((d) => d.workout?.thumbnailAssetId ?? null)]);
   const progress = running ? await dayProgressOf(db, userId, running.startDate, days) : undefined;
   const facts = programFacts(days);
 
@@ -1798,7 +1778,6 @@ appRoute.get('/programs/:id', async (c) => {
     thumbnailUrl: cover(media, p.thumbnailAssetId, p.thumbnailCrop),
     posterUrl: cover(media, p.posterAssetId, p.posterCrop),
     trailerUrl: url(media, p.trailerAssetId),
-    trailerPosterUrl: p.trailerAssetId ? (media.get(p.trailerAssetId)?.poster ?? null) : null,
     trailerAspect: aspect(media, p.trailerAssetId),
     trailerCaptions: captions(media, p.trailerAssetId),
     startAnyDay: p.startAnyDay,
@@ -1808,7 +1787,7 @@ appRoute.get('/programs/:id', async (c) => {
     liked: await isLiked(db, userId, 'program', p.id),
     revisionId: p.currentRevisionId,
     enrollment: running ? enrollmentJson(running, p.currentRevisionId) : null,
-    days: await programDaysJson(db, days, media, access, progress),
+    days: await programDaysJson(db, days, media, progress),
   });
 });
 
@@ -1903,7 +1882,6 @@ appRoute.get('/my-programs', async (c) => {
   if (!running.length) return c.json({ programs: [] });
   const ps = await db.select().from(programs).where(and(inArray(programs.id, running.map((e) => e.programId)), isNull(programs.deletedAt)));
   const revs = await db.select().from(programRevisions).where(inArray(programRevisions.id, running.map((e) => e.programRevisionId)));
-  const access = !!c.get('access');
   const out = [];
   for (const e of running) {
     const p = ps.find((x) => x.id === e.programId);
@@ -1911,7 +1889,7 @@ appRoute.get('/my-programs', async (c) => {
     if (!p || !rev) continue;
     const days = await revisionDaysOf(db, rev.snapshot);
     const progress = await dayProgressOf(db, userId, e.startDate, days);
-    const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, ...(await dayCoverIds(db, days, access))]);
+    const media = await resolveMediaUrls(db, c.env, [p.thumbnailAssetId, ...days.map((d) => d.workout?.thumbnailAssetId ?? null)]);
     out.push({
       id: p.id,
       name: p.name,
@@ -1920,7 +1898,7 @@ appRoute.get('/my-programs', async (c) => {
       startDate: e.startDate,
       startPosition: e.startPosition,
       enrollment: enrollmentJson(e, p.currentRevisionId),
-      days: await programDaysJson(db, days, media, access, progress),
+      days: await programDaysJson(db, days, media, progress),
     });
   }
   return c.json({ programs: out });
@@ -1946,7 +1924,7 @@ appRoute.get('/skills/:id', async (c) => {
   const workoutIds = [...new Set(levels.map((l) => l.workoutId))];
   const wRows = workoutIds.length ? await db.select().from(workouts).where(and(inArray(workouts.id, workoutIds), isNull(workouts.deletedAt))) : [];
   const wBy = new Map<string, WorkoutRow>(wRows.map((w) => [w.id, w]));
-  const media = await resolveMediaUrls(db, c.env, [s.thumbnailAssetId, s.posterAssetId, s.trailerAssetId, ...liveLevels.map((l) => l.thumbnailAssetId), ...wRows.map((w) => w.thumbnailAssetId)]);
+  const media = await resolveMediaUrls(db, c.env, [s.thumbnailAssetId, s.posterAssetId, s.trailerAssetId, ...wRows.map((w) => w.thumbnailAssetId)]);
   const sessions = await levelSessions(db, userId, levels.map((l) => l.workoutId));
   // Levels the member passed: an unlocked level whose next one is unlocked too.
   const unlockedIds = levels.map((l) => l.levelId).filter((lid) => ms.unlocked.has(lid));
@@ -1960,7 +1938,6 @@ appRoute.get('/skills/:id', async (c) => {
     thumbnailUrl: cover(media, s.thumbnailAssetId, s.thumbnailCrop),
     posterUrl: cover(media, s.posterAssetId, s.posterCrop),
     trailerUrl: url(media, s.trailerAssetId),
-    trailerPosterUrl: s.trailerAssetId ? (media.get(s.trailerAssetId)?.poster ?? null) : null,
     trailerAspect: aspect(media, s.trailerAssetId),
     trailerCaptions: captions(media, s.trailerAssetId),
     locked: !c.get('access'),
@@ -1983,7 +1960,6 @@ appRoute.get('/skills/:id', async (c) => {
         unlockGoals: goalsShown(l.unlockGoals, sessions.get(l.workoutId) ?? []),
         locked: !unlocked,
         completed: unlocked && (nextUnlocked || (i === levels.length - 1 && !!ms.progress?.completedAt)),
-        thumbnailUrl: url(media, live?.thumbnailAssetId ?? null),
         workout: w ? workoutSummary(w, cover(media, w.thumbnailAssetId, w.thumbnailCrop)) : null,
       };
     }),

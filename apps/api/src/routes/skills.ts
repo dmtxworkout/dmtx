@@ -6,7 +6,7 @@ import type { Database } from '@dmtx/db';
 import { createSkillSchema, paginated, paginationQuerySchema, rutinaConflictsSchema, skillListItemSchema, skillSchema, slugify, updateSkillSchema } from '@dmtx/schemas';
 import type { RevisionRef, SkillLevelInput } from '@dmtx/schemas';
 import { allBlocks, blockLabels, hasContent, loadWorkouts, uniqueSlug, writeBlocksAndRefresh } from './workouts';
-import { missingVideosMessage } from '../lib/blocks';
+import { missingCoversMessage, missingVideosMessage } from '../lib/blocks';
 import { goallessLevelMessage, goalsOfWorkouts, haveGoals } from '../lib/levels';
 import { forAll, writeTogether } from '../lib/trips';
 import { retireOrphanedSkillWorkouts } from '../lib/workout-usage';
@@ -234,8 +234,8 @@ function repeatedRutinaMessage(levels: SkillLevelInput[]): string | null {
   return null;
 }
 
-/** What keeps a skill from publishing: a level without a rutina, a linked one that isn't published, a video that is gone, or no goal (it opens the next level; the last one's completes the skill). */
-async function unpublishableMessage(db: Database, skillId: string | null, levels: SkillLevelInput[]): Promise<string | null> {
+/** What keeps a skill from publishing: a level without a rutina, a linked one that isn't published, a video that is gone, no goal (it opens the next level; the last one's completes the skill), or a cover not chosen. */
+async function unpublishableMessage(db: Database, skillId: string | null, levels: SkillLevelInput[], cover: string | null | undefined): Promise<string | null> {
   const label = (l: SkillLevelInput) => `«${l.name}»`;
   const without = levels.filter((l) => !l.workout);
   if (without.length) return `No se puede publicar: ${without.map(label).join(', ')} no tiene rutina. Usa una existente o crea una nueva.`;
@@ -252,7 +252,8 @@ async function unpublishableMessage(db: Database, skillId: string | null, levels
   if (missing) return missing;
   const has = await haveGoals(db, levels.map((l) => l.workout!.variants));
   const bad = levels.filter((_, i) => !has[i]);
-  return bad.length ? `No se puede publicar: ${bad.map(label).join(', ')} no tiene objetivo. Cada nivel necesita uno: abre el siguiente, y el del último completa el skill.` : null;
+  if (bad.length) return `No se puede publicar: ${bad.map(label).join(', ')} no tiene objetivo. Cada nivel necesita uno: abre el siguiente, y el del último completa el skill.`;
+  return missingCoversMessage({ of: 'del skill', cover }, levels.map((l) => ({ name: l.name, cover: l.workout!.thumbnailAssetId })));
 }
 
 /** The levels as saved, shaped as inputs: what the checks look at when none were sent. */
@@ -260,7 +261,7 @@ const savedLevels = (levels: Awaited<ReturnType<typeof serializeLevels>>): Skill
   levels.map((l) => ({
     id: l.id,
     name: l.name,
-    workout: l.workout && { key: l.workout.id, id: l.workout.id, name: l.workout.name, variants: l.workout.variants.map((v) => ({ id: v.id, variantIds: v.tags.map((t) => t.id), blocks: v.blocks.map((b) => ({ ...b, groups: [] })) })) },
+    workout: l.workout && { key: l.workout.id, id: l.workout.id, name: l.workout.name, thumbnailAssetId: l.workout.thumbnailAssetId, variants: l.workout.variants.map((v) => ({ id: v.id, variantIds: v.tags.map((t) => t.id), blocks: v.blocks.map((b) => ({ ...b, groups: [] })) })) },
   }));
 
 export const skillsRoute = createApp();
@@ -329,7 +330,7 @@ skillsRoute.openapi(
     const db = c.get('db');
     const input = c.req.valid('json');
     const levels = await withLinked(db, null, input.levels);
-    const problem = repeatedRutinaMessage(levels) ?? (await goallessLevelMessage(db, input.levels.flatMap((l) => l.workout ?? []))) ?? (input.status === 'published' ? await unpublishableMessage(db, null, levels) : null);
+    const problem = repeatedRutinaMessage(levels) ?? (await goallessLevelMessage(db, input.levels.flatMap((l) => l.workout ?? []))) ?? (input.status === 'published' ? await unpublishableMessage(db, null, levels, input.thumbnailAssetId) : null);
     if (problem) return c.json({ error: problem }, 400);
     const [row] = await db
       .insert(skills)
@@ -378,10 +379,11 @@ skillsRoute.openapi(
     const status = input.status ?? now.status;
     // Checked before anything is written: the levels sent, or the ones it has.
     const levels = input.levels && (await withLinked(db, id, input.levels));
+    const cover = input.thumbnailAssetId === undefined ? now.thumbnailAssetId : input.thumbnailAssetId;
     const sent = (input.levels ?? []).flatMap((l) => l.workout ?? []);
     const [goalless, unpublishable, conflicts, version] = await Promise.all([
       goallessLevelMessage(db, sent, id),
-      status === 'published' ? (levels ? unpublishableMessage(db, id, levels) : loadFull(db, now).then((full) => unpublishableMessage(db, id, savedLevels(full.levels)))) : null,
+      status === 'published' ? (levels ? unpublishableMessage(db, id, levels, cover) : loadFull(db, now).then((full) => unpublishableMessage(db, id, savedLevels(full.levels), cover))) : null,
       changedMeanwhile(db, sent, { skillId: id }),
       publishedVersion(db, 'skill', id, input.draftId),
     ]);

@@ -310,7 +310,7 @@ export function EmomPlayer({
                 accessibilityLabel={`Marcar ${it.exercise?.name ?? ''}`}
                 className="mt-1 flex-row items-center gap-2 active:opacity-60"
               >
-                <Text numberOfLines={1} className="min-w-0 flex-1 font-extrabold text-[22px] leading-tight text-ink">
+                <Text numberOfLines={1} className="min-w-0 flex-1 font-heading text-[22px] leading-tight text-ink">
                   {it.reps != null ? `${it.reps} ` : ''}
                   {it.exercise?.name}
                 </Text>
@@ -349,7 +349,7 @@ export function EmomPlayer({
         <BottomSheet onClose={() => setMarking(null)} panelClassName="rounded-t-3xl bg-surface px-5 pt-3">
           {(close) => (
             <View>
-              <Text numberOfLines={1} className="pt-1 text-center font-bold text-[17px] text-ink">
+              <Text numberOfLines={1} className="pt-1 text-center font-subheading text-[17px] text-ink">
                 {marking.item.exercise?.name} · Intervalo {marking.interval}
               </Text>
               <MarkEditor

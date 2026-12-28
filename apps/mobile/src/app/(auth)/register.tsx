@@ -103,7 +103,7 @@ export default function Register() {
                   terms ? 'border-accent bg-accent' : 'border-line bg-surface'
                 }`}
               >
-                {terms ? <CheckIcon size={15} color={colors.white} /> : null}
+                {terms ? <CheckIcon size={15} color={colors.onAccent} /> : null}
               </View>
               <Text className="flex-1 font-sans text-[13px] text-ink-3">
                 Acepto los términos y la política de privacidad.

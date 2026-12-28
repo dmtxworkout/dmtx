@@ -80,7 +80,7 @@ export default function Descargas() {
                 <View key={g.owner.key}>
                   {i ? <View className="h-px bg-line-2" /> : null}
                   <MediaRow
-                    uri={g.owner.thumbnailUrl ?? g.items[0]?.thumbnailUrl}
+                    uri={g.owner.thumbnailUrl}
                     title={g.owner.name ?? (kind === 'program' ? 'Programa' : 'Skill')}
                     subtitle={groupLine(g.items)}
                     // The collection's own screen, which opens offline too and greys out what is not on the phone.

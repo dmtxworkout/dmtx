@@ -14,6 +14,8 @@ import { programsRoute } from './routes/programs';
 import { skillsRoute } from './routes/skills';
 import { subscriptionsRoute } from './routes/subscriptions';
 import { appRoute } from './routes/app';
+import { welcomeRoute } from './routes/welcome';
+import { brandRoute, fontFilesRoute } from './routes/brand';
 import { webhooksRoute } from './routes/webhooks';
 import { billingRoute } from './routes/billing';
 import { filesRoute } from './routes/files';
@@ -60,6 +62,8 @@ app.route('/api/webhooks', webhooksRoute);
 
 // Public, permanent links to library files («Copiar enlace»): view only, no session.
 app.route('/archivos', filesRoute);
+// The brand's uploaded typefaces: the app draws with them before anyone signs in.
+app.route('/fuentes', fontFilesRoute);
 
 // Resolve the session for the rest of the API surface.
 app.use('/api/*', withSession);
@@ -77,6 +81,8 @@ app.route('/api/programs', programsRoute);
 app.route('/api/skills', skillsRoute);
 app.route('/api/subscriptions', subscriptionsRoute);
 app.route('/api/reports', reportsRoute);
+app.route('/api/welcome', welcomeRoute);
+app.route('/api/brand', brandRoute);
 // The member's billing (the subscription page on the web).
 app.route('/api/app/me/billing', billingRoute);
 // Consumer / mobile-app API (read published content, entitlement-gated).

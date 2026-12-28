@@ -179,6 +179,9 @@ function Biblioteca() {
     program: 'programa',
     skill: 'skill',
     skillLevel: 'nivel',
+    savedBlock: 'bloque guardado',
+    welcome: 'app',
+    brand: 'app',
   };
 
   if (foldersQ.isLoading || firstList.isLoading) return <Loader className="flex-1" />;

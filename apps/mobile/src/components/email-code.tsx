@@ -126,7 +126,7 @@ export function EmailCode({ email }: { email: string }) {
     <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-bg">
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerClassName="flex-grow px-6 pb-6" keyboardShouldPersistTaps="handled">
-          <Text className="mt-12 font-extrabold text-[30px] tracking-tight text-ink">
+          <Text className="mt-12 font-heading text-[30px] tracking-tight text-ink">
             {delivery === 'failed' ? 'No se envió el código' : 'Revisa tu correo'}
           </Text>
           <Text className="mb-7 mt-2 font-sans text-[14px] leading-5 text-ink-3">

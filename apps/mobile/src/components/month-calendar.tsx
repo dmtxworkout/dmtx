@@ -59,7 +59,7 @@ export function MonthCalendar({
         >
           <ChevronLeftIcon size={18} color={canPrev ? colors.ink : colors.ink4} />
         </Pressable>
-        <Text className="font-bold text-[17px] tracking-tight text-ink">{monthTitle(month)}</Text>
+        <Text className="font-subheading text-[17px] tracking-tight text-ink">{monthTitle(month)}</Text>
         <Pressable
           onPress={() => canNext && setMonth(nextMonth)}
           hitSlop={8}
@@ -98,7 +98,7 @@ export function MonthCalendar({
                   className={`h-full w-full items-center justify-center rounded-full ${on ? 'bg-accent' : isToday ? 'border border-accent' : ''}`}
                 >
                   <Text
-                    className={`text-[16px] ${on ? 'font-bold text-white' : !ok ? 'font-sans text-ink-4' : isToday ? 'font-bold text-accent' : 'font-semibold text-ink'}`}
+                    className={`text-[16px] ${on ? 'font-bold text-on-accent' : !ok ? 'font-sans text-ink-4' : isToday ? 'font-bold text-accent' : 'font-semibold text-ink'}`}
                   >
                     {d.getDate()}
                   </Text>

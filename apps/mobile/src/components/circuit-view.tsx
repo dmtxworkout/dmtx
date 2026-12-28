@@ -126,7 +126,7 @@ export function CircuitView({ workout }: { workout: PlayView }) {
             {grouped ? (
               <View>
                 <View className="flex-row flex-wrap items-baseline gap-x-2 pb-0.5">
-                  <Text className="font-extrabold text-[15px] uppercase tracking-wide text-ink">
+                  <Text className="font-heading text-[15px] uppercase tracking-wide text-ink">
                     {bv.rounds > 1 ? `${bv.rounds} rondas${bv.label ? ` · ${bv.label}` : ''}` : (bv.label ?? 'Bloque')}:
                   </Text>
                 </View>

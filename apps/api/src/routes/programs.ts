@@ -6,7 +6,7 @@ import type { Database } from '@dmtx/db';
 import { createProgramSchema, movePreviewSchema, paginated, paginationQuerySchema, PROGRAM_WEEK_MAX_DAYS, programListItemSchema, programSchema, publishPreviewSchema, rutinaConflictsSchema, slugify, updateProgramSchema } from '@dmtx/schemas';
 import type { ProgramDayInput, ProgramWorkoutInput, RevisionRef } from '@dmtx/schemas';
 import { allBlocks, blockLabels, hasContent, loadWorkouts, uniqueSlug, writeBlocksAndRefresh } from './workouts';
-import { missingVideosMessage } from '../lib/blocks';
+import { missingCoversMessage, missingVideosMessage } from '../lib/blocks';
 import { moveAllToLive, publishPreview, publishProgram, visibleEnrollment } from '../lib/revisions';
 import { deleteDraft, draftCounts, listDrafts, publishedVersion } from '../lib/drafts';
 import { retireOrphanedProgramWorkouts } from '../lib/workout-usage';
@@ -243,8 +243,13 @@ const emptyDayMessage = (days: ProgramDayInput[]): string | null => {
   return labels.length ? `No se puede publicar: ${labels.join(', ')} ${labels.length === 1 ? 'está vacío' : 'están vacíos'}. Ponle una rutina o márcalo como descanso.` : null;
 };
 
-/** What keeps a program from publishing: an empty day, a rutina that is gone or isn't published, a block's video that is gone. */
-async function unpublishableMessage(db: Database, programId: string | null, sent: ProgramWorkoutInput[], days: ProgramDayInput[]): Promise<string | null> {
+/**
+ * What keeps a program from publishing: an empty day, a rutina that is gone or
+ * isn't published, a block's video that is gone, a cover not chosen. Saving
+ * only the details of one already published (`detailsOnly`) looks at its own
+ * cover, not at its days'.
+ */
+async function unpublishableMessage(db: Database, programId: string | null, sent: ProgramWorkoutInput[], days: ProgramDayInput[], cover: string | null | undefined, detailsOnly = false): Promise<string | null> {
   const empty = emptyDayMessage(days);
   if (empty) return empty;
   const only = linkedOnly(sent, days);
@@ -259,7 +264,12 @@ async function unpublishableMessage(db: Database, programId: string | null, sent
   });
   if (gone.length) return `No se puede publicar: la rutina de ${gone.join(', ')} ya no existe. Elige otra o márcalo como descanso.`;
   const ws = [...sent, ...(await asInputs(db, rows.filter((r) => only.includes(r.id))))];
-  return (await missingVideosMessage(db, dayBlocks(ws, days))) ?? (programId ? await unpublishedDaysMessage(db, programId, ws, days) : null);
+  const used = new Set(days.flatMap((d) => (d.isRestDay || !d.workoutKey ? [] : [d.workoutKey])));
+  return (
+    (await missingVideosMessage(db, dayBlocks(ws, days))) ??
+    (programId ? await unpublishedDaysMessage(db, programId, ws, days) : null) ??
+    missingCoversMessage({ of: 'del programa', cover }, detailsOnly ? [] : ws.filter((w) => used.has(w.key)).map((w) => ({ name: w.name.trim(), cover: w.thumbnailAssetId })))
+  );
 }
 
 export const programsRoute = createApp();
@@ -330,7 +340,7 @@ programsRoute.openapi(
     const long = longWeekMessage(input.days);
     if (long) return c.json({ error: long }, 400);
     if (input.status === 'published') {
-      const problem = await unpublishableMessage(db, null, input.workouts, input.days);
+      const problem = await unpublishableMessage(db, null, input.workouts, input.days, input.thumbnailAssetId);
       if (problem) return c.json({ error: problem }, 400);
     }
     const [row] = await db
@@ -388,11 +398,12 @@ programsRoute.openapi(
     const sent = input.days ? (input.workouts ?? []) : [];
     const unpublishable = async () => {
       const days = input.days ?? (await loadFull(db, now)).days.map((d) => ({ id: d.id, week: d.week, isRestDay: d.isRestDay, workoutKey: d.workoutId }));
-      return unpublishableMessage(db, id, sent, days);
+      const cover = input.thumbnailAssetId === undefined ? now.thumbnailAssetId : input.thumbnailAssetId;
+      return unpublishableMessage(db, id, sent, days, cover, !input.days && now.status === 'published');
     };
     const [goalless, problem, conflicts, version] = await Promise.all([
       goallessLevelMessage(db, sent),
-      // Published (now or already): no empty day, no block pointing at a video that is gone, no catalog rutina that isn't published.
+      // Published (now or already): no empty day, no block pointing at a video that is gone, no catalog rutina that isn't published, no cover missing.
       status === 'published' ? unpublishable() : null,
       changedMeanwhile(db, sent, { programId: id }),
       publishedVersion(db, 'program', id, input.draftId),

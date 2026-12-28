@@ -16,3 +16,5 @@ export * from './dto/draft';
 export * from './dto/taxonomy';
 export * from './dto/profile';
 export * from './dto/password';
+export * from './dto/brand';
+export * from './dto/welcome';

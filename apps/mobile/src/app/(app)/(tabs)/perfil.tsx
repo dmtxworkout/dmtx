@@ -65,10 +65,10 @@ export default function Perfil() {
     <ScrollView className="flex-1 bg-bg" contentContainerClassName="px-5 pb-12" style={{ paddingTop: insets.top }}>
       <View className="mt-8 items-center">
         <View className="h-20 w-20 items-center justify-center rounded-full bg-accent">
-          <Text className="font-bold text-[30px] text-white">{user?.name ? initials(user.name) : '·'}</Text>
+          <Text className="font-bold text-[30px] text-on-accent">{user?.name ? initials(user.name) : '·'}</Text>
         </View>
         {/* Without network and no copy on the phone yet, say so instead of an empty head. */}
-        <Text className="mt-3 font-bold text-[20px] text-ink">{user?.name ?? (me.isError ? 'Sin conexión' : '')}</Text>
+        <Text className="mt-3 font-subheading text-[20px] text-ink">{user?.name ?? (me.isError ? 'Sin conexión' : '')}</Text>
         <Text className="mt-0.5 font-sans text-[14px] text-ink-3">
           {user?.email ?? (me.isError ? 'No pudimos cargar tus datos.' : '')}
         </Text>
@@ -102,7 +102,7 @@ export default function Perfil() {
 
       <Group>
         <Row
-          icon={<HeartIcon size={18} color={colors.like} filled />}
+          icon={<HeartIcon size={18} color={colors.accent} filled />}
           label="Me gusta"
           detail="Las rutinas, programas y skills que guardaste"
           onPress={() => router.push('/(app)/me-gusta')}

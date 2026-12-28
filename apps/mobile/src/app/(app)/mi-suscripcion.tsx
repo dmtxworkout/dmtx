@@ -141,7 +141,7 @@ export default function MiSuscripcion() {
               Estado
             </Text>
           </View>
-          <Text className="mt-2 font-extrabold text-[24px] tracking-tight text-ink">{h.title}</Text>
+          <Text className="mt-2 font-heading text-[24px] tracking-tight text-ink">{h.title}</Text>
           <Text className="mt-1 font-sans text-[14px] text-ink-3">{h.line}</Text>
         </View>
 

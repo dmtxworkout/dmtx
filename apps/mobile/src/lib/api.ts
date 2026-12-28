@@ -1,4 +1,4 @@
-import type { CreateWorkoutLogInput, SetResultInput, SkillGoal, TrackActivityInput, UpdateProfileInput } from '@dmtx/schemas';
+import type { AppBrand, AppWelcome, CreateWorkoutLogInput, SetResultInput, SkillGoal, TrackActivityInput, UpdateProfileInput } from '@dmtx/schemas';
 import { API_URL, getSessionCookie } from './auth';
 import type {
   Browse,
@@ -59,7 +59,16 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+/** For what the app opens with: a slow connection doesn't hold it for long. */
+function soon<T>(path: string, ms: number): Promise<T> {
+  const wait = new AbortController();
+  const timer = setTimeout(() => wait.abort(), ms);
+  return req<T>(path, { signal: wait.signal }).finally(() => clearTimeout(timer));
+}
+
 export const api = {
+  welcome: () => soon<AppWelcome>('/app/welcome', 6000),
+  brand: () => soon<AppBrand>('/app/brand', 4000),
   me: () => req<Me>('/app/me'),
   sendEmailCode: () =>
     req<{ sent: true; resendIn: number }>('/app/me/email-code', { method: 'POST' }),

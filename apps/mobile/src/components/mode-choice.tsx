@@ -68,7 +68,7 @@ export function ModeChoice({
       </Pressable>
       <View className="flex-1 justify-center gap-3">
         <Text className="font-mono text-[11px] uppercase tracking-widest text-ink-3">{name}</Text>
-        <Text className="mb-3 font-extrabold text-[26px] leading-8 text-ink">¿Cómo quieres entrenar hoy?</Text>
+        <Text className="mb-3 font-heading text-[26px] leading-8 text-ink">¿Cómo quieres entrenar hoy?</Text>
         {options.map((o) => (
           <Pressable
             key={o.mode}
@@ -80,7 +80,7 @@ export function ModeChoice({
             </View>
             <View className="min-w-0 flex-1">
               <View className="flex-row items-center gap-2">
-                <Text className="font-bold text-[17px] text-ink">{o.title}</Text>
+                <Text className="font-subheading text-[17px] text-ink">{o.title}</Text>
                 {last === o.mode ? (
                   <Text className="font-mono text-[10px] uppercase tracking-wider text-accent">Tu preferencia</Text>
                 ) : null}

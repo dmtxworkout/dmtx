@@ -65,7 +65,7 @@ export default function Recover() {
             </View>
           ) : (
             <View className="gap-4 rounded-2xl border border-line bg-surface p-5">
-              <Text className="font-bold text-[17px] text-ink">Revisa tu correo</Text>
+              <Text className="font-subheading text-[17px] text-ink">Revisa tu correo</Text>
               <Text className="font-sans text-[14px] leading-6 text-ink-3">
                 Si existe una cuenta con {email.trim()}, recibirás un enlace para restablecer tu
                 contraseña.

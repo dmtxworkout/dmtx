@@ -83,7 +83,7 @@ export function CoverFrameDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title={`Encuadrar la portada ${aspect === '16:9' ? 'horizontal · 16:9' : 'vertical · 9:16'}`} className="max-w-4xl">
+    <Dialog open={open} onClose={onClose} title={`Encuadrar la imagen ${aspect === '16:9' ? 'horizontal · 16:9' : 'vertical · 9:16'}`} className="max-w-4xl">
       <div className="flex flex-col gap-4 px-5 pb-5 pt-4">
         <p className="text-[13px] text-ink-3">
           Arrastra la imagen para elegir qué parte se ve y acércala con el control (o la rueda del mouse). La imagen original no cambia.

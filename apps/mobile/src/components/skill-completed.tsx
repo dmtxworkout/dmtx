@@ -18,8 +18,8 @@ export function SkillCompletedScreen({ completed, onDone }: { completed: SkillCo
         <LogoMark height={96} />
         <Text className="font-mono-semibold text-[11px] uppercase tracking-[0.18em] text-accent">Skill completado</Text>
         <View className="items-center gap-1">
-          <Text className="text-center font-extrabold text-[36px] leading-tight tracking-tight text-ink">¡Lo lograste!</Text>
-          <Text className="text-center font-bold text-[20px] text-ink">{completed.skillName}</Text>
+          <Text className="text-center font-heading text-[36px] leading-tight tracking-tight text-ink">¡Lo lograste!</Text>
+          <Text className="text-center font-subheading text-[20px] text-ink">{completed.skillName}</Text>
         </View>
         <Text className="text-center font-sans text-[14px] leading-6 text-ink-2">
           {completed.levels > 1 ? `Superaste los ${completed.levels} niveles. Este skill ya es tuyo.` : 'Cumpliste su objetivo. Este skill ya es tuyo.'}

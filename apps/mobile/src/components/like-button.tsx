@@ -52,12 +52,12 @@ export function LikeButton({
       hitSlop={6}
       accessibilityRole="button"
       accessibilityLabel={on ? 'Quitar de Me gusta' : 'Me gusta'}
-      className={`items-center justify-center ${variant === 'round' ? 'h-10 w-10 rounded-full bg-white shadow-sm' : 'rounded-xl'} ${
+      className={`items-center justify-center ${variant === 'round' ? 'h-10 w-10 rounded-full bg-bg shadow-sm' : 'rounded-xl'} ${
         variant === 'round' || on ? '' : idle
       }`}
       style={[
         variant === 'square' ? { width: size, height: size } : null,
-        variant === 'square' && on ? { backgroundColor: colors.like } : null,
+        variant === 'square' && on ? { backgroundColor: colors.accent } : null,
       ]}
     >
       {/* Liked: the heart fills in the accent (on the cover's dark circle) or turns white on the accent square. */}

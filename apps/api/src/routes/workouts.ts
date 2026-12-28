@@ -6,7 +6,7 @@ import type { Database } from '@dmtx/db';
 import { createWorkoutSchema, paginated, paginationQuerySchema, slugify, updateWorkoutSchema, workoutListItemSchema, workoutSchema, workoutStatsSchema } from '@dmtx/schemas';
 import type { RevisionRef, WorkoutBlockInput, WorkoutVariant, WorkoutVariantInput, WorkoutVariantRef } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
-import { blocksOfVariants, blocksOfWorkouts, groupsByOwner, missingVideosMessage, refreshWorkoutCaches, replaceGroups, serializeWorkoutBlocks } from '../lib/blocks';
+import { blocksOfVariants, blocksOfWorkouts, groupsByOwner, missingCoversMessage, missingVideosMessage, refreshWorkoutCaches, replaceGroups, serializeWorkoutBlocks } from '../lib/blocks';
 import { publishSavedBlock, publishWorkout, visibleLog, type Publishing } from '../lib/revisions';
 import { musclesOfWorkouts, syncSavedBlockTags, syncWorkoutMuscles } from '../lib/workout-muscles';
 import { followedWith, workoutUsage } from '../lib/workout-usage';
@@ -229,7 +229,7 @@ workoutsRoute.openapi(
     const db = c.get('db');
     const input = c.req.valid('json');
     if (input.status === 'published') {
-      const missing = await missingVideosMessage(db, blockLabels(input.name, allBlocks(input.variants)));
+      const missing = (await missingVideosMessage(db, blockLabels(input.name, allBlocks(input.variants)))) ?? missingCoversMessage({ of: 'de la rutina', cover: input.thumbnailAssetId });
       if (missing) return c.json({ error: missing }, 400);
     }
     const [row] = await db
@@ -276,10 +276,11 @@ workoutsRoute.openapi(
     const status = input.status ?? now.status;
     const goalless = input.variants ? await goallessLevelMessage(db, [{ id, variants: input.variants }]) : null;
     if (goalless) return c.json({ error: goalless }, 400);
-    // Published (now or already): every video the blocks point at must still be in the library.
+    // Published (now or already): every video the blocks point at must still be in the library, and it has its cover.
     if (status === 'published') {
       const blocks = input.variants ? allBlocks(input.variants) : await currentBlockInputs(db, id);
-      const missing = await missingVideosMessage(db, blockLabels(input.name ?? now.name, blocks));
+      const cover = input.thumbnailAssetId === undefined ? now.thumbnailAssetId : input.thumbnailAssetId;
+      const missing = (await missingVideosMessage(db, blockLabels(input.name ?? now.name, blocks))) ?? missingCoversMessage({ of: 'de la rutina', cover });
       if (missing) return c.json({ error: missing }, 400);
     }
     const set: PgUpdateSetSource<typeof workouts> = { updatedAt: new Date() };

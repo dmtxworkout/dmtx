@@ -128,7 +128,7 @@ function ExerciseView({
         )}
       </Pressable>
       <ScrollView contentContainerClassName="gap-4 px-5 pb-12 pt-5">
-        <Text className="font-extrabold text-[26px] leading-tight tracking-tight text-ink">
+        <Text className="font-heading text-[26px] leading-tight tracking-tight text-ink">
           {exercise.name}
         </Text>
         {lines.length ? (
@@ -237,7 +237,7 @@ export function AlternativesSheet({
       ) : (
         <ScrollView className="flex-1 bg-bg" contentContainerClassName="gap-2 px-5 pb-12 pt-6">
           <View className="flex-row items-center pb-2">
-            <Text className="flex-1 font-extrabold text-[22px] text-ink">Alternativas</Text>
+            <Text className="flex-1 font-heading text-[22px] text-ink">Alternativas</Text>
             <Pressable
               onPress={onClose}
               hitSlop={10}

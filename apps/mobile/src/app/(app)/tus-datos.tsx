@@ -311,7 +311,7 @@ function Stepper({
       >
         <MinusIcon size={20} color={colors.ink} />
       </Pressable>
-      <Text className="font-extrabold text-[24px] text-ink">
+      <Text className="font-heading text-[24px] text-ink">
         {value} <Text className="font-semibold text-[15px] text-ink-3">{unit}</Text>
       </Text>
       <Pressable

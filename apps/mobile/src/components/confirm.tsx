@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
+import { useButtonLook } from '../lib/brand';
 
 export interface ConfirmAction {
   label: string;
@@ -34,12 +35,13 @@ export function ConfirmDialog({
   busy?: boolean;
   onClose: () => void;
 }) {
+  const look = useButtonLook('primary');
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={busy ? undefined : onClose}>
       <Pressable className="flex-1 items-center justify-center bg-black/60 px-8" onPress={busy ? undefined : onClose}>
         <Pressable className="w-full max-w-[340px] gap-4 rounded-3xl bg-surface-2 p-6" onPress={() => undefined}>
           <View className="gap-2">
-            <Text className="text-center font-bold text-[20px] leading-7 text-ink">{title}</Text>
+            <Text className="text-center font-subheading text-[20px] leading-7 text-ink">{title}</Text>
             {message ? <Text className="text-center font-sans text-[14px] leading-6 text-ink-2">{message}</Text> : null}
           </View>
           <View className={stacked ? 'gap-2.5' : 'flex-row gap-3'}>
@@ -51,9 +53,10 @@ export function ConfirmDialog({
                   if (!a.stay) onClose();
                   a.onPress?.();
                 }}
-                className={`h-12 items-center justify-center rounded-xl px-2 active:opacity-80 ${busy ? 'opacity-60' : ''} ${stacked ? '' : 'flex-1'} ${a.style === 'primary' ? 'bg-accent' : a.style === 'cancel' ? 'bg-surface-3' : 'bg-surface'}`}
+                className={`items-center justify-center px-2 active:opacity-80 ${busy ? 'opacity-60' : ''} ${stacked ? '' : 'flex-1'} ${a.style === 'primary' ? '' : a.style === 'cancel' ? 'bg-surface-3' : 'bg-surface'}`}
+                style={{ height: look.height, borderRadius: look.radius, ...(a.style === 'primary' && { backgroundColor: look.bg, borderWidth: look.borderWidth, borderColor: look.border }) }}
               >
-                <Text numberOfLines={1} adjustsFontSizeToFit className={`font-bold text-[15px] ${a.style === 'primary' ? 'text-white' : a.style === 'destructive' ? 'text-accent' : 'text-ink'}`}>
+                <Text numberOfLines={1} adjustsFontSizeToFit className={`font-button ${a.style === 'destructive' ? 'text-accent' : 'text-ink'}`} style={{ fontSize: look.size, ...(a.style === 'primary' && { color: look.color }) }}>
                   {a.label}
                 </Text>
               </Pressable>

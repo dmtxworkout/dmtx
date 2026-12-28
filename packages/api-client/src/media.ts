@@ -58,10 +58,10 @@ export interface CreateUploadResult {
 }
 
 export interface MediaUsageItem {
-  type: 'exercise' | 'workout' | 'program' | 'skill' | 'skillLevel';
+  type: 'exercise' | 'workout' | 'program' | 'skill' | 'skillLevel' | 'savedBlock' | 'welcome' | 'brand';
   id: string;
   name: string;
-  field: 'video' | 'thumbnail';
+  field: 'video' | 'thumbnail' | 'background' | 'logo';
 }
 
 /** A subtitle: from `start` to `end` (seconds), what is said. */

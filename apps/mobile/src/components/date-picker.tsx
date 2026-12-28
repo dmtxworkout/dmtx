@@ -72,7 +72,7 @@ export function Calendar({
           hitSlop={8}
           className="flex-row items-center gap-1.5"
         >
-          <Text className="font-bold text-[17px] capitalize text-ink">
+          <Text className="font-subheading text-[17px] capitalize text-ink">
             {MONTHS[view.month]} {view.year}
           </Text>
           <View style={{ transform: [{ rotate: years ? '180deg' : '0deg' }] }}>
@@ -123,7 +123,7 @@ export function Calendar({
                     }}
                     className={`flex-1 items-center justify-center rounded-xl ${on ? 'bg-accent' : 'bg-surface'}`}
                   >
-                    <Text className={`font-semibold text-[15px] ${on ? 'text-white' : 'text-ink'}`}>
+                    <Text className={`font-semibold text-[15px] ${on ? 'text-on-accent' : 'text-ink'}`}>
                       {y}
                     </Text>
                   </Pressable>
@@ -158,7 +158,7 @@ export function Calendar({
                     className={`h-10 w-10 items-center justify-center rounded-full ${on ? 'bg-accent' : 'active:bg-surface-2'}`}
                   >
                     <Text
-                      className={`font-medium text-[16px] ${on ? 'text-white' : future ? 'text-ink-4' : 'text-ink'}`}
+                      className={`font-medium text-[16px] ${on ? 'text-on-accent' : future ? 'text-ink-4' : 'text-ink'}`}
                     >
                       {d}
                     </Text>

@@ -25,7 +25,7 @@ export function ResumeSessionPrompt() {
     <ConfirmDialog
       visible
       title="Dejaste una sesión a medias"
-      message={<Text className="font-bold text-[20px] leading-7 text-ink">{left.title}</Text>}
+      message={<Text className="font-subheading text-[20px] leading-7 text-ink">{left.title}</Text>}
       onClose={() => undefined}
       actions={[
         { label: 'Cancelar', onPress: () => clearInProgress() },

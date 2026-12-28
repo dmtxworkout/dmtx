@@ -168,7 +168,7 @@ export function MarkEditor({
         onPress={() => pick(f)}
         className={`h-16 min-w-[128px] flex-row items-center justify-center gap-2 rounded-2xl border bg-bg px-4 ${on ? 'border-accent' : 'border-line'}`}
       >
-        <Text className={`min-w-[36px] text-center font-extrabold text-[26px] ${on && fresh ? 'text-accent' : 'text-ink'}`}>{texts[f][0]}</Text>
+        <Text className={`min-w-[36px] text-center font-heading text-[26px] ${on && fresh ? 'text-accent' : 'text-ink'}`}>{texts[f][0]}</Text>
         <Text className="font-semibold text-[15px] text-ink-3">{unit}</Text>
       </Pressable>
     );
@@ -206,7 +206,7 @@ export function MarkEditor({
                   <View className="flex-1">
                     <WheelPicker large options={SIXTY} value={Math.min(59, Math.floor(seconds / 60))} onChange={(m) => setSeconds(m * 60 + (seconds % 60))} />
                   </View>
-                  <Text className="font-extrabold text-[28px] text-ink">:</Text>
+                  <Text className="font-heading text-[28px] text-ink">:</Text>
                   <View className="flex-1">
                     <WheelPicker large options={SIXTY} value={seconds % 60} onChange={(s) => setSeconds(Math.floor(seconds / 60) * 60 + s)} />
                   </View>
@@ -230,7 +230,7 @@ export function MarkEditor({
                   <View className="flex-1">
                     <WheelPicker large options={WHOLE} value={Math.min(300, whole)} onChange={(w) => setWeight(w + fraction)} />
                   </View>
-                  <Text className="font-extrabold text-[28px] text-ink">.</Text>
+                  <Text className="font-heading text-[28px] text-ink">.</Text>
                   <View className="w-[72px]">
                     <WheelPicker large options={FRACTIONS} value={fraction} onChange={(f) => setWeight(whole + f)} />
                   </View>
@@ -300,11 +300,11 @@ export function MarksSheet({
             // The session going on behind, as the player draws a rest: the label, the clock large, and what comes next.
             <View className="items-center gap-0.5 pb-4 pt-2">
               <Text className="font-mono-semibold text-[12px] uppercase tracking-[0.2em] text-ink-3">{timer.label}</Text>
-              <Text className="font-extrabold text-[56px] leading-[60px] tracking-tight text-ink">{mmss(timer.seconds)}</Text>
+              <Text className="font-heading text-[56px] leading-[60px] tracking-tight text-ink">{mmss(timer.seconds)}</Text>
               {timer.next ? (
                 <View className="items-center gap-0.5 pt-1">
                   <Text className="font-mono-medium text-[10px] uppercase tracking-widest text-ink-3">{timer.label === 'Descanso' ? 'Siguiente ejercicio' : 'Ahora'}</Text>
-                  <Text numberOfLines={1} className="font-bold text-[17px] text-ink">
+                  <Text numberOfLines={1} className="font-subheading text-[17px] text-ink">
                     {timer.next}
                   </Text>
                 </View>
@@ -318,7 +318,7 @@ export function MarksSheet({
               <Text numberOfLines={1} className="font-sans text-[13px] text-ink-3">
                 {where}
               </Text>
-              <Text numberOfLines={2} className="font-bold text-[22px] leading-7 text-ink">
+              <Text numberOfLines={2} className="font-subheading text-[22px] leading-7 text-ink">
                 {step.name}
               </Text>
               {before ? <Text className="font-mono text-[11px] text-ink-4">Antes: {before}</Text> : null}
@@ -336,7 +336,7 @@ export function MarksSheet({
                 accessibilityLabel="Siguiente"
                 className="h-16 w-16 items-center justify-center rounded-full bg-accent active:opacity-85"
               >
-                <ArrowRightIcon size={28} color={colors.white} />
+                <ArrowRightIcon size={28} color={colors.onAccent} />
               </Pressable>
             )}
           />

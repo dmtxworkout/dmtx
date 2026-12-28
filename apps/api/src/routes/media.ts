@@ -1,6 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or } from 'drizzle-orm';
-import { exercises, mediaAssets, mediaFolders, programs, savedBlocks, skillLevels, skills, workoutBlocks, workouts } from '@dmtx/db';
+import { exercises, mediaAssets, mediaFolders, programs, savedBlocks, skillLevels, skills, brandSettings, welcomeSettings, workoutBlocks, workouts } from '@dmtx/db';
 import { MEDIA_PROCESSING_STATUS, paginated, paginationQuerySchema } from '@dmtx/schemas';
 import type { Database } from '@dmtx/db';
 import type { Env } from '../env';
@@ -28,10 +28,10 @@ import { requireAdmin } from '../middleware/auth';
 const kindEnum = z.enum(['video', 'image']);
 const usageItem = z.object({
   /** What references the asset, and the field it is used as. */
-  type: z.enum(['exercise', 'workout', 'program', 'skill', 'skillLevel', 'savedBlock']),
-  id: z.uuid(),
+  type: z.enum(['exercise', 'workout', 'program', 'skill', 'skillLevel', 'savedBlock', 'welcome', 'brand']),
+  id: z.string(),
   name: z.string(),
-  field: z.enum(['video', 'thumbnail']),
+  field: z.enum(['video', 'thumbnail', 'background', 'logo']),
 });
 const statusEnum = z.enum(MEDIA_PROCESSING_STATUS);
 const assetSchema = z.object({
@@ -135,7 +135,7 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
     if (!list.some((x) => x.type === item.type && x.id === item.id && x.field === item.field)) list.push(item);
     map.set(assetId, list);
   };
-  const [ex, wo, bl, sb, pr, sk, lv] = await Promise.all([
+  const [ex, wo, bl, sb, pr, sk, lv, we, br] = await Promise.all([
     db
       .select({ id: exercises.id, name: exercises.name, video: exercises.demoVideoAssetId, thumb: exercises.thumbnailAssetId })
       .from(exercises)
@@ -188,6 +188,8 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
         ),
       ),
     db.select({ id: skillLevels.skillId, name: skillLevels.name, thumb: skillLevels.thumbnailAssetId }).from(skillLevels).where(inArray(skillLevels.thumbnailAssetId, ids)),
+    db.select({ id: welcomeSettings.id, image: welcomeSettings.imageAssetId }).from(welcomeSettings).where(inArray(welcomeSettings.imageAssetId, ids)),
+    db.select().from(brandSettings),
   ]);
   // A skill level's rutina, or one written in a program and kept out of the catalog, is edited from its owner's page.
   const whose = (r: { id: string; name: string; ownerProgramId: string | null; ownerSkillId: string | null; listed: boolean }) => {
@@ -213,6 +215,8 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
     for (const t of [r.thumb, r.poster]) add(t, { type: 'skill', id: r.id, name: r.name, field: 'thumbnail' });
     add(r.trailer, { type: 'skill', id: r.id, name: r.name, field: 'video' });
   }
+  for (const r of we) add(r.image, { type: 'welcome', id: r.id, name: 'Pantalla de bienvenida', field: 'background' });
+  for (const r of br) for (const t of [r.logoAssetId, r.logoDarkAssetId, r.markAssetId, r.markDarkAssetId]) add(t, { type: 'brand', id: r.id, name: 'Marca', field: 'logo' });
   for (const r of lv) add(r.thumb, { type: 'skillLevel', id: r.id, name: r.name, field: 'thumbnail' });
   return map;
 }

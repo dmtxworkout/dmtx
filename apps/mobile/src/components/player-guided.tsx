@@ -9,6 +9,7 @@ import { mmss } from '../lib/format';
 import type { PlayView } from '../lib/types';
 import { CloseIcon } from './icons';
 import { useColors } from '../theme';
+import { Button } from './ui';
 
 /**
  * Intro / prompt for an optional section (warmup or cooldown): shows the work
@@ -49,7 +50,7 @@ export function SectionIntro({
       </View>
 
       <View className="px-6 pb-3 pt-4">
-        <Text className="font-extrabold text-[26px] leading-tight tracking-tight text-ink">
+        <Text className="font-heading text-[26px] leading-tight tracking-tight text-ink">
           {title}
         </Text>
         {note ? (
@@ -62,12 +63,7 @@ export function SectionIntro({
       </ScrollView>
 
       <View className="gap-1 px-5 pt-2" style={{ paddingBottom: insets.bottom + 12 }}>
-        <Pressable
-          onPress={onDo}
-          className="h-12 items-center justify-center rounded-xl bg-accent active:opacity-80"
-        >
-          <Text className="font-bold text-[15px] text-white">{doLabel}</Text>
-        </Pressable>
+        <Button label={doLabel} onPress={onDo} />
         {onSkip ? (
           <Pressable onPress={onSkip} className="items-center justify-center py-3 active:opacity-60">
             <Text className="font-semibold text-[14px] text-ink-3">{skipLabel}</Text>
@@ -210,14 +206,7 @@ export function GuidedAmrap({
       </ScrollView>
 
       <View className="px-5 pt-2" style={{ paddingBottom: insets.bottom + 12 }}>
-        <Pressable
-          onPress={onComplete}
-          className={`h-12 items-center justify-center rounded-xl ${done ? 'bg-accent active:opacity-80' : 'bg-surface-2'}`}
-        >
-          <Text className={`font-bold text-[15px] ${done ? 'text-white' : 'text-ink'}`}>
-            {done ? 'Continuar' : 'Terminar'}
-          </Text>
-        </Pressable>
+        <Button label={done ? 'Continuar' : 'Terminar'} variant={done ? 'primary' : 'surface'} onPress={onComplete} />
       </View>
     </View>
   );

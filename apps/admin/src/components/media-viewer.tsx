@@ -10,7 +10,7 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { MediaAsset } from '@dmtx/api-client';
+import type { MediaAsset, MediaUsageItem } from '@dmtx/api-client';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
 import { cn } from '@/lib/utils';
@@ -24,7 +24,7 @@ import { toast } from '@/components/ui/toast';
 import { fileType } from '@/components/media-library';
 import { useImageEditor } from '@/components/image-editor';
 import { useCaptionsEditor } from '@/components/captions-editor';
-import { USAGE_LABEL, USAGE_PATH, usageFieldLabel } from '@/lib/media-usage';
+import { USAGE_LABEL, usageHref, usageFieldLabel } from '@/lib/media-usage';
 import { formatBytes, isUploadDeclined, startUpload, uploadPct, useUploads } from '@/lib/uploads';
 import { Loader } from '@/components/ui/gorilla-loader';
 import { VideoFrame, mmss } from '@/components/video-frame';
@@ -376,7 +376,7 @@ export function MediaViewer({ id, onClose }: { id: string; onClose?: () => void 
               <div className={cn('flex flex-col gap-3 p-4', editor.section !== 'poster' && 'hidden')}>
                 {editor.section === 'poster' && <VideoFrame key={`${a.id}-${a.sizeBytes}`} asset={a} second={posterSec} onChange={setPosterSec} onExact={setPosterExact} className="aspect-video" />}
                 <p className="text-[12px] leading-4 text-ink-3">
-                  Es la imagen del video donde no hay una portada propia: los días de un programa, la cabecera de la rutina y sus tarjetas. Por defecto, el segundo 1.
+                  Es la imagen del video en la biblioteca y en los editores. En la app no se ve: ahí va la portada de cada rutina, programa o skill. Por defecto, el segundo 1.
                 </p>
                 {posterSec !== (a.posterSeconds ?? 1) && (
                   <div className="flex gap-2">
@@ -424,7 +424,7 @@ export function MediaViewer({ id, onClose }: { id: string; onClose?: () => void 
                   {used.map((u) => (
                     <li key={`${u.type}-${u.id}-${u.field}`}>
                       <Link
-                        href={`${USAGE_PATH[u.type]}/${u.id}`}
+                        href={usageHref(u)}
                         className="group/use flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-surface-2"
                       >
                         <span className="flex h-8 w-8 flex-none items-center justify-center rounded-md border border-line-2 bg-surface-3 text-ink-3">
@@ -494,7 +494,7 @@ export function MediaViewer({ id, onClose }: { id: string; onClose?: () => void 
                 {used.map((u) => (
                   <li key={`${u.type}-${u.id}-${u.field}`} className="text-[13px]">
                     <Link
-                      href={`${USAGE_PATH[u.type]}/${u.id}`}
+                      href={usageHref(u)}
                       className="font-medium text-accent hover:text-accent-dark"
                     >
                       {u.name}
@@ -539,7 +539,7 @@ export function MediaViewer({ id, onClose }: { id: string; onClose?: () => void 
 }
 
 /** A use as a video or as a cover image. */
-function UsageIcon({ field }: { field: 'video' | 'thumbnail' }) {
+function UsageIcon({ field }: { field: MediaUsageItem['field'] }) {
   return field === 'video' ? (
     <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5" aria-hidden="true">
       <path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" />

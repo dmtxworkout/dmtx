@@ -38,6 +38,7 @@ export async function asInputs(db: Database, rows: WorkoutRow[]): Promise<Progra
     key: r.id,
     id: r.id,
     name: r.name,
+    thumbnailAssetId: r.thumbnailAssetId,
     variants: [{ variantIds: [], blocks: (blocks.get(r.id) ?? []).map((b) => ({ id: b.id, section: b.section, name: b.name, savedBlockId: b.savedBlockId, sourceText: b.sourceText, videoAssetId: b.videoAssetId, groups: [], goals: b.goals ?? [] })) }],
   }));
 }

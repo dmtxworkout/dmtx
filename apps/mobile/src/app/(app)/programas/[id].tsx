@@ -120,7 +120,7 @@ export default function ProgramaDetalle() {
             <Text
               ref={titleRef}
               onLayout={onTitleLayout}
-              className="font-extrabold text-[28px] leading-tight tracking-tight text-ink"
+              className="font-heading text-[28px] leading-tight tracking-tight text-ink"
             >
               {p.name}
             </Text>
@@ -144,7 +144,7 @@ export default function ProgramaDetalle() {
           <View>
             {weeksOf(days).map((wk) => (
               <View key={wk.week}>
-                <Text className="border-b border-line-2 pb-2 pt-5 font-bold text-[17px] text-ink">
+                <Text className="border-b border-line-2 pb-2 pt-5 font-subheading text-[17px] text-ink">
                   Semana {wk.week}
                 </Text>
                 {wk.days.map((d, i) => {
@@ -225,7 +225,6 @@ export default function ProgramaDetalle() {
             {next?.workout && followed ? (
               <Button
                 label={`Continuar: ${dayLabel(followed.days, next)}`}
-                variant="light"
                 onPress={() =>
                   router.push({ pathname: '/(app)/rutinas/[id]', params: { id: next.workout!.id, day: next.id } })
                 }
@@ -233,7 +232,6 @@ export default function ProgramaDetalle() {
             ) : (
               <Button
                 label="Ver en mi calendario"
-                variant="light"
                 onPress={() => router.push('/(app)/(tabs)/calendario')}
               />
             )}
@@ -318,7 +316,7 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
           {picking ? (
             <>
               <View className="gap-1.5">
-                <Text className="font-extrabold text-[22px] text-ink">¿Desde qué semana?</Text>
+                <Text className="font-heading text-[22px] text-ink">¿Desde qué semana?</Text>
                 <Text className="font-sans text-[13px] leading-5 text-ink-3">
                   El programa empieza por el primer día de la semana que elijas.
                 </Text>
@@ -333,7 +331,7 @@ function StartSheet({ program: p, onClose }: { program: ProgramDetail; onClose: 
           ) : (
             <>
               <View className="gap-1.5">
-                <Text className="font-extrabold text-[22px] text-ink">Comenzar programa</Text>
+                <Text className="font-heading text-[22px] text-ink">Comenzar programa</Text>
                 <Text className="font-sans text-[13px] leading-5 text-ink-3">
                   Haz los días en orden, cuando quieras. Siempre verás cuál te toca.
                 </Text>

@@ -105,7 +105,7 @@ export function CollectionDownloadButton({
       accessibilityLabel={allDone ? 'Descargado' : going.length ? `${pct} %` : 'Descargar'}
       className={`items-center justify-center ${
         variant === 'round'
-          ? 'h-10 w-10 rounded-full bg-white shadow-sm'
+          ? 'h-10 w-10 rounded-full bg-bg shadow-sm'
           : `h-12 w-12 rounded-xl ${allDone ? 'bg-success' : 'bg-surface-2'}`
       } ${wanted.length ? '' : 'opacity-40'}`}
     >

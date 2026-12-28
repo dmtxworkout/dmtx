@@ -10,6 +10,8 @@ import { skillsApi } from './skills';
 import { subscriptionsApi } from './subscriptions';
 import { reportsApi } from './reports';
 import { taxonomyApi } from './taxonomy';
+import { welcomeApi } from './welcome';
+import { brandApi } from './brand';
 
 /**
  * Typed client for the DMTX API. Types come from `@dmtx/schemas` (the single
@@ -30,6 +32,8 @@ export function createApiClient(options: HttpClientOptions) {
     subscriptions: subscriptionsApi(http),
     reports: reportsApi(http),
     taxonomy: taxonomyApi(http),
+    welcome: welcomeApi(http),
+    brand: brandApi(http),
   };
 }
 

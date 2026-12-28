@@ -56,7 +56,7 @@ export function Onboarding({ profile }: { profile: Profile }) {
             }
           />
 
-          <Text className="mt-6 font-extrabold text-[30px] tracking-tight text-ink">{question.title}</Text>
+          <Text className="mt-6 font-heading text-[30px] tracking-tight text-ink">{question.title}</Text>
           <Text className="mb-7 mt-2 font-sans text-[14px] leading-5 text-ink-3">{question.hint}</Text>
 
           <question.Fields

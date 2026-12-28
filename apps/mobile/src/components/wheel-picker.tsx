@@ -125,7 +125,7 @@ export function WheelPicker<T extends string | number>({
               style={{ height: ROW }}
             >
               <Text
-                className={`${large ? (on ? 'text-[28px]' : 'text-[22px]') : 'text-[16px]'} ${on ? (large ? 'font-extrabold text-ink' : 'font-bold text-ink') : o.muted ? 'font-sans text-ink-4' : 'font-sans text-ink-3'}`}
+                className={`${large ? (on ? 'text-[28px]' : 'text-[22px]') : 'text-[16px]'} ${on ? (large ? 'font-heading text-ink' : 'font-bold text-ink') : o.muted ? 'font-sans text-ink-4' : 'font-sans text-ink-3'}`}
                 numberOfLines={1}
               >
                 {o.label}

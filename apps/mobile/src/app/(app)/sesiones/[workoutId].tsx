@@ -102,11 +102,11 @@ function useScrollTitle(screen: string, name: string) {
   }));
   const center = (
     <View className="min-h-[40px] flex-1 justify-center">
-      <Animated.Text style={fadeOut} numberOfLines={1} className="font-extrabold text-[22px] tracking-tight text-ink">
+      <Animated.Text style={fadeOut} numberOfLines={1} className="font-heading text-[22px] tracking-tight text-ink">
         {screen}
       </Animated.Text>
       <Animated.View pointerEvents="none" style={fadeIn} className="absolute inset-0 justify-center">
-        <Text numberOfLines={1} className="font-bold text-[18px] tracking-tight text-ink">
+        <Text numberOfLines={1} className="font-subheading text-[18px] tracking-tight text-ink">
           {name}
         </Text>
       </Animated.View>

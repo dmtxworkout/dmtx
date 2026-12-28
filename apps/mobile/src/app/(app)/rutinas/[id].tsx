@@ -178,7 +178,7 @@ function VariantTabs({ value, options, onChange }: { value: string; options: { v
               className={`items-center justify-center rounded-lg px-4 py-2 ${on ? 'bg-accent' : ''}`}
               style={{ minWidth: width / options.length }}
             >
-              <Text className={`font-semibold text-[14px] ${on ? 'text-white' : 'text-ink-3'}`}>{o.label}</Text>
+              <Text className={`font-semibold text-[14px] ${on ? 'text-on-accent' : 'text-ink-3'}`}>{o.label}</Text>
             </Pressable>
           );
         })}
@@ -362,7 +362,7 @@ export default function RutinaDetalle() {
         <View className="flex-row items-center gap-2.5">
           <View className="min-w-0 flex-1">
             <View className="flex-row items-center gap-2">
-              <Text numberOfLines={1} className="shrink font-bold text-[18px] text-ink">
+              <Text numberOfLines={1} className="shrink font-subheading text-[18px] text-ink">
                 {title}
               </Text>
               {/* Done at least once: the green check beside the name */}
@@ -389,7 +389,7 @@ export default function RutinaDetalle() {
               accessibilityRole="button"
               className="h-9 items-center justify-center rounded-full bg-accent px-4 active:opacity-85"
             >
-              <Text className="font-bold text-[14px] text-white">{keptHere?.blockId === b.id ? 'Reanudar' : es.common.start}</Text>
+              <Text className="font-bold text-[14px] text-on-accent">{keptHere?.blockId === b.id ? 'Reanudar' : es.common.start}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -413,7 +413,7 @@ export default function RutinaDetalle() {
         ) : null}
         {secs.map((sec) => (
           <View key={sec.key} className="gap-2.5">
-            {sec.label ? <Text className="font-bold text-[16px] text-accent">{sec.label}</Text> : null}
+            {sec.label ? <Text className="font-subheading text-[16px] text-accent">{sec.label}</Text> : null}
             {sec.units.map((u, ui) => {
               const multi = u.rounds != null && u.rounds > 1;
               const last = u.items.length - 1;
@@ -494,7 +494,7 @@ export default function RutinaDetalle() {
                               accessibilityLabel="Ver alternativas"
                               className={`h-9 w-9 items-center justify-center rounded-full ${swaps[it.id] ? 'bg-accent' : 'bg-surface-2'}`}
                             >
-                              <SwapIcon size={18} color={swaps[it.id] ? colors.white : colors.ink2} />
+                              <SwapIcon size={18} color={swaps[it.id] ? colors.onAccent : colors.ink2} />
                             </Pressable>
                           ) : null}
                         </Pressable>
@@ -547,7 +547,7 @@ export default function RutinaDetalle() {
                 </Text>
               </Pressable>
             ) : null}
-            <Text ref={titleRef} onLayout={onTitleLayout} className="font-extrabold text-[26px] leading-tight tracking-tight text-ink">
+            <Text ref={titleRef} onLayout={onTitleLayout} className="font-heading text-[26px] leading-tight tracking-tight text-ink">
               {headingOf(w).title}
             </Text>
           </View>

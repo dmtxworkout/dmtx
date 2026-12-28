@@ -137,7 +137,7 @@ export function PhotoShare({ context, onClose }: { context: PhotoContext; onClos
           <Pressable onPress={onClose} hitSlop={10} className="h-11 w-11 items-center justify-center" accessibilityLabel="Volver">
             <BackIcon size={24} color={colors.accent} />
           </Pressable>
-          <Text className="flex-1 text-center font-bold text-[17px] text-ink">Tu foto</Text>
+          <Text className="flex-1 text-center font-subheading text-[17px] text-ink">Tu foto</Text>
           <Pressable onPress={onClose} hitSlop={10} className="h-11 items-center justify-center px-2">
             <Text className="font-semibold text-[15px] text-accent">Listo</Text>
           </Pressable>
@@ -176,13 +176,13 @@ export function PhotoShare({ context, onClose }: { context: PhotoContext; onClos
                     {context.subtitle}
                   </Text>
                 ) : null}
-                <Text numberOfLines={2} className="text-right font-extrabold text-[24px] leading-7 text-white">
+                <Text numberOfLines={2} className="text-right font-heading text-[24px] leading-7 text-white">
                   {context.title}
                 </Text>
                 <Text className="pt-1 text-right font-sans text-[12px] text-white/80">{when}</Text>
               </View>
               <View className="items-end">
-                <Text className="font-extrabold text-[30px] leading-none text-white">{mmss(context.durationSeconds)}</Text>
+                <Text className="font-heading text-[30px] leading-none text-white">{mmss(context.durationSeconds)}</Text>
                 <Text className="font-sans text-[12px] text-white/80">Duración</Text>
               </View>
             </View>

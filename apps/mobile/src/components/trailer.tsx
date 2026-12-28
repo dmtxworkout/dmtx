@@ -10,7 +10,6 @@ export interface Trailered {
   thumbnailUrl: string | null;
   posterUrl: string | null;
   trailerUrl: string | null;
-  trailerPosterUrl: string | null;
   trailerAspect: number | null;
   trailerCaptions: boolean;
 }
@@ -20,12 +19,11 @@ export interface Trailered {
  * cut square (like a poster on a program or skill page) or, without one, the horizontal
  * cover at its 16:9. With a trailer, a play button over it opens the trailer
  * full screen in our player (upright or sideways, whatever its shape).
- * Without a cover the trailer's own poster frame stands in.
  */
 export function Trailer({ item: p }: { item: Trailered }) {
   const { width } = useWindowDimensions();
   const [playing, setPlaying] = useState(false);
-  const picture = p.posterUrl ?? p.thumbnailUrl ?? p.trailerPosterUrl;
+  const picture = p.posterUrl ?? p.thumbnailUrl;
   // Taller than the picture's 16:9 (it is cut a little at the sides); a vertical cover goes square.
   const height = p.posterUrl ? width : Math.round((width * 3) / 4);
   return (

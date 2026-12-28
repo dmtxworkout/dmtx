@@ -133,15 +133,16 @@ async function restoreFrom(db: Database, kind: RevisionKind, ownerId: string, re
   }
   if (kind === 'workout') {
     const s = detail.snapshot as WorkoutRevisionSnapshot;
+    // A version from before it had a cover keeps the one it has now: what is published always has one.
+    const own = s.thumbnailAssetId ? { thumbnailAssetId: s.thumbnailAssetId, thumbnailCrop: s.thumbnailCrop } : {};
     await db
       .update(workouts)
       .set({
         name: s.name,
         description: s.description,
         difficulty: s.difficulty,
-        thumbnailAssetId: s.thumbnailAssetId,
+        ...own,
         posterAssetId: s.posterAssetId,
-        thumbnailCrop: s.thumbnailCrop,
         posterCrop: s.posterCrop,
         updatedAt: new Date(),
       })
@@ -176,16 +177,16 @@ async function restoreFrom(db: Database, kind: RevisionKind, ownerId: string, re
     return null;
   }
   const s = detail.snapshot as SkillRevisionSnapshot;
+  const own = s.thumbnailAssetId ? { thumbnailAssetId: s.thumbnailAssetId, thumbnailCrop: s.thumbnailCrop } : {};
   await db
     .update(skills)
     .set({
       name: s.name,
       description: s.description,
       difficulty: s.difficulty,
-      thumbnailAssetId: s.thumbnailAssetId,
+      ...own,
       posterAssetId: s.posterAssetId,
       trailerAssetId: s.trailerAssetId,
-      thumbnailCrop: s.thumbnailCrop,
       posterCrop: s.posterCrop,
       updatedAt: new Date(),
     })

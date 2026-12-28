@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SubscribePill } from '../../../components/subscribe';
 import { CalendarIcon, HomeIcon, ProfileIcon, SearchIcon } from '../../../components/icons';
+import { useTextFace } from '../../../lib/brand';
 import { useColors } from '../../../theme';
 
 const TABS = [
@@ -14,6 +15,7 @@ const TABS = [
 
 export default function TabsLayout() {
   const colors = useColors();
+  const labelFace = useTextFace(600);
   const insets = useSafeAreaInsets();
   return (
     <View className="flex-1">
@@ -27,7 +29,7 @@ export default function TabsLayout() {
             borderTopColor: colors.line2,
             borderTopWidth: 1,
           },
-          tabBarLabelStyle: { fontFamily: 'Archivo_600SemiBold', fontSize: 10 },
+          tabBarLabelStyle: { fontFamily: labelFace, fontSize: 10 },
           sceneStyle: { backgroundColor: colors.bg },
         }}
       >

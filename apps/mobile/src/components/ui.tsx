@@ -11,36 +11,49 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import { isDark } from '@dmtx/schemas';
+import { useAppBrand, useButtonLook } from '../lib/brand';
 import { useColors } from '../theme';
 import { GorillaWalk } from './gorilla-walk';
 
 const whiteLogo = require('../../assets/images/logo-white.png');
 const logoMark = require('../../assets/images/logo-mark.png');
 
-/** Full DMTX logo (gorilla + wordmark), white — for dark backgrounds. */
-export function Logo({ height = 28 }: { height?: number }) {
+/** The brand's logo or icon: the one set in the portal, else the app's own. One flat color (the page's text), or the picture as it is. */
+function BrandPicture({ which, height, color, dark }: { which: 'logo' | 'mark'; height: number; color?: string; /** On a dark background; the phone's mode when not said. */ dark?: boolean }) {
   const colors = useColors();
-  // The white logo, drawn in the page's ink (dark on the light app).
+  const { brand, images } = useAppBrand();
+  const night = dark ?? isDark(colors.bg);
+  const tint = which === 'logo' ? brand.logoTint : brand.markTint;
+  const own = which === 'logo' ? images.logo : images.mark;
+  const picture = own && !tint && night ? ((which === 'logo' ? images.logoDark : images.markDark) ?? own) : own;
+  // Until its size is known (an old upload may not have it) it is measured as it loads.
+  const [measured, setMeasured] = useState<number | null>(null);
+  const aspect = picture ? (picture.aspect ?? measured ?? 1) : which === 'logo' ? 191 / 150 : 466 / 356;
   return (
     <Image
-      source={whiteLogo}
-      style={{ height, width: height * (191 / 150) }}
+      source={picture ? { uri: sizedImageUrl(picture.url, height * aspect) } : which === 'logo' ? whiteLogo : logoMark}
+      style={{ height, width: height * aspect, maxWidth: '100%' }}
       contentFit="contain"
-      tintColor={colors.ink}
+      tintColor={!picture || tint ? (color ?? colors.ink) : undefined}
+      onLoad={picture && !picture.aspect ? (e) => setMeasured(e.source.width / e.source.height) : undefined}
     />
   );
 }
 
-/** The gorilla alone, without the wordmark, in the page's ink. */
-export function LogoMark({ height = 32 }: { height?: number }) {
-  const colors = useColors();
-  return (
-    <Image source={logoMark} style={{ height, width: height * (466 / 356) }} contentFit="contain" tintColor={colors.ink} />
-  );
+/** The full logo, with the name. */
+export function Logo({ height = 28, color, dark }: { height?: number; /** Over a picture; otherwise the page's ink. */ color?: string; dark?: boolean }) {
+  return <BrandPicture which="logo" height={height} color={color} dark={dark} />;
 }
 
-type ButtonVariant = 'primary' | 'light' | 'secondary' | 'surface';
+/** The icon alone, without the name. */
+export function LogoMark({ height = 32 }: { height?: number }) {
+  return <BrandPicture which="mark" height={height} />;
+}
 
+type ButtonVariant = 'primary' | 'secondary' | 'surface';
+
+/** The brand's button: its shape for all of them, its colors for the main and the secondary one (the gray ones are secondary too once it has its own). */
 export function Button({
   label,
   onPress,
@@ -55,37 +68,30 @@ export function Button({
   variant?: ButtonVariant;
   loading?: boolean;
   disabled?: boolean;
-  icon?: React.ReactNode;
+  icon?: ReactNode;
   className?: string;
 }) {
   const colors = useColors();
-  const bg = {
-    primary: 'bg-accent',
-    light: 'bg-ink',
-    secondary: 'border border-line bg-transparent',
-    surface: 'bg-surface-2',
-  }[variant];
-  const fg = {
-    primary: 'text-white',
-    light: 'text-bg',
-    secondary: 'text-ink',
-    surface: 'text-ink',
-  }[variant];
-  const spinnerColor = variant === 'primary' ? colors.white : variant === 'light' ? colors.bg : colors.ink;
+  const { brand } = useAppBrand();
+  const look = useButtonLook(variant === 'primary' ? 'primary' : 'secondary');
+  const { bg, color, border } = brand.button.secondary;
+  const plain = variant === 'surface' && !bg && !color && !border ? { bg: colors.surface2, color: colors.ink } : null;
+  const text = plain?.color ?? look.color;
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
-      className={`h-12 flex-row items-center justify-center gap-2 rounded-xl px-5 active:opacity-80 ${bg} ${
-        disabled ? 'opacity-50' : ''
-      } ${className}`}
+      className={`flex-row items-center justify-center gap-2 px-5 active:opacity-80 ${disabled ? 'opacity-50' : ''} ${className}`}
+      style={{ height: look.height, borderRadius: look.radius, backgroundColor: plain?.bg ?? look.bg, borderWidth: plain ? 0 : look.borderWidth, borderColor: look.border }}
     >
       {loading ? (
-        <ActivityIndicator color={spinnerColor} size="small" />
+        <ActivityIndicator color={text} size="small" />
       ) : (
         <>
           {icon}
-          <Text className={`font-bold text-[15px] ${fg}`}>{label}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit className="shrink font-button" style={{ fontSize: look.size, color: text }}>
+            {label}
+          </Text>
         </>
       )}
     </Pressable>
@@ -157,7 +163,7 @@ export function Segmented<T extends string | number>({
             onPress={() => onChange(o.value)}
             className={`flex-1 items-center justify-center rounded-lg py-2 ${active ? 'bg-accent' : ''}`}
           >
-            <Text className={`font-semibold text-[14px] ${active ? 'text-white' : 'text-ink-3'}`}>
+            <Text className={`font-semibold text-[14px] ${active ? 'text-on-accent' : 'text-ink-3'}`}>
               {o.label}
             </Text>
           </Pressable>
@@ -183,7 +189,7 @@ export function BackTitle({ title, onBack, className = '' }: { title: string; on
           <Path d="M15 5l-7 7 7 7" stroke={colors.ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
         </Svg>
       </Pressable>
-      <Text className="mt-3 font-extrabold text-[30px] tracking-tight text-ink">{title}</Text>
+      <Text className="mt-3 font-heading text-[30px] tracking-tight text-ink">{title}</Text>
     </View>
   );
 }
@@ -253,12 +259,10 @@ export function Placeholder({ className = '' }: { className?: string }) {
 // ratio), so a 62 px cell does not download a hero.
 const WIDTHS = [240, 360, 480, 640, 800, 1200, 1600];
 export function sizedImageUrl(uri: string, layoutWidth: number): string {
-  // A video's frame (Stream) stands in for a missing cover: it takes its width as `width=`.
-  const stream = uri.includes('cloudflarestream.com/');
-  if (!stream && !uri.includes('imagedelivery.net/')) return uri;
+  if (!uri.includes('imagedelivery.net/')) return uri;
   const px = layoutWidth * Math.min(3, PixelRatio.get());
   const w = WIDTHS.find((x) => x >= px) ?? WIDTHS[WIDTHS.length - 1]!;
-  return stream ? uri.replace(/\bwidth=\d+/, `width=${w}`) : uri.replace(/\bw=\d+/, `w=${w}`);
+  return uri.replace(/\bw=\d+/, `w=${w}`);
 }
 
 /**
@@ -295,7 +299,7 @@ export function Pill({ label, tone = 'accent' }: { label: string; tone?: 'accent
     <View
       className={`self-start rounded-md px-2 py-1 ${tone === 'accent' ? 'bg-accent' : 'bg-black/75'}`}
     >
-      <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-white">
+      <Text className={`font-mono-semibold text-[10px] uppercase tracking-wider ${tone === 'accent' ? 'text-on-accent' : 'text-white'}`}>
         {label}
       </Text>
     </View>

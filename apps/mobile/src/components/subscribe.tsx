@@ -34,7 +34,7 @@ export function SubscribePill({ bottom }: { bottom: number }) {
         className={`h-11 flex-row items-center rounded-full bg-accent px-6 active:opacity-85 ${opening ? 'opacity-50' : ''}`}
         style={{ shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } }}
       >
-        <Text className="font-bold text-[14px] text-white">{opening ? 'Cargando…' : 'Suscríbete'}</Text>
+        <Text className="font-bold text-[14px] text-on-accent">{opening ? 'Cargando…' : 'Suscríbete'}</Text>
       </Pressable>
       {dialog}
     </View>

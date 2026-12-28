@@ -36,6 +36,10 @@ const ICON: Record<string, string[]> = {
   '/cobros': ['M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z', 'M2 10h20'],
   // badge-dollar-sign
   '/plan': ['M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z', 'M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8', 'M12 18V6'],
+  // palette
+  '/marca': ['M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4 4h-2.2a1.8 1.8 0 0 0-1.4 2.9l.3.4a1.7 1.7 0 0 1-1.3 2.7z', 'M13.5 6.5h.01', 'M17.5 10.5h.01', 'M6.5 12.5h.01', 'M8.5 7.5h.01'],
+  // smartphone
+  '/bienvenida': ['M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z', 'M12 18h.01'],
   // chart-column
   '/reportes': ['M3 3v16a2 2 0 0 0 2 2h16', 'M18 17V9', 'M13 17V5', 'M8 17v-3'],
 };
@@ -60,6 +64,8 @@ const groups: { href: string; label: string }[][] = [
     { href: '/usuarios', label: es.nav.users },
     { href: '/cobros', label: es.nav.payments },
     { href: '/plan', label: es.nav.plan },
+    { href: '/marca', label: es.nav.brand },
+    { href: '/bienvenida', label: es.nav.welcome },
     { href: '/reportes', label: es.nav.reports },
   ],
 ];

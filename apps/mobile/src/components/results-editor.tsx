@@ -503,7 +503,7 @@ export function useResultsEditor({
         accessibilityLabel={`Seleccionar ${labelOf(e)}`}
         className={`h-[22px] w-[22px] items-center justify-center rounded-md border ${on ? 'border-accent bg-accent' : 'border-ink-4'}`}
       >
-        {on ? <CheckIcon size={13} color={colors.white} /> : null}
+        {on ? <CheckIcon size={13} color={colors.onAccent} /> : null}
       </Pressable>
     );
   };
@@ -556,7 +556,7 @@ export function useResultsEditor({
     <View>
       {/* The section's title, and ticking every pass (or none) as a text action. */}
       <View className="flex-row items-center justify-between gap-3 pb-1">
-        <Text className="font-bold text-[17px] tracking-tight text-ink">{title}</Text>
+        <Text className="font-subheading text-[17px] tracking-tight text-ink">{title}</Text>
         <Pressable onPress={() => tick(entries)} hitSlop={10} accessibilityRole="button" className="active:opacity-60">
           <Text className="font-semibold text-[14px] text-accent">
             {entries.every((e) => selected[e.key]) ? 'Quitar selección' : 'Seleccionar todo'}

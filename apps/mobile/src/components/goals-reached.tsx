@@ -19,7 +19,7 @@ export function GoalsReachedScreen({ goals, onDone }: { goals: SkillGoal[]; onDo
         <Text className="font-mono-semibold text-[11px] uppercase tracking-[0.18em] text-accent">{goals.length === 1 ? 'Meta lograda' : 'Metas logradas'}</Text>
         <View className="items-center gap-2">
           {goals.map((g, i) => (
-            <Text key={i} className="text-center font-extrabold text-[24px] leading-tight tracking-tight text-ink">
+            <Text key={i} className="text-center font-heading text-[24px] leading-tight tracking-tight text-ink">
               {g.exerciseName} · {goalTarget(g, units)}
             </Text>
           ))}

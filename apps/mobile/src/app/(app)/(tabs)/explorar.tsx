@@ -138,7 +138,7 @@ export default function Explorar() {
   return (
     <View className="flex-1 bg-bg" style={{ paddingTop: insets.top }}>
       <View className="gap-3.5 px-5 pb-3 pt-2">
-        <Text className="font-extrabold text-[26px] tracking-tight text-ink">Explorar</Text>
+        <Text className="font-heading text-[26px] tracking-tight text-ink">Explorar</Text>
         <View className="flex-row gap-2.5">
           <View className="h-11 flex-1 flex-row items-center gap-2.5 rounded-xl bg-surface-2 px-3.5">
             <SearchIcon size={18} color={colors.ink3} />
@@ -162,7 +162,7 @@ export default function Explorar() {
             <FilterIcon size={20} color={count ? colors.bg : colors.ink} />
             {count ? (
               <View className="absolute -right-1.5 -top-1.5 h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1">
-                <Text className="font-mono-semibold text-[11px] text-white">{count}</Text>
+                <Text className="font-mono-semibold text-[11px] text-on-accent">{count}</Text>
               </View>
             ) : null}
           </Pressable>
@@ -212,7 +212,7 @@ export default function Explorar() {
       >
         <View className="flex-1 bg-bg">
           <View className="flex-row items-center justify-between px-5 pb-2 pt-5">
-            <Text className="font-extrabold text-[22px] tracking-tight text-ink">Filtros</Text>
+            <Text className="font-heading text-[22px] tracking-tight text-ink">Filtros</Text>
             <Pressable
               onPress={() => setSheet(false)}
               hitSlop={10}
@@ -330,10 +330,10 @@ function Section({ title, on, children }: { title: string; on: number; children:
         accessibilityState={{ expanded: open }}
         className="flex-row items-center gap-2 py-4"
       >
-        <Text className="font-bold text-[16px] text-ink">{title}</Text>
+        <Text className="font-subheading text-[16px] text-ink">{title}</Text>
         {on ? (
           <View className="h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1">
-            <Text className="font-mono-semibold text-[11px] text-white">{on}</Text>
+            <Text className="font-mono-semibold text-[11px] text-on-accent">{on}</Text>
           </View>
         ) : null}
         <View className="ml-auto" style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>

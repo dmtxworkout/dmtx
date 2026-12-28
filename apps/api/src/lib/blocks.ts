@@ -235,6 +235,18 @@ export async function missingVideosMessage(db: Database, blocks: { label: string
   return bad ? `${bad.label} tiene un video que ya no está en la biblioteca. Elige otro o quítalo antes de publicar.` : null;
 }
 
+/**
+ * What is published has its horizontal cover, chosen by the admin: the app puts
+ * nothing in its place. Says which are missing — the piece's own (`own`: «del
+ * programa») and its rutinas', by name. Null when none is.
+ */
+export function missingCoversMessage(own: { of: string; cover: string | null | undefined } | null, rutinas: { name: string; cover: string | null | undefined }[] = []): string | null {
+  const names = [...new Set(rutinas.filter((r) => !r.cover).map((r) => `«${r.name}»`))];
+  const of = [...(own && !own.cover ? [own.of] : []), ...(names.length ? [`de ${names.join(', ')}`] : [])];
+  if (!of.length) return null;
+  return `No se puede publicar: falta la portada horizontal ${of.join(' y ')}. Elígela en Multimedia.`;
+}
+
 /** Of these saved blocks, the ones that can be linked: they exist and are not in the trash. */
 export async function linkableSavedBlocks(db: Database, ids: (string | null | undefined)[]): Promise<Set<string>> {
   const wanted = [...new Set(ids.filter((x): x is string => !!x))];

@@ -18,7 +18,7 @@ export function LevelUnlockedScreen({ unlocked, onDone }: { unlocked: LevelUnloc
         <LogoMark height={96} />
         <Text className="font-mono-semibold text-[11px] uppercase tracking-[0.18em] text-accent">Nivel desbloqueado</Text>
         <View className="items-center gap-1">
-          <Text className="text-center font-extrabold text-[30px] leading-tight tracking-tight text-ink">
+          <Text className="text-center font-heading text-[30px] leading-tight tracking-tight text-ink">
             Nivel {unlocked.level.position + 1} · {unlocked.level.name}
           </Text>
           <Text className="text-center font-sans text-[15px] text-ink-3">{unlocked.skillName}</Text>

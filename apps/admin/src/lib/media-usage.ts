@@ -7,6 +7,9 @@ export const USAGE_LABEL: Record<MediaUsageItem['type'], string> = {
   program: 'Programa',
   skill: 'Skill',
   skillLevel: 'Nivel de skill',
+  savedBlock: 'Bloque guardado',
+  welcome: 'App',
+  brand: 'App',
 };
 export const USAGE_LABEL_PLURAL: Record<MediaUsageItem['type'], string> = {
   exercise: 'Ejercicios',
@@ -14,13 +17,21 @@ export const USAGE_LABEL_PLURAL: Record<MediaUsageItem['type'], string> = {
   program: 'Programas',
   skill: 'Skills',
   skillLevel: 'Niveles de skill',
+  savedBlock: 'Bloques guardados',
+  welcome: 'App',
+  brand: 'App',
 };
-export const USAGE_PATH: Record<MediaUsageItem['type'], string> = {
+const PATH: Record<MediaUsageItem['type'], string> = {
   exercise: '/ejercicios',
   workout: '/rutinas',
   program: '/programas',
   skill: '/skills',
   skillLevel: '/skills',
+  savedBlock: '/bloques',
+  welcome: '/bienvenida',
+  brand: '/marca',
 };
+/** The page that edits it (the welcome screen and the brand are one page each, without an id). */
+export const usageHref = (u: Pick<MediaUsageItem, 'type' | 'id'>) => (u.type === 'welcome' || u.type === 'brand' ? PATH[u.type] : `${PATH[u.type]}/${u.id}`);
 export const usageFieldLabel = (field: MediaUsageItem['field']) =>
-  field === 'video' ? 'video' : 'portada';
+  ({ video: 'video', thumbnail: 'portada', background: 'fondo', logo: 'logo' })[field];

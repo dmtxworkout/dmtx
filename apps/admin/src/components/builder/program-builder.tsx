@@ -448,7 +448,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
           </Panel>
           <Panel title="Multimedia">
             <MediaField kind="video" variant="bar" label="Tráiler" value={state.trailerAssetId} onChange={(trailerAssetId) => patch({ trailerAssetId })} help={es.fields.trailerHint} />
-            <MediaField kind="image" variant="bar" label="Horizontal" aspect="16:9" value={state.thumbnailAssetId} onChange={(id) => patch({ thumbnailAssetId: id, thumbnailCrop: id ? state.thumbnailCrop : null })} crop={state.thumbnailCrop} onCropChange={(thumbnailCrop) => patch({ thumbnailCrop })} />
+            <MediaField kind="image" variant="bar" label="Horizontal" aspect="16:9" value={state.thumbnailAssetId} onChange={(id) => patch({ thumbnailAssetId: id, thumbnailCrop: id ? state.thumbnailCrop : null })} crop={state.thumbnailCrop} onCropChange={(thumbnailCrop) => patch({ thumbnailCrop })} help={es.fields.thumbnailWideHint} />
             <MediaField kind="image" variant="bar" label="Vertical" aspect="9:16" value={state.posterAssetId} onChange={(id) => patch({ posterAssetId: id, posterCrop: id ? state.posterCrop : null })} crop={state.posterCrop} onCropChange={(posterCrop) => patch({ posterCrop })} help={es.fields.thumbnailTallHint} />
           </Panel>
           <Panel title="Estado">

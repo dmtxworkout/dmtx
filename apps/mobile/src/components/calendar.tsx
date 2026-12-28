@@ -148,7 +148,7 @@ export function DayCard({ day, program }: { day: ProgramDay; program: MyProgram 
         <Text className="font-mono-semibold text-[10px] uppercase tracking-wider text-ink-2">
           {dayLabel(program.days, day)} · {programTitle(program)}
         </Text>
-        <Text numberOfLines={2} className="font-extrabold text-[20px] leading-tight text-ink">
+        <Text numberOfLines={2} className="font-heading text-[20px] leading-tight text-ink">
           {w.name}
         </Text>
         {w.meta ? <Text className="font-mono text-[11px] text-ink-2">{w.meta}</Text> : null}
@@ -188,7 +188,7 @@ export function NextSection({ program, title = 'Te toca' }: { program: MyProgram
   const week = next?.week ?? weeks[weeks.length - 1]?.week ?? 1;
   return (
     <View className="gap-3 px-5">
-      {title ? <Text className="font-bold text-[16px] tracking-tight text-ink">{title}</Text> : null}
+      {title ? <Text className="font-subheading text-[16px] tracking-tight text-ink">{title}</Text> : null}
       <Pressable
         onPress={() => router.push(`/(app)/programas/${program.id}`)}
         className="flex-row items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3"

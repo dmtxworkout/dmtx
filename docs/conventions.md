@@ -16,6 +16,7 @@ Follow the **exercises** slice as the template. To add, say, `equipment`:
 - **Forms:** react-hook-form + `zodResolver`. Use a form-local Zod schema (strings for numeric inputs), then map to the API DTO on submit. Show server errors from `ApiError`.
 - **Tables:** TanStack Table with the hand-written `ui/table.tsx` primitives.
 - **Styling:** Tailwind 4 default palette + the `cn()` helper. Extend `components/ui/*`; don't run the shadcn CLI.
+- **The app's look is the brand's** (`apps/mobile/src/lib/brand.tsx`, set in the portal's Marca): colors and typefaces only through the classes (`bg-accent`, `text-on-accent`, `font-heading` for screen titles, `font-subheading` for section titles, `font-bold`…) or `useColors()`, and buttons through `<Button>`. No fixed colors or typeface names.
 - **Spanish copy:** only from `src/i18n/es.ts`.
 - **API handlers:** read `c.get('db')` (per-request Drizzle). Soft-delete via `deleted_at`; filter `isNull(<table>.deletedAt)` on reads. Return `422` on validation errors (the `createApp()` default hook does this).
 - **Server-only boundary:** never import `@dmtx/db` or `@dmtx/auth` (server entry) from admin/mobile — ESLint will fail the build.

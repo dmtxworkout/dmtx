@@ -51,7 +51,7 @@ export default function CalendarioTab() {
           <View className="h-16 w-16 items-center justify-center rounded-2xl bg-surface-2">
             <CalendarIcon size={30} color={colors.ink3} />
           </View>
-          <Text className="text-center font-bold text-[18px] text-ink">Aún no entrenas</Text>
+          <Text className="text-center font-subheading text-[18px] text-ink">Aún no entrenas</Text>
           <Text className="max-w-[280px] text-center font-sans text-[14px] leading-6 text-ink-3">
             Empieza un programa o una rutina y lo que entrenes aparecerá aquí, día por día.
           </Text>
@@ -80,7 +80,7 @@ export default function CalendarioTab() {
           when another day is picked (the month stays put on the left, so nothing shifts). */}
       <View className="gap-3 border-b border-line-2 px-5 pb-4 pt-3">
         <View className="flex-row items-center gap-1">
-          <Text numberOfLines={1} className="min-w-0 flex-1 font-bold text-[22px] tracking-tight capitalize text-ink">
+          <Text numberOfLines={1} className="min-w-0 flex-1 font-subheading text-[22px] tracking-tight capitalize text-ink">
             {monthLabel(start)}
           </Text>
           {!isToday ? (
@@ -109,7 +109,7 @@ export default function CalendarioTab() {
       <View className="flex-1">
         <ScrollView contentContainerClassName="gap-6 pb-8 pt-5" refreshControl={pull.control}>
           <View className="gap-3 px-5">
-            <Text className="font-bold text-[16px] tracking-tight text-ink">{dayTitle}</Text>
+            <Text className="font-subheading text-[16px] tracking-tight text-ink">{dayTitle}</Text>
             {/* The program's day for this date: the rutina to do (opens it), or a rest day */}
             {planned.length ? (
               <View className="overflow-hidden rounded-2xl border border-line bg-surface">

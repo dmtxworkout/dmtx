@@ -8,20 +8,8 @@ import * as SecureStore from 'expo-secure-store';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import {
-  Archivo_400Regular,
-  Archivo_500Medium,
-  Archivo_600SemiBold,
-  Archivo_700Bold,
-  Archivo_800ExtraBold,
-  useFonts,
-} from '@expo-google-fonts/archivo';
-import {
-  IBMPlexMono_400Regular,
-  IBMPlexMono_500Medium,
-  IBMPlexMono_600SemiBold,
-} from '@expo-google-fonts/ibm-plex-mono';
 import { useSession } from '../lib/auth';
+import { BrandProvider } from '../lib/brand';
 import { initDownloads } from '../lib/downloads';
 import { clearMe, initMeSync } from '../lib/me';
 import { clearSoloPrograms } from '../lib/solo-programs';
@@ -106,22 +94,9 @@ function AuthGate() {
   );
 }
 
-export default function RootLayout() {
-  const colors = useColors();
-  const [fontsLoaded] = useFonts({
-    Archivo_400Regular,
-    Archivo_500Medium,
-    Archivo_600SemiBold,
-    Archivo_700Bold,
-    Archivo_800ExtraBold,
-    IBMPlexMono_400Regular,
-    IBMPlexMono_500Medium,
-    IBMPlexMono_600SemiBold,
-  });
+const showApp = () => void SplashScreen.hideAsync();
 
-  useEffect(() => {
-    if (fontsLoaded) void SplashScreen.hideAsync();
-  }, [fontsLoaded]);
+export default function RootLayout() {
   // Downloads left queued or running when the app last closed pick up again.
   useEffect(() => {
     void initDownloads();
@@ -130,15 +105,15 @@ export default function RootLayout() {
     initMeSync(queryClient);
   }, []);
 
-  if (!fontsLoaded) return null;
-
   return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.bg }}>
+    <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
-          <UnitsProvider>
-            <AuthGate />
-          </UnitsProvider>
+          <BrandProvider onReady={showApp}>
+            <UnitsProvider>
+              <AuthGate />
+            </UnitsProvider>
+          </BrandProvider>
         </QueryClientProvider>
       </SafeAreaProvider>
       <StatusBar style="auto" />

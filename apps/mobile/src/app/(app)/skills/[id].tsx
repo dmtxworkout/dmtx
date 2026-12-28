@@ -103,7 +103,7 @@ export default function SkillDetalle() {
             <Text
               ref={titleRef}
               onLayout={onTitleLayout}
-              className="font-extrabold text-[28px] leading-tight tracking-tight text-ink"
+              className="font-heading text-[28px] leading-tight tracking-tight text-ink"
             >
               {s.name}
             </Text>
@@ -115,7 +115,7 @@ export default function SkillDetalle() {
           {s.completedAt ? (
             <View className="gap-1 rounded-2xl bg-surface px-4 py-4">
               <Text className="font-mono-semibold text-[10px] uppercase tracking-widest text-accent">Skill completado</Text>
-              <Text className="font-bold text-[17px] text-ink">¡Lo lograste!</Text>
+              <Text className="font-subheading text-[17px] text-ink">¡Lo lograste!</Text>
               <Text className="font-sans text-[13px] leading-5 text-ink-3">
                 Lo completaste el {new Date(s.completedAt).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' })}.
               </Text>
@@ -133,7 +133,7 @@ export default function SkillDetalle() {
 
           {/* Level by level, like a program's days */}
           <View>
-            <Text className="border-b border-line-2 pb-2 font-bold text-[17px] text-ink">
+            <Text className="border-b border-line-2 pb-2 font-subheading text-[17px] text-ink">
               Niveles
             </Text>
             {s.levels.map((l, i) => {
@@ -154,7 +154,7 @@ export default function SkillDetalle() {
                   >
                     <View>
                       <Thumb
-                        uri={l.thumbnailUrl ?? l.workout?.thumbnailUrl ?? null}
+                        uri={l.workout?.thumbnailUrl}
                         className="h-14 w-14"
                         radius={28}
                       />

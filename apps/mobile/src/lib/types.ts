@@ -432,8 +432,6 @@ export interface ProgramDetail {
   posterUrl: string | null;
   /** An optional trailer (HLS), played over the cover. */
   trailerUrl: string | null;
-  /** Stream's poster frame, the trailer's picture when there is no cover. */
-  trailerPosterUrl: string | null;
   trailerAspect: number | null;
   trailerCaptions: boolean;
   /** The member may pick the week to start from (otherwise week 1). */
@@ -484,7 +482,6 @@ export interface SkillLevel {
   locked: boolean;
   /** Its goals were met: the next level is open. */
   completed: boolean;
-  thumbnailUrl: string | null;
   workout: WorkoutSummary | null;
 }
 
@@ -498,7 +495,6 @@ export interface SkillDetail {
   posterUrl: string | null;
   /** An optional trailer (HLS), played over the cover. */
   trailerUrl: string | null;
-  trailerPosterUrl: string | null;
   trailerAspect: number | null;
   trailerCaptions: boolean;
   /** The member has no subscription. */

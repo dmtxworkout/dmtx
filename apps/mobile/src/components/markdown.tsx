@@ -127,7 +127,7 @@ export function Markdown({ text }: { text: string }) {
           );
         }
         return (
-          <Text key={i} className={b.kind === 'h2' ? 'pt-1.5 font-extrabold text-[19px] text-ink' : b.kind === 'h3' ? 'pt-1 font-bold text-[16px] text-ink' : BODY}>
+          <Text key={i} className={b.kind === 'h2' ? 'pt-1.5 font-heading text-[19px] text-ink' : b.kind === 'h3' ? 'pt-1 font-bold text-[16px] text-ink' : BODY}>
             <Inline text={b.text} />
           </Text>
         );

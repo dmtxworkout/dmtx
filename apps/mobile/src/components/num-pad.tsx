@@ -3,6 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import { BottomSheet, type BottomSheetHandle } from './bottom-sheet';
 import { BackspaceIcon } from './icons';
 import { useColors } from '../theme';
+import { Button } from './ui';
 
 /**
  * In-app numeric keypad (bottom sheet). Numbers-only entry without the system
@@ -68,7 +69,7 @@ export function NumPad({
                 {label}
               </Text>
               <View className="flex-row items-baseline gap-1.5">
-                <Text className="font-extrabold text-[40px] leading-none text-ink">
+                <Text className="font-heading text-[40px] leading-none text-ink">
                   {text || '0'}
                 </Text>
                 <Text className="font-semibold text-[17px] text-ink-2">{unit}</Text>
@@ -96,12 +97,7 @@ export function NumPad({
               ))}
             </View>
 
-            <Pressable
-              onPress={submit}
-              className="mx-1.5 mt-2 h-12 items-center justify-center rounded-xl bg-accent active:opacity-80"
-            >
-              <Text className="font-bold text-[15px] text-white">Listo</Text>
-            </Pressable>
+            <Button label="Listo" className="mx-1.5 mt-2" onPress={submit} />
           </View>
         );
       }}

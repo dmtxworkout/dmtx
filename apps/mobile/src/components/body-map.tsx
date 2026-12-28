@@ -5,15 +5,15 @@ import { Text, View, useColorScheme } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import Svg, { G, Path } from 'react-native-svg';
 import { BODY_FIGURES, type BodyView } from '@dmtx/core/body-map';
-import { BODY_PART, type BodyPart } from '@dmtx/schemas';
+import { BODY_PART, mixHex, type BodyPart } from '@dmtx/schemas';
 import { fetchMe } from '../lib/me';
 import { figureOf } from '../lib/profile';
 import { useColors } from '../theme';
 
-// The figure stands out from the page: light on the dark app, dark on the light one.
+// The figure stands out from the page: light on the dark app, dark on the light one. `faint`: how much white the secondary muscles have over the accent.
 const FIGURE = {
-  dark: { base: '#9d9da6', muscle: '#e4e4e9', secondary: '#f0a080', line: '#6d6d75' },
-  light: { base: '#55555e', muscle: '#33333b', secondary: '#e9906c', line: '#33333b' },
+  dark: { base: '#9d9da6', muscle: '#e4e4e9', faint: 0.47, line: '#6d6d75' },
+  light: { base: '#55555e', muscle: '#33333b', faint: 0.38, line: '#33333b' },
 };
 const VIEWS: { view: BodyView; label: string }[] = [
   { view: 'front', label: 'Frente' },
@@ -36,7 +36,8 @@ export function BodyMap({
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe });
   const figure = figureOf(me.data?.profile);
   const tone = FIGURE[useColorScheme() === 'light' ? 'light' : 'dark'];
-  const fillOf = (part: BodyPart) => (primary.includes(part) ? colors.accent : secondary.includes(part) ? tone.secondary : tone.muscle);
+  const faint = mixHex(colors.accent, '#ffffff', tone.faint);
+  const fillOf = (part: BodyPart) => (primary.includes(part) ? colors.accent : secondary.includes(part) ? faint : tone.muscle);
 
   // Small, front and back side by side, nothing else: for a row of facts.
   if (compact) {
@@ -89,7 +90,7 @@ export function BodyMap({
 
       <View className="flex-row justify-center gap-4">
         <Legend color={colors.accent} label="Principal" />
-        {secondary.length ? <Legend color={tone.secondary} label="Secundario" /> : null}
+        {secondary.length ? <Legend color={faint} label="Secundario" /> : null}
       </View>
     </View>
   );

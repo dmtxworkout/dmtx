@@ -40,7 +40,7 @@ export default function Inicio() {
         <View className="items-center gap-5 pb-6">
           <LogoMark height={96} />
           <View className="items-center gap-2">
-            <Text className="text-center font-extrabold text-[26px] leading-tight tracking-tight text-ink">
+            <Text className="text-center font-heading text-[26px] leading-tight tracking-tight text-ink">
               {offline ? 'Sin conexión' : es.common.error}
             </Text>
             <Text className="max-w-[280px] text-center font-sans text-[15px] leading-[22px] text-ink-3">
@@ -77,7 +77,7 @@ export default function Inicio() {
 
   const heroBody = hero ? (
     <>
-      <Text className="font-extrabold text-[30px] leading-[1.05] text-ink">{hero.name}</Text>
+      <Text className="font-heading text-[30px] leading-[1.05] text-ink">{hero.name}</Text>
       <View className="pt-1">
         <Button
           label={
@@ -157,7 +157,7 @@ export default function Inicio() {
                 accessibilityLabel="Perfil"
                 className="h-10 w-10 items-center justify-center rounded-full bg-accent active:opacity-80"
               >
-                <Text className="font-bold text-[13px] text-white">
+                <Text className="font-bold text-[13px] text-on-accent">
                   {me.data ? initials(me.data.user.name) : ''}
                 </Text>
               </Pressable>

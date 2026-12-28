@@ -59,11 +59,9 @@ export function WorkoutDetailsPanel({ w, onChange, idPrefix = 'w' }: { w: Workou
 }
 
 export function WorkoutMediaPanel({ w, onChange }: { w: WorkoutDraft; onChange: (patch: Partial<WorkoutDraft>) => void }) {
-  // Without a horizontal cover the app shows a frame of the rutina's first class video (`workoutCovers` in the API).
-  const hasVideo = w.variants.some((v) => v.blocks.some((b) => b.videoAssetId));
   return (
     <Panel title="Multimedia">
-      <MediaField kind="image" variant="bar" label="Horizontal" aspect="16:9" value={w.thumbnailAssetId} onChange={(id) => onChange({ thumbnailAssetId: id, thumbnailCrop: id ? w.thumbnailCrop : null })} crop={w.thumbnailCrop} onCropChange={(thumbnailCrop) => onChange({ thumbnailCrop })} help={hasVideo ? es.fields.thumbnailFromVideoHint : undefined} />
+      <MediaField kind="image" variant="bar" label="Horizontal" aspect="16:9" value={w.thumbnailAssetId} onChange={(id) => onChange({ thumbnailAssetId: id, thumbnailCrop: id ? w.thumbnailCrop : null })} crop={w.thumbnailCrop} onCropChange={(thumbnailCrop) => onChange({ thumbnailCrop })} help={es.fields.thumbnailWideHint} />
       <MediaField kind="image" variant="bar" label="Vertical" aspect="9:16" value={w.posterAssetId} onChange={(id) => onChange({ posterAssetId: id, posterCrop: id ? w.posterCrop : null })} crop={w.posterCrop} onCropChange={(posterCrop) => onChange({ posterCrop })} help={es.fields.thumbnailTallHint} />
     </Panel>
   );

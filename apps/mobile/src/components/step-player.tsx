@@ -455,7 +455,7 @@ export function StepPlayer({
         overlay={pauseMenu === 'quit' ? <QuitQuestion canSave={canSave} onStay={() => setPauseMenu('paused')} onSave={saveExit} onDiscard={onExit} /> : null}
       >
         <View className="gap-3">
-          <Text className="pb-2 text-center font-bold text-[18px] text-ink">Sesión en pausa</Text>
+          <Text className="pb-2 text-center font-subheading text-[18px] text-ink">Sesión en pausa</Text>
           <Button
             label="Reanudar"
             onPress={() => {
@@ -679,7 +679,7 @@ function Stage({
       <Text className="font-sans text-[14px] text-ink-3">{where}</Text>
       {resting ? (
         upcoming ? (
-          <Text numberOfLines={1} className="font-bold text-[21px] leading-7 text-ink">
+          <Text numberOfLines={1} className="font-subheading text-[21px] leading-7 text-ink">
             Sigue: {upcoming.name}
           </Text>
         ) : null
@@ -689,7 +689,7 @@ function Stage({
           disabled={!ex?.exercise}
           className="flex-row items-center gap-2 self-start"
         >
-          <Text numberOfLines={2} className="shrink font-bold text-[21px] leading-7 text-ink">
+          <Text numberOfLines={2} className="shrink font-subheading text-[21px] leading-7 text-ink">
             {ex!.name}
           </Text>
           {ex?.exercise ? <ChevronDownIcon size={20} color={colors.accent} /> : null}
@@ -702,7 +702,7 @@ function Stage({
       ) : null}
       {/* A count with its unit and load («5 reps @60 kg») reads as one line, one size; a bare number or a clock goes big. */}
       <Text
-        className={`font-extrabold leading-none tracking-tight ${bigUnit ? 'text-[26px]' : listOpen ? 'text-[34px]' : 'text-[52px]'} ${prep > 0 ? 'text-accent' : 'text-ink'}`}
+        className={`font-heading leading-none tracking-tight ${bigUnit ? 'text-[26px]' : listOpen ? 'text-[34px]' : 'text-[52px]'} ${prep > 0 ? 'text-accent' : 'text-ink'}`}
       >
         {bigText}
         {bigUnit ? ` ${bigUnit}` : ''}
@@ -746,7 +746,7 @@ function Stage({
         accessibilityLabel="Siguiente"
         className={`${roundBtn} bg-accent active:opacity-85`}
       >
-        <ArrowRightIcon size={26} color={colors.white} />
+        <ArrowRightIcon size={26} color={colors.onAccent} />
       </Pressable>
     </View>
   );
@@ -762,7 +762,7 @@ function Stage({
           // The rest counts down over the video (which already shows what comes next), so it reads as a rest.
           <View pointerEvents="none" className="absolute inset-0 items-center justify-center bg-black/40">
             <Text className="font-mono-semibold text-[12px] uppercase tracking-[0.2em] text-white/80">Descanso</Text>
-            <Text className={`font-extrabold leading-none tracking-tight text-white ${listOpen ? 'text-[56px]' : 'text-[88px]'}`}>
+            <Text className={`font-heading leading-none tracking-tight text-white ${listOpen ? 'text-[56px]' : 'text-[88px]'}`}>
               {mmss(remaining)}
             </Text>
           </View>
@@ -888,7 +888,7 @@ function ExerciseList({
               <Rail bottom>
                 <View className="h-3.5 w-3.5 rounded-full bg-ink-2" />
               </Rail>
-              <Text className="py-1 font-bold text-[17px] text-ink">{headingText(b)}</Text>
+              <Text className="py-1 font-subheading text-[17px] text-ink">{headingText(b)}</Text>
               {b.label ? <Text className="font-mono-semibold text-[11px] uppercase tracking-widest text-accent">{b.label}</Text> : null}
             </View>
           ) : null}
@@ -1005,7 +1005,7 @@ function SettingsSheet({
       overlay={quitting ? <QuitQuestion canSave={canSave} onStay={() => onQuit('stay')} onSave={() => onQuit('save')} onDiscard={() => onQuit('discard')} /> : null}
     >
       <View className="gap-2.5">
-        <Text className="pb-1 text-center font-bold text-[18px] text-ink">
+        <Text className="pb-1 text-center font-subheading text-[18px] text-ink">
           Ajustes de la sesión
         </Text>
         {SETTINGS.filter((s) => track || !s.trackOnly).map((s) => {

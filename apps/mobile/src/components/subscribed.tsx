@@ -54,7 +54,7 @@ export function Subscribed({
       <View className="flex-1 items-center justify-center gap-6">
         <LogoMark height={96} />
         <View className="items-center gap-2.5">
-          <Text className="text-center font-extrabold text-[27px] leading-tight text-ink">{title}</Text>
+          <Text className="text-center font-heading text-[27px] leading-tight text-ink">{title}</Text>
           <Text className="max-w-[300px] text-center font-sans text-[15px] leading-6 text-ink-3">{line}</Text>
         </View>
       </View>

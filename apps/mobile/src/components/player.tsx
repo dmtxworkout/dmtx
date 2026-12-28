@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SetResultInput } from '@dmtx/schemas';
 import { PhotoShare, type PhotoContext } from './photo-share';
@@ -8,6 +8,7 @@ import { SkillCompletedScreen } from './skill-completed';
 import { GoalsReachedScreen } from './goals-reached';
 import { entriesOfParts, resultsOfParts, useResultsEditor, type ResultsPart } from './results-editor';
 import type { MarkValues } from './marks-sheet';
+import { Button } from './ui';
 import { saveLabel, type SaveState } from '../lib/session-save';
 import { useUnits } from '../lib/units-context';
 
@@ -73,13 +74,13 @@ export function SummaryScreen({
     <View className="flex-1 bg-bg">
       <ScrollView contentContainerClassName="px-5 pb-6" style={{ paddingTop: insets.top + 24 }} showsVerticalScrollIndicator={false}>
         <Text className="font-mono-semibold text-[11px] uppercase tracking-[0.18em] text-accent">{title}</Text>
-        <Text className="mt-2 font-extrabold text-[30px] leading-tight tracking-tight text-ink">{name}</Text>
+        <Text className="mt-2 font-heading text-[30px] leading-tight tracking-tight text-ink">{name}</Text>
 
         <View className="mt-5 flex-row flex-wrap gap-2.5">
           {stats.map((s) => (
             <View key={s.k} className="min-w-[30%] flex-1 gap-1 rounded-xl bg-surface p-3.5">
               <Text className="font-mono-medium text-[9px] uppercase tracking-widest text-ink-3">{s.k}</Text>
-              <Text className="font-extrabold text-[24px] leading-none text-ink">{s.v}</Text>
+              <Text className="font-heading text-[24px] leading-none text-ink">{s.v}</Text>
             </View>
           ))}
         </View>
@@ -97,17 +98,9 @@ export function SummaryScreen({
           <>
             {/* «Listo» goes back to the rutina, where the next block to do is offered. */}
             {photo ? (
-              <Pressable onPress={() => setTaking(true)} className="h-12 items-center justify-center rounded-xl bg-surface-2 active:opacity-80">
-                <Text className="font-bold text-[15px] text-ink">Tomar foto</Text>
-              </Pressable>
+              <Button label="Tomar foto" variant="surface" onPress={() => setTaking(true)} />
             ) : null}
-            <Pressable
-              onPress={save.error ? onRetry : done}
-              disabled={save.saving}
-              className={`h-12 items-center justify-center rounded-xl bg-accent ${save.saving ? 'opacity-60' : 'active:opacity-80'}`}
-            >
-              <Text className="font-bold text-[15px] text-white">{saveLabel(save)}</Text>
-            </Pressable>
+            <Button label={saveLabel(save)} disabled={save.saving} onPress={save.error ? onRetry : done} />
           </>
         )}
       </View>

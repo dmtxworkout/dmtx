@@ -1,5 +1,6 @@
-import { Pressable, Text } from 'react-native';
+import { Text } from 'react-native';
 import { BottomSheet } from './bottom-sheet';
+import { Button } from './ui';
 
 /**
  * A drawer that comes up from the bottom over a dimmed screen: a title, what to
@@ -26,15 +27,10 @@ export function Sheet({
     >
       {(close) => (
         <>
-          {title ? <Text className="mb-4 font-bold text-[18px] text-ink">{title}</Text> : null}
+          {title ? <Text className="mb-4 font-subheading text-[18px] text-ink">{title}</Text> : null}
           {children}
           {onDone ? (
-            <Pressable
-              onPress={() => close(onDone)}
-              className="mt-5 h-12 items-center justify-center rounded-xl bg-accent active:opacity-80"
-            >
-              <Text className="font-bold text-[15px] text-white">Listo</Text>
-            </Pressable>
+            <Button label="Listo" className="mt-5" onPress={() => close(onDone)} />
           ) : null}
         </>
       )}

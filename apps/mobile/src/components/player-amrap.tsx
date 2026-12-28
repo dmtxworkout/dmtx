@@ -24,6 +24,7 @@ import type { Keep, PartResult } from '../app/(app)/entrenar/[id]';
 import { ChevronRightIcon, CloseIcon } from './icons';
 import { ExerciseSheet } from './exercise-sheet';
 import { useColors } from '../theme';
+import { Button } from './ui';
 
 const loadKgOf = (it: WorkoutItem): number | null => {
   const l = it.loadPrescription;
@@ -256,7 +257,7 @@ export function AmrapPlayer({
             <Text className="text-[20px] text-ink">−</Text>
           </Pressable>
           <Pressable onPress={() => setPad(true)} className="items-center">
-            <Text className="font-extrabold text-[52px] leading-none text-ink">{rounds}</Text>
+            <Text className="font-heading text-[52px] leading-none text-ink">{rounds}</Text>
             <Text className="font-mono-medium text-[10px] uppercase tracking-widest text-ink-3">Rondas</Text>
           </Pressable>
           <View className="h-12 w-12" />
@@ -266,7 +267,7 @@ export function AmrapPlayer({
           onPress={() => setRounds((r) => r + 1)}
           className="mx-5 mb-3 h-16 items-center justify-center rounded-2xl bg-accent active:opacity-80"
         >
-          <Text className="font-bold text-[18px] text-white">+ Ronda completada</Text>
+          <Text className="font-bold text-[18px] text-on-accent">+ Ronda completada</Text>
         </Pressable>
 
         <Text className="px-5 pb-1 font-mono-medium text-[10px] uppercase tracking-widest text-ink-3">
@@ -361,9 +362,7 @@ export function AmrapPlayer({
         </ScrollView>
         <View className="px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
           {scoreEditor.bar ?? (
-            <Pressable onPress={reportPart} className="h-12 items-center justify-center rounded-xl bg-accent active:opacity-80">
-              <Text className="font-bold text-[15px] text-white">Siguiente parte</Text>
-            </Pressable>
+            <Button label="Siguiente parte" onPress={reportPart} />
           )}
         </View>
         {scoreEditor.overlays}

@@ -120,7 +120,7 @@ export function MiniSegmented<T extends string | number>({
             onPress={() => onChange(o.value)}
             className={`min-w-[44px] items-center rounded-md px-2.5 py-1.5 ${active ? 'bg-accent' : ''}`}
           >
-            <Text className={`font-semibold text-[13px] ${active ? 'text-white' : 'text-ink-3'}`}>
+            <Text className={`font-semibold text-[13px] ${active ? 'text-on-accent' : 'text-ink-3'}`}>
               {o.label}
             </Text>
           </Pressable>
@@ -163,7 +163,7 @@ export function ScreenHeader({
         </Pressable>
       )}
       {center ?? (
-        <Text className="flex-1 font-extrabold text-[22px] tracking-tight text-ink">
+        <Text className="flex-1 font-heading text-[22px] tracking-tight text-ink">
           {title ?? ''}
         </Text>
       )}
@@ -189,7 +189,7 @@ export function EditHeader({
     <ScreenHeader
       center={
         title ? (
-          <Text numberOfLines={1} className="flex-1 text-center font-bold text-[16px] tracking-tight text-ink">
+          <Text numberOfLines={1} className="flex-1 text-center font-subheading text-[16px] tracking-tight text-ink">
             {title}
           </Text>
         ) : undefined
@@ -210,9 +210,9 @@ export function EditHeader({
           className="h-10 min-w-[96px] items-center justify-center rounded-full bg-accent px-5 active:opacity-80"
         >
           {saving ? (
-            <ActivityIndicator color={colors.white} size="small" />
+            <ActivityIndicator color={colors.onAccent} size="small" />
           ) : (
-            <Text className="font-semibold text-[15px] text-white">Guardar</Text>
+            <Text className="font-semibold text-[15px] text-on-accent">Guardar</Text>
           )}
         </Pressable>
       }

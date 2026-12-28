@@ -123,7 +123,7 @@ export function DownloadButton({
       accessibilityLabel={hint}
       className={`items-center justify-center ${
         variant === 'round' ? 'h-10 w-10 rounded-full' : 'h-12 w-12 rounded-xl'
-      } ${variant === 'round' ? 'bg-white shadow-sm' : d?.status === 'done' ? 'bg-success' : 'bg-surface-2'} ${disabled ? 'opacity-40' : ''}`}
+      } ${variant === 'round' ? 'bg-bg shadow-sm' : d?.status === 'done' ? 'bg-success' : 'bg-surface-2'} ${disabled ? 'opacity-40' : ''}`}
     >
       {d?.status === 'downloading' ? (
         // The ring stands in for the icon while it downloads; the filled icon comes back when it's done.

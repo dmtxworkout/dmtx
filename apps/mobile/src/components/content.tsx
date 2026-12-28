@@ -57,7 +57,7 @@ export function Row({ row }: { row: ContentRow }) {
   return (
     <View className="gap-2.5">
       <View className="flex-row items-baseline gap-2 px-5">
-        <Text className="font-bold text-[16px] tracking-tight text-ink">{row.title}</Text>
+        <Text className="font-subheading text-[16px] tracking-tight text-ink">{row.title}</Text>
       </View>
       <ScrollView
         horizontal
