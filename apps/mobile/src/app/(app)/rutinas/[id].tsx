@@ -196,7 +196,8 @@ export default function RutinaDetalle() {
   // The session in progress: on its own block, «Reanudar» asks whether to pick it up or start over; starting another one asks first.
   const kept = useKeptSession();
   const [askResume, setAskResume] = useState(false);
-  const [askNew, setAskNew] = useState<{ block: WorkoutBlock | null; mode?: 'class' | 'guided' } | null>(null);
+  const [askNew, setAskNew] = useState<{ block: WorkoutBlock; mode?: 'class' | 'guided' } | null>(null);
+  const [askNewOpen, setAskNewOpen] = useState(false);
   const router = useRouter();
   const { subscribe, opening, dialog } = useSubscribe();
   const insets = useSafeAreaInsets();
@@ -296,6 +297,11 @@ export default function RutinaDetalle() {
   // Several blocks: each carries its own button, and the bottom bar goes (it stays for one block, or without access).
   const several = w.blocks.length > 1;
   const keptHere = kept && kept.workoutId === w.id ? kept : null;
+  // What the question calls each one: the rutina, or, both of this rutina, the block. The same block is done over.
+  const sameBlock = !!keptHere && keptHere.blockId === askNew?.block.id;
+  const newName = keptHere && askNew ? blockTitle(askNew.block) : headingOf(w).title;
+  const keptBlock = keptHere ? w.blocks.find((b) => b.id === keptHere.blockId) : undefined;
+  const keptName = keptBlock ? blockTitle(keptBlock) : (kept?.partial.workoutName ?? '');
   // Not joined to its program, and never said «Solo esta rutina»: «Empezar» asks. Without the API (or its answer) it just starts.
   const toJoin = programQ.data && !programQ.isError && !programQ.data.enrollment ? programQ.data : null;
   // The program's day it is trained as (its first one with this rutina when it was not opened from a day), and the
@@ -304,8 +310,10 @@ export default function RutinaDetalle() {
   const joinWeek = toJoin?.startAnyDay && joinDay ? joinDay.week : null;
   /** «Empezar»: with another session in progress, asks first (a warm-up or a stretch takes nothing's place). */
   function start(b: WorkoutBlock | null, mode?: 'class' | 'guided') {
-    if (kept && b?.section === 'main') setAskNew({ block: b, mode });
-    else begin(b, mode);
+    if (kept && b?.section === 'main') {
+      setAskNew({ block: b, mode });
+      setAskNewOpen(true);
+    } else begin(b, mode);
   }
   /** Plays the block, asking first when its program was not joined. */
   function begin(b: WorkoutBlock | null, mode?: 'class' | 'guided') {
@@ -654,18 +662,18 @@ export default function RutinaDetalle() {
       ) : null}
       {kept ? (
         <ConfirmDialog
-          visible={!!askNew}
+          visible={askNewOpen}
           title="Tienes una sesión sin completar"
           message={
             <>
-              Si empiezas una nueva, <Bold>{[kept.partial.workoutName, kept.partial.blockName].filter(Boolean).join(' · ')}</Bold> queda en tu historial como incompleta.
+              Si empiezas {sameBlock ? 'de nuevo' : <Bold>{newName}</Bold>}, <Bold>{keptName}</Bold> queda en tu historial como sesión incompleta.
             </>
           }
           stacked
-          onClose={() => setAskNew(null)}
+          onClose={() => setAskNewOpen(false)}
           actions={[
             {
-              label: 'Empezar una nueva',
+              label: sameBlock ? 'Empezar de nuevo' : `Empezar ${newName}`,
               style: 'primary',
               onPress: () => {
                 if (!askNew) return;
@@ -674,7 +682,7 @@ export default function RutinaDetalle() {
                 else begin(askNew.block, askNew.mode);
               },
             },
-            { label: 'Continuar la anterior', onPress: () => router.push(hrefToResume(kept)) },
+            { label: `Continuar ${keptName}`, style: 'link', onPress: () => router.push(hrefToResume(kept)) },
           ]}
         />
       ) : null}

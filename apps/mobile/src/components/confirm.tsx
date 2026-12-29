@@ -5,8 +5,8 @@ import { useButtonLook } from '../lib/brand';
 
 export interface ConfirmAction {
   label: string;
-  /** `primary` is the filled one; `cancel` just closes; `destructive` is drawn in the accent. */
-  style?: 'primary' | 'cancel' | 'destructive' | 'default';
+  /** `primary` is the filled one; `cancel` just closes; `destructive` is drawn in the accent; `link` is text alone (stacked). */
+  style?: 'primary' | 'cancel' | 'destructive' | 'default' | 'link';
   onPress?: () => void;
   /** The dialog stays up after the tap (there is something to wait for): the caller closes it. */
   stay?: boolean;
@@ -46,7 +46,22 @@ export function ConfirmDialog({
             {message ? <Text className="text-center font-sans text-[14px] leading-6 text-ink-2">{message}</Text> : null}
           </View>
           <View className={stacked ? 'gap-2.5' : 'flex-row gap-3'}>
-            {actions.map((a) => (
+            {actions.map((a) => a.style === 'link' ? (
+              <Pressable
+                key={a.label}
+                disabled={busy}
+                accessibilityRole="button"
+                onPress={() => {
+                  if (!a.stay) onClose();
+                  a.onPress?.();
+                }}
+                className={`items-center px-2 pb-1 pt-2.5 active:opacity-60 ${busy ? 'opacity-60' : ''}`}
+              >
+                <Text numberOfLines={2} className="text-center font-semibold text-[15px] text-accent">
+                  {a.label}
+                </Text>
+              </Pressable>
+            ) : (
               <Pressable
                 key={a.label}
                 disabled={busy}

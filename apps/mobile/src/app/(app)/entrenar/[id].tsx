@@ -695,7 +695,8 @@ function Player({
   return (
     <StepPlayer
       session={session}
-      section={partCount && partCount > 1 ? `${title} · Parte ${partIndex}/${partCount}` : title}
+      // An EMOM or a Tabata says its interval, not the block's heading too.
+      section={[session.intervals ? null : title, partCount && partCount > 1 ? `Parte ${partIndex}/${partCount}` : null].filter(Boolean).join(' · ')}
       track
       mustLog={workout.partOf?.kind === 'skill'}
       initial={resumed}
