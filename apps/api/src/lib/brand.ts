@@ -6,12 +6,12 @@ import { DEFAULT_BRAND, type Brand, type BrandFont, type Welcome } from '@dmtx/s
 export async function getBrand(db: Database): Promise<Brand> {
   const [row] = await db.select().from(brandSettings).where(eq(brandSettings.id, 'default')).limit(1);
   if (!row) return DEFAULT_BRAND;
-  const { brand, logoAssetId, logoDarkAssetId, markAssetId, markDarkAssetId } = row;
-  return { ...brand, logoAssetId, logoDarkAssetId, markAssetId, markDarkAssetId };
+  const { brand, logoAssetId, logoDarkAssetId } = row;
+  return { ...brand, logoAssetId, logoDarkAssetId };
 }
 
-export async function saveBrand(db: Database, { logoAssetId, logoDarkAssetId, markAssetId, markDarkAssetId, ...brand }: Brand) {
-  const values = { brand, logoAssetId, logoDarkAssetId, markAssetId, markDarkAssetId };
+export async function saveBrand(db: Database, { logoAssetId, logoDarkAssetId, ...brand }: Brand) {
+  const values = { brand, logoAssetId, logoDarkAssetId };
   await db
     .insert(brandSettings)
     .values({ id: 'default', ...values })
@@ -32,9 +32,11 @@ export function familiesInUse(b: Brand, w: Welcome): Map<string, string> {
   add(b.fonts.heading.family, 'los títulos');
   add(b.fonts.body.family, 'el texto');
   add(b.fonts.detail.family, 'los datos y etiquetas');
-  add(b.button.family, 'los botones');
+  add(b.button.primary.family, 'los botones');
+  add(b.button.secondary.family, 'los botones');
   for (const block of w.blocks) {
-    if (block.type === 'button') add(block.family, 'la pantalla de bienvenida');
+    if (block.type === 'image') continue;
+    if (block.type !== 'text') add(block.family, 'la pantalla de bienvenida');
     else for (const p of block.doc.flatMap((n) => (n.kind === 'list' ? n.items : [n]))) add(p.family, 'la pantalla de bienvenida');
   }
   return used;

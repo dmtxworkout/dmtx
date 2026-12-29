@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { uuidSchema } from '../common';
 
 // The app's brand, as the portal sets it («Marca»): its colors, typefaces,
-// buttons and logos. The app reads it when it opens and draws everything with
+// buttons and logo. The app reads it when it opens and draws everything with
 // it. What is worked out from it (the grays of each mode, the face of a font
 // for a weight, a button's look) lives here, so the portal's previews and the
 // app come out the same.
@@ -35,7 +35,7 @@ export const readableOn = (hex: string) => (isDark(hex) ? '#ffffff' : '#111114')
 export const FONT_WEIGHTS = [100, 200, 300, 400, 500, 600, 700, 800, 900] as const;
 export const FONT_WEIGHT_LABEL: Record<number, string> = { 100: 'Fina', 200: 'Extraligera', 300: 'Ligera', 400: 'Normal', 500: 'Media', 600: 'Seminegrita', 700: 'Negrita', 800: 'Extranegrita', 900: 'Negra' };
 const weightSchema = z.number().int().min(100).max(900).multipleOf(100);
-/** A typeface by its name: one the app ships with, or one uploaded. */
+/** A typeface by its name: one the app ships with, one of the catalog (font-catalog.ts), or one uploaded. */
 export const fontFamilySchema = z.string().trim().min(1).max(60);
 
 export interface FontFace {
@@ -43,7 +43,7 @@ export interface FontFace {
   italic: boolean;
 }
 const faces = (upright: number[], italic: number[]): FontFace[] => [...upright.map((weight) => ({ weight, italic: false })), ...italic.map((weight) => ({ weight, italic: true }))];
-/** What the app has inside; any other typeface is uploaded in «Marca». */
+/** What the app has inside; it downloads any other. */
 export const BUILT_IN_FONTS: Record<string, FontFace[]> = {
   Archivo: faces([400, 500, 600, 700, 800, 900], [400, 700, 900]),
   'IBM Plex Mono': faces([400, 500, 600, 700], [400, 700]),
@@ -80,19 +80,72 @@ export const uploadBrandFontSchema = z.object({
 });
 export type UploadBrandFont = z.infer<typeof uploadBrandFontSchema>;
 
+// --- The phone's modes --------------------------------------------------------
+
+export type Mode = 'light' | 'dark';
+/**
+ * Colors and pictures are set for both of the phone's modes at once; what the dark one has
+ * of its own is apart, in `dark`, over the rest. A key that isn't there is as in the light one.
+ */
+export function inMode<T extends { dark?: object }>(x: T, mode: Mode): Omit<T, 'dark'> {
+  const { dark, ...base } = x;
+  return (mode === 'dark' ? { ...base, ...dark } : base) as Omit<T, 'dark'>;
+}
+/** A change made while looking at a mode: in the dark one, `keys` change only there (and what ends up as in the light one is no longer its own). */
+export function putInMode<T extends object>(x: T, mode: Mode, keys: readonly string[], patch: Partial<Omit<T, 'dark'>>): T {
+  if (mode === 'light') return { ...x, ...patch };
+  const { dark: before, ...base } = x as Record<string, unknown> & { dark?: Record<string, unknown> };
+  const dark = { ...before };
+  for (const [k, v] of Object.entries(patch)) {
+    if (!keys.includes(k)) base[k] = v;
+    else if (JSON.stringify(v) === JSON.stringify(base[k])) delete dark[k];
+    else dark[k] = v;
+  }
+  return { ...base, ...(Object.keys(dark).length > 0 && { dark }) } as T;
+}
+
 // --- The brand ----------------------------------------------------------------
 
-const modeSchema = z.object({ bg: hexSchema, ink: hexSchema });
 /** A color left at null is worked out: the accent, or what reads on it. */
 const buttonColorsSchema = z.object({ bg: hexSchema.nullable(), color: hexSchema.nullable(), border: hexSchema.nullable() });
+export type ButtonColors = z.infer<typeof buttonColorsSchema>;
+/** The brand's two: the one that stands out and the one beside it, each placed by the app. */
+export type ButtonKind = 'primary' | 'secondary';
+/** How round the corners are: the four alike, or each its own (top left, top right, bottom right, bottom left). */
+export const cornersSchema = (max: number) => {
+  const corner = z.number().min(0).max(max);
+  return z.union([corner, z.object({ tl: corner, tr: corner, br: corner, bl: corner })]);
+};
+export type Corners = z.infer<ReturnType<typeof cornersSchema>>;
+export type FourCorners = Exclude<Corners, number>;
+export const fourCorners = (r: Corners): FourCorners => (typeof r === 'number' ? { tl: r, tr: r, br: r, bl: r } : r);
+/** One number again when they are all alike. */
+export const joinCorners = (c: FourCorners): Corners => (c.tl === c.tr && c.tl === c.br && c.tl === c.bl ? c.tl : c);
+/** As a style, of the web or of the app. `size`: what each is drawn at. */
+export const cornersStyle = (r: Corners, size: (n: number) => number = (n) => n) => {
+  const { tl, tr, br, bl } = fourCorners(r);
+  return { borderTopLeftRadius: size(tl), borderTopRightRadius: size(tr), borderBottomRightRadius: size(br), borderBottomLeftRadius: size(bl) };
+};
 export const BUTTON_LIMITS = { radius: [0, 40], height: [36, 72], size: [11, 24], borderWidth: [0, 6] } as const;
 const between = ([min, max]: readonly [number, number]) => z.number().min(min).max(max);
+/** All of a button: its colors (the light mode's) and its shape and text (both's). */
+const buttonStyleSchema = buttonColorsSchema.extend({
+  radius: cornersSchema(BUTTON_LIMITS.radius[1]),
+  height: between(BUTTON_LIMITS.height),
+  size: between(BUTTON_LIMITS.size),
+  borderWidth: between(BUTTON_LIMITS.borderWidth),
+  /** Null: the text's. */
+  family: fontFamilySchema.nullable(),
+  weight: weightSchema,
+});
+export type ButtonStyle = z.infer<typeof buttonStyleSchema>;
 
 export const brandSchema = z.object({
   accent: hexSchema,
   /** The background and the text of each mode; the grays between come from them. */
-  light: modeSchema,
-  dark: modeSchema,
+  light: z.object({ bg: hexSchema, ink: hexSchema }),
+  /** With what it changes of the accent and of the buttons' colors: without it, they are the light one's. */
+  dark: z.object({ bg: hexSchema, ink: hexSchema, accent: hexSchema.optional(), primary: buttonColorsSchema.partial().optional(), secondary: buttonColorsSchema.partial().optional() }),
   /** Offered first in every color picker of the portal. */
   colors: z.array(z.object({ name: z.string().trim().max(40), hex: hexSchema })).max(16),
   fonts: z.object({
@@ -101,43 +154,30 @@ export const brandSchema = z.object({
     /** Labels, durations and other data. */
     detail: z.object({ family: fontFamilySchema }),
   }),
-  button: z.object({
-    radius: between(BUTTON_LIMITS.radius),
-    height: between(BUTTON_LIMITS.height),
-    size: between(BUTTON_LIMITS.size),
-    borderWidth: between(BUTTON_LIMITS.borderWidth),
-    /** Null: the text's. */
-    family: fontFamilySchema.nullable(),
-    weight: weightSchema,
-    primary: buttonColorsSchema,
-    secondary: buttonColorsSchema,
-  }),
+  button: z.object({ primary: buttonStyleSchema, secondary: buttonStyleSchema }),
   /** `Tint`: one flat color, the text's of each mode; otherwise the picture as it is, with its own for dark backgrounds if there is one. */
   logoTint: z.boolean(),
   logoAssetId: uuidSchema.nullable(),
   logoDarkAssetId: uuidSchema.nullable(),
-  markTint: z.boolean(),
-  markAssetId: uuidSchema.nullable(),
-  markDarkAssetId: uuidSchema.nullable(),
 });
 export type Brand = z.infer<typeof brandSchema>;
-export const BRAND_IMAGES = ['logoAssetId', 'logoDarkAssetId', 'markAssetId', 'markDarkAssetId'] as const;
 /** All but its pictures: what the rest is worked out from. */
-export const brandStyleSchema = brandSchema.omit({ logoAssetId: true, logoDarkAssetId: true, markAssetId: true, markDarkAssetId: true });
+export const brandStyleSchema = brandSchema.omit({ logoAssetId: true, logoDarkAssetId: true });
 export type BrandStyle = z.infer<typeof brandStyleSchema>;
 
 /** A picture as the app gets it, and its width by its height. */
 export const appPictureSchema = z.object({ url: z.string(), aspect: z.number().positive().nullable() });
 export type AppPicture = z.infer<typeof appPictureSchema>;
 const logoSchema = appPictureSchema.nullable();
-/** What the app is drawn with (`GET /api/app/brand`): the brand, the uploaded typefaces it uses and its logos. */
+/** What the app is drawn with (`GET /api/app/brand`): the brand, the typefaces it uses and doesn't ship with, and its logo. */
 export const appBrandSchema = z.object({
   brand: brandStyleSchema,
-  fonts: z.array(brandFontSchema.pick({ id: true, family: true, weight: true, italic: true, path: true })),
-  images: z.object({ logo: logoSchema, logoDark: logoSchema, mark: logoSchema, markDark: logoSchema }),
+  fonts: z.array(brandFontSchema.pick({ id: true, family: true, weight: true, italic: true, path: true }).extend({ id: z.string() })),
+  images: z.object({ logo: logoSchema, logoDark: logoSchema }),
 });
 export type AppBrand = z.infer<typeof appBrandSchema>;
 
+const BUTTON: ButtonStyle = { bg: null, color: null, border: null, radius: 12, height: 48, size: 15, borderWidth: 1, family: null, weight: 700 };
 export const DEFAULT_BRAND: Brand = {
   accent: '#d1502a',
   light: { bg: '#ffffff', ink: '#111114' },
@@ -148,28 +188,17 @@ export const DEFAULT_BRAND: Brand = {
     { name: 'Blanco', hex: '#ffffff' },
   ],
   fonts: { heading: { family: 'Archivo', weight: 800 }, body: { family: 'Archivo' }, detail: { family: 'IBM Plex Mono' } },
-  button: {
-    radius: 12,
-    height: 48,
-    size: 15,
-    borderWidth: 1,
-    family: null,
-    weight: 700,
-    primary: { bg: null, color: null, border: null },
-    secondary: { bg: null, color: null, border: null },
-  },
+  button: { primary: BUTTON, secondary: BUTTON },
   logoTint: true,
   logoAssetId: null,
   logoDarkAssetId: null,
-  markTint: true,
-  markAssetId: null,
-  markDarkAssetId: null,
 };
 
 // --- What is worked out from it -------------------------------------------------
 
-export type Mode = 'light' | 'dark';
 export interface BrandPalette {
+  /** The one its colors are of. */
+  mode: Mode;
   bg: string;
   surface: string;
   surface2: string;
@@ -188,20 +217,23 @@ export interface BrandPalette {
   /** A picture or video still loading. */
   placeholder: string;
 }
-type Grays = Omit<BrandPalette, 'accent' | 'accentHover' | 'onAccent' | 'success' | 'bg' | 'ink'>;
+type Grays = Omit<BrandPalette, 'mode' | 'accent' | 'accentHover' | 'onAccent' | 'success' | 'bg' | 'ink'>;
 /** The grays drawn by hand for the original background and text. */
 const ORIGINAL: Record<Mode, Grays> = {
   light: { surface: '#f5f5f7', surface2: '#ececf0', surface3: '#e4e4ea', line: '#e0e0e6', line2: '#eeeef2', ink2: '#3e3e46', ink3: '#6b6b74', ink4: '#9a9aa2', placeholder: '#ececf0' },
   dark: { surface: '#16161b', surface2: '#1e1e25', surface3: '#22222a', line: '#26262e', line2: '#1a1a20', ink2: '#b8b8c0', ink3: '#8b8b93', ink4: '#6d6d75', placeholder: '#1c1c21' },
 };
+/** The accent of a mode. */
+export const brandAccent = (b: BrandStyle, mode: Mode): string => (mode === 'dark' && b.dark.accent) || b.accent;
 export function brandPalette(b: BrandStyle, mode: Mode): BrandPalette {
   const { bg, ink } = b[mode];
+  const accent = brandAccent(b, mode);
   const original = bg.toLowerCase() === DEFAULT_BRAND[mode].bg && ink.toLowerCase() === DEFAULT_BRAND[mode].ink;
   const on = (part: number) => mixHex(bg, ink, part);
   const grays: Grays = original
     ? ORIGINAL[mode]
     : { surface: on(0.04), surface2: on(0.08), surface3: on(0.105), line: on(0.125), line2: on(0.065), ink2: on(0.78), ink3: on(0.59), ink4: on(0.42), placeholder: on(0.08) };
-  return { bg, ink, ...grays, accent: b.accent, accentHover: mixHex(b.accent, '#000000', 0.1), onAccent: readableOn(b.accent), success: mode === 'dark' ? '#4c9c6b' : '#3f8a5c' };
+  return { mode, bg, ink, ...grays, accent, accentHover: mixHex(accent, '#000000', 0.1), onAccent: readableOn(accent), success: mode === 'dark' ? '#4c9c6b' : '#3f8a5c' };
 }
 
 export interface ButtonLook {
@@ -209,17 +241,21 @@ export interface ButtonLook {
   color: string;
   border: string;
   borderWidth: number;
-  radius: number;
+  radius: Corners;
   height: number;
   size: number;
   family: string;
   weight: number;
 }
-/** A button of the brand on a page of that palette. `over`: on a picture, where the plain one is glassy. */
-export function brandButton(b: BrandStyle, p: BrandPalette, kind: 'primary' | 'secondary', over = false): ButtonLook {
-  const c = b.button[kind];
-  const { radius, height, size, weight, borderWidth } = b.button;
-  const bg = c.bg ?? (kind === 'primary' ? b.accent : null);
+/** The colors set for one of the brand's buttons in a mode. */
+export const brandButtonColors = (b: BrandStyle, mode: Mode, kind: ButtonKind): ButtonColors => {
+  const { bg, color, border } = b.button[kind];
+  return { bg, color, border, ...(mode === 'dark' && b.dark[kind]) };
+};
+/** A button of the brand on a page of that palette. `over`: on a picture, where the plain one is glassy. `c`: other colors than its own. */
+export function brandButton(b: BrandStyle, p: BrandPalette, kind: ButtonKind, over = false, c: ButtonColors = brandButtonColors(b, p.mode, kind)): ButtonLook {
+  const { radius, height, size, weight, borderWidth, family } = b.button[kind];
+  const bg = c.bg ?? (kind === 'primary' ? p.accent : null);
   return {
     bg: bg ?? (over ? 'rgba(0,0,0,0.2)' : 'transparent'),
     color: c.color ?? (bg ? readableOn(bg) : p.ink),
@@ -229,6 +265,6 @@ export function brandButton(b: BrandStyle, p: BrandPalette, kind: 'primary' | 's
     height,
     size,
     weight,
-    family: b.button.family ?? b.fonts.body.family,
+    family: family ?? b.fonts.body.family,
   };
 }

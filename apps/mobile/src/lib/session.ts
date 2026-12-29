@@ -43,11 +43,9 @@ export interface ExerciseStep {
   perSide: boolean;
   set: number | null;
   totalSets: number | null;
-  /** The pass through its block («Ronda 2 de 3»); null when the block goes once. */
+  /** The pass through its block («Ronda 2 de 3»), or an EMOM's interval; null when the block goes once. */
   round: number | null;
   rounds: number | null;
-  /** For EMOM: reps to complete within the interval (shown alongside the timer). */
-  withinReps: number | null;
   /** This user's most recent result for the exercise ("beat your last"). */
   last: LastResult | null;
 }
@@ -76,6 +74,10 @@ export interface Session {
   capSeconds: number | null;
   /** Number of exercise steps in one circuit pass (AMRAP round detection). */
   circuitLength: number;
+  /** An EMOM or a Tabata: how many intervals it has (each step's `round` is its interval). */
+  intervals?: number;
+  /** How long an EMOM's interval is. Its clock runs over the interval's steps, whose rests have no time of their own (`seconds` 0). */
+  intervalSeconds?: number;
   steps: Step[];
 }
 
@@ -108,7 +110,7 @@ function exerciseStep(
   item: WorkoutItem,
   set: number | null,
   totalSets: number | null,
-  opts?: { measure?: StepMeasure; scoreMeasure?: StepMeasure; targetSeconds?: number | null; withinReps?: number | null; round?: number; rounds?: number },
+  opts?: { measure?: StepMeasure; scoreMeasure?: StepMeasure; targetSeconds?: number | null; round?: number; rounds?: number },
 ): ExerciseStep {
   const measure = opts?.measure ?? measureOf(item);
   const load = item.loadPrescription;
@@ -140,7 +142,6 @@ function exerciseStep(
     totalSets,
     round: opts?.rounds && opts.rounds > 1 ? (opts.round ?? 1) : null,
     rounds: opts?.rounds && opts.rounds > 1 ? opts.rounds : null,
-    withinReps: opts?.withinReps ?? null,
     last: item.exercise?.lastResult ?? null,
   };
 }
@@ -279,38 +280,32 @@ export function buildSession(workout: PlayView): Session {
         );
         if (rest > 0 && r < rounds - 1) {
           const nextItem = items[(r + 1) % Math.max(1, items.length)];
-          steps.push(restStep(rest, nextItem?.exercise?.name ?? null));
+          steps.push({ ...restStep(rest, nextItem?.exercise?.name ?? null), round: r + 1 });
         }
       }
-      return { ...base, mode: 'sequential', capSeconds: null, circuitLength: 0, steps };
+      return { ...base, mode: 'sequential', capSeconds: null, circuitLength: 0, intervals: rounds, steps };
     }
 
     case 'emom': {
       const cfg = config(workout, 'emom');
       const steps: Step[] = [];
-      const rounds = cfg?.rounds ?? 1; // total intervals
-      const interval = cfg?.intervalSeconds ?? 60;
-      // One SLOT per interval, rotating: a slot is a block ("min 2:" + its
-      // exercises) or a loose exercise. The first exercise of the slot carries
-      // the interval timer; the rest of the slot follows as untimed steps.
+      const total = cfg?.rounds && cfg.rounds > 0 ? cfg.rounds : 1;
+      const seconds = cfg?.intervalSeconds && cfg.intervalSeconds > 0 ? cfg.intervalSeconds : 60;
+      // One SLOT per interval, rotating: a slot is a group ("min 2:" + its exercises) or a loose exercise.
+      // Its exercises go one after the other on the interval's clock, and what is left of it is the rest.
       const slots = workout.blocks
-        .map((b) => ({ b, items: b.items.filter((it) => it.kind === 'exercise'), slot: 0 }))
+        .map((b) => ({ b, items: b.items.filter((it) => it.kind === 'exercise' && it.exercise) }))
         .filter((s) => s.items.length > 0)
         .map((s, i) => ({ ...s, slot: s.items[0]!.intervalIndex ?? i }))
         .sort((a, b) => a.slot - b.slot);
-      for (let i = 0; i < rounds; i += 1) {
-        const s = slots[i % Math.max(1, slots.length)];
-        if (!s) break;
+      for (let i = 0; slots.length && i < total; i += 1) {
+        const s = slots[i % slots.length]!;
         const bi = workout.blocks.indexOf(s.b);
-        s.items.forEach((item, j) => {
-          steps.push(
-            exerciseStep(s.b, bi, item, null, null, j === 0
-              ? { measure: 'time', targetSeconds: interval, withinReps: item.reps }
-              : {}),
-          );
-        });
+        for (const item of s.items) steps.push({ ...exerciseStep(s.b, bi, item, null, null), round: i + 1, rounds: total });
+        // Nothing to rest for after the last one.
+        if (i < total - 1) steps.push({ ...restStep(0, slots[(i + 1) % slots.length]!.items[0]!.exercise!.name), round: i + 1 });
       }
-      return { ...base, mode: 'sequential', capSeconds: null, circuitLength: 0, steps };
+      return { ...base, mode: 'sequential', capSeconds: null, circuitLength: 0, intervals: total, intervalSeconds: seconds, steps };
     }
 
     case 'circuit': {

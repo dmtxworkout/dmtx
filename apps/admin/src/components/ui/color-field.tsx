@@ -63,7 +63,7 @@ export interface AutoColor {
 }
 
 /** The picker itself, to go in a popover. */
-export function ColorPanel({ value, onChange, auto }: { value: string; onChange: (hex: string) => void; auto?: AutoColor }) {
+export function ColorPanel({ value, onChange, auto, onBack }: { value: string; onChange: (hex: string) => void; auto?: AutoColor; /** It is the dark mode's own: back to the light one's. */ onBack?: () => void }) {
   const brand = useBrand().data;
   const [hsv, setHsv] = useState(() => toHsv(value));
   const [text, setText] = useState(value.slice(1));
@@ -101,7 +101,7 @@ export function ColorPanel({ value, onChange, auto }: { value: string; onChange:
     };
   };
   const dropper = typeof window !== 'undefined' ? (window as unknown as { EyeDropper?: EyeDropperCtor }).EyeDropper : undefined;
-  const own = [...new Set([...(brand ? [brand.accent, ...brand.colors.map((c) => c.hex)] : [])].map((c) => c.toLowerCase()))];
+  const own = [...new Set([...(brand ? [brand.accent, ...(brand.dark.accent ? [brand.dark.accent] : []), ...brand.colors.map((c) => c.hex)] : [])].map((c) => c.toLowerCase()))];
   const names = new Map(brand?.colors.map((c) => [c.hex.toLowerCase(), c.name]));
   const swatches = (label: string, list: string[]) =>
     list.length > 0 && (
@@ -123,6 +123,11 @@ export function ColorPanel({ value, onChange, auto }: { value: string; onChange:
             <span className="absolute left-1/2 top-1/2 h-px w-6 -translate-x-1/2 -translate-y-1/2 -rotate-45 bg-accent" />
           </span>
           {auto.label}
+        </button>
+      )}
+      {onBack && (
+        <button type="button" onClick={onBack} className="-mt-1 self-start text-[12.5px] font-semibold text-accent-dark hover:underline">
+          Usar el del modo claro
         </button>
       )}
       <div
@@ -188,17 +193,35 @@ export function ColorPanel({ value, onChange, auto }: { value: string; onChange:
   );
 }
 
-/** A labelled color. `auto`: it can be left unset (`null`), and then it is this one. */
-export function ColorField({ label, value, auto, autoLabel = 'Automático', onChange }: { label: string; value: string | null; auto?: string; autoLabel?: string; onChange: (hex: string | null) => void }) {
+/** Beside what the dark mode has of its own: back to the light one's. */
+export function SameAsLight({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" title="Usar el del modo claro" aria-label="Usar el del modo claro" onClick={onClick} className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-accent hover:bg-accent-tint/60">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+      </svg>
+    </button>
+  );
+}
+
+/** A labelled color. `auto`: it can be left unset (`null`), and then it is this one; `showAuto` says which, instead of `autoLabel`. */
+export function ColorField({ label, value, auto, autoLabel = 'Automático', showAuto = false, onChange, onBack, hideLabel = false }: { showAuto?: boolean; label: string; hideLabel?: boolean; /** It is the dark mode's own: back to the light one's. */ onBack?: () => void; value: string | null; auto?: string; autoLabel?: string; onChange: (hex: string | null) => void }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const shown = value ?? toHex(auto) ?? '#ffffff';
+  // One see-through has no code to say.
+  const said = value ?? (showAuto ? (auto === 'transparent' ? 'Sin color' : /^#/.test(auto ?? '') ? auto : autoLabel) : autoLabel);
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-[13px] font-semibold text-ink">{label}</span>
-      <button ref={button} type="button" aria-label={`${label}: ${value ?? autoLabel}`} aria-expanded={open} onClick={() => setOpen((o) => !o)} className={cn('flex h-[38px] w-full min-w-0 items-center gap-2 rounded-[10px] border bg-surface px-2 text-left text-[13px] text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20', open ? 'border-accent/40' : 'border-line-2 hover:border-faint-2')}>
+      {!hideLabel && (
+        <span className="flex h-5 items-center justify-between gap-1 text-[13px] font-semibold text-ink">
+          <span className="truncate">{label}</span>
+          {onBack && <SameAsLight onClick={onBack} />}
+        </span>
+      )}
+      <button ref={button} type="button" aria-label={`${label}: ${said}`} aria-expanded={open} onClick={() => setOpen((o) => !o)} className={cn('flex h-[38px] w-full min-w-0 items-center gap-2 rounded-[10px] border bg-surface px-2 text-left text-[13px] text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20', open ? 'border-accent/40' : 'border-line-2 hover:border-faint-2')}>
         <span className="h-[22px] w-[22px] shrink-0 rounded-md border border-black/15" style={{ background: value ?? auto ?? 'transparent' }} />
-        <span className={cn('truncate', value ? 'uppercase' : 'text-ink-3')}>{value ?? autoLabel}</span>
+        <span className={cn('truncate', said?.startsWith('#') ? 'uppercase' : 'text-ink-3')}>{said}</span>
       </button>
       {open && (
         <Popover anchor={button} onClose={() => setOpen(false)} width="auto">

@@ -3,16 +3,13 @@
 import { cn } from '@/lib/utils';
 
 /**
- * The page control of a list: a small pill with previous / next and «1–25 de 312». `sticky` keeps it
- * in view at the bottom of the scrolling area it sits in (leave room under the rows so it never
- * covers the last one); otherwise it sits in the flow.
+ * The page control of a list: a small pill with previous / next and «1–25 de 312».
  */
 export function Pager({
   page,
   pageSize,
   total,
   onPage,
-  sticky = false,
   className,
 }: {
   /** 1-based. */
@@ -20,7 +17,6 @@ export function Pager({
   pageSize: number;
   total: number;
   onPage: (page: number) => void;
-  sticky?: boolean;
   className?: string;
 }) {
   if (total <= 0) return null;
@@ -36,7 +32,6 @@ export function Pager({
       aria-label="Páginas"
       className={cn(
         'flex w-fit items-center gap-1 rounded-full border border-line-2 bg-surface p-1 text-[13px] text-ink shadow-[0_8px_24px_-8px_rgba(0,0,0,0.25)]',
-        sticky && 'sticky bottom-4 z-20',
         className,
       )}
     >

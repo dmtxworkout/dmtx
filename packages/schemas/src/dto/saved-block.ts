@@ -3,7 +3,7 @@ import { uuidSchema, updateSchemaOf } from '../common';
 import { blockContentInputSchema, blockContentSchema, revisionRefSchema } from './workout';
 
 /**
- * A saved block («Bloque guardado»): a block shared by many rutinas through a
+ * A saved block («Bloque»): a block shared by many rutinas through a
  * link (`workout_blocks.saved_block_id`). Edited once, every rutina sees it;
  * «Desvincular» copies it into the rutina's own block. It has no section of
  * its own: each rutina's block decides whether it is its warm-up, its work or

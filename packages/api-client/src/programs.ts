@@ -12,7 +12,7 @@ import type { Paginated } from './exercises';
 
 export function programsApi(http: Http) {
   return {
-    list(query?: Partial<PaginationQuery>): Promise<Paginated<ProgramListItem>> {
+    list(query?: Partial<PaginationQuery> & { /** Only the published ones without a cover. */ missing?: 'cover' }): Promise<Paginated<ProgramListItem>> {
       return http.request(`/api/programs${listQuery(query)}`);
     },
     get(id: string): Promise<Program> {

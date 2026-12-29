@@ -152,6 +152,9 @@ export const activityEvents = pgTable(
     kind: activityKindEnum().notNull(),
     contentId: uuid(),
     contentName: text(),
+    // Of a start: the block, and the program's day it was started from (no foreign key, like a log's).
+    blockName: text(),
+    programDayId: uuid(),
     query: text(),
     filters: jsonb().$type<string[]>(),
     results: integer(),
@@ -200,7 +203,7 @@ export const activityDailyUsers = pgTable(
 
 /**
  * What a member liked (the heart on a rutina, program or skill): their «Me
- * gusta» list, and what «Te puede gustar» on the home is drawn from.
+ * gusta» list, and one of the things the home's picks are drawn from.
  * `contentId` has no foreign key (it points at one of three tables); a like of
  * content that is gone is simply not shown.
  */

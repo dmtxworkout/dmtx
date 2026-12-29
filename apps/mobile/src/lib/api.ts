@@ -74,7 +74,8 @@ export const api = {
     req<{ sent: true; resendIn: number }>('/app/me/email-code', { method: 'POST' }),
   updateProfile: (input: UpdateProfileInput) =>
     req<Profile>('/app/me/profile', { method: 'PATCH', body: JSON.stringify(input) }),
-  home: () => req<Home>('/app/home'),
+  /** `inProgress`: the rutina half-way right now, which the picks leave out. */
+  home: (inProgress: string | null) => req<Home>(`/app/home${inProgress ? `?inProgress=${encodeURIComponent(inProgress)}` : ''}`),
   filters: () => req<BrowseFilters>('/app/filters'),
   browse: (opts?: {
     q?: string;

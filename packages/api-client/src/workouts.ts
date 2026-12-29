@@ -12,7 +12,7 @@ import type { Paginated } from './exercises';
 export function workoutsApi(http: Http) {
   return {
     /** `variant` is a tag's id («Gym»): only the rutinas with a variant carrying it. */
-    list(query?: Partial<PaginationQuery> & { variant?: string; listed?: boolean }): Promise<Paginated<WorkoutListItem>> {
+    list(query?: Partial<PaginationQuery> & { variant?: string; listed?: boolean; /** Only the published ones without a cover. */ missing?: 'cover' }): Promise<Paginated<WorkoutListItem>> {
       const extra: string[] = [];
       if (query?.variant) extra.push(`variant=${query.variant}`);
       if (query?.listed !== undefined) extra.push(`listed=${query.listed}`);
@@ -39,7 +39,7 @@ export function workoutsApi(http: Http) {
     unlinkBlock(id: string, blockId: string): Promise<Workout> {
       return http.request(`/api/workouts/${id}/blocks/${blockId}/unlink`, { method: 'POST' });
     },
-    /** «Guardar como bloque guardado»: the block's content becomes a saved block, and the block links it. */
+    /** «Guardar para reutilizar»: the block's content becomes a saved block, and the block links it. */
     saveBlock(id: string, blockId: string, name: string): Promise<Workout> {
       return http.request(`/api/workouts/${id}/blocks/${blockId}/save`, { method: 'POST', body: JSON.stringify({ name }) });
     },

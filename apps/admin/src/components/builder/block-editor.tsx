@@ -3,7 +3,7 @@
 // The floating card's body for a BLOCK: «Texto | Video | Objetivo», the dark
 // text editor (one block at a time) or the block's class video, the live
 // preview and the saved-block notices («Editar en todas», «Desvincular»). Its
-// secondary actions («Usar un bloque guardado…», «Guardar como bloque guardado»,
+// secondary actions («Usar un bloque existente…», «Guardar para reutilizar»,
 // «Eliminar bloque») go in the card's «···» menu: `blockMenu` builds them,
 // `SaveBlockDialog` asks the saved block's name.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -136,12 +136,12 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
       <SharedGate
         where={
           <>
-            <strong className="font-semibold text-ink">{others === 0 ? 'Ninguna otra rutina' : others === 1 ? '1 rutina más' : `${others} rutinas más`}</strong> {others === 1 ? 'usa' : 'usan'} este bloque guardado.
+            <strong className="font-semibold text-ink">{others === 0 ? 'Ninguna otra rutina' : others === 1 ? '1 rutina más' : `${others} rutinas más`}</strong> {others === 1 ? 'usa' : 'usan'} este bloque.
           </>
         }
         primary={{ label: 'Editar en todas las rutinas', onClick: () => onChange({ editingSaved: true }) }}
         secondary={onUnlink ? { label: 'Desvincular y editar independientemente', onClick: onUnlink } : undefined}
-        explain="Editar el bloque guardado cambia todas las rutinas, programas y skills que lo usan, al guardar. Desvincular hace una copia propia de esta rutina. Las sesiones ya hechas no cambian."
+        explain="Editar el bloque cambia todas las rutinas, programas y skills que lo usan, al guardar. Desvincular hace una copia propia de esta rutina. Las sesiones ya hechas no cambian."
       >
         {onRemove && (
           <GateLink danger onClick={onRemove}>
@@ -183,7 +183,7 @@ export function BlockEditor({ block, onChange, catalog, exerciseMedia: _exercise
         {/* Nothing written yet: the block may be a saved one instead. */}
         {!linked && onPickSaved && !block.text.trim() && !block.videoAssetId && !block.goals.length && (
           <Button variant="outline" size="sm" onClick={onPickSaved}>
-            Usar un bloque guardado…
+            Usar un bloque existente…
           </Button>
         )}
       </div>
@@ -287,17 +287,17 @@ export function blockMenu(block: BlockDraft, on: { unlink?: () => void; pickSave
   const items: ActionItem[] = [];
   // A linked saved block being edited: a copy of its own instead (the gate has its own «Desvincular» before that).
   if (linked && block.editingSaved && on.unlink) items.push({ label: 'Desvincular', onSelect: on.unlink });
-  if (!linked && on.pickSaved && empty) items.push({ label: 'Usar un bloque guardado…', onSelect: on.pickSaved });
-  if (!linked && on.saveAs) items.push({ label: 'Guardar como bloque guardado', onSelect: on.saveAs });
+  if (!linked && on.pickSaved && empty) items.push({ label: 'Usar un bloque existente…', onSelect: on.pickSaved });
+  if (!linked && on.saveAs) items.push({ label: 'Guardar para reutilizar', onSelect: on.saveAs });
   items.push({ label: 'Eliminar bloque', danger: true, onSelect: on.remove });
   return items;
 }
 
-/** «Guardar como bloque guardado»: asks the saved block's name (the block's own name to start). */
+/** «Guardar para reutilizar»: asks the saved block's name (the block's own name to start). */
 export function SaveBlockDialog({ initial, onClose, onSave }: { initial: string; onClose: () => void; onSave: (name: string) => void }) {
   const [name, setName] = useState(initial);
   return (
-    <Dialog open onClose={onClose} title="Guardar como bloque guardado" className="max-w-md">
+    <Dialog open onClose={onClose} title="Guardar para reutilizar" className="max-w-md">
       <form
         className="flex flex-col gap-3 px-5 py-4"
         onSubmit={(e) => {
@@ -306,7 +306,7 @@ export function SaveBlockDialog({ initial, onClose, onSave }: { initial: string;
         }}
       >
         <p className="text-[13px] text-ink-3">El bloque pasa a ser uno compartido: otras rutinas podrán enlazarlo y un cambio llega a todas.</p>
-        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Nombre del bloque guardado" className={inputClass} />
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Nombre del bloque" className={inputClass} />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>
             Cancelar

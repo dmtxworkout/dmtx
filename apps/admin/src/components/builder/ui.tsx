@@ -34,9 +34,9 @@ export function Row({ label, hint, children }: { label: ReactNode; hint?: ReactN
 }
 
 /** «Gym | Casa», «Texto | Video»: one of a few, the chosen one white on the grey track. */
-export function Seg<T extends string>({ value, options, onChange, size = 'md', label }: { value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void; size?: 'sm' | 'md'; label: string }) {
+export function Seg<T extends string>({ value, options, onChange, size = 'md', wide = false, label }: { value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void; size?: 'sm' | 'md'; /** From side to side, in equal parts. */ wide?: boolean; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex gap-0.5 rounded-[10px] bg-line-3 p-[3px]">
+    <div role="radiogroup" aria-label={label} className={cn('gap-0.5 rounded-[10px] bg-line-3 p-[3px]', wide ? 'grid auto-cols-fr grid-flow-col' : 'inline-flex')}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -45,7 +45,7 @@ export function Seg<T extends string>({ value, options, onChange, size = 'md', l
           aria-checked={o.value === value}
           onClick={() => onChange(o.value)}
           className={cn(
-            'rounded-lg border-0 text-[13px] transition-colors',
+            'rounded-lg border-0 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/30',
             size === 'sm' ? 'h-7 px-3' : 'h-[30px] px-3.5',
             o.value === value ? 'bg-surface font-semibold text-ink shadow-[0_1px_2px_rgba(26,26,26,0.08)]' : 'text-ink-2 hover:text-ink',
           )}

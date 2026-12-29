@@ -24,7 +24,7 @@ module.exports = {
         'placeholder': 'rgb(var(--placeholder) / <alpha-value>)',
       },
       // The brand's typefaces (src/lib/brand.tsx says which face each one is).
-      fontFamily: Object.fromEntries(['sans', 'medium', 'semibold', 'bold', 'heading', 'subheading', 'mono', 'mono-medium', 'mono-semibold', 'button'].map((k) => [k, [`var(--font-${k})`]])),
+      fontFamily: Object.fromEntries(['sans', 'medium', 'semibold', 'bold', 'heading', 'subheading', 'mono', 'mono-medium', 'mono-semibold'].map((k) => [k, [`var(--font-${k})`]])),
     },
   },
   plugins: [],

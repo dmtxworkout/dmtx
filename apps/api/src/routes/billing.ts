@@ -8,7 +8,7 @@ import type { Database } from '@dmtx/db';
 import { LIVE_SUBSCRIPTION_STATUS } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
 import { resolveEntitlement } from '../lib/entitlement';
-import { createSetupIntent, getPlan, subscribeWithSetupIntent } from '../lib/billing';
+import { choosePlan, createSetupIntent, offeredPlans, subscribeWithSetupIntent } from '../lib/billing';
 import { chargeNow } from '../lib/charges';
 import { requireUser } from '../middleware/auth';
 
@@ -24,13 +24,13 @@ const liveOf = async (db: Database, userId: string) =>
       .limit(1)
   )[0];
 
-/** GET /api/app/me/billing — the price, the trial, the saved card, what's next and the charges so far. */
+/** GET /api/app/me/billing — the price (or the plans to choose from), the trial, the saved card, what's next and the charges so far. */
 billingRoute.get('/', async (c) => {
   const db = c.get('db');
   const userId = c.get('user')!.id;
-  const [entitlement, plan, live, history] = await Promise.all([
+  const [entitlement, plans, live, history] = await Promise.all([
     resolveEntitlement(db, c.env, userId),
-    getPlan(db, c.env),
+    offeredPlans(db),
     liveOf(db, userId),
     db
       .select()
@@ -39,12 +39,13 @@ billingRoute.get('/', async (c) => {
       .orderBy(desc(invoices.issuedAt))
       .limit(24),
   ]);
-  // Who's subscribed sees their own price; everyone else, the plan's.
+  // Who's subscribed sees their own price; everyone else, the plans.
   const subscribed = Boolean(live?.defaultPaymentMethodId && live.unitAmount > 0);
   return c.json({
     price: subscribed
       ? { amountCents: live!.unitAmount, currency: live!.currency, intervalUnit: live!.intervalUnit, intervalCount: live!.intervalCount }
-      : { amountCents: plan.amountCents, currency: plan.currency, intervalUnit: plan.intervalUnit, intervalCount: plan.intervalCount },
+      : null,
+    plans: subscribed ? [] : plans,
     trialEndsAt: entitlement.source === 'trial' ? entitlement.trialEndsAt : null,
     subscribed,
     status: live?.status ?? null,
@@ -74,6 +75,14 @@ billingRoute.get('/', async (c) => {
 billingRoute.post('/setup-intent', async (c) => {
   const clientSecret = await createSetupIntent(c.get('db'), c.env, c.get('user')!.id);
   return c.json({ clientSecret });
+});
+
+/** PUT /api/app/me/billing/setup-intent/:id/plan — the plan it is for, set just before the card is confirmed. */
+billingRoute.put('/setup-intent/:id/plan', async (c) => {
+  const body = z.object({ planId: z.uuid() }).safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: 'Elige un plan' }, 400);
+  const ok = await choosePlan(c.get('db'), c.env, c.get('user')!.id, c.req.param('id'), body.data.planId);
+  return ok ? c.json({ ok: true }) : c.json({ error: 'Ese plan ya no está disponible. Elige otro.' }, 409);
 });
 
 /** POST /api/app/me/billing/subscribe — the card is confirmed: keep it and subscribe. */

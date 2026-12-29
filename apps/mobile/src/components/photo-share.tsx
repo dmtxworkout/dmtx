@@ -6,13 +6,11 @@ import * as ImagePicker from 'expo-image-picker';
 import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 import { captureRef } from 'react-native-view-shot';
-import { Button } from './ui';
+import { Button, Logo } from './ui';
 import { ConfirmDialog } from './confirm';
 import { BackIcon } from './icons';
 import { mmss } from '../lib/format';
 import { useColors } from '../theme';
-
-const whiteLogo = require('../../assets/images/logo-white.png');
 
 /** What the card says about the session, under the photo. */
 export interface PhotoContext {
@@ -167,7 +165,7 @@ export function PhotoShare({ context, onClose }: { context: PhotoContext; onClos
               <Rect x={0} y={cardHeight * 0.5} width={cardWidth} height={cardHeight * 0.5} fill="url(#bottom)" />
             </Svg>
             <View pointerEvents="none" className="absolute inset-x-0 top-7 items-center">
-              <Image source={whiteLogo} style={{ height: 56, width: 56 * (191 / 150) }} resizeMode="contain" />
+              <Logo height={56} color="#ffffff" dark />
             </View>
             <View pointerEvents="none" className="absolute bottom-7 left-6 right-6 items-end gap-3">
               <View className="items-end">

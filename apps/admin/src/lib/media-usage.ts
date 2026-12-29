@@ -7,7 +7,7 @@ export const USAGE_LABEL: Record<MediaUsageItem['type'], string> = {
   program: 'Programa',
   skill: 'Skill',
   skillLevel: 'Nivel de skill',
-  savedBlock: 'Bloque guardado',
+  savedBlock: 'Bloque',
   welcome: 'App',
   brand: 'App',
 };
@@ -17,7 +17,7 @@ export const USAGE_LABEL_PLURAL: Record<MediaUsageItem['type'], string> = {
   program: 'Programas',
   skill: 'Skills',
   skillLevel: 'Niveles de skill',
-  savedBlock: 'Bloques guardados',
+  savedBlock: 'Bloques',
   welcome: 'App',
   brand: 'App',
 };
@@ -28,10 +28,10 @@ const PATH: Record<MediaUsageItem['type'], string> = {
   skill: '/skills',
   skillLevel: '/skills',
   savedBlock: '/bloques',
-  welcome: '/bienvenida',
-  brand: '/marca',
+  welcome: '/configuracion/bienvenida',
+  brand: '/configuracion/marca',
 };
 /** The page that edits it (the welcome screen and the brand are one page each, without an id). */
 export const usageHref = (u: Pick<MediaUsageItem, 'type' | 'id'>) => (u.type === 'welcome' || u.type === 'brand' ? PATH[u.type] : `${PATH[u.type]}/${u.id}`);
 export const usageFieldLabel = (field: MediaUsageItem['field']) =>
-  ({ video: 'video', thumbnail: 'portada', background: 'fondo', logo: 'logo' })[field];
+  ({ video: 'video', thumbnail: 'portada', background: 'fondo', image: 'imagen', logo: 'logo' })[field];

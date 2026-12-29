@@ -11,8 +11,6 @@ export const brandSettings = pgTable('brand_settings', {
   brand: jsonb().$type<BrandStyle>().notNull(),
   logoAssetId: image(),
   logoDarkAssetId: image(),
-  markAssetId: image(),
-  markDarkAssetId: image(),
   ...timestamps,
 });
 

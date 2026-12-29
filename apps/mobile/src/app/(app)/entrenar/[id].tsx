@@ -12,7 +12,6 @@ import { blockDone, blockFields, blockTitle, blockVideoUrl, hasExercises, headin
 import type { PhotoContext } from '../../../components/photo-share';
 import { StepPlayer, type StepResult } from '../../../components/step-player';
 import { AmrapPlayer } from '../../../components/player-amrap';
-import { EmomPlayer } from '../../../components/player-emom';
 import { SectionIntro, SegmentPlayer } from '../../../components/player-guided';
 import { VideoPhase } from '../../../components/video-phase';
 import { ModeChoice } from '../../../components/mode-choice';
@@ -21,9 +20,9 @@ import type { PlayView, WorkoutBlock, WorkoutDetail } from '../../../lib/types';
 import { api } from '../../../lib/api';
 import { saveLog } from '../../../lib/pending-logs';
 import { useSessionSave } from '../../../lib/session-save';
-import { beginInProgress, clearInProgress, getInProgress, releaseInProgress, updateInProgress, type InProgress, type StepsSnapshot } from '../../../lib/in-progress';
+import { beginInProgress, classKey, clearInProgress, getInProgress, releaseInProgress, updateInProgress, type InProgress, type StepsSnapshot } from '../../../lib/in-progress';
 import { partialLog } from '../../../lib/partial-session';
-import { useTrackActivity } from '../../../lib/activity';
+import { useTrackStart } from '../../../lib/activity';
 import { applySwaps, useSwaps } from '../../../lib/swaps';
 import { buildSession, type ExerciseStep } from '../../../lib/session';
 import { mmss } from '../../../lib/format';
@@ -37,10 +36,9 @@ export default function Entrenar() {
   // `skill`: the skill it is trained as a level of.
   // `block`: the block of the rutina to play; the first main block without it.
   // `variant`: the variant the block belongs to («Gym», «Casa»); the rutina's first without it.
-  // `resume`: pick up the session kept on the phone (left half-way when the app closed) where it was.
+  // `resume`: pick up the session kept on the phone (left half-way) where it was.
   const { id, mode, day, skill, block, variant, resume } = useLocalSearchParams<{ id: string; mode?: TrainingMode; day?: string; skill?: string; block?: string; variant?: string; resume?: string }>();
   const q = useQuery({ queryKey: ['workout', id, variant ?? null, day ?? skill ?? null], queryFn: () => api.workout(id, variant, day, skill) });
-  useTrackActivity('start_workout', id);
   // Saved for offline use: without the API it plays from the copy kept with
   // the download, and the demos play from the phone either way.
   const download = useDownload(id);
@@ -62,6 +60,8 @@ export default function Entrenar() {
   // The session kept on the phone, when it is this block's.
   const kept = resume === '1' ? getInProgress() : null;
   const picked = kept && kept.workoutId === workout.id && kept.blockId === main.id ? kept : null;
+  // Its block is gone from the rutina: starting another one in its place would be a surprise.
+  if (resume === '1' && !picked) return <GoneSession />;
   return (
     <Session
       key={main.id}
@@ -75,10 +75,21 @@ export default function Entrenar() {
   );
 }
 
+function GoneSession() {
+  const router = useRouter();
+  return (
+    <View className="flex-1 items-center justify-center gap-4 bg-bg px-8">
+      <Text className="text-center font-heading text-[20px] text-ink">Ya no se puede continuar</Text>
+      <Text className="text-center font-sans text-[14px] leading-6 text-ink-3">La rutina cambió y ese bloque ya no está. Puedes terminar la sesión desde Inicio con lo que marcaste.</Text>
+      <Button label="Ir a Inicio" className="px-8" onPress={() => router.replace('/(app)/(tabs)/inicio')} />
+    </View>
+  );
+}
+
 /** What a player keeps on the phone about the session it plays (see lib/in-progress.ts). */
 export interface Keep {
   /** The session's identity and start. */
-  base: Pick<InProgress, 'workoutId' | 'variantId' | 'blockId' | 'programDayId' | 'skillId' | 'title' | 'startedAt'>;
+  base: Pick<InProgress, 'workoutId' | 'variantId' | 'blockId' | 'programDayId' | 'skillId' | 'title' | 'thumbnailUrl' | 'startedAt'>;
   /** A block of several parts: the ones already done and which one this is. */
   partIndex: number;
   partResults: PartResult[];
@@ -250,13 +261,13 @@ function Session({
   const mainGuided = block.isGuided && mainParts.length > 0;
   // A block both written and on video: the user chooses once, follow the class or be guided.
   const canChoose = block.hasVideo && mainGuided;
-  const [mode, setMode] = useState<TrainingMode | null>(initialMode);
+  const [mode, setMode] = useState<TrainingMode | null>(resume?.player?.kind === 'class' ? 'class' : initialMode);
   // The video class replaces the tracked work (a pending video still counts: it shows «se está preparando»).
   const mainIsVideo = block.hasVideo && (mode === 'class' || !mainGuided);
   const loggedMode: TrainingMode = mainIsVideo ? 'class' : 'guided';
 
   type Phase = 'choose' | 'warmup' | 'main-video' | 'main' | 'cooldown' | 'summary' | 'finished';
-  const [phase, setPhase] = useState<Phase>(() => (resume ? 'main' : canChoose && !initialMode ? 'choose' : warmups.length ? 'warmup' : mainIsVideo ? 'main-video' : 'main'));
+  const [phase, setPhase] = useState<Phase>(() => (resume ? (resume.player?.kind === 'class' ? 'main-video' : 'main') : canChoose && !initialMode ? 'choose' : warmups.length ? 'warmup' : mainIsVideo ? 'main-video' : 'main'));
   const goMain = () => setPhase(mainIsVideo ? 'main-video' : 'main');
   const [warmupIdx, setWarmupIdx] = useState(0);
   const [cooldownIdx, setCooldownIdx] = useState(0);
@@ -274,7 +285,7 @@ function Session({
   const exit = () => leave(router, workout.id);
   /** What the players keep on the phone about this session (its identity and, for several parts, where it is). */
   const keep = (partIndex: number, partResults: PartResult[], resumed: boolean): Keep => ({
-    base: { workoutId: workout.id, variantId: view.variantId ?? null, blockId: block.id, programDayId, skillId: workout.partOf?.kind === 'skill' ? workout.partOf.id : null, title: workout.partOf?.name ?? workout.name, startedAt },
+    base: { workoutId: workout.id, variantId: view.variantId ?? null, blockId: block.id, programDayId, skillId: workout.partOf?.kind === 'skill' ? workout.partOf.id : null, title: workout.partOf?.name ?? workout.name, thumbnailUrl: workout.thumbnailUrl, startedAt },
     partIndex,
     partResults,
     resume: resumed ? (resume?.player ?? null) : null,
@@ -283,6 +294,17 @@ function Session({
   useEffect(() => {
     if (phase === 'summary' || phase === 'finished' || phase === 'cooldown') clearInProgress();
   }, [phase]);
+
+  // A class is a session in progress too, at its place in the video.
+  const classPartial = (seconds: number): CreateWorkoutLogInput => ({ ...plainLog(view, programDayId, 'class', startedAt), completedAt: null, durationSeconds: seconds });
+  const inClass = phase === 'main-video' && mainIsVideo && !!videoUri;
+  useEffect(() => {
+    if (!inClass) return;
+    const seconds = resume?.player?.kind === 'class' ? resume.player.seconds : 0;
+    beginInProgress({ ...keep(0, [], false).base, updatedAt: Date.now(), partIndex: 0, partResults: [], player: { kind: 'class', seconds }, partial: classPartial(seconds) });
+    return () => releaseInProgress();
+  }, [inClass]); // eslint-disable-line react-hooks/exhaustive-deps
+  useTrackStart(workout.id, block.name, programDayId, !!resume);
 
   // Saved as soon as the combined summary shows.
   const combinedSave = useSessionSave(phase === 'summary', () => ({
@@ -295,7 +317,7 @@ function Session({
     startedAt: new Date(startedAt).toISOString(),
     completedAt: new Date().toISOString(),
     durationSeconds: results.reduce((s, r) => s + r.durationSeconds, 0),
-    roundsCompleted: results.find((r) => r.roundsCompleted != null)?.roundsCompleted ?? null,
+    roundsCompleted: results.find((r) => r.format === 'amrap')?.roundsCompleted ?? null,
     totalVolume: results.reduce((s, r) => s + (r.totalVolume ?? 0), 0) || null,
     results: combinedResults(),
   }));
@@ -395,7 +417,8 @@ function Session({
         durationSeconds={block.video?.durationSeconds ?? null}
         aspect={block.video?.aspect ?? null}
         captions={block.video?.captions ?? false}
-        resumeKey={`${workout.id}#${block.id}`}
+        resumeKey={classKey(workout.id, block.id)}
+        onPlace={(seconds) => updateInProgress({ player: { kind: 'class', seconds }, partial: classPartial(Math.round(seconds)) })}
         doneLabel={hasCooldown ? 'Continuar' : 'Terminar'}
         onDone={() => setPhase(hasCooldown ? 'cooldown' : 'finished')}
         onExit={exit}
@@ -422,7 +445,6 @@ function Session({
     const main = mainParts[0] ?? { ...view, blocks: [] };
     const k = keep(0, [], !!resume);
     if (main.format === 'amrap') return <AmrapPlayer workout={main} programDayId={programDayId} keep={k} onFinish={exit} renderCooldown={renderCooldown} />;
-    if (main.format === 'emom') return <EmomPlayer workout={main} programDayId={programDayId} keep={k} onFinish={exit} renderCooldown={renderCooldown} />;
     return <Player workout={main} title={title} photo={photo} programDayId={programDayId} keep={k} onFinish={exit} renderCooldown={renderCooldown} />;
   }
 
@@ -439,7 +461,6 @@ function Session({
     // Picked up where it was: only the part that was playing opens at its place.
     const k = keep(mainIdx, results, !!resume && resume.partIndex === mainIdx);
     if (part.format === 'amrap') return <AmrapPlayer key={key} workout={part} programDayId={programDayId} keep={k} partIndex={mainIdx + 1} partCount={mainParts.length} onPartDone={onPartDone} onFinish={exit} />;
-    if (part.format === 'emom') return <EmomPlayer key={key} workout={part} programDayId={programDayId} keep={k} partIndex={mainIdx + 1} partCount={mainParts.length} onPartDone={onPartDone} onFinish={exit} />;
     return <Player key={key} workout={part} title={title} photo={photo} programDayId={programDayId} keep={k} partIndex={mainIdx + 1} partCount={mainParts.length} onPartDone={onPartDone} onFinish={exit} />;
   }
   if (phase === 'cooldown' && renderCooldown) {
@@ -449,7 +470,7 @@ function Session({
   // Combined summary.
   const elapsed = results.reduce((s, r) => s + r.durationSeconds, 0);
   const volume = results.reduce((s, r) => s + (r.totalVolume ?? 0), 0);
-  const rounds = results.find((r) => r.roundsCompleted != null)?.roundsCompleted ?? null;
+  const rounds = results.find((r) => r.format === 'amrap')?.roundsCompleted ?? null;
   const stats: { k: string; v: string }[] = [{ k: 'Partes', v: String(results.length) }];
   if (rounds != null) stats.push({ k: 'Rondas', v: String(rounds) });
   stats.push({ k: 'Tiempo', v: mmss(elapsed) });
@@ -516,7 +537,7 @@ function Player({
   useEffect(() => {
     marksRef.current = marks;
   }, [marks]);
-  // AMRAP: rounds completed when the time ran out.
+  // AMRAP: rounds completed when the time ran out; an EMOM or a Tabata, the intervals it got to.
   const [rounds, setRounds] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   // The results as corrected on the summary.
@@ -528,11 +549,12 @@ function Player({
 
   // The session's results: every pass of every exercise, as marked, else as prescribed (the summary lets
   // them be corrected, so a session played without the drawer still has its marks).
-  const resultsList = (): SetResultInput[] => {
+  // An EMOM or a Tabata ended early has only the intervals it got to.
+  const resultsList = (roundsDone: number, marked = marks): SetResultInput[] => {
     if (edited) return edited;
-    const steps = session.steps.filter((s): s is ExerciseStep => s.type === 'exercise');
+    const steps = session.steps.filter((s): s is ExerciseStep => s.type === 'exercise' && (!session.intervals || (s.round ?? 1) <= roundsDone));
     return entriesOfSteps(steps, units).map((e, i) => {
-      const m = marks[e.key];
+      const m = marked[e.key];
       if (!m) return toResult(e, e.initial, i, units);
       // A weight entered where none was prescribed (strength) counts too.
       const entry = m.loadKg != null ? { ...e, spec: { ...e.spec, withWeight: true } } : e;
@@ -545,8 +567,8 @@ function Player({
     });
   };
   // The part's outcome from the current marks (shared by summary and onPartDone).
-  const partResult = (secs: number, roundsDone: number): PartResult => {
-    const list = resultsList();
+  const partResult = (secs: number, roundsDone: number, marked = marks): PartResult => {
+    const list = resultsList(roundsDone, marked);
     const isStrength = session.format === 'strength';
     const tonnage = list.reduce((sum, m) => sum + (m.reps || 0) * (m.loadKg || 0), 0);
     const repVolume = list.reduce((sum, m) => sum + (m.reps || 0), 0);
@@ -554,7 +576,7 @@ function Player({
     return {
       format: session.format,
       durationSeconds: secs,
-      roundsCompleted: session.mode === 'amrap' ? roundsDone : null,
+      roundsCompleted: session.mode === 'amrap' || session.intervals ? roundsDone : null,
       totalVolume: volume || null,
       results: list,
     };
@@ -584,7 +606,8 @@ function Player({
     setElapsed(secs);
     setRounds(roundsDone);
     if (onPartDone) {
-      onPartDone(partResult(secs, roundsDone));
+      // The last mark was entered just now.
+      onPartDone(partResult(secs, roundsDone, marksRef.current));
       return;
     }
     // Done: nothing left to pick up (the save that follows goes through the queue, offline too).
@@ -593,35 +616,37 @@ function Player({
   };
 
   // What the drawer got for a step (the weight as entered, else the prescribed one, in decimal kg).
-  const logExercise = (s: ExerciseStep, r: StepResult) => setMarks((m) => ({ ...m, [s.key]: { ...r, loadKg: r.loadKg ?? s.loadKg ?? undefined } }));
+  const logExercise = (s: ExerciseStep, r: StepResult) => {
+    marksRef.current = { ...marksRef.current, [s.key]: { ...r, loadKg: r.loadKg ?? s.loadKg ?? undefined } };
+    setMarks(marksRef.current);
+  };
 
-  // --- Kept on the phone as it goes, in case the app closes; «Guardar lo que llevo» sends it as it stands.
-  /** The marks entered so far only (what was not reached is not made up), as a session without an end. */
+  // --- Kept on the phone as it goes, in case they leave or the app closes.
+  /** The marks entered so far only (what was not reached is not made up), as a session without an end; an EMOM's intervals gone by count as written. */
   const partial = (secs: number, roundsDone: number): CreateWorkoutLogInput => {
     const steps = session.steps.filter((s): s is ExerciseStep => s.type === 'exercise');
     const m = marksRef.current;
     const list = entriesOfSteps(steps, units)
-      .filter((e) => !!m[e.key])
+      .filter((e) => !!m[e.key] || (!!session.intervalSeconds && (e.round ?? 1) <= roundsDone))
       .map((e, i) => {
-        const r = m[e.key]!;
+        const r = m[e.key];
+        if (!r) return toResult(e, e.initial, i, units);
         const entry = r.loadKg != null ? { ...e, spec: { ...e.spec, withWeight: true } } : e;
         return toResult(entry, valuesOf({ reps: r.reps ?? e.initial.reps, loadKg: r.loadKg, distanceMeters: r.distanceMeters ?? e.initial.meters, seconds: r.seconds ?? e.initial.seconds }, units), i, units);
       });
-    return partialLog({ view: workout, programDayId, startedAt: startRef.current, elapsed: secs, format: session.format, rounds: session.mode === 'amrap' ? roundsDone : null, results: list, previous: keep.partResults });
+    return partialLog({ view: workout, programDayId, startedAt: startRef.current, elapsed: secs, format: session.format, rounds: session.mode === 'amrap' || session.intervals ? roundsDone : null, results: list, previous: keep.partResults });
   };
+  /** The rounds (or intervals) already behind at a place of the player. */
+  const roundsAt = (st: { index: number; round: number }) =>
+    session.intervals ? (session.steps[st.index]?.round ?? 1) - 1 : session.mode === 'amrap' ? Math.max(0, st.round - 1) : st.round;
   useEffect(() => {
-    beginInProgress({ ...keep.base, startedAt: startRef.current, updatedAt: Date.now(), partIndex: keep.partIndex, partResults: keep.partResults, player: resumed, partial: partial(resumed?.elapsed ?? 0, 0) });
+    beginInProgress({ ...keep.base, startedAt: startRef.current, updatedAt: Date.now(), partIndex: keep.partIndex, partResults: keep.partResults, player: resumed, partial: partial(resumed?.elapsed ?? 0, resumed ? roundsAt(resumed) : 0) });
     return () => releaseInProgress();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const onProgress = (st: Parameters<NonNullable<React.ComponentProps<typeof StepPlayer>['onProgress']>>[0]) => {
     const player: StepsSnapshot = { kind: 'steps', ...st, marks: marksRef.current };
-    updateInProgress({ player, partial: partial(st.elapsed, session.mode === 'amrap' ? Math.max(0, st.round - 1) : st.round) });
-  };
-  const saveExit = (secs: number, roundsDone: number) => {
-    void saveLog(partial(secs, roundsDone)).catch(() => undefined);
-    clearInProgress();
-    leave(router, workout.id);
+    updateInProgress({ player, partial: partial(st.elapsed, roundsAt(st)) });
   };
 
   if (session.steps.length === 0) {
@@ -643,10 +668,11 @@ function Player({
   if (phase === 'summary') {
     const r = partResult(elapsed, rounds);
     const stats: { k: string; v: string }[] = [];
-    if (r.roundsCompleted != null) stats.push({ k: 'Rondas', v: String(r.roundsCompleted) });
+    if (session.intervals) stats.push({ k: 'Intervalos', v: `${r.roundsCompleted} / ${session.intervals}` });
+    else if (r.roundsCompleted != null) stats.push({ k: 'Rondas', v: String(r.roundsCompleted) });
     stats.push({ k: 'Tiempo', v: mmss(elapsed) });
-    stats.push({ k: 'Ejercicios', v: String(r.results.length) });
-    if (r.totalVolume) stats.push({ k: 'Volumen', v: session.format === 'strength' ? formatWeight(r.totalVolume, units.weight) : `${r.totalVolume}` });
+    if (!session.intervals) stats.push({ k: 'Ejercicios', v: String(r.results.length) });
+    if (r.totalVolume && !session.intervals) stats.push({ k: 'Volumen', v: session.format === 'strength' ? formatWeight(r.totalVolume, units.weight) : `${r.totalVolume}` });
 
     return (
       <SummaryScreen
@@ -676,11 +702,7 @@ function Player({
       onProgress={onProgress}
       onStepDone={logExercise}
       onFinish={finish}
-      onExit={() => {
-        clearInProgress();
-        leave(router, workout.id);
-      }}
-      onSaveExit={saveExit}
+      onExit={() => leave(router, workout.id)}
     />
   );
 }

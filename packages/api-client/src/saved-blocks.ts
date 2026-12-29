@@ -2,7 +2,7 @@ import type { CreateSavedBlockInput, PaginationQuery, SavedBlock, SavedBlockList
 import { type Http, listQuery } from './http';
 import type { Paginated } from './exercises';
 
-/** Saved blocks («Bloques guardados»): blocks shared by many rutinas through a link. */
+/** Saved blocks («Bloques»): blocks shared by many rutinas through a link. */
 export function savedBlocksApi(http: Http) {
   return {
     list(query?: Partial<PaginationQuery>): Promise<Paginated<SavedBlockListItem>> {

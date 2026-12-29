@@ -8,6 +8,7 @@ import { Group, Row } from '../../../components/settings';
 import { api } from '../../../lib/api';
 import { fetchMe } from '../../../lib/me';
 import { signOutQuietly } from '../../../lib/auth';
+import { setAside } from '../../../lib/in-progress';
 import { formatBytes, useDownloads } from '../../../lib/downloads';
 import { initials } from '../../../lib/profile';
 import { formatHeight, formatWeight } from '../../../lib/units';
@@ -116,7 +117,7 @@ export default function Perfil() {
       </Group>
 
       <Group>
-        <Row label="Cerrar sesión" destructive onPress={() => void signOutQuietly()} />
+        <Row label="Cerrar sesión" destructive onPress={() => void setAside().then(signOutQuietly)} />
       </Group>
     </ScrollView>
   );

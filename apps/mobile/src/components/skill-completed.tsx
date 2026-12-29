@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, LogoMark } from './ui';
+import { Button, Logo } from './ui';
 import type { SkillCompleted } from '../lib/types';
 
 /**
@@ -15,7 +15,7 @@ export function SkillCompletedScreen({ completed, onDone }: { completed: SkillCo
   return (
     <View className="flex-1 bg-bg px-6" style={{ paddingTop: insets.top + 24, paddingBottom: insets.bottom + 16 }}>
       <View className="flex-1 items-center justify-center gap-5">
-        <LogoMark height={96} />
+        <Logo height={96} />
         <Text className="font-mono-semibold text-[11px] uppercase tracking-[0.18em] text-accent">Skill completado</Text>
         <View className="items-center gap-1">
           <Text className="text-center font-heading text-[36px] leading-tight tracking-tight text-ink">¡Lo lograste!</Text>

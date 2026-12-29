@@ -1,4 +1,4 @@
-import type { ActivityLevel, Gender, InvoiceStatus, PaymentStatus, SubscriptionKind, UpdateProfileInput } from '@dmtx/schemas';
+import type { ActivityLevel, Gender, InvoiceStatus, PaymentStatus, Plan, PlanInput, SubscriptionKind, UpdateProfileInput } from '@dmtx/schemas';
 import type { Http } from './http';
 
 export interface UserSubscription {
@@ -52,30 +52,90 @@ export interface AdminUser {
   history?: SubscriptionHistoryItem[];
 }
 
-export interface UserActivity {
-  summary: { sessions: number; sessions30d: number; minutes: number; lastActiveAt: string | null };
-  profile: MemberProfile;
-  workouts: { id: string | null; name: string; sessions: number; minutes: number; lastAt: string }[];
-  programs: { id: string; name: string; sessions: number; daysDone: number; daysTotal: number; lastAt: string }[];
-  skills: { id: string; name: string; sessions: number; level: number; levels: number; lastAt: string | null }[];
-  /** Opened or started, not yet done: the most looked at first. */
-  interest: { type: 'workout' | 'program' | 'skill'; id: string; name: string; views: number; starts: number; lastAt: string }[];
+/** A rutina written in a skill opens its skill. */
+export interface ContentLink {
+  type: 'workout' | 'program' | 'skill';
+  id: string;
 }
 
-export type UserHistoryType = 'all' | 'session' | 'view' | 'start' | 'search';
+export interface UserActivity {
+  summary: { sessions: number; sessions30d: number; minutes: number; lastActiveAt: string | null; lastSessionAt: string | null };
+  profile: MemberProfile;
+  /** `link`: what opens it in the portal, while it exists. The programs are those they follow or followed (`left`). */
+  programs: { id: string; name: string; sessions: number; daysDone: number; daysTotal: number; left: boolean; lastAt: string | null; link: ContentLink | null }[];
+  skills: { id: string; name: string; sessions: number; level: number; levels: number; completed: boolean; lastAt: string | null; link: ContentLink | null }[];
+  /**
+   * What the app's home shows them: its top spot (`top`), then «Te puede gustar».
+   * `why`: an admin featured it, they left it half-way, opened it more than once,
+   * searched for it, it is like what they have been opening, like or train, people like them train
+   * it, it is new, or nothing in particular.
+   */
+  recommended: { type: ContentLink['type']; id: string; name: string; top: boolean; why: 'featured' | 'halfway' | 'opened' | 'searched' | 'seen' | 'liked' | 'trained' | 'popular' | 'new' | 'other' }[];
+}
+
+/** `session`: finished or not; `partial`: only those left half-way; `missed`: the searches that found nothing. */
+export type UserHistoryType = 'all' | 'session' | 'partial' | 'view' | 'start' | 'search' | 'missed';
+
+export type UserHistoryContent = 'program' | 'skill' | 'workout' | 'exercise';
+export interface UserHistoryQuery {
+  type?: UserHistoryType;
+  /** `program:<id>`, `skill:<id>`, `workout:<id>` or `exercise:<id>`. */
+  content?: string | null;
+  /** Days of Ecuador (YYYY-MM-DD), both included. */
+  from?: string | null;
+  to?: string | null;
+  page?: number;
+  limit: number;
+}
+
+export interface SessionOrigin {
+  type: 'program' | 'skill';
+  name: string;
+}
+
+export interface UserHistoryItem {
+  id: string;
+  type: 'session' | 'view' | 'start' | 'search';
+  /** The name it had then; none in a search. */
+  title: string | null;
+  /** Of a session: finished, or left half-way. */
+  completed: boolean | null;
+  about: ContentLink['type'] | null;
+  link: ContentLink | null;
+  /** Of a session or a start: its block and the program or skill it was of (none: a rutina on its own). Of a session, how long it took. */
+  block: string | null;
+  origin: SessionOrigin | null;
+  minutes: number | null;
+  /** Of a search. */
+  query: string | null;
+  filters: string[];
+  results: number;
+  at: string;
+}
+
+export interface UserSession {
+  id: string;
+  title: string;
+  completed: boolean;
+  at: string;
+  startedAt: string | null;
+  link: ContentLink | null;
+  block: string | null;
+  origin: SessionOrigin | null;
+  variant: string | null;
+  mode: 'class' | 'guided' | null;
+  format: string | null;
+  seconds: number | null;
+  rounds: number | null;
+  volumeKg: number | null;
+  notes: string | null;
+  /** In the order they were made; `line` groups those of one exercise of the block. */
+  marks: { id: string; line: string; exercise: string; round: number | null; set: number | null; reps: number | null; seconds: number | null; meters: number | null; loadKg: number | null }[];
+}
 
 export interface UserHistoryPage {
-  items: {
-    id: string;
-    type: Exclude<UserHistoryType, 'all'>;
-    title: string;
-    detail: string | null;
-    query: string | null;
-    filters: string[];
-    results: number;
-    at: string;
-  }[];
-  nextCursor: string | null;
+  items: UserHistoryItem[];
+  total: number;
 }
 
 export interface EntitlementResult {
@@ -151,12 +211,9 @@ export interface ChargeRun {
   pending: number;
 }
 
-/** The plan new subscribers get (price in cents). */
-export interface PlanSettings {
-  amountCents: number;
-  currency: 'usd';
-  intervalUnit: 'day' | 'week' | 'month' | 'year';
-  intervalCount: number;
+/** The plans, each with how many are subscribed to it now, and the free trial of a new account. */
+export interface PlansView {
+  plans: (Plan & { subscribers: number })[];
   trialDays: number;
 }
 
@@ -175,11 +232,20 @@ export function subscriptionsApi(http: Http) {
     chargeDue(): Promise<ChargeRun> {
       return http.request('/api/subscriptions/charge-due', { method: 'POST' });
     },
-    plan(): Promise<PlanSettings> {
-      return http.request('/api/subscriptions/plan');
+    plans(): Promise<PlansView> {
+      return http.request('/api/subscriptions/plans');
     },
-    savePlan(plan: PlanSettings): Promise<PlanSettings> {
-      return http.request('/api/subscriptions/plan', { method: 'PATCH', body: JSON.stringify(plan) });
+    createPlan(plan: PlanInput): Promise<PlansView> {
+      return http.request('/api/subscriptions/plans', { method: 'POST', body: JSON.stringify(plan) });
+    },
+    updatePlan(id: string, patch: Partial<PlanInput>): Promise<PlansView> {
+      return http.request(`/api/subscriptions/plans/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
+    },
+    removePlan(id: string): Promise<PlansView> {
+      return http.request(`/api/subscriptions/plans/${id}`, { method: 'DELETE' });
+    },
+    saveTrialDays(trialDays: number): Promise<PlansView> {
+      return http.request('/api/subscriptions/trial-days', { method: 'PUT', body: JSON.stringify({ trialDays }) });
     },
     users(search?: string): Promise<{ data: AdminUser[] }> {
       const qs = search ? `?search=${encodeURIComponent(search)}` : '';
@@ -191,10 +257,17 @@ export function subscriptionsApi(http: Http) {
     activity(id: string): Promise<UserActivity> {
       return http.request(`/api/subscriptions/users/${id}/activity`);
     },
-    activityHistory(id: string, opts: { type: UserHistoryType; cursor?: string | null; limit: number }): Promise<UserHistoryPage> {
-      const qs = new URLSearchParams({ type: opts.type, limit: String(opts.limit) });
-      if (opts.cursor) qs.set('cursor', opts.cursor);
+    activityHistory(id: string, query: UserHistoryQuery): Promise<UserHistoryPage> {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(query)) if (v !== null && v !== undefined) qs.set(k, String(v));
       return http.request(`/api/subscriptions/users/${id}/activity/history?${qs}`);
+    },
+    userSession(id: string, logId: string): Promise<UserSession> {
+      return http.request(`/api/subscriptions/users/${id}/activity/sessions/${logId}`);
+    },
+    /** What is in their history, to filter it by. */
+    async activityContent(id: string): Promise<{ type: UserHistoryContent; id: string; name: string }[]> {
+      return (await http.request<{ data: { type: UserHistoryContent; id: string; name: string }[] }>(`/api/subscriptions/users/${id}/activity/content`)).data;
     },
     updateUser(id: string, patch: { name?: string; email?: string; profile?: UpdateProfileInput }): Promise<{ ok: true }> {
       return http.request(`/api/subscriptions/users/${id}`, {
@@ -206,7 +279,7 @@ export function subscriptionsApi(http: Http) {
     grant(userId: string): Promise<{ ok: true; entitlement: EntitlementResult }> {
       return http.request(`/api/subscriptions/${userId}/grant`, { method: 'POST', body: JSON.stringify({}) });
     },
-    /** Free until a date: a trial, like the sign-up one. `until` (ISO date) wins, else `days`, else the plan's trial days. */
+    /** Free until a date: a trial, like the sign-up one. `until` (ISO date) wins, else `days`, else the free trial's. */
     trial(userId: string, opts?: { days?: number | null; until?: string | null }): Promise<{ ok: true; entitlement: EntitlementResult }> {
       return http.request(`/api/subscriptions/${userId}/trial`, {
         method: 'POST',

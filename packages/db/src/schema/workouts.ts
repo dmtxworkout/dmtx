@@ -144,7 +144,7 @@ export const workoutVariantTags = pgTable(
 );
 
 /**
- * A saved block («Bloque guardado»): a block shared by many rutinas through
+ * A saved block («Bloque»): a block shared by many rutinas through
  * `workoutBlocks.savedBlockId`. Editing it rewrites its groups once; the
  * rutinas read them through the link. Deleting is refused while any block
  * links it. It has no section: the rutina's block that links it says whether

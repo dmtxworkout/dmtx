@@ -12,7 +12,6 @@ export interface Env {
   // Mobile app / consumer entitlement
   APP_ORIGIN?: string;
   TRIAL_DAYS?: string;
-  DEFAULT_PLAN_AMOUNT_CENTS?: string;
   // Stripe (self-managed billing: docs/billing.md)
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;

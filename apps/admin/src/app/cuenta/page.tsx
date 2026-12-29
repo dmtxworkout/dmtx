@@ -99,7 +99,7 @@ export default function Cuenta() {
 
       <Card className="px-6 py-6">
         <p className="font-mono text-[11px] uppercase tracking-wider text-ink-3">Tu suscripción</p>
-        <h1 className="mt-2 text-[26px] font-bold tracking-[-0.02em]">{priceLine(b.price)}</h1>
+        <h1 className="mt-2 text-[26px] font-bold tracking-[-0.02em]">{b.price ? priceLine(b.price) : null}</h1>
         <p
           className={`mt-1.5 text-sm leading-6 ${b.status === 'past_due' ? 'text-accent-dark' : 'text-ink-3'}`}
         >

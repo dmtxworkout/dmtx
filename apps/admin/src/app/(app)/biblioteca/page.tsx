@@ -179,7 +179,7 @@ function Biblioteca() {
     program: 'programa',
     skill: 'skill',
     skillLevel: 'nivel',
-    savedBlock: 'bloque guardado',
+    savedBlock: 'bloque',
     welcome: 'app',
     brand: 'app',
   };

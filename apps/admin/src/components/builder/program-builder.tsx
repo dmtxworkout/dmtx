@@ -73,9 +73,9 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   const [zoom, setZoom] = useState(0.7);
   // The rutina picker: for a day, in place of its rutina.
   const [picking, setPicking] = useState<null | { w: number; d: number }>(null);
-  // «Usar un bloque guardado» on an empty block: that block becomes a link to the one picked.
+  // «Usar un bloque existente» on an empty block: that block becomes a link to the one picked.
   const [pickingSaved, setPickingSaved] = useState<null | { w: number; d: number; vkey: string; blockKey: string }>(null);
-  // «Guardar como bloque guardado» on a block: its rutina, variant and key, and the name proposed.
+  // «Guardar para reutilizar» on a block: its rutina, variant and key, and the name proposed.
   const [naming, setNaming] = useState<{ wkey: string; vkey: string; bkey: string; name: string } | null>(null);
   // The variant open on the card's second screen (its length, muscles and blocks): by its day and its key.
   const [openAlt, setOpenAlt] = useState<{ day: string; v: string } | null>(null);
@@ -384,7 +384,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
   };
   const removeBlock = async (wkey: string, vkey: string, bkey: string) => {
     const b = state.workouts[wkey]?.variants.find((v) => v.key === vkey)?.blocks.find((x) => x.key === bkey);
-    if (!(await confirm({ title: 'Eliminar este bloque', message: b?.savedBlockId ? 'El bloque guardado deja de estar en esta rutina; sigue existiendo en Bloques guardados.' : 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Eliminar' }))) return;
+    if (!(await confirm({ title: 'Eliminar este bloque', message: b?.savedBlockId ? 'El bloque deja de estar en esta rutina; sigue existiendo en Bloques.' : 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Eliminar' }))) return;
     patchBlocks(wkey, vkey, (blocks) => blocks.filter((x) => x.key !== bkey));
     if (sel?.k === 'block' && sel.b === bkey) select(null);
   };
@@ -408,7 +408,7 @@ export function ProgramBuilder({ program, draft, revision = null, openSettings =
         patchBlocks(wkey, vkey, (blocks) => blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: saved.id, savedBlock: { id: saved.id, name: saved.name, usedIn: 1 }, currentRevision: saved.currentRevision } : x)));
       }
       qc.invalidateQueries({ queryKey: ['saved-blocks'] });
-      toast(`Bloque guardado «${name}» creado`);
+      toast(`Bloque «${name}» creado`);
     } catch (e) {
       toast(e instanceof Error ? e.message : es.app.error, 'error');
     }

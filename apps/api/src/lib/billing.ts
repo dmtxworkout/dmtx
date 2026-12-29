@@ -1,22 +1,14 @@
 // Self-managed billing (docs/billing.md): our DB owns the price and the
 // schedule; Stripe only keeps the card and moves the money.
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import Stripe from 'stripe';
-import { payments, planSettings, profiles, subscriptions, user } from '@dmtx/db';
+import { payments, planSettings, plans, profiles, subscriptions, user } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
-import { LIVE_SUBSCRIPTION_STATUS } from '@dmtx/schemas';
+import { LIVE_SUBSCRIPTION_STATUS, byPeriod, type BillingIntervalUnit, type Plan } from '@dmtx/schemas';
 import type { Env } from '../env';
 import { closeInvoice, issueInvoice, markInvoicePaid, pendingAttempt, recordAttempt } from './invoices';
 
 const LIVE = [...LIVE_SUBSCRIPTION_STATUS];
-
-export interface Plan {
-  amountCents: number;
-  currency: string;
-  intervalUnit: 'day' | 'week' | 'month' | 'year';
-  intervalCount: number;
-  trialDays: number;
-}
 
 export function stripeOf(env: Env): Stripe {
   if (!env.STRIPE_SECRET_KEY) throw new Error('STRIPE_SECRET_KEY no está configurada');
@@ -24,37 +16,49 @@ export function stripeOf(env: Env): Stripe {
   return new Stripe(env.STRIPE_SECRET_KEY, { httpClient: Stripe.createFetchHttpClient() });
 }
 
-/** The plan new subscribers get: the admin's, else the env defaults until one is saved. */
-export async function getPlan(db: Database, env: Env): Promise<Plan> {
-  const [row] = await db.select().from(planSettings).where(eq(planSettings.id, 'default')).limit(1);
-  if (row) {
-    return {
-      amountCents: row.amountCents,
-      currency: row.currency,
-      intervalUnit: row.intervalUnit,
-      intervalCount: row.intervalCount,
-      trialDays: row.trialDays,
-    };
-  }
-  const trial = Number(env.TRIAL_DAYS ?? '7');
-  return {
-    amountCents: Number(env.DEFAULT_PLAN_AMOUNT_CENTS ?? '0') || 0,
-    currency: 'usd',
-    intervalUnit: 'month',
-    intervalCount: 1,
-    trialDays: Number.isFinite(trial) && trial > 0 ? Math.floor(trial) : 7,
-  };
+const toPlan = (r: typeof plans.$inferSelect): Plan => ({
+  id: r.id,
+  name: r.name,
+  amountCents: r.amountCents,
+  currency: r.currency,
+  intervalUnit: r.intervalUnit,
+  intervalCount: r.intervalCount,
+  active: r.active,
+});
+
+/** The plans offered to who subscribes now, the shortest period first. */
+export async function offeredPlans(db: Database): Promise<Plan[]> {
+  return (await db.select().from(plans).where(eq(plans.active, true))).map(toPlan).sort(byPeriod);
 }
 
-export async function savePlan(db: Database, plan: Plan) {
-  await db
-    .insert(planSettings)
-    .values({ id: 'default', ...plan })
-    .onConflictDoUpdate({ target: planSettings.id, set: { ...plan, updatedAt: new Date() } });
+/** Every plan, with how many are subscribed to it now (in the trial with a card too). */
+export async function plansWithSubscribers(db: Database): Promise<(Plan & { subscribers: number })[]> {
+  const [rows, counts] = await Promise.all([
+    db.select().from(plans),
+    db
+      .select({ planId: subscriptions.planId, n: count() })
+      .from(subscriptions)
+      .where(and(isNotNull(subscriptions.planId), inArray(subscriptions.status, LIVE)))
+      .groupBy(subscriptions.planId),
+  ]);
+  const of = new Map(counts.map((r) => [r.planId, r.n]));
+  return rows.map((r) => ({ ...toPlan(r), subscribers: of.get(r.id) ?? 0 })).sort(byPeriod);
+}
+
+/** The free trial of a new account, whatever plan comes after: the admin's, else the env's until one is saved. */
+export async function getTrialDays(db: Database, env: Env): Promise<number> {
+  const [row] = await db.select({ days: planSettings.trialDays }).from(planSettings).where(eq(planSettings.id, 'default')).limit(1);
+  if (row) return row.days;
+  const trial = Number(env.TRIAL_DAYS ?? '7');
+  return Number.isFinite(trial) && trial > 0 ? Math.floor(trial) : 7;
+}
+
+export async function saveTrialDays(db: Database, trialDays: number) {
+  await db.insert(planSettings).values({ id: 'default', trialDays }).onConflictDoUpdate({ target: planSettings.id, set: { trialDays, updatedAt: new Date() } });
 }
 
 /** `from` moved forward one billing interval. */
-export function addInterval(from: Date, unit: Plan['intervalUnit'], count: number): Date {
+export function addInterval(from: Date, unit: BillingIntervalUnit, count: number): Date {
   const d = new Date(from);
   if (unit === 'day') d.setUTCDate(d.getUTCDate() + count);
   else if (unit === 'week') d.setUTCDate(d.getUTCDate() + 7 * count);
@@ -97,6 +101,18 @@ export async function createSetupIntent(db: Database, env: Env, userId: string) 
     metadata: { userId, purpose: 'subscription' },
   });
   return si.client_secret!;
+}
+
+/** Keeps the chosen plan on the member's SetupIntent, before they confirm it. False when it can't be: not theirs, already confirmed, or a plan not offered. */
+export async function choosePlan(db: Database, env: Env, userId: string, setupIntentId: string, planId: string): Promise<boolean> {
+  const stripe = stripeOf(env);
+  const [[plan], si] = await Promise.all([
+    db.select({ id: plans.id }).from(plans).where(and(eq(plans.id, planId), eq(plans.active, true))).limit(1),
+    stripe.setupIntents.retrieve(setupIntentId),
+  ]);
+  if (!plan || si.metadata?.userId !== userId || si.status === 'succeeded' || si.status === 'canceled') return false;
+  await stripe.setupIntents.update(setupIntentId, { metadata: { planId } });
+  return true;
 }
 
 export type SubscribeResult =
@@ -155,9 +171,11 @@ export async function subscribeWithSetupIntent(db: Database, env: Env, userId: s
     return { kind: 'card-updated' };
   }
 
-  const plan = await getPlan(db, env);
-  if (plan.amountCents <= 0) return { kind: 'failed', message: 'El plan todavía no tiene precio.' };
+  // The one chosen on the page, kept on the SetupIntent so the webhook knows it too.
+  const [plan] = si.metadata.planId ? await db.select().from(plans).where(eq(plans.id, si.metadata.planId)).limit(1) : [];
+  if (!plan) return { kind: 'failed', message: 'Ese plan ya no está disponible. Elige otro.' };
   const price = {
+    planId: plan.id,
     unitAmount: plan.amountCents,
     currency: plan.currency,
     intervalUnit: plan.intervalUnit,

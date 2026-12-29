@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SkillGoal } from '@dmtx/schemas';
-import { Button, LogoMark } from './ui';
+import { Button, Logo } from './ui';
 import { goalTarget } from './level-goal';
 import { useUnits } from '../lib/units-context';
 
@@ -15,7 +15,7 @@ export function GoalsReachedScreen({ goals, onDone }: { goals: SkillGoal[]; onDo
   return (
     <View className="flex-1 bg-bg px-6" style={{ paddingTop: insets.top + 24, paddingBottom: insets.bottom + 16 }}>
       <View className="flex-1 items-center justify-center gap-5">
-        <LogoMark height={96} />
+        <Logo height={96} />
         <Text className="font-mono-semibold text-[11px] uppercase tracking-[0.18em] text-accent">{goals.length === 1 ? 'Meta lograda' : 'Metas logradas'}</Text>
         <View className="items-center gap-2">
           {goals.map((g, i) => (

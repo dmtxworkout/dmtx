@@ -1,16 +1,16 @@
 import { and, desc, eq, gte, ilike, inArray, lt, or, sql } from 'drizzle-orm';
-import { invoices, payments, profiles, subscriptions, user } from '@dmtx/db';
+import { z } from 'zod';
+import { invoices, payments, plans, profiles, subscriptions, user } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
-import { LIVE_SUBSCRIPTION_STATUS, updateProfileSchema } from '@dmtx/schemas';
+import { LIVE_SUBSCRIPTION_STATUS, planInputSchema, trialDaysSchema, updateProfileSchema } from '@dmtx/schemas';
+import type { Env } from '../env';
 import { createApp } from '../lib/openapi';
 import { resolveEntitlement } from '../lib/entitlement';
-import { HISTORY_TYPES, loadUserActivity, loadUserHistory, type HistoryType } from '../lib/user-activity';
+import { HISTORY_CONTENT, HISTORY_TYPES, loadHistoryContent, loadUserActivity, loadUserHistory, loadUserSession, type HistoryContent } from '../lib/user-activity';
 import { requireAdmin } from '../middleware/auth';
-import { getPlan, savePlan } from '../lib/billing';
+import { getTrialDays, plansWithSubscribers, saveTrialDays } from '../lib/billing';
 import { chargeDue } from '../lib/charges';
 import { invoiceViews } from '../lib/invoices';
-import { BILLING_INTERVAL_UNIT } from '@dmtx/schemas';
-import { z } from 'zod';
 
 const DAY_MS = 86_400_000;
 const LIVE = [...LIVE_SUBSCRIPTION_STATUS];
@@ -52,13 +52,6 @@ async function terminateLive(db: Database, userId: string, status: 'expired' | '
     })
     .where(and(eq(subscriptions.userId, userId), inArray(subscriptions.status, LIVE)));
 }
-
-const parseHistoryCursor = (raw: string) => {
-  const cut = raw.lastIndexOf('|');
-  const at = raw.slice(0, cut);
-  const id = raw.slice(cut + 1);
-  return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?[+-]\d{2}$/.test(at) && /^[0-9a-f-]{36}$/i.test(id) ? { at, id } : null;
-};
 
 export const subscriptionsRoute = createApp();
 subscriptionsRoute.use('*', requireAdmin);
@@ -129,23 +122,46 @@ subscriptionsRoute.get('/users/:id/invoices', async (c) => {
   return c.json({ data: await invoiceViews(db, rows) });
 });
 
-/** GET /api/subscriptions/plan — the plan new subscribers get. */
-subscriptionsRoute.get('/plan', async (c) => c.json(await getPlan(c.get('db'), c.env)));
+const plansView = async (db: Database, env: Env) => {
+  const [list, trialDays] = await Promise.all([plansWithSubscribers(db), getTrialDays(db, env)]);
+  return { plans: list, trialDays };
+};
+const isId = (id: string) => /^[0-9a-f-]{36}$/i.test(id);
 
-const planBody = z.object({
-  amountCents: z.number().int().min(50).max(1_000_000),
-  currency: z.enum(['usd']),
-  intervalUnit: z.enum(BILLING_INTERVAL_UNIT),
-  intervalCount: z.number().int().min(1).max(12),
-  trialDays: z.number().int().min(0).max(90),
+/** GET /api/subscriptions/plans — every plan with its subscribers, and the days of the free trial. The changes below answer the same. */
+subscriptionsRoute.get('/plans', async (c) => c.json(await plansView(c.get('db'), c.env)));
+
+/** POST /api/subscriptions/plans — a new plan. */
+subscriptionsRoute.post('/plans', async (c) => {
+  const body = planInputSchema.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: body.error.issues[0]?.message ?? 'Revisa el plan' }, 400);
+  await c.get('db').insert(plans).values(body.data);
+  return c.json(await plansView(c.get('db'), c.env), 201);
 });
 
-/** PATCH /api/subscriptions/plan — set it; applies to the next subscribers, not to who's paying. */
-subscriptionsRoute.patch('/plan', async (c) => {
-  const body = planBody.safeParse(await c.req.json().catch(() => null));
-  if (!body.success) return c.json({ error: 'Revisa el precio y los días de prueba' }, 400);
-  await savePlan(c.get('db'), body.data);
-  return c.json(await getPlan(c.get('db'), c.env));
+/** PATCH /api/subscriptions/plans/:id — applies to the next subscribers, not to who's paying. */
+subscriptionsRoute.patch('/plans/:id', async (c) => {
+  const id = c.req.param('id');
+  const body = planInputSchema.partial().safeParse(await c.req.json().catch(() => null));
+  if (!body.success || !isId(id)) return c.json({ error: body.error?.issues[0]?.message ?? 'Revisa el plan' }, 400);
+  const [row] = await c.get('db').update(plans).set({ ...body.data, updatedAt: new Date() }).where(eq(plans.id, id)).returning({ id: plans.id });
+  if (!row) return c.json({ error: 'Ese plan ya no existe' }, 404);
+  return c.json(await plansView(c.get('db'), c.env));
+});
+
+/** DELETE /api/subscriptions/plans/:id — who has it keeps their price and goes on. */
+subscriptionsRoute.delete('/plans/:id', async (c) => {
+  const id = c.req.param('id');
+  if (isId(id)) await c.get('db').delete(plans).where(eq(plans.id, id));
+  return c.json(await plansView(c.get('db'), c.env));
+});
+
+/** PUT /api/subscriptions/trial-days — for the accounts made from now on. */
+subscriptionsRoute.put('/trial-days', async (c) => {
+  const body = trialDaysSchema.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: 'Los días de prueba van de 0 a 90' }, 400);
+  await saveTrialDays(c.get('db'), body.data.trialDays);
+  return c.json(await plansView(c.get('db'), c.env));
 });
 
 /** GET /api/subscriptions/users?search= — members + their access status. */
@@ -280,15 +296,36 @@ subscriptionsRoute.get('/users/:id/activity', async (c) => {
   return c.json(await loadUserActivity(c.get('db'), c.req.param('id')));
 });
 
-/** GET /api/subscriptions/users/:id/activity/history?type=&cursor=&limit= — one page of it all, newest first. */
+/** GET /api/subscriptions/users/:id/activity/sessions/:logId — one of their sessions, with what they did in it. */
+subscriptionsRoute.get('/users/:id/activity/sessions/:logId', async (c) => {
+  const logId = z.uuid().safeParse(c.req.param('logId'));
+  const session = logId.success ? await loadUserSession(c.get('db'), c.req.param('id'), logId.data) : null;
+  return session ? c.json(session) : c.json({ error: 'No encontrado' }, 404);
+});
+
+/** GET /api/subscriptions/users/:id/activity/content — what is in their history, to filter it by. */
+subscriptionsRoute.get('/users/:id/activity/content', async (c) => {
+  return c.json({ data: await loadHistoryContent(c.get('db'), c.req.param('id')) });
+});
+
+/** Everything they did, a page at a time, newest first. `content` is `program:<id>`, `skill:`, `workout:` or `exercise:`; `from` and `to` are days of Ecuador. */
+const historyQuerySchema = z.object({
+  type: z.enum(HISTORY_TYPES).default('all'),
+  content: z
+    .string()
+    .regex(new RegExp(`^(${HISTORY_CONTENT.join('|')}):[0-9a-f-]{36}$`, 'i'))
+    .transform((s) => ({ type: s.split(':')[0], id: s.split(':')[1] }) as HistoryContent)
+    .optional(),
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
 subscriptionsRoute.get('/users/:id/activity/history', async (c) => {
-  const type = c.req.query('type') ?? 'all';
-  if (!(HISTORY_TYPES as readonly string[]).includes(type)) return c.json({ error: 'Tipo inválido' }, 400);
-  const raw = c.req.query('cursor');
-  const cursor = raw ? parseHistoryCursor(raw) : null;
-  if (raw && !cursor) return c.json({ error: 'Cursor inválido' }, 400);
-  const limit = Math.min(100, Math.max(1, Number(c.req.query('limit')) || 50));
-  return c.json(await loadUserHistory(c.get('db'), c.req.param('id'), { type: type as HistoryType, cursor, limit }));
+  const q = historyQuerySchema.safeParse(c.req.query());
+  if (!q.success) return c.json({ error: 'Filtro inválido' }, 400);
+  const { content = null, from = null, to = null, ...rest } = q.data;
+  return c.json(await loadUserHistory(c.get('db'), c.req.param('id'), { ...rest, content, from, to }));
 });
 
 /**
@@ -345,7 +382,7 @@ subscriptionsRoute.post('/:userId/trial', async (c) => {
     if (!Number.isNaN(d.getTime()) && d > now) trialEnd = d;
   }
   if (!trialEnd) {
-    const days = typeof body.days === 'number' && body.days > 0 ? Math.floor(body.days) : (await getPlan(db, c.env)).trialDays;
+    const days = typeof body.days === 'number' && body.days > 0 ? Math.floor(body.days) : await getTrialDays(db, c.env);
     trialEnd = new Date(now.getTime() + days * DAY_MS);
   }
   // End the current episode, then start the trial (keeps history).

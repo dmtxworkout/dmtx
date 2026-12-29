@@ -45,7 +45,7 @@ function targetText(it: WorkoutItem, du: DistanceUnit): string {
 /**
  * Reference of the work to do: blocks (with their round count) and the
  * exercises/rests inside; tapping an exercise opens its detail. Shared by the
- * section intros and the AMRAP and EMOM players.
+ * section intros and the AMRAP player.
  */
 export function CircuitView({ workout }: { workout: PlayView }) {
   const colors = useColors();

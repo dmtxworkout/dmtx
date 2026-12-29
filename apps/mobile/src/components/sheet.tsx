@@ -1,5 +1,8 @@
-import { Text } from 'react-native';
+import type { ReactNode } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { useColors } from '../theme';
 import { BottomSheet } from './bottom-sheet';
+import { ChevronRightIcon } from './icons';
 import { Button } from './ui';
 
 /**
@@ -35,5 +38,22 @@ export function Sheet({
         </>
       )}
     </BottomSheet>
+  );
+}
+
+/** One thing to do, in a sheet that lists several: its icon, its name, a chevron. */
+export function SheetOption({ icon, label, first = false, disabled = false, onPress }: { icon: ReactNode; label: string; first?: boolean; disabled?: boolean; onPress: () => void }) {
+  const colors = useColors();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      className={`flex-row items-center gap-3.5 py-3.5 active:opacity-70 ${first ? '' : 'border-t border-line-2'} ${disabled ? 'opacity-50' : ''}`}
+    >
+      <View className="h-10 w-10 items-center justify-center rounded-full bg-surface-2">{icon}</View>
+      <Text className="min-w-0 flex-1 font-semibold text-[16px] text-ink">{label}</Text>
+      <ChevronRightIcon size={16} color={colors.ink4} />
+    </Pressable>
   );
 }

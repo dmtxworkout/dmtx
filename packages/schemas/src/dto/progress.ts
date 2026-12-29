@@ -22,6 +22,9 @@ export type SetResultInput = z.infer<typeof setResultInputSchema>;
 export const trackActivitySchema = z.object({
   kind: z.enum(['view_workout', 'view_program', 'view_skill', 'start_workout']),
   contentId: z.uuid(),
+  /** Of a start: the block, and the program's day it was started from. */
+  blockName: z.string().max(200).nullish(),
+  programDayId: z.uuid().nullish(),
 });
 export type TrackActivityInput = z.infer<typeof trackActivitySchema>;
 

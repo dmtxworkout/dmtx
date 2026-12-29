@@ -2,7 +2,7 @@
 // are kept on the phone, so the screen shows them at once the next time and
 // brings what changed meanwhile.
 import { useQuery } from '@tanstack/react-query';
-import { DEFAULT_WELCOME, appWelcomeSchema, type AppWelcome } from '@dmtx/schemas';
+import { DEFAULT_WELCOME, appWelcome, appWelcomeSchema, type AppWelcome } from '@dmtx/schemas';
 import { api } from './api';
 import { kept } from './kept';
 
@@ -25,5 +25,5 @@ export function useWelcome(): AppWelcome | null {
   });
   if (q.data) return q.data;
   if (!q.isError) return null;
-  return { ...DEFAULT_WELCOME, image: null };
+  return appWelcome(DEFAULT_WELCOME, () => null, null);
 }

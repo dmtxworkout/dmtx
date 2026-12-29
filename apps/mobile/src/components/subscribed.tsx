@@ -1,6 +1,6 @@
 import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, LogoMark } from './ui';
+import { Button, Logo } from './ui';
 import type { Entitlement } from '../lib/types';
 
 const fmtDate = (iso: string | null | undefined) =>
@@ -52,7 +52,7 @@ export function Subscribed({
   return (
     <View className="flex-1 bg-bg px-7" style={{ paddingTop: insets.top + 12, paddingBottom: insets.bottom + 20 }}>
       <View className="flex-1 items-center justify-center gap-6">
-        <LogoMark height={96} />
+        <Logo height={96} />
         <View className="items-center gap-2.5">
           <Text className="text-center font-heading text-[27px] leading-tight text-ink">{title}</Text>
           <Text className="max-w-[300px] text-center font-sans text-[15px] leading-6 text-ink-3">{line}</Text>

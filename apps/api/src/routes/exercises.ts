@@ -98,7 +98,7 @@ exercisesRoute.openapi(
     method: 'get',
     path: '/',
     tags: ['exercises'],
-    request: { query: paginationQuerySchema.extend({ archived: z.enum(['false', 'true', 'all']).default('false') }) },
+    request: { query: paginationQuerySchema.extend({ archived: z.enum(['false', 'true', 'all']).default('false'), /** Only the ones without it. */ missing: z.enum(['video', 'muscles']).optional() }) },
     responses: {
       200: {
         description: 'Lista paginada de ejercicios',
@@ -108,10 +108,12 @@ exercisesRoute.openapi(
   }),
   async (c) => {
     const db = c.get('db');
-    const { page, pageSize, search, archived } = c.req.valid('query');
+    const { page, pageSize, search, archived, missing } = c.req.valid('query');
     const where = and(
       isNull(exercises.deletedAt),
       archived === 'all' ? undefined : archived === 'true' ? isNotNull(exercises.archivedAt) : isNull(exercises.archivedAt),
+      missing === 'video' ? isNull(exercises.demoVideoAssetId) : undefined,
+      missing === 'muscles' ? sql`not exists (select 1 from ${exerciseMuscles} m where m.exercise_id = ${exercises.id})` : undefined,
       search
         ? or(
             ilike(exercises.name, `%${search}%`),

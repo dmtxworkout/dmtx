@@ -31,7 +31,7 @@ const usageItem = z.object({
   type: z.enum(['exercise', 'workout', 'program', 'skill', 'skillLevel', 'savedBlock', 'welcome', 'brand']),
   id: z.string(),
   name: z.string(),
-  field: z.enum(['video', 'thumbnail', 'background', 'logo']),
+  field: z.enum(['video', 'thumbnail', 'background', 'image', 'logo']),
 });
 const statusEnum = z.enum(MEDIA_PROCESSING_STATUS);
 const assetSchema = z.object({
@@ -188,7 +188,7 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
         ),
       ),
     db.select({ id: skillLevels.skillId, name: skillLevels.name, thumb: skillLevels.thumbnailAssetId }).from(skillLevels).where(inArray(skillLevels.thumbnailAssetId, ids)),
-    db.select({ id: welcomeSettings.id, image: welcomeSettings.imageAssetId }).from(welcomeSettings).where(inArray(welcomeSettings.imageAssetId, ids)),
+    db.select().from(welcomeSettings),
     db.select().from(brandSettings),
   ]);
   // A skill level's rutina, or one written in a program and kept out of the catalog, is edited from its owner's page.
@@ -215,8 +215,14 @@ async function usageForMany(db: Database, ids: string[]): Promise<Map<string, Us
     for (const t of [r.thumb, r.poster]) add(t, { type: 'skill', id: r.id, name: r.name, field: 'thumbnail' });
     add(r.trailer, { type: 'skill', id: r.id, name: r.name, field: 'video' });
   }
-  for (const r of we) add(r.image, { type: 'welcome', id: r.id, name: 'Pantalla de bienvenida', field: 'background' });
-  for (const r of br) for (const t of [r.logoAssetId, r.logoDarkAssetId, r.markAssetId, r.markDarkAssetId]) add(t, { type: 'brand', id: r.id, name: 'Marca', field: 'logo' });
+  for (const r of we) {
+    const use = { type: 'welcome' as const, id: r.id, name: 'Pantalla de bienvenida' };
+    // Each of the phone's modes can have its own.
+    const { background, blocks } = r.screen;
+    for (const t of [background.imageAssetId, background.dark?.imageAssetId]) add(t ?? null, { ...use, field: 'background' });
+    for (const b of blocks) if (b.type === 'image') for (const t of [b.assetId, b.dark?.assetId]) add(t ?? null, { ...use, field: 'image' });
+  }
+  for (const r of br) for (const t of [r.logoAssetId, r.logoDarkAssetId]) add(t, { type: 'brand', id: r.id, name: 'Marca', field: 'logo' });
   for (const r of lv) add(r.thumb, { type: 'skillLevel', id: r.id, name: r.name, field: 'thumbnail' });
   return map;
 }

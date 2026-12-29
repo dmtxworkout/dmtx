@@ -22,7 +22,7 @@ const errorSchema = z.object({ error: z.string() });
 const idParam = z.object({ id: z.uuid() });
 
 /**
- * Saved blocks («Bloques guardados»): blocks shared by many rutinas through a
+ * Saved blocks («Bloques»): blocks shared by many rutinas through a
  * link. Saving one rewrites its own groups only and publishes a revision of
  * the saved block; the rutinas linking it see the change at once (their
  * caches and muscles are refreshed in the background).
@@ -42,7 +42,7 @@ savedBlocksRoute.openapi(
     tags: ['saved-blocks'],
     request: { query: paginationQuerySchema },
     responses: {
-      200: { description: 'Bloques guardados', content: { 'application/json': { schema: paginated(savedBlockListItemSchema) } } },
+      200: { description: 'Bloques', content: { 'application/json': { schema: paginated(savedBlockListItemSchema) } } },
     },
   }),
   async (c) => {
@@ -65,7 +65,7 @@ savedBlocksRoute.openapi(
     tags: ['saved-blocks'],
     request: { params: idParam },
     responses: {
-      200: { description: 'Bloque guardado', content: { 'application/json': { schema: savedBlockSchema } } },
+      200: { description: 'Bloque reutilizable', content: { 'application/json': { schema: savedBlockSchema } } },
       404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
     },
   }),
@@ -107,7 +107,7 @@ savedBlocksRoute.openapi(
         isGuided: content.isGuided,
       })
       .returning();
-    if (!row) throw new Error('No se pudo crear el bloque guardado');
+    if (!row) throw new Error('No se pudo crear el bloque');
     await replaceGroups(db, { savedBlockId: row.id }, content.groups);
     await syncSavedBlockTags(db, row.id);
     await publishSavedBlock(db, row.id, c.get('user')?.id ?? null);

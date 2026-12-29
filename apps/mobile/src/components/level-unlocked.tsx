@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, LogoMark } from './ui';
+import { Button, Logo } from './ui';
 import type { LevelUnlocked } from '../lib/types';
 
 /**
@@ -15,7 +15,7 @@ export function LevelUnlockedScreen({ unlocked, onDone }: { unlocked: LevelUnloc
   return (
     <View className="flex-1 bg-bg px-6" style={{ paddingTop: insets.top + 24, paddingBottom: insets.bottom + 16 }}>
       <View className="flex-1 items-center justify-center gap-5">
-        <LogoMark height={96} />
+        <Logo height={96} />
         <Text className="font-mono-semibold text-[11px] uppercase tracking-[0.18em] text-accent">Nivel desbloqueado</Text>
         <View className="items-center gap-1">
           <Text className="text-center font-heading text-[30px] leading-tight tracking-tight text-ink">

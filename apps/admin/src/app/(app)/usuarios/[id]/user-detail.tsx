@@ -9,15 +9,15 @@ import { access, formatMoney, planLabel } from '@/lib/user-access';
 import { formatDateEs } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { NumberInput } from '@/components/ui/number-input';
 import { Badge } from '@/components/ui/badge';
-import { MonoLabel } from '@/components/ui/mono-label';
 import { Dialog } from '@/components/ui/dialog';
 import { Dropdown, type DropdownOption } from '@/components/ui/dropdown';
 import { toast } from '@/components/ui/toast';
 import { ACTIVITY_LEVEL, ACTIVITY_LEVEL_LABEL, GENDER, MIN_AGE, ageOn, type ActivityLevel, type Gender, type UpdateProfileInput } from '@dmtx/schemas';
 import type { MemberProfile, UserSubscription } from '@dmtx/api-client';
 import { metabolicRates } from '@dmtx/core';
-import { UserActivity, useUserActivity, useUserActivityLoading } from './user-activity';
+import { UserActivity, useActivityColumn } from './user-activity';
 import { Loader } from '@/components/ui/gorilla-loader';
 import { PAYMENT_STATUS, invoiceBadge, money } from '@/lib/payments';
 
@@ -66,6 +66,7 @@ const formOf = (u: { name: string; email: string; profile?: MemberProfile }): Fo
   heightCm: u.profile?.heightCm != null ? String(u.profile.heightCm) : '',
   activityLevel: u.profile?.activityLevel ?? null,
 });
+const same = (a: Form, b: Form) => (Object.keys(a) as (keyof Form)[]).every((k) => a[k] === b[k]);
 const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')));
 
 /** What is wrong with each field as typed (the same limits as the app's form), or nothing. */
@@ -146,9 +147,8 @@ const plusDays = (days: number) => new Date(Date.now() + days * 86_400_000).toIS
 export function UserDetail({ id }: { id: string }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['admin-user', id], queryFn: () => api.subscriptions.user(id) });
-  const plan = useQuery({ queryKey: ['plan'], queryFn: () => api.subscriptions.plan() });
-  const activity = useUserActivity(id);
-  const activityLoading = useUserActivityLoading(id);
+  const plans = useQuery({ queryKey: ['plans'], queryFn: () => api.subscriptions.plans() });
+  const activity = useActivityColumn(id);
   const inv = useQuery({
     queryKey: ['admin-user-invoices', id],
     queryFn: () => api.subscriptions.userInvoices(id),
@@ -241,7 +241,7 @@ export function UserDetail({ id }: { id: string }) {
   const chooseAccess = (k: Access) => {
     setAccessPick(k);
     // A trial starts with the plan's days unless it already has a date.
-    if (k === 'trial' && !(until ?? currentUntil)) setUntil(plusDays(plan.data?.trialDays ?? 7));
+    if (k === 'trial' && !(until ?? currentUntil)) setUntil(plusDays(plans.data?.trialDays ?? 7));
   };
   const saveAccess = () => {
     if (accessValue === 'none') setConfirmRevoke(true);
@@ -250,7 +250,7 @@ export function UserDetail({ id }: { id: string }) {
   };
 
   // One loader until the user and their whole activity column are in, then the page at once.
-  if (q.isLoading || activityLoading || inv.isLoading) return <Loader className="flex-1" />;
+  if (q.isLoading || activity.loading || inv.isLoading) return <Loader className="flex-1" />;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -269,17 +269,17 @@ export function UserDetail({ id }: { id: string }) {
         {q.isError || !q.data ? (
           <div className="p-10 text-center text-sm text-accent-dark">Usuario no encontrado.</div>
         ) : (
-          <div className="mx-auto grid w-full max-w-[1280px] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-            <UserActivity userId={id} data={activity.data} isError={activity.isError} />
+          <div className="mx-auto grid w-full max-w-[1280px] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+            <UserActivity userId={id} data={activity.data} />
 
-            <div className="flex min-w-0 flex-col gap-5">
+            <div className="flex min-w-0 flex-col gap-4">
               {/* Suscripción: what they have, as a form like Datos; «Guardar» applies a change */}
-              <section className="flex flex-col gap-4 rounded-xl border border-line-2 bg-surface shadow-card p-5">
+              <section className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5 shadow-card">
                 <div className="flex items-center justify-between">
-                  <MonoLabel>Suscripción</MonoLabel>
+                  <h2 className="text-[15px] font-bold text-ink">Suscripción</h2>
                   <Link
                     href={`/usuarios/${id}/suscripciones`}
-                    className="font-mono text-[11px] font-medium text-accent-dark hover:underline"
+                    className="text-[13px] font-semibold text-accent-dark hover:underline"
                   >
                     Ver historial →
                   </Link>
@@ -314,8 +314,8 @@ export function UserDetail({ id }: { id: string }) {
                     ))}
                   </div>
                 ) : null}
-                <div className="flex items-center justify-between gap-4">
-                  <span className="font-mono text-[11px] leading-4 text-muted">
+                <div className="flex flex-col gap-3">
+                  <span className="text-[13px] leading-[18px] text-ink-3">
                     {accessDirty
                       ? accessValue === 'none'
                         ? 'Pierde el acceso de inmediato; lo que tenía queda en el historial.'
@@ -324,15 +324,29 @@ export function UserDetail({ id }: { id: string }) {
                           : 'Sustituye el acceso que tiene ahora; el anterior queda en el historial.'
                       : (st.detail ?? ACCESS_LABEL[currentAccess].hint)}
                   </span>
-                  <Button onClick={saveAccess} disabled={!accessDirty || act.isPending || (accessValue === 'trial' && !untilValue)}>
-                    {act.isPending ? 'Guardando…' : 'Guardar'}
-                  </Button>
+                  {accessDirty && (
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        variant="outline"
+                        disabled={act.isPending}
+                        onClick={() => {
+                          setAccessPick(null);
+                          setUntil(null);
+                        }}
+                      >
+                        Cancelar
+                      </Button>
+                      <Button onClick={saveAccess} disabled={act.isPending || (accessValue === 'trial' && !untilValue)}>
+                        {act.isPending ? 'Guardando…' : 'Guardar'}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </section>
 
               {/* Datos: the account and the profile, all of it editable */}
-              <section className="flex flex-col gap-4 rounded-xl border border-line-2 bg-surface shadow-card p-5">
-                <MonoLabel>Datos</MonoLabel>
+              <section className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5 shadow-card">
+                <h2 className="text-[15px] font-bold text-ink">Datos</h2>
                 <div className="grid gap-4">
                   <Field label="Nombre" htmlFor="u-name" error={errors.name}>
                     <Input id="u-name" value={form.name} onChange={(e) => set({ name: e.target.value })} />
@@ -354,16 +368,10 @@ export function UserDetail({ id }: { id: string }) {
                       <Dropdown value={form.gender} options={genderOptions} onChange={(gender) => set({ gender })} aria-label="Género" className="h-9 w-full" placeholder="Sin dato" />
                     </Field>
                     <Field label="Peso" htmlFor="u-weight" error={errors.weightKg}>
-                      <div className="relative">
-                        <Input id="u-weight" inputMode="decimal" value={form.weightKg} onChange={(e) => set({ weightKg: e.target.value })} className="pr-9" placeholder="—" />
-                        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[12px] text-muted">kg</span>
-                      </div>
+                      <NumberInput id="u-weight" min={30} max={300} inputMode="decimal" value={form.weightKg} onValue={(weightKg) => set({ weightKg })} unit="kg" placeholder="—" />
                     </Field>
                     <Field label="Altura" htmlFor="u-height" error={errors.heightCm}>
-                      <div className="relative">
-                        <Input id="u-height" inputMode="numeric" value={form.heightCm} onChange={(e) => set({ heightCm: e.target.value })} className="pr-9" placeholder="—" />
-                        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[12px] text-muted">cm</span>
-                      </div>
+                      <NumberInput id="u-height" min={100} max={250} inputMode="numeric" value={form.heightCm} onValue={(heightCm) => set({ heightCm })} unit="cm" placeholder="—" />
                     </Field>
                   </div>
                   <Field label="Actividad">
@@ -378,20 +386,27 @@ export function UserDetail({ id }: { id: string }) {
                     {rates && <Fact label="Tasa metabólica activa" value={`${rates.active} kcal/día`} />}
                   </div>
                 ) : null}
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-[11px] text-muted">
+                <div className="flex flex-col gap-3">
+                  <span className="text-[13px] text-ink-3">
                     Registrado {formatDateEs(q.data.createdAt)} ·{' '}
                     {q.data.role === 'admin' ? 'Admin' : 'Usuario'}
                   </span>
-                  <Button onClick={() => saveUser.mutate()} disabled={!patch || saveUser.isPending || Object.keys(errors).length > 0}>
-                    {saveUser.isPending ? 'Guardando…' : 'Guardar'}
-                  </Button>
+                  {saved && !same(form, saved) && (
+                    <div className="flex justify-end gap-2">
+                      <Button variant="outline" disabled={saveUser.isPending} onClick={() => setForm(saved)}>
+                        Cancelar
+                      </Button>
+                      <Button onClick={() => saveUser.mutate()} disabled={!patch || saveUser.isPending || Object.keys(errors).length > 0}>
+                        {saveUser.isPending ? 'Guardando…' : 'Guardar'}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </section>
 
               {/* Facturas: what they were billed, each with how collecting it went */}
-              <section className="flex flex-col gap-3 rounded-xl border border-line-2 bg-surface shadow-card p-5">
-                <MonoLabel>Facturas</MonoLabel>
+              <section className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-5 shadow-card">
+                <h2 className="text-[15px] font-bold text-ink">Facturas</h2>
                 {inv.data?.data.length ? (
                   <ul className="divide-y divide-line-3">
                     {inv.data.data.map((i) => {
@@ -408,10 +423,10 @@ export function UserDetail({ id }: { id: string }) {
                         <li key={i.id} className="flex items-start gap-3 py-2.5 text-[13px]">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
-                              <span className="font-mono text-[12px] text-ink-2">Nº {i.number}</span>
+                              <span className="text-[13px] font-semibold text-ink">Nº {i.number}</span>
                               <Badge tone={s.tone}>{s.label}</Badge>
                             </div>
-                            <div className="mt-0.5 truncate font-mono text-[11px] text-muted">
+                            <div className="mt-0.5 truncate text-[13px] text-ink-3">
                               {formatDateEs(i.paidAt ?? i.issuedAt)}
                               {note ? ` · ${note}` : ''}
                             </div>
@@ -427,9 +442,9 @@ export function UserDetail({ id }: { id: string }) {
               </section>
 
               {/* Contraseña */}
-              <section className="flex items-center justify-between gap-3 rounded-xl border border-line-2 bg-surface shadow-card p-5">
+              <section className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface p-5 shadow-card">
                 <div>
-                  <MonoLabel>Contraseña</MonoLabel>
+                  <h2 className="text-[15px] font-bold text-ink">Contraseña</h2>
                   <p className="mt-1.5 text-[13px] text-ink-3">
                     Envía un correo para que el usuario restablezca su contraseña.
                   </p>

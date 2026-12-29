@@ -1,18 +1,16 @@
 'use client';
 
 // The welcome screen as the app draws it (apps/mobile/src/app/(auth)/intro.tsx),
-// on a phone 390 wide shrunk to `K`. What it is drawn with (sizes, gaps, the
+// on a phone (phone-frame.tsx). What it is drawn with (sizes, gaps, the
 // button's look, the background's place and layer) comes from @dmtx/schemas,
 // so both draw the same. The builder wraps each block to select it and drag it.
-import type { CSSProperties, ReactNode } from 'react';
-import { boldOf, brandPalette, isDark, welcomeButton, welcomeLayerCss, welcomeText, welcomeTone, welcomeType, withAlpha, type Brand, type BrandFont, type BrandPalette, type Mode, type Welcome, type WelcomeAlign, type WelcomeBlock, type WelcomeList, type WelcomeParagraph } from '@dmtx/schemas';
+import type { ReactNode } from 'react';
+import { WELCOME_RATIO, boldOf, brandPalette, cornersStyle, isDark, welcomeButton, welcomeColorAt, welcomeLayerCss, welcomeList, welcomeMark, welcomeRepeat, welcomeScene, welcomeText, welcomeTone, welcomeType, type AnyIcon, type Brand, type BrandFont, type BrandPalette, type Mode, type Welcome, type WelcomeAlign, type WelcomeBlock, type WelcomeImageBlock, type WelcomeListBlock, type WelcomeParagraph, type WelcomeScene, type WelcomeTextList } from '@dmtx/schemas';
 import { cn } from '@/lib/utils';
 import { fontCss } from '@/components/brand/fonts';
 import { BrandLogo, useMediaUrl } from '@/components/brand/logo';
-
-/** Real sizes rather than a CSS scale: what is dragged is measured as it is seen. */
-const K = 0.8;
-export const px = (n: number) => Math.round(n * K * 100) / 100;
+import { FramedImage } from '@/components/cover-crop';
+import { PHONE_INSET, PhoneFrame, px } from '@/components/phone-frame';
 
 /** What the blocks are drawn with. */
 export interface WelcomeLook {
@@ -23,13 +21,23 @@ export interface WelcomeLook {
   /** Over a picture. */
   over: boolean;
 }
-export function welcomeLook(w: Welcome, brand: Brand, fonts: BrandFont[], mode: Mode): WelcomeLook & { mode: Mode } {
-  const tone = welcomeTone(w, !!w.imageAssetId) ?? mode;
-  return { brand, fonts, palette: brandPalette(brand, tone), over: !!w.imageAssetId, mode: tone };
+export interface WelcomeScreen extends WelcomeLook {
+  /** The phone's, the one looked at. */
+  mode: Mode;
+  /** As that mode shows it. */
+  scene: WelcomeScene;
+  /** What is behind the logo: with a gradient, not always as dark as what is behind the blocks. */
+  top: Mode;
+}
+export function welcomeLook(w: Welcome, brand: Brand, fonts: BrandFont[], mode: Mode): WelcomeScreen {
+  const scene = welcomeScene(w, mode);
+  const over = !!scene.background.imageAssetId;
+  return { mode, scene, brand, fonts, palette: brandPalette(brand, welcomeTone(scene, over) ?? mode), over, top: welcomeTone(scene, over, 'logo') ?? mode };
 }
 /** The color behind the text, for the editor's box. */
-export const welcomeBehind = (w: Welcome, look: WelcomeLook) => (look.over ? (isDark(look.palette.bg) ? '#26262b' : '#f1f1f3') : (w.background.color ?? look.palette.surface));
+export const welcomeBehind = (look: WelcomeScreen) => (look.over ? (isDark(look.palette.bg) ? '#26262b' : '#f1f1f3') : (welcomeColorAt(look.scene, 'blocks') ?? look.palette.surface));
 
+const REPEAT = { none: 'no-repeat', both: 'repeat', x: 'repeat-x', y: 'repeat-y' } as const;
 const SELF: Record<WelcomeAlign, string> = { left: 'self-start', center: 'self-center', right: 'self-end' };
 
 function Paragraph({ p, look, align }: { p: WelcomeParagraph; look: WelcomeLook; align?: WelcomeAlign }) {
@@ -53,36 +61,81 @@ function Paragraph({ p, look, align }: { p: WelcomeParagraph; look: WelcomeLook;
   );
 }
 
-function List({ list, gap, look }: { list: WelcomeList; gap: number; look: WelcomeLook }) {
-  const { palette: c } = look;
+/** Points within a text: a dot or its number. */
+function TextList({ list, gap, look }: { list: WelcomeTextList; gap: number; look: WelcomeLook }) {
   return (
     // Its marks stay in a column: it is the whole of it that goes to the middle.
     <div className={cn('flex max-w-full flex-col', SELF[list.align ?? 'left'])} style={{ gap: px(gap) }}>
       {list.items.map((p, i) => {
         const t = welcomeType(look.brand, p);
-        const color = p.runs[0]?.color;
-        const box: CSSProperties = { minHeight: px(t.lineHeight), fontSize: px(t.size), lineHeight: `${px(t.lineHeight)}px` };
         return (
-          <div key={i} className="flex items-start" style={{ gap: px(list.marker === 'check' ? 12 : 8) }}>
-            {list.marker === 'check' ? (
-              <span className="flex shrink-0 items-center" style={{ height: px(Math.max(24, t.lineHeight)) }}>
-                <span className="flex items-center justify-center rounded-full" style={{ width: px(24), height: px(24), background: look.over ? withAlpha(c.ink, 0.2) : c.surface2, color: color ?? (look.over ? c.ink : c.accent) }}>
-                  <svg width={px(14)} height={px(14)} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M20 6 9 17l-5-5" />
-                  </svg>
-                </span>
-              </span>
-            ) : (
-              <span className="shrink-0 text-right" style={{ ...box, ...fontCss(t.family, t.weight, look.fonts), color, minWidth: px(list.marker === 'number' ? t.size * 1.2 : t.size * 0.6) }}>
-                {list.marker === 'number' ? `${i + 1}.` : '•'}
-              </span>
-            )}
-            <div className="flex min-w-0 flex-col justify-center" style={{ minHeight: list.marker === 'check' ? px(24) : undefined }}>
-              <Paragraph p={p} look={look} />
-            </div>
+          <div key={i} className="flex items-start" style={{ gap: px(8) }}>
+            <span className="shrink-0 text-right" style={{ ...fontCss(t.family, t.weight, look.fonts), fontSize: px(t.size), lineHeight: `${px(t.lineHeight)}px`, color: p.runs[0]?.color, minWidth: px(list.marker === 'number' ? t.size * 1.2 : t.size * 0.6) }}>
+              {list.marker === 'number' ? `${i + 1}.` : '•'}
+            </span>
+            <Paragraph p={p} look={look} />
           </div>
         );
       })}
+    </div>
+  );
+}
+
+export const MarkIcon = ({ icon, size }: { icon: AnyIcon; size: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill={icon.fill ? 'currentColor' : 'none'} stroke={icon.fill ? 'none' : 'currentColor'} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
+    <path d={icon.d} />
+  </svg>
+);
+
+function List({ b, look }: { b: WelcomeListBlock; look: WelcomeLook }) {
+  const s = welcomeList(look.brand, look.palette, b, look.over);
+  const t = s.type;
+  return (
+    <div className="flex flex-col">
+      <div className={cn('flex max-w-full flex-col', SELF[b.align])} style={{ gap: px(b.gap) }}>
+        {b.items.map((item, i) => {
+          const mark = welcomeMark(b, i);
+          return (
+            <div key={item.id} className="flex items-start" style={{ gap: px(s.indent) }}>
+              <span className="flex shrink-0 items-center justify-center" style={{ height: px(s.row), minWidth: px(s.icon.box), color: s.icon.color }}>
+                <span className="flex items-center justify-center" style={{ ...cornersStyle(s.icon.radius, px), minWidth: px(s.icon.box), height: px(s.icon.box), background: s.icon.bg ?? undefined }}>
+                  {'number' in mark ? <span style={{ ...fontCss(t.family, 700, look.fonts), fontSize: px(s.numberSize), lineHeight: 1 }}>{mark.number}</span> : <MarkIcon icon={mark} size={px(s.icon.size)} />}
+                </span>
+              </span>
+              <div className="flex min-w-0 flex-col justify-center" style={{ minHeight: px(s.row) }}>
+                <span className={cn('whitespace-pre-wrap break-words', !item.text.trim() && 'opacity-45')} style={{ ...fontCss(t.family, t.weight, look.fonts), fontSize: px(t.size), lineHeight: `${px(t.lineHeight)}px`, color: s.color }}>
+                  {item.text.trim() ? item.text : 'Escribe aquí…'}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Picture({ b }: { b: WelcomeImageBlock }) {
+  const asset = useMediaUrl(b.assetId);
+  const ratio = WELCOME_RATIO[b.ratio];
+  const box = { width: `${b.width}%`, ...cornersStyle(b.radius, px), aspectRatio: ratio ?? undefined };
+  return (
+    <div className="flex flex-col">
+      {asset?.viewUrl ? (
+        // Not draggable: the block is what is dragged.
+        b.crop ? (
+          <div className={cn('pointer-events-none relative overflow-hidden', SELF[b.align])} style={box}>
+            <FramedImage src={asset.viewUrl} crop={b.crop} />
+          </div>
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={asset.viewUrl} alt="" draggable={false} className={cn('block object-cover', SELF[b.align])} style={box} />
+        )
+      ) : (
+        <span className={cn('flex items-center justify-center border border-dashed border-current text-center text-[12px] opacity-45', SELF[b.align], b.assetId && 'animate-pulse')} style={{ ...box, aspectRatio: ratio ?? 16 / 9 }}>
+          {!b.assetId ? 'Elige una imagen' : asset ? 'Procesando…' : ''}
+        </span>
+      )}
     </div>
   );
 }
@@ -95,13 +148,15 @@ export function BlockView({ b, look }: { b: WelcomeBlock; look: WelcomeLook }) {
       <div className="flex flex-col">
         <div
           className={cn('flex max-w-full items-center justify-center', !wide && SELF[b.align], b.look === 'link' && 'underline underline-offset-2')}
-          style={{ ...fontCss(s.family, s.weight, look.fonts), height: px(s.height), fontSize: px(s.size), borderRadius: px(s.radius), background: s.bg, color: s.color, border: s.borderWidth ? `${px(s.borderWidth)}px solid ${s.border}` : undefined, padding: b.look === 'link' ? 0 : `0 ${px(wide ? 20 : b.padX)}px` }}
+          style={{ ...fontCss(s.family, s.weight, look.fonts), height: px(s.height), fontSize: px(s.size), ...cornersStyle(s.radius, px), background: s.bg, color: s.color, border: s.borderWidth ? `${px(s.borderWidth)}px solid ${s.border}` : undefined, lineHeight: `${px(s.line)}px`, padding: [s.inside.top, s.inside.right, s.inside.bottom, s.inside.left].map((n) => `${px(Math.max(0, n - s.borderWidth))}px`).join(' ') }}
         >
           <span className="truncate">{b.label.trim() || 'Texto del botón'}</span>
         </div>
       </div>
     );
   }
+  if (b.type === 'list') return <List b={b} look={look} />;
+  if (b.type === 'image') return <Picture b={b} />;
   if (!welcomeText(b.doc).trim()) {
     const p = b.doc.flatMap((n) => (n.kind === 'list' ? n.items : [n]))[0] ?? { kind: 'p' as const, runs: [] };
     return (
@@ -112,28 +167,32 @@ export function BlockView({ b, look }: { b: WelcomeBlock; look: WelcomeLook }) {
   }
   return (
     <div className="flex flex-col" style={{ gap: px(b.gap) }}>
-      {b.doc.map((n, i) => (n.kind === 'list' ? <List key={i} list={n} gap={b.gap} look={look} /> : <Paragraph key={i} p={n} look={look} />))}
+      {b.doc.map((n, i) => (n.kind === 'list' ? <TextList key={i} list={n} gap={b.gap} look={look} /> : <Paragraph key={i} p={n} look={look} />))}
     </div>
   );
 }
 
-export function WelcomePhone({ w, look, phoneRef, children }: { w: Welcome; look: WelcomeLook & { mode: Mode }; phoneRef?: (el: HTMLElement | null) => void; /** The blocks, drawn by the builder. */ children: ReactNode }) {
-  const src = useMediaUrl(w.imageAssetId)?.viewUrl;
+export function WelcomePhone({ look, phoneRef, children }: { look: WelcomeScreen; phoneRef?: (el: HTMLElement | null) => void; /** The blocks, drawn by the builder. */ children: ReactNode }) {
+  const w = look.scene;
   const b = w.background;
+  const src = useMediaUrl(b.imageAssetId)?.viewUrl;
   return (
-    <div className="shrink-0 rounded-[48px] bg-ink p-2.5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.45)]">
-      <div ref={phoneRef} className="relative overflow-hidden rounded-[38px]" style={{ width: px(390), height: px(844), background: b.color ?? (look.over ? '#000000' : look.palette.surface), color: look.palette.ink }}>
-        {src && <div className="absolute inset-0 bg-no-repeat" style={{ backgroundImage: `url('${src}')`, backgroundSize: b.size === 'custom' ? `${b.pct}% auto` : b.size, backgroundPosition: `${b.x}% ${b.y}%` }} />}
-        {look.over && <div className="absolute inset-0" style={{ background: welcomeLayerCss(w) }} />}
-        <div className="absolute inset-0 flex flex-col overflow-y-auto" style={{ padding: `${px(75)}px ${px(24)}px ${px(58)}px` }}>
-          {w.logo !== 'none' && (
-            <div className={cn('flex shrink-0', { left: 'justify-start', center: 'justify-center', right: 'justify-end' }[w.logo])} style={{ paddingBottom: px(32) }}>
-              <BrandLogo brand={look.brand} which="logo" height={px(w.logoHeight)} color={look.palette.ink} dark={look.mode === 'dark'} />
-            </div>
-          )}
-          <div className={cn('flex grow flex-col', { top: 'justify-start', center: 'justify-center', bottom: 'justify-end' }[w.position])}>{children}</div>
-        </div>
+    <PhoneFrame
+      screenRef={phoneRef}
+      background={b.color && b.gradient ? `linear-gradient(${b.gradient.angle}deg, ${b.color}, ${b.gradient.to})` : (b.color ?? (look.over ? '#000000' : look.palette.surface))}
+      status={look.top === 'dark' ? '#ffffff' : '#000000'}
+      home={isDark(look.palette.bg) ? '#ffffff' : '#000000'}
+    >
+      {src && <div className="absolute inset-0" style={{ backgroundRepeat: REPEAT[welcomeRepeat(b)], backgroundImage: `url('${src}')`, backgroundSize: b.size === 'custom' ? `${b.pct}% auto` : b.size, backgroundPosition: `${b.x}% ${b.y}%` }} />}
+      {look.over && <div className="absolute inset-0" style={{ background: welcomeLayerCss(w) }} />}
+      <div className="absolute inset-x-0 flex flex-col overflow-y-auto [scrollbar-width:none]" style={{ top: px(PHONE_INSET.top), bottom: px(PHONE_INSET.bottom), padding: `${px(16)}px ${px(24)}px ${px(24)}px`, color: look.palette.ink }}>
+        {w.logo !== 'none' && (
+          <div className={cn('flex shrink-0', { left: 'justify-start', center: 'justify-center', right: 'justify-end' }[w.logo])} style={{ paddingBottom: px(32) }}>
+            <BrandLogo brand={look.brand} height={px(w.logoHeight)} color={brandPalette(look.brand, look.top).ink} dark={look.top === 'dark'} />
+          </div>
+        )}
+        <div className={cn('flex grow flex-col', { top: 'justify-start', center: 'justify-center', bottom: 'justify-end' }[w.position])}>{children}</div>
       </div>
-    </div>
+    </PhoneFrame>
   );
 }

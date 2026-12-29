@@ -3,31 +3,38 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme,
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
+  cornersStyle,
+  WELCOME_RATIO,
   boldOf,
   brandPalette,
   welcomeButton,
-  welcomeGap,
+  welcomeGradientLine,
   welcomeLayer,
-  welcomePicture,
+  welcomeList,
+  welcomePadding,
+  welcomeMark,
+  welcomeScene,
+  welcomeTiles,
   welcomeTone,
   welcomeType,
-  withAlpha,
   type AppPicture,
-  type AppWelcome,
+  type AppWelcomeImageBlock,
+  type AppWelcomeScene,
   type BrandPalette,
   type BrandStyle,
+  type GradientStop,
   type Mode,
   type WelcomeAlign,
   type WelcomeButtonBlock,
-  type WelcomeList,
+  type WelcomeListBlock,
   type WelcomeParagraph,
   type WelcomeTextBlock,
+  type WelcomeTextList,
 } from '@dmtx/schemas';
 import { Logo, sizedImageUrl } from '../../components/ui';
-import { CheckIcon } from '../../components/icons';
 import { useAppBrand } from '../../lib/brand';
 import { faceName, loadFaces, type AppFont, type Wanted } from '../../lib/fonts';
 import { useWelcome } from '../../lib/welcome';
@@ -66,27 +73,17 @@ function Paragraph({ p, look }: { p: WelcomeParagraph; look: Look }) {
   );
 }
 
-function List({ list, gap, look }: { list: WelcomeList; gap: number; look: Look }) {
-  const c = look.palette;
+/** Points within a text: a dot or its number. */
+function TextList({ list, gap, look }: { list: WelcomeTextList; gap: number; look: Look }) {
   return (
     // Its marks stay in a column: it is the whole of it that goes to the middle.
     <View style={{ gap, alignSelf: SELF[list.align ?? 'left'], maxWidth: '100%' }}>
       {list.items.map((p, i) => {
         const t = welcomeType(look.brand, p);
-        const color = p.runs[0]?.color;
-        const check = list.marker === 'check';
         return (
-          <View key={i} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: check ? 12 : 8 }}>
-            {check ? (
-              <View style={{ height: Math.max(24, t.lineHeight), justifyContent: 'center' }}>
-                <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: look.over ? withAlpha(c.ink, 0.2) : c.surface2 }}>
-                  <CheckIcon size={14} color={color ?? (look.over ? c.ink : c.accent)} />
-                </View>
-              </View>
-            ) : (
-              <Text style={{ fontFamily: faceName(t, look.fonts), fontSize: t.size, lineHeight: t.lineHeight, color: color ?? c.ink, textAlign: 'right', minWidth: list.marker === 'number' ? t.size * 1.2 : t.size * 0.6 }}>{list.marker === 'number' ? `${i + 1}.` : '•'}</Text>
-            )}
-            <View style={{ flexShrink: 1, justifyContent: 'center', minHeight: check ? 24 : undefined }}>
+          <View key={i} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+            <Text style={{ fontFamily: faceName(t, look.fonts), fontSize: t.size, lineHeight: t.lineHeight, color: p.runs[0]?.color ?? look.palette.ink, textAlign: 'right', minWidth: list.marker === 'number' ? t.size * 1.2 : t.size * 0.6 }}>{list.marker === 'number' ? `${i + 1}.` : '•'}</Text>
+            <View style={{ flexShrink: 1 }}>
               <Paragraph p={p} look={look} />
             </View>
           </View>
@@ -96,57 +93,116 @@ function List({ list, gap, look }: { list: WelcomeList; gap: number; look: Look 
   );
 }
 
+function ListBlock({ b, look }: { b: WelcomeListBlock; look: Look }) {
+  const { type: t, icon, ...s } = welcomeList(look.brand, look.palette, b, look.over);
+  return (
+    <View style={{ gap: b.gap, alignSelf: SELF[b.align], maxWidth: '100%' }}>
+      {b.items.map((item, i) => {
+        const mark = welcomeMark(b, i);
+        return (
+          <View key={item.id} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: s.indent }}>
+            <View style={{ height: s.row, justifyContent: 'center' }}>
+              <View style={{ minWidth: icon.box, height: icon.bg ? icon.box : s.row, ...cornersStyle(icon.radius), alignItems: 'center', justifyContent: 'center', backgroundColor: icon.bg ?? undefined }}>
+                {'number' in mark ? (
+                  <Text style={{ fontFamily: faceName({ family: t.family, weight: 700 }, look.fonts), fontSize: s.numberSize, lineHeight: icon.bg ? undefined : t.lineHeight, color: icon.color }}>{mark.number}</Text>
+                ) : (
+                  <Svg width={icon.size} height={icon.size} viewBox="0 0 24 24">
+                    <Path d={mark.d} fill={mark.fill ? icon.color : 'none'} stroke={mark.fill ? 'none' : icon.color} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />
+                  </Svg>
+                )}
+              </View>
+            </View>
+            <View style={{ flexShrink: 1, minHeight: s.row, justifyContent: 'center' }}>
+              <Text style={{ fontFamily: faceName(t, look.fonts), fontSize: t.size, lineHeight: t.lineHeight, color: s.color }}>{item.text}</Text>
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 const TextBlock = ({ b, look }: { b: WelcomeTextBlock; look: Look }) => (
-  <View style={{ gap: b.gap }}>{b.doc.map((n, i) => (n.kind === 'list' ? <List key={i} list={n} gap={b.gap} look={look} /> : <Paragraph key={i} p={n} look={look} />))}</View>
+  <View style={{ gap: b.gap }}>{b.doc.map((n, i) => (n.kind === 'list' ? <TextList key={i} list={n} gap={b.gap} look={look} /> : <Paragraph key={i} p={n} look={look} />))}</View>
 );
+
+function ImageBlock({ b }: { b: AppWelcomeImageBlock }) {
+  const { width } = useWindowDimensions();
+  const [measured, setMeasured] = useState<number | null>(null);
+  const own = b.image.aspect ?? measured;
+  return (
+    <Image
+      source={{ uri: sizedImageUrl(b.image.url, (width * b.width) / 100) }}
+      style={{ width: `${b.width}%`, aspectRatio: WELCOME_RATIO[b.ratio] ?? own ?? 1, alignSelf: SELF[b.align], ...cornersStyle(b.radius) }}
+      contentFit="cover"
+      transition={250}
+      onLoad={own ? undefined : (e) => setMeasured(e.source.width / e.source.height)}
+    />
+  );
+}
 
 function ButtonBlock({ b, look }: { b: WelcomeButtonBlock; look: Look }) {
   const router = useRouter();
   const s = welcomeButton(look.brand, look.palette, b, look.over);
   const link = b.look === 'link';
   const wide = b.full && !link;
+  const pad = (n: number) => Math.max(0, n - s.borderWidth);
   return (
     <Pressable
       onPress={() => router.push(b.action === 'register' ? '/(auth)/register' : '/(auth)/login')}
       accessibilityRole={link ? 'link' : 'button'}
-      hitSlop={4}
+      hitSlop={Math.max(4, (44 - s.height) / 2)}
       className="items-center justify-center active:opacity-80"
-      style={{ height: s.height, maxWidth: '100%', alignSelf: wide ? 'stretch' : SELF[b.align], paddingHorizontal: link ? 0 : wide ? 20 : b.padX, borderRadius: s.radius, backgroundColor: s.bg, borderWidth: s.borderWidth, borderColor: s.border }}
+      style={{ height: s.height, maxWidth: '100%', alignSelf: wide ? 'stretch' : SELF[b.align], paddingTop: pad(s.inside.top), paddingRight: pad(s.inside.right), paddingBottom: pad(s.inside.bottom), paddingLeft: pad(s.inside.left), ...cornersStyle(s.radius), backgroundColor: s.bg, borderWidth: s.borderWidth, borderColor: s.border }}
     >
-      <Text numberOfLines={1} style={{ fontFamily: faceName(s, look.fonts), fontSize: s.size, color: s.color, textDecorationLine: link ? 'underline' : 'none' }}>
+      <Text numberOfLines={1} style={{ fontFamily: faceName(s, look.fonts), fontSize: s.size, lineHeight: s.line, color: s.color, textDecorationLine: link ? 'underline' : 'none' }}>
         {b.label}
       </Text>
     </Pressable>
   );
 }
 
+/** One color into another, over the whole screen. */
+function Gradient({ stops, angle }: { stops: GradientStop[]; angle: number }) {
+  const { width, height } = useWindowDimensions();
+  return (
+    <Svg style={StyleSheet.absoluteFill} width={width} height={height}>
+      <Defs>
+        <LinearGradient id="gradient" gradientUnits="userSpaceOnUse" {...welcomeGradientLine({ w: width, h: height }, angle)}>
+          {stops.map((s) => (
+            <Stop key={s.at} offset={s.at} stopColor={s.color} stopOpacity={s.opacity} />
+          ))}
+        </LinearGradient>
+      </Defs>
+      <Rect width={width} height={height} fill="url(#gradient)" />
+    </Svg>
+  );
+}
+
 /** The picture where and as big as it was set, and the layer of color over it. */
-function Background({ w, image }: { w: AppWelcome; image: AppPicture }) {
+function Background({ w, image }: { w: AppWelcomeScene; image: AppPicture }) {
   const { width, height } = useWindowDimensions();
   const [measured, setMeasured] = useState<number | null>(null);
   const aspect = image.aspect ?? measured;
-  const box = welcomePicture({ w: width, h: height }, aspect ?? width / height, w.background);
-  const { color } = w.background.layer;
+  const tiles = welcomeTiles({ w: width, h: height }, aspect ?? width / height, w.background);
   return (
     <View style={StyleSheet.absoluteFill} className="overflow-hidden">
-      <Image source={{ uri: sizedImageUrl(image.url, box.width) }} style={{ position: 'absolute', ...box, opacity: aspect ? 1 : 0 }} contentFit="fill" transition={250} onLoad={image.aspect ? undefined : (e) => setMeasured(e.source.width / e.source.height)} />
-      <Svg style={StyleSheet.absoluteFill} viewBox="0 0 1 1" preserveAspectRatio="none">
-        <Defs>
-          <LinearGradient id="layer" x1="0" y1="0" x2="0" y2="1">
-            {welcomeLayer(w).map((s) => (
-              <Stop key={s.at} offset={s.at} stopColor={color} stopOpacity={s.opacity} />
-            ))}
-          </LinearGradient>
-        </Defs>
-        <Rect width={1} height={1} fill="url(#layer)" />
-      </Svg>
+      {tiles.map((box, i) => (
+        <Image key={i} source={{ uri: sizedImageUrl(image.url, box.width) }} style={{ position: 'absolute', ...box, opacity: aspect ? 1 : 0 }} contentFit="fill" transition={250} onLoad={image.aspect ? undefined : (e) => setMeasured(e.source.width / e.source.height)} />
+      ))}
+      <Gradient {...welcomeLayer(w)} />
     </View>
   );
 }
 
 /** Every face the blocks are written in. */
-function facesIn(w: AppWelcome, look: Look): Wanted[] {
+function facesIn(w: AppWelcomeScene, look: Look): Wanted[] {
   return w.blocks.flatMap((b): Wanted[] => {
+    if (b.type === 'image') return [];
+    if (b.type === 'list') {
+      const { type } = welcomeList(look.brand, look.palette, b, look.over);
+      return [type, { family: type.family, weight: 700 }];
+    }
     if (b.type === 'button') return [welcomeButton(look.brand, look.palette, b, look.over)];
     return b.doc
       .flatMap((n) => (n.kind === 'list' ? n.items : [n]))
@@ -171,13 +227,15 @@ export default function Intro() {
   const mode = useColorScheme() === 'light' ? 'light' : 'dark';
 
   // Drawn once its typefaces are loaded: iOS doesn't redraw a text whose typeface arrives later.
-  const [drawn, setDrawn] = useState<{ w: AppWelcome; look: Look; tone: Mode | null } | null>(null);
+  const [drawn, setDrawn] = useState<{ w: AppWelcomeScene; look: Look; /** Of what is behind the logo and the status bar. */ top: Mode | null } | null>(null);
   useEffect(() => {
     if (!latest) return;
     let left = false;
-    const tone = welcomeTone(latest, !!latest.image);
-    const look: Look = { brand, fonts, palette: brandPalette(brand, tone ?? mode), over: !!latest.image };
-    void loadFaces(facesIn(latest, look), fonts).then(() => !left && setDrawn({ w: latest, look, tone }));
+    // Each of the phone's modes has its background.
+    const w = welcomeScene(latest, mode);
+    const over = !!w.background.image;
+    const look: Look = { brand, fonts, palette: brandPalette(brand, welcomeTone(w, over) ?? mode), over };
+    void loadFaces(facesIn(w, look), fonts).then(() => !left && setDrawn({ w, look, top: welcomeTone(w, over, 'logo') }));
     return () => {
       left = true;
     };
@@ -192,25 +250,30 @@ export default function Intro() {
     }, []),
   );
   if (!drawn) return <View className="flex-1 bg-surface" />;
-  const { w, look, tone } = drawn;
+  const { w, look, top } = drawn;
+  const { color, gradient, image } = w.background;
   return (
-    <View className="flex-1" style={{ backgroundColor: w.background.color ?? (w.image ? '#000000' : look.palette.surface) }}>
-      {focused && tone ? <StatusBar style={tone === 'dark' ? 'light' : 'dark'} /> : null}
-      {w.image ? <Background w={w} image={w.image} /> : null}
+    <View className="flex-1" style={{ backgroundColor: color ?? (image ? '#000000' : look.palette.surface) }}>
+      {focused && top ? <StatusBar style={top === 'dark' ? 'light' : 'dark'} /> : null}
+      {color && gradient ? <Gradient angle={gradient.angle} stops={[{ at: 0, color, opacity: 1 }, { at: 1, color: gradient.to, opacity: 1 }]} /> : null}
+      {image ? <Background w={w} image={image} /> : null}
       <SafeAreaView edges={['top', 'bottom']} className="absolute inset-0">
         {/* It fits on the screen; on a small phone, or with the letters enlarged, it scrolls. */}
         <ScrollView alwaysBounceVertical={false} showsVerticalScrollIndicator={false} contentContainerClassName="grow px-6 pb-6 pt-4">
           {w.logo === 'none' ? null : (
             <View className={`pb-8 ${LOGO[w.logo]}`}>
-              <Logo height={w.logoHeight} color={look.palette.ink} dark={(tone ?? mode) === 'dark'} />
+              <Logo height={w.logoHeight} color={brandPalette(look.brand, top ?? mode).ink} dark={(top ?? mode) === 'dark'} />
             </View>
           )}
           <View className={`grow ${PLACE[w.position]}`}>
-            {w.blocks.map((b, i) => (
-              <View key={b.id} style={{ marginTop: welcomeGap(w.blocks[i - 1], b) }}>
-                {b.type === 'text' ? <TextBlock b={b} look={look} /> : <ButtonBlock b={b} look={look} />}
-              </View>
-            ))}
+            {w.blocks.map((b, i) => {
+              const room = welcomePadding(w.blocks[i - 1], b);
+              return (
+                <View key={b.id} style={{ paddingTop: room.top, paddingRight: room.right, paddingBottom: room.bottom, paddingLeft: room.left }}>
+                  {b.type === 'text' ? <TextBlock b={b} look={look} /> : b.type === 'list' ? <ListBlock b={b} look={look} /> : b.type === 'image' ? <ImageBlock b={b} /> : <ButtonBlock b={b} look={look} />}
+                </View>
+              );
+            })}
           </View>
         </ScrollView>
       </SafeAreaView>

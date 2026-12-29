@@ -25,10 +25,10 @@ export function SavedBlockPicker({ open, onClose, onPick, exclude = [] }: { open
   });
   const items = (q.data?.data ?? []).filter((s) => !exclude.includes(s.id));
   return (
-    <Dialog open={open} onClose={onClose} title="Bloque guardado" className="max-w-2xl md:h-[min(85vh,40rem)]">
+    <Dialog open={open} onClose={onClose} title="Usar un bloque existente" className="max-w-2xl md:h-[min(85vh,40rem)]">
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex gap-2 border-b border-line-3 px-5 py-3">
-          <Input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar bloque guardado…" />
+          <Input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar bloque…" />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5">
           <TableHead cols={COLS} className="h-9">
@@ -39,7 +39,7 @@ export function SavedBlockPicker({ open, onClose, onPick, exclude = [] }: { open
           ) : q.isError ? (
             <div className="p-8 text-center text-sm text-accent-dark">{es.app.error}</div>
           ) : items.length === 0 ? (
-            <div className="p-8 text-center text-sm text-muted">{search ? 'Ningún bloque con ese nombre.' : 'Aún no hay bloques guardados. Guarda uno desde un bloque de una rutina.'}</div>
+            <div className="p-8 text-center text-sm text-muted">{search ? 'Ningún bloque con ese nombre.' : 'Aún no hay bloques para reutilizar. Guarda uno desde una rutina o créalo en Bloques.'}</div>
           ) : (
             items.map((s) => (
               // A div, not a button: the «N usos» cell has its own button.

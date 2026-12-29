@@ -392,7 +392,7 @@ function workoutSummary(prev: WorkoutRevisionSnapshot | undefined, cur: WorkoutR
       if (!p) continue;
       if (p.name !== b.name) out.push(`${at}bloque «${name(p)}» → «${name(b)}»`);
       if (p.blockRevisionId && b.blockRevisionId && p.blockRevisionId !== b.blockRevisionId && p.name === b.name) out.push(`${at}${name(b)}: contenido cambiado`);
-      if ((p.savedBlockId ?? null) !== (b.savedBlockId ?? null)) out.push(`${at}${b.savedBlockId ? `${name(b)} ahora es un bloque guardado` : `${name(b)} se desvinculó`}`);
+      if ((p.savedBlockId ?? null) !== (b.savedBlockId ?? null)) out.push(`${at}${b.savedBlockId ? `${name(b)} se vinculó a un bloque reutilizable` : `${name(b)} se desvinculó`}`);
     }
     const kept = v.blocks.filter((b) => prevIds.has(b.workoutBlockId)).map((b) => b.workoutBlockId);
     const before = pv.blocks.filter((b) => curIds.has(b.workoutBlockId)).map((b) => b.workoutBlockId);

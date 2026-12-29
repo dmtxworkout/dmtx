@@ -1,4 +1,5 @@
 import type { SubscriptionHistoryItem, UserSubscription } from '@dmtx/api-client';
+import { planCadence } from '@dmtx/schemas';
 import type { BadgeTone } from '@/components/ui/badge';
 
 /** Derive a display access status from a raw subscription row. */
@@ -35,15 +36,7 @@ export function planLabel(sub: {
 }): string {
   if (sub.kind === 'trial' || sub.status === 'trialing') return 'Prueba';
   if (sub.kind === 'free') return 'Gratis';
-  const unit =
-    sub.intervalUnit === 'year'
-      ? 'Anual'
-      : sub.intervalUnit === 'week'
-        ? 'Semanal'
-        : sub.intervalUnit === 'day'
-          ? 'Diario'
-          : 'Mensual';
-  return sub.intervalCount > 1 ? `Cada ${sub.intervalCount} ${sub.intervalUnit}` : unit;
+  return planCadence(sub.intervalUnit, sub.intervalCount);
 }
 
 /** Status badge for one subscription episode in the history list. */

@@ -51,16 +51,25 @@ export const profiles = pgTable('profiles', {
 });
 
 /**
- * The plan new subscribers get (one row, id `default`), set in the admin. A
- * subscription copies the price when it starts, so a change here applies to
- * the next ones; who's already paying keeps theirs until an admin changes it.
+ * The plans a new subscriber chooses from (monthly, yearly…), set in the admin.
+ * A subscription copies the price when it starts, so a change here applies to
+ * the next ones; who's already paying keeps theirs.
  */
-export const planSettings = pgTable('plan_settings', {
-  id: text('id').primaryKey().default('default'),
+export const plans = pgTable('plans', {
+  id: primaryId(),
+  name: text().notNull(),
   amountCents: integer().notNull(),
   currency: text().notNull().default('usd'),
   intervalUnit: billingIntervalUnitEnum().notNull().default('month'),
   intervalCount: integer().notNull().default(1),
+  // Offered to new subscribers.
+  active: boolean().notNull().default(true),
+  ...timestamps,
+});
+
+/** What goes for every plan (one row, id `default`): the free trial starts with the account, before a plan is chosen. */
+export const planSettings = pgTable('plan_settings', {
+  id: text('id').primaryKey().default('default'),
   trialDays: integer().notNull().default(7),
   ...timestamps,
 });
@@ -100,6 +109,8 @@ export const subscriptions = pgTable(
     .notNull()
     .references(() => user.id, { onDelete: 'cascade' }),
   kind: subscriptionKindEnum().notNull().default('paid'),
+  // The plan it was taken with; the price below is its own copy.
+  planId: uuid().references(() => plans.id, { onDelete: 'set null' }),
   stripeCustomerId: text().notNull(),
   defaultPaymentMethodId: text(),
   // The saved card, to show (never charged from here; Stripe holds it).

@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BulkExerciseInput } from '@dmtx/schemas';
 import { api } from '@/lib/api';
@@ -30,11 +30,26 @@ type Archived = 'false' | 'true' | 'all';
 /** A bulk dialog: which tags to add or remove, or the delete confirmation. */
 type Bulk = 'add_muscles' | 'add_equipment' | 'remove_muscles' | 'remove_equipment' | 'delete';
 
+// useSearchParams needs a Suspense boundary above it for the build's static pass.
 export default function ExercisesPage() {
+  return (
+    <Suspense fallback={null}>
+      <Exercises />
+    </Suspense>
+  );
+}
+
+/** What an exercise may lack (`?falta=`): the Panel links here with one. */
+const MISSING = { video: 'video', musculos: 'muscles' } as const;
+type Missing = keyof typeof MISSING;
+
+function Exercises() {
   const qc = useQueryClient();
   const router = useRouter();
   const [search, setSearch] = useState('');
   const [archived, setArchived] = useState<Archived>('false');
+  const asked = useSearchParams().get('falta');
+  const missing = asked && asked in MISSING ? (asked as Missing) : null;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<Bulk | null>(null);
   const [muscleIds, setMuscleIds] = useState<string[]>([]);
@@ -42,8 +57,8 @@ export default function ExercisesPage() {
   const [ticked, setTicked] = useState<Set<string>>(new Set());
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['exercises', 'list', search, archived],
-    queryFn: () => api.exercises.list({ search: search || undefined, pageSize: 50, archived }),
+    queryKey: ['exercises', 'list', search, archived, missing],
+    queryFn: () => api.exercises.list({ search: search || undefined, pageSize: 50, archived, missing: missing ? MISSING[missing] : undefined }),
     placeholderData: keepPreviousData,
   });
   const rows = useMemo(() => data?.data ?? [], [data]);
@@ -139,6 +154,19 @@ export default function ExercisesPage() {
             <option value="false">Activos</option>
             <option value="true">Archivados</option>
             <option value="all">Todos</option>
+          </Select>
+          <Select
+            value={missing ?? ''}
+            onChange={(e) => {
+              router.replace(e.target.value ? `/ejercicios?falta=${e.target.value}` : '/ejercicios');
+              clear();
+            }}
+            className="h-10 w-[170px] shrink-0"
+            aria-label="Lo que les falta"
+          >
+            <option value="">Completos o no</option>
+            <option value="video">Sin video</option>
+            <option value="musculos">Sin músculos</option>
           </Select>
         </div>
       </PageHeader>

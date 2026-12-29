@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import type { ParsedGroup, ParsedItem, ParsedRutina } from '@dmtx/core';
 import type { SkillGoal, SkillGoalMetric } from '@dmtx/schemas';
+import { NumberInput } from '@/components/ui/number-input';
 import { cn } from '@/lib/utils';
 import { Checkbox } from '@/components/ui/checkbox';
 
@@ -120,19 +121,17 @@ function NumberField({ value, onChange, label, integer = false }: { value: numbe
   }, [value]);
   const invalid = toNumber(text) === null || (integer && !Number.isInteger(toNumber(text)));
   return (
-    <input
-      inputMode="decimal"
+    <NumberInput
       aria-label={label}
       value={text}
-      onChange={(e) => {
-        setText(e.target.value);
-        const n = toNumber(e.target.value);
+      min={1}
+      onValue={(t) => {
+        setText(t);
+        const n = toNumber(t);
         if (n !== null && (!integer || Number.isInteger(n))) onChange(n);
       }}
-      className={cn(
-        'h-8 w-16 rounded-md border bg-surface px-2 text-right font-mono text-[13px] text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20',
-        invalid ? 'border-accent' : 'border-line-2',
-      )}
+      className="w-[76px]"
+      inputClassName={cn('h-8 rounded-md px-2 pr-7 text-right font-mono text-[13px]', invalid && 'border-accent')}
     />
   );
 }

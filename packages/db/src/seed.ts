@@ -865,7 +865,7 @@ async function main() {
   const content = await seedExercises(tax);
 
   // Saved blocks: shared by the Gym and Casa rutinas, so nothing is written twice.
-  console.log('· Bloques guardados…');
+  console.log('· Bloques…');
   const T0 = daysAgo(14, 10);
   const warmGeneral = await createSavedBlock(content, admin, {
     name: 'Calentamiento general',

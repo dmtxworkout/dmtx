@@ -5,6 +5,7 @@
 import { useState, type FormEvent } from 'react';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
+import type { Plan } from '@dmtx/schemas';
 import { Button } from '@/components/ui/button';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8787';
@@ -12,8 +13,12 @@ export const stripePromise = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
   ? loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)
   : null;
 
+type Price = { amountCents: number; currency: string; intervalUnit: string; intervalCount: number };
+
 export interface Billing {
-  price: { amountCents: number; currency: string; intervalUnit: string; intervalCount: number };
+  /** What a subscriber pays; null for who isn't one yet, who chooses from `plans`. */
+  price: Price | null;
+  plans: Plan[];
   trialEndsAt: string | null;
   subscribed: boolean;
   status: string | null;
@@ -65,7 +70,7 @@ const UNIT: Record<string, [string, string]> = {
   year: ['al año', 'años'],
 };
 
-export function priceLine(p: Billing['price']): string {
+export function priceLine(p: Price): string {
   const amount = money(p.amountCents, p.currency);
   const [one, many] = UNIT[p.intervalUnit] ?? [p.intervalUnit, p.intervalUnit];
   return p.intervalCount === 1 ? `${amount} ${one}` : `${amount} cada ${p.intervalCount} ${many}`;
@@ -82,6 +87,7 @@ export const longDate = (iso: string) =>
 /** Stripe's card form on a SetupIntent; `onReady` once it has drawn. */
 export function CardForm({
   clientSecret,
+  planId,
   label,
   onReady,
   onLoadError,
@@ -89,6 +95,8 @@ export function CardForm({
   onFailed,
 }: {
   clientSecret: string;
+  /** The plan being taken; none when only the card changes. */
+  planId?: string;
   label: string;
   onReady: () => void;
   onLoadError: () => void;
@@ -114,18 +122,22 @@ export function CardForm({
         },
       }}
     >
-      <Form label={label} onReady={onReady} onLoadError={onLoadError} onDone={onDone} onFailed={onFailed} />
+      <Form clientSecret={clientSecret} planId={planId} label={label} onReady={onReady} onLoadError={onLoadError} onDone={onDone} onFailed={onFailed} />
     </Elements>
   );
 }
 
 function Form({
+  clientSecret,
+  planId,
   label,
   onReady,
   onLoadError,
   onDone,
   onFailed,
 }: {
+  clientSecret: string;
+  planId?: string;
   label: string;
   onReady: () => void;
   onLoadError: () => void;
@@ -144,6 +156,14 @@ function Form({
     if (!stripe || !elements) return;
     setBusy(true);
     setProblem(null);
+    try {
+      // On the SetupIntent before it is confirmed, so Stripe's webhook knows the plan even if this page closes.
+      if (planId) await billingCall(`/setup-intent/${clientSecret.split('_secret_')[0]}/plan`, { method: 'PUT', body: JSON.stringify({ planId }) });
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : 'Algo salió mal.');
+      setBusy(false);
+      return;
+    }
     const { error, setupIntent } = await stripe.confirmSetup({
       elements,
       confirmParams: { return_url: window.location.href },

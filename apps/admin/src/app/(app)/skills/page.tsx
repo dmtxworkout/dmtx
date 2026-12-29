@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
@@ -12,17 +12,28 @@ import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/page-header';
 import { Loader } from '@/components/ui/gorilla-loader';
 import { SearchField } from '@/components/ui/search-field';
+import { NoCoverFilter, useNoCover } from '@/components/ui/no-cover-filter';
 import { ListBody, TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
 
 const COLS = 'grid-cols-[minmax(0,1fr)_90px_140px_120px_150px] items-center gap-3.5 px-4';
 
+// useSearchParams needs a Suspense boundary above it for the build's static pass.
 export default function SkillsPage() {
+  return (
+    <Suspense fallback={null}>
+      <Skills />
+    </Suspense>
+  );
+}
+
+function Skills() {
+  const noCover = useNoCover();
   const [search, setSearch] = useState('');
   const router = useRouter();
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['skills', search],
-    queryFn: () => api.skills.list({ search: search || undefined, pageSize: 60 }),
+    queryKey: ['skills', search, noCover],
+    queryFn: () => api.skills.list({ search: search || undefined, pageSize: 60, missing: noCover ? 'cover' : undefined }),
     placeholderData: keepPreviousData,
   });
   const rows = data?.data ?? [];
@@ -40,7 +51,10 @@ export default function SkillsPage() {
           </Link>
         }
       >
-        <SearchField value={search} onChange={setSearch} placeholder="Buscar skill" />
+        <div className="flex items-center gap-2.5">
+          <SearchField value={search} onChange={setSearch} placeholder="Buscar skill" />
+          <NoCoverFilter />
+        </div>
       </PageHeader>
 
       <ListBody>

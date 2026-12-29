@@ -2,12 +2,26 @@ import { sql } from 'drizzle-orm';
 import { activityDaily } from '@dmtx/db';
 import { createApp } from '../lib/openapi';
 import { REPORT_TIME_ZONE, rollupActivity } from '../lib/activity-rollup';
+import { dashboardOf, pendingOf } from '../lib/dashboard';
+import { chargesOf, revenueOf } from '../lib/revenue';
 import { requireAdmin } from '../middleware/auth';
 
 const TOP = 20;
 
 export const reportsRoute = createApp();
 reportsRoute.use('*', requireAdmin);
+
+/** GET /api/reports/dashboard?from=2026-12-01&to=2026-12-28 — the Panel's numbers in that period, next to the one just before it. */
+reportsRoute.get('/dashboard', async (c) => c.json(await dashboardOf(c.get('db'), c.req.query('from'), c.req.query('to'))));
+
+/** GET /api/reports/revenue?from&to — the «Ingresos» report: the period's money by plan and kind of charge, who cancels and what was refused. */
+reportsRoute.get('/revenue', async (c) => c.json(await revenueOf(c.get('db'), c.req.query('from'), c.req.query('to'))));
+
+/** GET /api/reports/revenue/charges?from&to — each charge collected in the period, for the CSV. */
+reportsRoute.get('/revenue/charges', async (c) => c.json(await chargesOf(c.get('db'), c.req.query('from'), c.req.query('to'))));
+
+/** GET /api/reports/pending — what needs the admin's attention now, and what is not published yet. */
+reportsRoute.get('/pending', async (c) => c.json(await pendingOf(c.get('db'))));
 
 type Row = { metric: string; key: string; label: string; total: number; people: number };
 

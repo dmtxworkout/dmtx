@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -36,9 +36,20 @@ const FILTERS = [
  * Charges run by themselves each day; «Cobrar ahora» runs today's at once.
  */
 export default function CobrosPage() {
+  // useSearchParams needs a Suspense boundary above it for the build's static pass.
+  return (
+    <Suspense fallback={null}>
+      <Cobros />
+    </Suspense>
+  );
+}
+
+function Cobros() {
   const router = useRouter();
   const qc = useQueryClient();
-  const [status, setStatus] = useState('');
+  // The Panel links here with a filter on (`?estado=open`).
+  const asked = useSearchParams().get('estado');
+  const [status, setStatus] = useState(FILTERS.some((f) => f.key === asked) ? asked! : '');
   const q = useInfiniteQuery({
     queryKey: ['invoices', status],
     queryFn: ({ pageParam }) =>

@@ -272,15 +272,15 @@ skillsRoute.openapi(
     method: 'get',
     path: '/',
     tags: ['skills'],
-    request: { query: paginationQuerySchema },
+    request: { query: paginationQuerySchema.extend({ /** Only the published ones without a cover. */ missing: z.enum(['cover']).optional() }) },
     responses: {
       200: { description: 'Lista de skills', content: { 'application/json': { schema: paginated(skillListItemSchema) } } },
     },
   }),
   async (c) => {
     const db = c.get('db');
-    const { page, pageSize, search } = c.req.valid('query');
-    const where = and(isNull(skills.deletedAt), search ? ilike(skills.name, `%${search}%`) : undefined);
+    const { page, pageSize, search, missing } = c.req.valid('query');
+    const where = and(isNull(skills.deletedAt), missing ? and(eq(skills.status, 'published'), isNull(skills.thumbnailAssetId)) : undefined, search ? ilike(skills.name, `%${search}%`) : undefined);
     const [rows, [totals]] = await Promise.all([
       db.select().from(skills).where(where).orderBy(desc(skills.createdAt)).limit(pageSize).offset((page - 1) * pageSize),
       db.select({ value: count() }).from(skills).where(where),

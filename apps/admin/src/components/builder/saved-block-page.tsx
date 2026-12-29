@@ -1,6 +1,6 @@
 'use client';
 
-// «Bloques guardados»: the list (name, usage, updated) and one block's
+// «Bloques»: the list (name, usage, updated) and one block's
 // page — the block editor with its usage and version history. Saving publishes
 // a revision of the saved block; every rutina linking it sees the change.
 import Link from 'next/link';
@@ -50,7 +50,7 @@ export function SavedBlockList() {
           </Link>
         }
       >
-        <SearchField value={search} onChange={setSearch} placeholder="Buscar bloque guardado" />
+        <SearchField value={search} onChange={setSearch} placeholder="Buscar bloque" />
       </PageHeader>
       <ListBody>
         <div>
@@ -120,7 +120,7 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
   const { bar, spacer } = useUnsavedChanges({ dirty, saving: save.isPending, onSave: () => save.mutate(), onDiscard: () => setB(draftOf(saved)), canSave: !!b.name?.trim() });
   const [historyOpen, setHistoryOpen] = useState(false);
   const remove = async () => {
-    if (!(await confirm({ title: 'Eliminar el bloque guardado', message: 'Se rechaza mientras alguna rutina lo use: desvincúlalo ahí primero.', confirmLabel: 'Eliminar' }))) return;
+    if (!(await confirm({ title: 'Eliminar el bloque', message: 'Se rechaza mientras alguna rutina lo use: desvincúlalo ahí primero.', confirmLabel: 'Eliminar' }))) return;
     try {
       await api.savedBlocks.remove(saved.id);
       qc.invalidateQueries({ queryKey: ['saved-blocks'] });
@@ -134,7 +134,7 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
-        crumbs={[{ label: es.savedBlocks.title, href: '/bloques' }, { label: b.name || 'Bloque guardado', title: 'Ver las versiones', onClick: () => setHistoryOpen((v) => !v) }]}
+        crumbs={[{ label: es.savedBlocks.title, href: '/bloques' }, { label: b.name || 'Bloque', title: 'Ver las versiones', onClick: () => setHistoryOpen((v) => !v) }]}
         actions={[]}
         right={<IconButton label="Versiones" path={VERSIONS_ICON} onClick={() => setHistoryOpen((v) => !v)} />}
       />
@@ -150,8 +150,8 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
                 </svg>
               </button>
               <span className="flex min-w-0 flex-col">
-                <span className="text-[16px] font-bold text-ink">Versiones del bloque guardado</span>
-                <span className="truncate text-[13px] text-ink-3">{b.name || 'Bloque guardado'}</span>
+                <span className="text-[16px] font-bold text-ink">Versiones del bloque</span>
+                <span className="truncate text-[13px] text-ink-3">{b.name || 'Bloque'}</span>
               </span>
             </div>
             <div className="rounded-[18px] border border-line bg-surface px-4 py-3">
@@ -167,15 +167,15 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
                 {saved.usedIn.programs.length ? ` · ${saved.usedIn.programs.length} ${saved.usedIn.programs.length === 1 ? 'programa publicado' : 'programas publicados'}` : ''}. Lo que guardes aquí cambia en todas.
               </>
             ) : (
-              'Ninguna rutina lo usa todavía: agrégalo desde el + de una rutina, en Bloque guardado.'
+              'Ninguna rutina lo usa todavía: agrega un bloque en una rutina y pulsa Usar un bloque existente.'
             )}
           </div>
           <Panel title="Detalles">
-            <input aria-label="Nombre" value={b.name ?? ''} onChange={(e) => setB({ ...b, name: e.target.value })} placeholder="Nombre del bloque guardado" className={inputClass} />
+            <input aria-label="Nombre" value={b.name ?? ''} onChange={(e) => setB({ ...b, name: e.target.value })} placeholder="Nombre del bloque" className={inputClass} />
           </Panel>
           <BlockEditor block={{ ...b, name: null }} onChange={(p) => setB((x) => ({ ...x, ...p, name: x.name }))} catalog={catalog} exerciseMedia={exerciseMedia} onCatalogChanged={() => void refetch()} hideName />
           <Button variant="outline" className="self-start text-accent-dark" onClick={() => void remove()}>
-            Eliminar bloque guardado
+            Eliminar bloque
           </Button>
           {spacer}
         </div>
@@ -185,12 +185,12 @@ export function SavedBlockEditor({ saved }: { saved: SavedBlock }) {
   );
 }
 
-/** «Nuevo bloque guardado»: created empty on the server, then edited. */
+/** «Nuevo bloque»: created empty on the server, then edited. */
 export function NewSavedBlock() {
   const router = useRouter();
   const [failed, setFailed] = useState(false);
   const create = useMutation({
-    mutationFn: () => api.savedBlocks.create({ name: 'Nuevo bloque guardado', sourceText: '', groups: [], goals: [] }),
+    mutationFn: () => api.savedBlocks.create({ name: 'Nuevo bloque', sourceText: '', groups: [], goals: [] }),
     onSuccess: (sb) => router.replace(`/bloques/${sb.id}`),
     onError: () => setFailed(true),
   });

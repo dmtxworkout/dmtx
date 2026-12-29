@@ -190,9 +190,6 @@ export function GuidedAmrap({
       </View>
 
       <View className="items-center pb-2 pt-2">
-        <Text className="font-mono-medium text-[10px] uppercase tracking-widest text-ink-3">
-          {done ? '¡Tiempo!' : 'Restante'}
-        </Text>
         <Text className={`font-mono text-[68px] leading-none ${done ? 'text-ink' : 'text-accent'}`}>
           {mmss(remaining)}
         </Text>

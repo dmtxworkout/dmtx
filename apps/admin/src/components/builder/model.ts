@@ -210,7 +210,7 @@ export function blocksFromInput(blocks: WorkoutBlockInput[], base: BlockDraft[])
       section: b.section,
       name: b.name ?? null,
       savedBlockId: b.savedBlockId ?? null,
-      savedBlock: b.savedBlockId ? (meta?.savedBlock ?? { id: b.savedBlockId, name: 'Bloque guardado', usedIn: 0 }) : null,
+      savedBlock: b.savedBlockId ? (meta?.savedBlock ?? { id: b.savedBlockId, name: 'Bloque reutilizable', usedIn: 0 }) : null,
       text: b.savedBlockId ? (meta?.text ?? '') : main,
       goals: b.savedBlockId ? (meta?.goals ?? []) : b.goals,
       videoAssetId: b.savedBlockId ? (meta?.videoAssetId ?? null) : (b.videoAssetId ?? null),
@@ -624,7 +624,7 @@ export function isUntouched(w: WorkoutDraft, catalog: Catalog, levelNamed = fals
 /** The rutinas on the canvas as the server has them: what a version saved from it is opened with. */
 export const liveRutinas = (ws: WorkoutDraft[]): ProgramWorkout[] => ws.flatMap((w) => (w.live ? [{ ...w.live, createdHere: w.createdHere }] : []));
 
-/** After an action that wrote a rutina on the server at once («Guardar como bloque guardado»): what it has now is where its edits start from. */
+/** After an action that wrote a rutina on the server at once («Guardar para reutilizar»): what it has now is where its edits start from. */
 export const rebased = (w: WorkoutDraft, fresh: Workout): WorkoutDraft => ({ ...w, live: { ...fresh, usedIn: w.usedIn }, baseVersion: fresh.contentVersion });
 
 /** A level's rutina as the skill sends it: whole when it was written or edited here, else only its id. One written here goes by its skill and level. */
@@ -738,7 +738,7 @@ export function sharedWhere(w: WorkoutDraft, state: ProgramState | null, dayKey:
  * its content lives in the saved block. This fetches those and rebuilds them.
  */
 export function isOrphanLinked(b: BlockDraft): boolean {
-  return !!b.savedBlockId && !!b.savedBlock && b.savedBlock.usedIn === 0 && b.savedBlock.name === 'Bloque guardado' && !b.text.trim();
+  return !!b.savedBlockId && !!b.savedBlock && b.savedBlock.usedIn === 0 && b.savedBlock.name === 'Bloque reutilizable' && !b.text.trim();
 }
 export async function hydrateLinkedBlocks(blocks: BlockDraft[]): Promise<Map<string, BlockDraft>> {
   const out = new Map<string, BlockDraft>();

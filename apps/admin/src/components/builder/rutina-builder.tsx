@@ -52,9 +52,9 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
   // Nothing selected on open; a rutina just created opens on its details.
   const [sel, setSel] = useState<Sel | null>(openSettings ? { k: 'rutina' } : null);
   const [zoom, setZoom] = useState(0.85);
-  // «Usar un bloque guardado» on an empty block: that block becomes a link to the one picked.
+  // «Usar un bloque existente» on an empty block: that block becomes a link to the one picked.
   const [pickingSaved, setPickingSaved] = useState<{ v: string; bkey: string } | null>(null);
-  // «Guardar como bloque guardado» on a block: which one and the name proposed.
+  // «Guardar para reutilizar» on a block: which one and the name proposed.
   const [naming, setNaming] = useState<{ v: string; bkey: string; name: string } | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
   // «Estadísticas»: shown in the card in the editor's place until a node is clicked.
@@ -183,7 +183,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
   };
   const removeBlock = async (vkey: string, bkey: string) => {
     const b = variantOf(vkey)?.blocks.find((x) => x.key === bkey);
-    if (!(await confirm({ title: 'Eliminar este bloque', message: b?.savedBlockId ? 'El bloque guardado deja de estar en esta rutina; sigue existiendo en Bloques guardados.' : 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Eliminar' }))) return;
+    if (!(await confirm({ title: 'Eliminar este bloque', message: b?.savedBlockId ? 'El bloque deja de estar en esta rutina; sigue existiendo en Bloques.' : 'El bloque desaparece de la rutina. Las sesiones ya hechas conservan su versión.', confirmLabel: 'Eliminar' }))) return;
     patchBlocks(vkey, (blocks) => blocks.filter((x) => x.key !== bkey));
     if (sel?.k === 'block' && sel.b === bkey) select(null);
   };
@@ -205,7 +205,7 @@ export function RutinaBuilder({ workout, draft, revision = null, openSettings = 
         patchBlocks(vkey, (blocks) => blocks.map((x) => (x.key === bkey ? { ...x, savedBlockId: saved.id, savedBlock: { id: saved.id, name: saved.name, usedIn: 1 }, currentRevision: saved.currentRevision } : x)));
       }
       qc.invalidateQueries({ queryKey: ['saved-blocks'] });
-      toast(`Bloque guardado «${name}» creado`);
+      toast(`Bloque «${name}» creado`);
     } catch (e) {
       toast(e instanceof Error ? e.message : es.app.error, 'error');
     }

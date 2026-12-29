@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { QuitQuestion } from './quit-question';
 import { BottomSheet } from './bottom-sheet';
@@ -10,6 +10,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Button } from './ui';
 import { mmss } from '../lib/format';
+import { CLASS_BEGUN_SECONDS } from '../lib/in-progress';
 import { resumePosition, setResumePosition } from '../lib/resume';
 import { cueAt, useCaptions } from '../lib/captions';
 import { CloseIcon, PauseIcon, PlayIcon, Skip10Icon, SubtitlesIcon, VolumeIcon } from './icons';
@@ -45,6 +46,7 @@ export function VideoPhase({
   aspect,
   captions = false,
   resumeKey,
+  onPlace,
   preview = false,
   doneLabel = 'Continuar',
   onDone,
@@ -60,6 +62,8 @@ export function VideoPhase({
   captions?: boolean;
   /** Where «Terminar después» keeps the position (`<rutina id>#<section>`). */
   resumeKey?: string;
+  /** The class is a session of its own, in progress until it ends: told where it is every few seconds, and on leaving, which keeps the place. */
+  onPlace?: (seconds: number) => void;
   preview?: boolean;
   doneLabel?: string;
   onDone?: () => void;
@@ -150,6 +154,21 @@ export function VideoPhase({
     });
     return () => sub.remove();
   }, [player, resumeKey]);
+
+  // Every five seconds, and as it is left.
+  const keepPlace = (seconds: number) => {
+    if (!onPlace || ended || seconds <= 0) return;
+    if (resumeKey) setResumePosition(resumeKey, seconds);
+    onPlace(seconds);
+  };
+  const keepRef = useRef(keepPlace);
+  useEffect(() => {
+    keepRef.current = keepPlace;
+  });
+  const fifth = Math.floor(current / 5);
+  useEffect(() => {
+    if (count === 0) keepRef.current(fifth * 5);
+  }, [fifth, count]);
 
   // The controls step aside while it plays.
   useEffect(() => {
@@ -361,10 +380,11 @@ export function VideoPhase({
         overlay={
           menu === 'quit' ? (
             <QuitQuestion
-              canSave={false}
+              kept={!!onPlace && current >= CLASS_BEGUN_SECONDS}
               message="Puedes tomar un descanso y seguir cuando quieras. ¿Igual quieres salir?"
               onStay={() => setMenu('paused')}
-              onDiscard={() => {
+              onLeave={() => {
+                keepPlace(current);
                 setMenu(null);
                 onExit();
               }}
@@ -375,7 +395,7 @@ export function VideoPhase({
         <View className="gap-3">
           <Text className="pb-2 text-center font-subheading text-[18px] text-ink">Sesión en pausa</Text>
           <Button label="Reanudar" onPress={resume} />
-          {resumeKey ? (
+          {resumeKey && !onPlace ? (
             <Button
               label="Terminar después"
               variant="surface"

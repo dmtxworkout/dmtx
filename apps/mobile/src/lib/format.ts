@@ -25,6 +25,17 @@ export function durationLabel(seconds: number | null | undefined): string {
 const phase = (v: number | 'X'): string => (v === 'X' ? 'X' : String(v));
 
 /** Tempo → "0-3-1-X" (holdTop-eccentric-holdBottom-concentric). */
+/** «hace 5 min», «hace 3 h», «ayer», «hace 6 días». */
+export function agoLabel(at: number): string {
+  const minutes = Math.floor((Date.now() - at) / 60_000);
+  if (minutes < 2) return 'hace un momento';
+  if (minutes < 60) return `hace ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `hace ${hours} h`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? 'ayer' : `hace ${days} días`;
+}
+
 export function tempoDash(t: Tempo | null | undefined): string {
   if (!t) return '';
   return [t.holdTop, t.eccentric, t.holdBottom, t.concentric].map(phase).join('-');

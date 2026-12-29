@@ -4,7 +4,7 @@ import type { Paginated } from './exercises';
 
 export function skillsApi(http: Http) {
   return {
-    list(query?: Partial<PaginationQuery>): Promise<Paginated<SkillListItem>> {
+    list(query?: Partial<PaginationQuery> & { /** Only the published ones without a cover. */ missing?: 'cover' }): Promise<Paginated<SkillListItem>> {
       return http.request(`/api/skills${listQuery(query)}`);
     },
     get(id: string): Promise<Skill> {

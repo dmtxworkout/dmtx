@@ -2,13 +2,12 @@ import { useState } from 'react';
 import { Stack } from 'expo-router';
 import { View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '../../lib/api';
+import { useHome } from '../../lib/home';
 import { fetchMe } from '../../lib/me';
 import { useMyPrograms } from '../../lib/program';
 import { Loading } from '../../components/ui';
 import { EmailCode } from '../../components/email-code';
 import { Onboarding } from '../../components/onboarding';
-import { ResumeSessionPrompt } from '../../components/resume-session';
 import { useColors } from '../../theme';
 
 export default function AppLayout() {
@@ -20,7 +19,7 @@ export default function AppLayout() {
   const ready = Boolean(me.data?.user.emailVerified && me.data.profile.onboardingCompletedAt);
   // What Inicio shows, loaded under the opening gorilla: the app opens whole,
   // with one loader, instead of a second one on Inicio.
-  const home = useQuery({ queryKey: ['home'], queryFn: api.home, enabled: ready });
+  const home = useHome(ready);
   const myProgram = useMyPrograms();
   // The opening loader shows until `/me` answers once (or fails: offline, the
   // app still opens for what is on the phone). Never again after that: the
@@ -50,8 +49,6 @@ export default function AppLayout() {
       >
         <Stack.Screen name="suscripcion" options={{ presentation: 'modal' }} />
       </Stack>
-      {/* A session left half-way (the app closed on it): pick it up, keep it, or drop it. */}
-      <ResumeSessionPrompt />
     </>
   );
 }

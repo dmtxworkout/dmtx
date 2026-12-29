@@ -40,12 +40,12 @@ export function createApiClient(options: HttpClientOptions) {
 export type ApiClient = ReturnType<typeof createApiClient>;
 
 export * from './http';
-export type { ActivityReport, ActivityReportItem } from './reports';
+export type { ActivityReport, ActivityReportItem, AttentionItem, AttentionKey, Dashboard, DashboardPart, Pending, RevenueCharge, RevenueReport } from './reports';
 export type { Paginated, ExerciseListItem } from './exercises';
 export type {
   AdminUser,
   UserSubscription,
-  PlanSettings,
+  PlansView,
   Invoice,
   InvoiceAttempt,
   InvoiceLine,
@@ -55,7 +55,12 @@ export type {
   MemberProfile,
   EntitlementResult,
   UserActivity,
+  ContentLink,
+  UserHistoryContent,
+  UserHistoryItem,
   UserHistoryPage,
+  UserHistoryQuery,
+  UserSession,
   UserHistoryType,
 } from './subscriptions';
 export type {

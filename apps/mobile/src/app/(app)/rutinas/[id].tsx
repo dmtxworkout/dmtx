@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { clearInProgress, useKeptSession } from '../../../lib/in-progress';
-import { ConfirmDialog } from '../../../components/confirm';
+import { hrefToResume, useKeptSession } from '../../../lib/in-progress';
+import { Bold, ConfirmDialog } from '../../../components/confirm';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Loading, Fade, Rail, Thumb } from '../../../components/ui';
@@ -25,8 +25,8 @@ import type { BlockGroup, PlayerExercise, WorkoutBlock, WorkoutDetail, WorkoutIt
 import { swapExercise, useSwaps } from '../../../lib/swaps';
 import { blockTitle, flattenGroups, headingOf, lastLogOf, nextBlock } from '../../../lib/blocks';
 import { AlternativesSheet, ExerciseSheet } from '../../../components/exercise-sheet';
-import { Sheet } from '../../../components/sheet';
-import { CheckCircleIcon, ChevronRightIcon, ListIcon, PlayIcon, SwapIcon } from '../../../components/icons';
+import { Sheet, SheetOption } from '../../../components/sheet';
+import { CheckCircleIcon, ListIcon, PlayIcon, SwapIcon } from '../../../components/icons';
 import { useSubscribe } from '../../../lib/subscribe';
 import { isoDay, today, weekStartPosition } from '../../../lib/program';
 import { isSoloProgram, rememberSoloProgram } from '../../../lib/solo-programs';
@@ -193,9 +193,10 @@ export default function RutinaDetalle() {
   // `variant`: the variant to show («Gym», «Casa»); the first without it. Picked on the screen, it goes on to the session too.
   // `program`: the program whose screen it was opened from (a rutina that is also in the catalog does not say it itself).
   const { id, day, skill, variant, program: fromProgram } = useLocalSearchParams<{ id: string; day?: string; skill?: string; variant?: string; program?: string }>();
-  // A session of this rutina left half-way: «Continuar» asks whether to pick it up or start the block over.
+  // The session in progress: on its own block, «Reanudar» asks whether to pick it up or start over; starting another one asks first.
   const kept = useKeptSession();
   const [askResume, setAskResume] = useState(false);
+  const [askNew, setAskNew] = useState<{ block: WorkoutBlock | null; mode?: 'class' | 'guided' } | null>(null);
   const router = useRouter();
   const { subscribe, opening, dialog } = useSubscribe();
   const insets = useSafeAreaInsets();
@@ -295,20 +296,19 @@ export default function RutinaDetalle() {
   // Several blocks: each carries its own button, and the bottom bar goes (it stays for one block, or without access).
   const several = w.blocks.length > 1;
   const keptHere = kept && kept.workoutId === w.id ? kept : null;
-  /** Back into the kept session: the player opens at the step, round, clock and marks it was left at. */
-  const resumeKept = (k: NonNullable<typeof kept>) =>
-    router.push({
-      pathname: '/(app)/entrenar/[id]',
-      params: { id: w.id, block: k.blockId, resume: '1', ...(k.variantId ? { variant: k.variantId } : {}), ...(k.programDayId ? { day: k.programDayId } : {}), ...(k.skillId ? { skill: k.skillId } : {}) },
-    });
   // Not joined to its program, and never said «Solo esta rutina»: «Empezar» asks. Without the API (or its answer) it just starts.
   const toJoin = programQ.data && !programQ.isError && !programQ.data.enrollment ? programQ.data : null;
   // The program's day it is trained as (its first one with this rutina when it was not opened from a day), and the
   // week joining starts from: that day's, when the program lets the member pick; else the first.
   const joinDay = toJoin ? (toJoin.days.find((d) => d.id === day) ?? toJoin.days.find((d) => d.workout?.id === w.id)) : undefined;
   const joinWeek = toJoin?.startAnyDay && joinDay ? joinDay.week : null;
-  /** «Empezar»: plays the block, asking first when its program was not joined. */
+  /** «Empezar»: with another session in progress, asks first (a warm-up or a stretch takes nothing's place). */
   function start(b: WorkoutBlock | null, mode?: 'class' | 'guided') {
+    if (kept && b?.section === 'main') setAskNew({ block: b, mode });
+    else begin(b, mode);
+  }
+  /** Plays the block, asking first when its program was not joined. */
+  function begin(b: WorkoutBlock | null, mode?: 'class' | 'guided') {
     if (toJoin && !isSoloProgram(toJoin.id)) {
       join.reset();
       setAskJoin({ block: b, mode });
@@ -645,12 +645,36 @@ export default function RutinaDetalle() {
           actions={[
             {
               label: 'Empezar de nuevo',
+              // What was done goes to the history as incomplete.
+              onPress: () => play(w.blocks.find((b) => b.id === keptHere.blockId) ?? next),
+            },
+            { label: 'Reanudar', style: 'primary', onPress: () => router.push(hrefToResume(keptHere)) },
+          ]}
+        />
+      ) : null}
+      {kept ? (
+        <ConfirmDialog
+          visible={!!askNew}
+          title="Tienes una sesión sin completar"
+          message={
+            <>
+              Si empiezas una nueva, <Bold>{[kept.partial.workoutName, kept.partial.blockName].filter(Boolean).join(' · ')}</Bold> queda en tu historial como incompleta.
+            </>
+          }
+          stacked
+          onClose={() => setAskNew(null)}
+          actions={[
+            {
+              label: 'Empezar una nueva',
+              style: 'primary',
               onPress: () => {
-                clearInProgress();
-                play(w.blocks.find((b) => b.id === keptHere.blockId) ?? next);
+                if (!askNew) return;
+                // Joining the program asks in a dialog of its own: once this one is gone.
+                if (toJoin && !isSoloProgram(toJoin.id)) setTimeout(() => begin(askNew.block, askNew.mode), 350);
+                else begin(askNew.block, askNew.mode);
               },
             },
-            { label: 'Reanudar', style: 'primary', onPress: () => resumeKept(keptHere) },
+            { label: 'Continuar la anterior', onPress: () => router.push(hrefToResume(kept)) },
           ]}
         />
       ) : null}
@@ -708,19 +732,16 @@ export default function RutinaDetalle() {
                 go: () => (keptHere?.blockId === sheet.block.id ? setAskResume(true) : start(sheet.block)),
               },
             ].map((o, i) => (
-              <Pressable
+              <SheetOption
                 key={o.key}
+                icon={o.icon}
+                label={o.label}
+                first={!i}
                 onPress={() => {
                   setSheet(null);
                   o.go();
                 }}
-                accessibilityRole="button"
-                className={`flex-row items-center gap-3.5 py-3.5 active:opacity-70 ${i ? 'border-t border-line-2' : ''}`}
-              >
-                <View className="h-10 w-10 items-center justify-center rounded-full bg-surface-2">{o.icon}</View>
-                <Text className="min-w-0 flex-1 font-semibold text-[16px] text-ink">{o.label}</Text>
-                <ChevronRightIcon size={16} color={colors.ink4} />
-              </Pressable>
+              />
             ))}
           </View>
         </Sheet>

@@ -3,7 +3,7 @@ import { subscriptions } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import { LIVE_SUBSCRIPTION_STATUS } from '@dmtx/schemas';
 import type { Env } from '../env';
-import { getPlan } from './billing';
+import { getTrialDays } from './billing';
 
 const LIVE = new Set<string>(LIVE_SUBSCRIPTION_STATUS);
 
@@ -36,7 +36,7 @@ const DAY_MS = 86_400_000;
  * Resolve a user's access entitlement.
  *
  * Product model: subscriptions are sold on the web only. Every account gets a
- * free trial (the plan's trial days, set in the admin); when the trial lapses,
+ * free trial (its days set in the admin); when the trial lapses,
  * paid access must be purchased on the web. Admins can comp a free grant by
  * writing an `active` subscription with `unitAmount = 0`.
  *
@@ -61,8 +61,8 @@ export async function resolveEntitlement(
   // partial unique "one live per user" index rejects a concurrent second trial.
   if (rows.length === 0) {
     const now = new Date();
-    const plan = await getPlan(db, env);
-    const trialEnd = new Date(now.getTime() + plan.trialDays * DAY_MS);
+    const trialDays = await getTrialDays(db, env);
+    const trialEnd = new Date(now.getTime() + trialDays * DAY_MS);
     const inserted = await db
       .insert(subscriptions)
       .values({

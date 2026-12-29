@@ -11,49 +11,35 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
-import { isDark } from '@dmtx/schemas';
+import { cornersStyle, isDark } from '@dmtx/schemas';
 import { useAppBrand, useButtonLook } from '../lib/brand';
 import { useColors } from '../theme';
 import { GorillaWalk } from './gorilla-walk';
 
 const whiteLogo = require('../../assets/images/logo-white.png');
-const logoMark = require('../../assets/images/logo-mark.png');
 
-/** The brand's logo or icon: the one set in the portal, else the app's own. One flat color (the page's text), or the picture as it is. */
-function BrandPicture({ which, height, color, dark }: { which: 'logo' | 'mark'; height: number; color?: string; /** On a dark background; the phone's mode when not said. */ dark?: boolean }) {
+/** The brand's logo: the one set in the portal, else the app's own. One flat color (the page's text), or the picture as it is. */
+export function Logo({ height = 28, color, dark }: { height?: number; /** Over a picture; otherwise the page's ink. */ color?: string; /** On a dark background; the phone's mode when not said. */ dark?: boolean }) {
   const colors = useColors();
   const { brand, images } = useAppBrand();
-  const night = dark ?? isDark(colors.bg);
-  const tint = which === 'logo' ? brand.logoTint : brand.markTint;
-  const own = which === 'logo' ? images.logo : images.mark;
-  const picture = own && !tint && night ? ((which === 'logo' ? images.logoDark : images.markDark) ?? own) : own;
+  const picture = !brand.logoTint && (dark ?? isDark(colors.bg)) ? (images.logoDark ?? images.logo) : images.logo;
   // Until its size is known (an old upload may not have it) it is measured as it loads.
   const [measured, setMeasured] = useState<number | null>(null);
-  const aspect = picture ? (picture.aspect ?? measured ?? 1) : which === 'logo' ? 191 / 150 : 466 / 356;
+  const aspect = picture ? (picture.aspect ?? measured ?? 1) : 191 / 150;
   return (
     <Image
-      source={picture ? { uri: sizedImageUrl(picture.url, height * aspect) } : which === 'logo' ? whiteLogo : logoMark}
+      source={picture ? { uri: sizedImageUrl(picture.url, height * aspect) } : whiteLogo}
       style={{ height, width: height * aspect, maxWidth: '100%' }}
       contentFit="contain"
-      tintColor={!picture || tint ? (color ?? colors.ink) : undefined}
+      tintColor={!picture || brand.logoTint ? (color ?? colors.ink) : undefined}
       onLoad={picture && !picture.aspect ? (e) => setMeasured(e.source.width / e.source.height) : undefined}
     />
   );
 }
 
-/** The full logo, with the name. */
-export function Logo({ height = 28, color, dark }: { height?: number; /** Over a picture; otherwise the page's ink. */ color?: string; dark?: boolean }) {
-  return <BrandPicture which="logo" height={height} color={color} dark={dark} />;
-}
-
-/** The icon alone, without the name. */
-export function LogoMark({ height = 32 }: { height?: number }) {
-  return <BrandPicture which="mark" height={height} />;
-}
-
 type ButtonVariant = 'primary' | 'secondary' | 'surface';
 
-/** The brand's button: its shape for all of them, its colors for the main and the secondary one (the gray ones are secondary too once it has its own). */
+/** The brand's button, the main or the secondary one (the gray ones are the secondary too: its shape, and its colors once it has its own). */
 export function Button({
   label,
   onPress,
@@ -82,14 +68,14 @@ export function Button({
       onPress={onPress}
       disabled={disabled || loading}
       className={`flex-row items-center justify-center gap-2 px-5 active:opacity-80 ${disabled ? 'opacity-50' : ''} ${className}`}
-      style={{ height: look.height, borderRadius: look.radius, backgroundColor: plain?.bg ?? look.bg, borderWidth: plain ? 0 : look.borderWidth, borderColor: look.border }}
+      style={{ height: look.height, ...cornersStyle(look.radius), backgroundColor: plain?.bg ?? look.bg, borderWidth: plain ? 0 : look.borderWidth, borderColor: look.border }}
     >
       {loading ? (
         <ActivityIndicator color={text} size="small" />
       ) : (
         <>
           {icon}
-          <Text numberOfLines={1} adjustsFontSizeToFit className="shrink font-button" style={{ fontSize: look.size, color: text }}>
+          <Text numberOfLines={1} adjustsFontSizeToFit className="shrink" style={{ fontFamily: look.face, fontSize: look.size, color: text }}>
             {label}
           </Text>
         </>

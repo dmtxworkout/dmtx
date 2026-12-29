@@ -60,6 +60,17 @@ export async function saveLog(
   }
 }
 
+/** Save a session nobody is looking at: when the server is having trouble it waits on the phone too, instead of being lost. */
+export async function keepLog(payload: CreateWorkoutLogInput): Promise<void> {
+  try {
+    await saveLog(payload);
+  } catch (e) {
+    if (!(e instanceof ApiError) || (e.status < 500 && e.status !== 401)) return;
+    queue = [...queue, payload];
+    save();
+  }
+}
+
 /**
  * Correct a session still waiting on the phone (its marks, say, from the
  * summary): the one with that rutina and start is replaced with the patch

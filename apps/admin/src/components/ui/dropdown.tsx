@@ -3,8 +3,9 @@
 // A select in the portal's own clothes: a field-like button with the chosen
 // option and a chevron, and under it a panel of options (a check on the current
 // one), rendered at the document root so nothing clips it. Arrow keys move,
-// Enter or Space pick, Escape closes; typing a letter jumps to an option.
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+// Enter or Space pick, Escape closes; typing a letter jumps to an option. A long
+// one can have a search on top (`search`): what is typed there narrows it down.
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 
@@ -13,16 +14,24 @@ export interface DropdownOption<T extends string> {
   label: ReactNode;
   /** A word under the label (what the option means). */
   hint?: ReactNode;
+  /** The heading it goes under; the options of a group go together. */
+  group?: string;
   disabled?: boolean;
 }
 
+/** What an option is found by. */
+const wordsOf = (o: DropdownOption<string>) => plain(typeof o.label === 'string' ? o.label : o.value);
+const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
 export function Dropdown<T extends string>({
   value,
-  options,
+  options: all,
   onChange,
   disabled = false,
   placeholder = 'Elegir…',
   className,
+  search,
+  menuWidth = 0,
   'aria-label': ariaLabel,
 }: {
   value: T | null;
@@ -31,6 +40,10 @@ export function Dropdown<T extends string>({
   disabled?: boolean;
   placeholder?: string;
   className?: string;
+  /** With a search, which says this while it is empty. */
+  search?: string;
+  /** At least this wide, though the button is narrower. */
+  menuWidth?: number;
   'aria-label'?: string;
 }) {
   const id = useId();
@@ -38,20 +51,26 @@ export function Dropdown<T extends string>({
   const [active, setActive] = useState(0);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
-  const current = options.find((o) => o.value === value) ?? null;
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number } | null>(null);
+  const [query, setQuery] = useState('');
+  const current = all.find((o) => o.value === value) ?? null;
+  const options = query.trim() ? all.filter((o) => wordsOf(o).includes(plain(query.trim()))) : all;
   const enabled = options.map((o, i) => (o.disabled ? -1 : i)).filter((i) => i >= 0);
 
+  const count = all.length;
+  const chosen = all.findIndex((o) => o.value === value);
   // Under the button, as wide as it; above it when the bottom of the window is near.
   useLayoutEffect(() => {
     if (!open) return setPos(null);
     const r = button.current?.getBoundingClientRect();
     if (!r) return;
-    const height = Math.min(options.length, 8) * 36 + 10;
+    const height = search ? 346 : Math.min(count, 8) * 36 + 10;
     const below = window.innerHeight - r.bottom - 8 >= height || r.top < height;
-    setPos({ top: below ? r.bottom + 4 : r.top - height - 4, left: r.left, width: r.width });
-    setActive(Math.max(0, options.findIndex((o) => o.value === value)));
-  }, [open, options, value]);
+    const width = Math.max(r.width, menuWidth);
+    setPos({ ...(below ? { top: r.bottom + 4 } : { bottom: window.innerHeight - r.top + 4 }), left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), width });
+    setQuery('');
+    setActive(Math.max(0, chosen));
+  }, [open, count, chosen, search, menuWidth]);
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
@@ -87,6 +106,11 @@ export function Dropdown<T extends string>({
     const next = at < 0 ? (dir > 0 ? enabled[0]! : enabled[enabled.length - 1]!) : enabled[(at + dir + enabled.length) % enabled.length]!;
     setActive(next);
   };
+  /** In the search, what is typed is what is looked for. */
+  const onSearchKey = (e: React.KeyboardEvent) => {
+    if (['ArrowDown', 'ArrowUp', 'Enter', 'Escape', 'Tab'].includes(e.key)) onKeyDown(e);
+    if (e.key === 'Escape') button.current?.focus({ preventScroll: true });
+  };
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (disabled) return;
     if (!open) {
@@ -113,10 +137,9 @@ export function Dropdown<T extends string>({
     else if (e.key.length === 1 && /\S/.test(e.key)) {
       // Jump to the next option starting with the letter typed.
       const ch = e.key.toLowerCase();
-      const text = (o: DropdownOption<T>) => (typeof o.label === 'string' ? o.label : String(o.value)).toLowerCase();
       const from = enabled.indexOf(active);
       const order = [...enabled.slice(from + 1), ...enabled.slice(0, from + 1)];
-      const hit = order.find((i) => text(options[i]!).startsWith(ch));
+      const hit = order.find((i) => wordsOf(options[i]!).startsWith(ch));
       if (hit !== undefined) setActive(hit);
     }
   };
@@ -167,17 +190,35 @@ export function Dropdown<T extends string>({
         createPortal(
           <div
             ref={panel}
-            id={`${id}-list`}
-            role="listbox"
-            aria-activedescendant={`${id}-opt-${active}`}
-            style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width }}
-            className="z-[80] max-h-[298px] overflow-y-auto rounded-xl border border-line-2 bg-surface p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]"
+            style={{ position: 'fixed', ...pos }}
+            className="z-[80] flex flex-col overflow-hidden rounded-xl border border-line-2 bg-surface shadow-[0_12px_32px_-10px_rgba(0,0,0,0.25)]"
           >
+            {search && (
+              <label className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3 text-ink-3">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="shrink-0">
+                  <path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" />
+                </svg>
+                <input
+                  ref={(el) => el?.focus({ preventScroll: true })}
+                  value={query}
+                  placeholder={search}
+                  aria-label={search}
+                  aria-controls={`${id}-list`}
+                  aria-activedescendant={options.length ? `${id}-opt-${active}` : undefined}
+                  onChange={(e) => (setQuery(e.target.value), setActive(0))}
+                  onKeyDown={onSearchKey}
+                  className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-ink placeholder:text-muted focus:outline-none"
+                />
+              </label>
+            )}
+            <div id={`${id}-list`} role="listbox" aria-activedescendant={`${id}-opt-${active}`} className="max-h-[298px] overflow-y-auto p-1">
+            {!options.length && <p className="px-2.5 py-2 text-[13px] text-ink-3">Sin resultados</p>}
             {options.map((o, i) => {
               const selected = o.value === value;
               return (
+                <Fragment key={o.value}>
+                {o.group && o.group !== options[i - 1]?.group && <div role="presentation" className={cn('px-2.5 pb-1 text-[11.5px] font-semibold text-ink-3', i ? 'pt-3' : 'pt-1.5')}>{o.group}</div>}
                 <div
-                  key={o.value}
                   id={`${id}-opt-${i}`}
                   data-index={i}
                   role="option"
@@ -204,8 +245,10 @@ export function Dropdown<T extends string>({
                     {o.hint && <span className="text-[11px] font-normal text-muted">{o.hint}</span>}
                   </span>
                 </div>
+                </Fragment>
               );
             })}
+          </div>
           </div>,
           document.body,
         )}

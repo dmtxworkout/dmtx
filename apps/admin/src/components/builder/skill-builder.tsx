@@ -84,9 +84,9 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
   const { state: s, setState: setS, reset, undo, redo, canUndo, canRedo } = useUndoable<SkillState>(initialState);
   const [sel, setSel] = useState<Sel | null>(openSettings ? { k: 'skill' } : null);
   const [zoom, setZoom] = useState(0.7);
-  // «Usar un bloque guardado» on an empty block of a level: that block becomes a link to the one picked.
+  // «Usar un bloque existente» on an empty block of a level: that block becomes a link to the one picked.
   const [pickingSaved, setPickingSaved] = useState<{ l: number; blockKey: string } | null>(null);
-  // «Guardar como bloque guardado» on a level's block: which one and the name proposed.
+  // «Guardar para reutilizar» on a level's block: which one and the name proposed.
   const [naming, setNaming] = useState<{ l: number; bkey: string; name: string } | null>(null);
   const [moveAsk, setMoveAsk] = useState(false);
   // A save refused because a rutina edited here changed elsewhere: which ones, and what was being sent.
@@ -308,7 +308,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
     const v = variantWith(l, bkey);
     const b = v?.blocks.find((x) => x.key === bkey);
     if (!v || !b) return;
-    if (!(await confirm({ title: 'Eliminar este bloque', message: b.savedBlockId ? 'El bloque guardado deja de estar en este nivel; sigue existiendo en Bloques guardados.' : 'El bloque desaparece de la rutina del nivel.', confirmLabel: 'Eliminar' }))) return;
+    if (!(await confirm({ title: 'Eliminar este bloque', message: b.savedBlockId ? 'El bloque deja de estar en este nivel; sigue existiendo en Bloques.' : 'El bloque desaparece de la rutina del nivel.', confirmLabel: 'Eliminar' }))) return;
     patchBlocks(l, v.key, (blocks) => blocks.filter((x) => x.key !== bkey));
     if (sel?.k === 'block' && sel.b === bkey) select(null);
   };
@@ -330,7 +330,7 @@ export function SkillBuilder({ skill, draft, revision = null, openSettings = fal
         replaceBlock(l, bkey, (x) => ({ ...x, savedBlockId: saved.id, savedBlock: { id: saved.id, name: saved.name, usedIn: 1 }, currentRevision: saved.currentRevision }));
       }
       qc.invalidateQueries({ queryKey: ['saved-blocks'] });
-      toast(`Bloque guardado «${name}» creado`);
+      toast(`Bloque «${name}» creado`);
     } catch (e) {
       toast(e instanceof Error ? e.message : es.app.error, 'error');
     }

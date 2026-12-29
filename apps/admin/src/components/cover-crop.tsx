@@ -17,11 +17,20 @@ export function fitsAspect(asset: Pick<MediaAsset, 'width' | 'height'>, aspect: 
   return Math.abs(asset.width / asset.height / COVER_RATIO[aspect] - 1) <= 0.02;
 }
 
+/** A shape to frame an image in: a cover's, or one of the welcome screen's pictures. */
+export type FrameShape = CoverAspect | '1:1' | '3:4';
+const FRAME: Record<FrameShape, { ratio: number; label: string }> = {
+  '16:9': { ratio: 16 / 9, label: 'horizontal · 16:9' },
+  '9:16': { ratio: 9 / 16, label: 'vertical · 9:16' },
+  '1:1': { ratio: 1, label: 'cuadrada' },
+  '3:4': { ratio: 3 / 4, label: 'vertical · 3:4' },
+};
+
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 const ZOOM_MAX = 4;
 
 /**
- * Frames a cover: the frame keeps the cover's shape (16:9 or 9:16) and the
+ * Frames an image: the frame keeps the shape it is shown in (16:9 or 9:16 for a cover) and the
  * admin drags the image behind it and zooms (slider or wheel) to choose the
  * part the app shows. Nothing is cropped or copied: the part is kept on the
  * piece as fractions of the original (`CoverCrop`) and Cloudflare trims it on
@@ -36,13 +45,13 @@ export function CoverFrameDialog({
   onSave,
 }: {
   asset: MediaAsset;
-  aspect: CoverAspect;
+  aspect: FrameShape;
   crop: CoverCrop | null;
   open: boolean;
   onClose: () => void;
   onSave: (crop: CoverCrop | null) => void;
 }) {
-  const R = COVER_RATIO[aspect];
+  const R = FRAME[aspect].ratio;
   const [natural, setNatural] = useState<number | null>(asset.width && asset.height ? asset.width / asset.height : null);
   const A = natural ?? R;
   // At zoom 1 the image just covers the frame: the part shown is as wide (or as tall) as the image.
@@ -83,7 +92,7 @@ export function CoverFrameDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title={`Encuadrar la imagen ${aspect === '16:9' ? 'horizontal · 16:9' : 'vertical · 9:16'}`} className="max-w-4xl">
+    <Dialog open={open} onClose={onClose} title={`Encuadrar la imagen ${FRAME[aspect].label}`} className="max-w-4xl">
       <div className="flex flex-col gap-4 px-5 pb-5 pt-4">
         <p className="text-[13px] text-ink-3">
           Arrastra la imagen para elegir qué parte se ve y acércala con el control (o la rueda del mouse). La imagen original no cambia.
@@ -96,7 +105,7 @@ export function CoverFrameDialog({
           onWheel={onWheel}
           className="relative flex cursor-grab touch-none select-none items-center justify-center overflow-hidden rounded-lg bg-[#1c1c21] px-4 py-6 active:cursor-grabbing"
         >
-          <div ref={frame} className={cn('relative', aspect === '16:9' ? 'aspect-video w-full max-w-[600px]' : 'aspect-[9/16] h-[min(52vh,480px)]')}>
+          <div ref={frame} className={cn('relative', aspect === '16:9' ? 'w-full max-w-[600px]' : 'h-[min(52vh,480px)]')} style={{ aspectRatio: R }}>
             {asset.viewUrl && (
               // eslint-disable-next-line @next/next/no-img-element
               <img

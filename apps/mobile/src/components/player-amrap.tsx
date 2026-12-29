@@ -4,7 +4,6 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SetResultInput } from '@dmtx/schemas';
 import { useSessionSave } from '../lib/session-save';
-import { saveLog } from '../lib/pending-logs';
 import { beginInProgress, clearInProgress, releaseInProgress, updateInProgress, type AmrapSnapshot } from '../lib/in-progress';
 import { partialLog } from '../lib/partial-session';
 import { QuitQuestion } from './quit-question';
@@ -129,7 +128,7 @@ export function AmrapPlayer({
     setPhase(onPartDone ? 'score' : renderCooldown ? 'cooldown' : 'summary');
   };
 
-  // --- Kept on the phone as it goes, in case the app closes; «Guardar lo que llevo» sends it as it stands.
+  // --- Kept on the phone as it goes, in case they leave or the app closes.
   const partial = () =>
     partialLog({ view: workout, programDayId: programDayId ?? null, startedAt: startRef.current, elapsed: elapsedNow(), format: 'amrap', rounds: roundsRef.current, results: amrapResults(items, roundsRef.current * per, {}), previous: keep.partResults });
   const snapshot = (): AmrapSnapshot => ({ kind: 'amrap', rounds: roundsRef.current, remaining: remainingRef.current, elapsed: elapsedNow() });
@@ -144,13 +143,8 @@ export function AmrapPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rounds]);
   const leaveNow = () => (onFinish ? onFinish() : router.canGoBack() ? router.back() : router.replace(`/(app)/rutinas/${workout.id}`));
-  const saveExit = () => {
-    void saveLog(partial()).catch(() => undefined);
-    clearInProgress();
-    leaveNow();
-  };
-  const discard = () => {
-    clearInProgress();
+  const quitNow = () => {
+    note();
     leaveNow();
   };
   const stopRef = useRef(stop);
@@ -232,7 +226,7 @@ export function AmrapPlayer({
     return (
       <View className="flex-1 bg-bg" style={{ paddingTop: insets.top + 8 }}>
         <View className="flex-row items-center px-5">
-          <Pressable onPress={() => setQuit(true)} hitSlop={12} className="h-10 w-10 items-center justify-center">
+          <Pressable onPress={() => setQuit(true)} accessibilityRole="button" accessibilityLabel="Salir de la sesión" hitSlop={12} className="h-10 w-10 items-center justify-center">
             <CloseIcon color={colors.ink3} />
           </Pressable>
           <Text numberOfLines={1} className="flex-1 text-center font-semibold text-[14px] text-ink">
@@ -242,7 +236,6 @@ export function AmrapPlayer({
         </View>
 
         <View className="items-center pb-2 pt-1">
-          <Text className="font-mono-medium text-[10px] uppercase tracking-widest text-ink-3">Restante</Text>
           <Text className="font-mono text-[68px] leading-none text-accent">{mmss(remaining)}</Text>
           {last != null ? (
             <Text className="mt-1 font-mono text-[11px] text-ink-4">Última vez: {last} rondas</Text>
@@ -345,7 +338,7 @@ export function AmrapPlayer({
             onSubmit={(v) => setRounds(Math.max(0, Math.round(v)))}
           />
         ) : null}
-        {quit ? <QuitQuestion canSave={rounds > 0 || keep.partResults.length > 0} onStay={() => setQuit(false)} onSave={saveExit} onDiscard={discard} /> : null}
+        {quit ? <QuitQuestion kept={rounds > 0 || keep.partResults.length > 0} onStay={() => setQuit(false)} onLeave={quitNow} /> : null}
       </View>
     );
   }

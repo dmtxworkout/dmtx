@@ -161,14 +161,14 @@ workoutsRoute.openapi(
     method: 'get',
     path: '/',
     tags: ['workouts'],
-    request: { query: paginationQuerySchema.extend({ /** A tag's id: only the rutinas with a variant carrying it. */ variant: z.uuid().optional(), listed: z.enum(['true', 'false']).optional() }) },
+    request: { query: paginationQuerySchema.extend({ /** A tag's id: only the rutinas with a variant carrying it. */ variant: z.uuid().optional(), listed: z.enum(['true', 'false']).optional(), /** Only the ones of the catalog, published without a cover. */ missing: z.enum(['cover']).optional() }) },
     responses: {
       200: { description: 'Lista de rutinas', content: { 'application/json': { schema: paginated(workoutListItemSchema) } } },
     },
   }),
   async (c) => {
     const db = c.get('db');
-    const { page, pageSize, search, variant, listed } = c.req.valid('query');
+    const { page, pageSize, search, variant, listed, missing } = c.req.valid('query');
     const where = and(
       isNull(workouts.deletedAt),
       // A skill level's rutina is edited from its skill, not here. A program's days' rutinas are rutinas like any other.
@@ -176,6 +176,7 @@ workoutsRoute.openapi(
       search ? ilike(workouts.name, `%${search}%`) : undefined,
       variant ? sql`exists (select 1 from ${workoutVariants} v join ${workoutVariantTags} t on t.workout_variant_id = v.id where v.workout_id = ${workouts.id} and v.deleted_at is null and t.variant_id = ${variant})` : undefined,
       listed ? eq(workouts.listed, listed === 'true') : undefined,
+      missing ? and(eq(workouts.status, 'published'), eq(workouts.listed, true), isNull(workouts.thumbnailAssetId)) : undefined,
     );
     const [rows, [totals]] = await Promise.all([
       db.select().from(workouts).where(where).orderBy(desc(workouts.createdAt)).limit(pageSize).offset((page - 1) * pageSize),
@@ -374,7 +375,7 @@ workoutsRoute.openapi(
     const [w] = await db.select().from(workouts).where(and(eq(workouts.id, id), isNull(workouts.deletedAt))).limit(1);
     const [b] = await db.select().from(workoutBlocks).where(and(eq(workoutBlocks.id, blockId), eq(workoutBlocks.workoutId, id), isNull(workoutBlocks.deletedAt))).limit(1);
     if (!w || !b) return c.json({ error: 'No encontrado' }, 404);
-    if (!b.savedBlockId) return c.json({ error: 'Este bloque no está vinculado a un bloque guardado.' }, 409);
+    if (!b.savedBlockId) return c.json({ error: 'Este bloque no está vinculado a uno reutilizable.' }, 409);
     const [s] = await db.select().from(savedBlocks).where(eq(savedBlocks.id, b.savedBlockId)).limit(1);
     if (!s) return c.json({ error: 'No encontrado' }, 404);
     const groups = (await groupsByOwner(db, [], [s.id])).get(s.id) ?? [];
@@ -400,7 +401,7 @@ workoutsRoute.openapi(
   },
 );
 
-// «Guardar como bloque guardado»: the block's own content becomes a saved block, and the block links it.
+// «Guardar para reutilizar»: the block's own content becomes a saved block, and the block links it.
 workoutsRoute.openapi(
   createRoute({
     method: 'post',
@@ -408,7 +409,7 @@ workoutsRoute.openapi(
     tags: ['workouts'],
     request: { params: blockParam, body: { content: { 'application/json': { schema: z.object({ name: z.string().trim().min(1).max(200) }) } } } },
     responses: {
-      200: { description: 'Bloque guardado creado y vinculado', content: { 'application/json': { schema: workoutSchema } } },
+      200: { description: 'Bloque creado y vinculado', content: { 'application/json': { schema: workoutSchema } } },
       404: { description: 'No encontrado', content: { 'application/json': { schema: errorSchema } } },
       409: { description: 'Ya está vinculado', content: { 'application/json': { schema: errorSchema } } },
     },
@@ -420,7 +421,7 @@ workoutsRoute.openapi(
     const [w] = await db.select().from(workouts).where(and(eq(workouts.id, id), isNull(workouts.deletedAt))).limit(1);
     const [b] = await db.select().from(workoutBlocks).where(and(eq(workoutBlocks.id, blockId), eq(workoutBlocks.workoutId, id), isNull(workoutBlocks.deletedAt))).limit(1);
     if (!w || !b) return c.json({ error: 'No encontrado' }, 404);
-    if (b.savedBlockId) return c.json({ error: 'Este bloque ya es un bloque guardado.' }, 409);
+    if (b.savedBlockId) return c.json({ error: 'Este bloque ya es reutilizable.' }, 409);
     const groups = (await groupsByOwner(db, [b.id], [])).get(b.id) ?? [];
     const [s] = await db
       .insert(savedBlocks)

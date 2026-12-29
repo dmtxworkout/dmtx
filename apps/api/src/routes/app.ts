@@ -33,9 +33,8 @@ import {
 } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
 import { sendEmailCode } from '@dmtx/auth';
-import { MUSCLE_ZONE, MUSCLE_ZONE_ALIASES, MUSCLE_ZONE_LABEL, createWorkoutLogSchema, type setResultInputSchema, trackActivitySchema, updateProfileSchema, updateWorkoutLogSchema } from '@dmtx/schemas';
-import type { ActivityLevel, BlockGroup, CoverCrop, Difficulty, MuscleZone, ProgramRevisionSnapshot, SkillGoal, SkillRevisionSnapshot, VariantRef } from '@dmtx/schemas';
-import { FULL_BODY_ZONES } from '@dmtx/core';
+import { MUSCLE_ZONE, MUSCLE_ZONE_ALIASES, MUSCLE_ZONE_LABEL, appWelcome, catalogFaces, createWorkoutLogSchema, type setResultInputSchema, trackActivitySchema, updateProfileSchema, updateWorkoutLogSchema, welcomePictures } from '@dmtx/schemas';
+import type { BlockGroup, CoverCrop, Difficulty, MuscleZone, SkillGoal, SkillRevisionSnapshot, VariantRef } from '@dmtx/schemas';
 import { createApp } from '../lib/openapi';
 import { exerciseIdsOf, groupsByOwner } from '../lib/blocks';
 import { withOutsideGoals } from '../lib/levels';
@@ -46,8 +45,10 @@ import { resolveMediaUrls } from '../lib/media';
 import { getWelcome } from '../lib/welcome';
 import { familiesInUse, getBrand, listBrandFonts } from '../lib/brand';
 import type { ResolvedMedia } from '../lib/media';
+import { getTrialDays } from '../lib/billing';
 import { resolveEntitlement } from '../lib/entitlement';
-import { REPORT_TIME_ZONE } from '../lib/activity-rollup';
+import { DIFFICULTY_STEP, likesOf, liveWorkout, picksFor, rankByMuscles, rankedOf, startsWord, targetOf, type ContentType, type Ranked } from '../lib/recommendations';
+import { blockHasContent, dayProgressOf, programDaysOf, revisionDaysOf, type DayProgress, type DayRow } from '../lib/program-progress';
 import { requireAccess, requireMember, requireUser } from '../middleware/auth';
 import type { Env } from '../env';
 
@@ -587,21 +588,6 @@ async function workoutIdsByTags(db: Database, f: { equipment?: string }): Promis
 
 // --- Browsing by what content works -------------------------------------------
 
-/** Content ids in rank order, per type. */
-type Ranked = Record<'workout' | 'program' | 'skill', string[]>;
-
-/** Live rutinas, standalone or owned by a program / skill (their status follows the owner's). */
-const liveWorkout = and(eq(workouts.status, 'published'), isNull(workouts.deletedAt));
-
-/** What a rutina counts for: itself when it is in the catalog, else the program it was written in or the skill that owns it. */
-const targetOf = (w: { id: string; ownerProgramId: string | null; ownerSkillId: string | null; listed: boolean }) =>
-  w.listed ? `workout:${w.id}` : w.ownerProgramId ? `program:${w.ownerProgramId}` : w.ownerSkillId ? `skill:${w.ownerSkillId}` : `workout:${w.id}`;
-
-const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-
-/** Whether a word of `term` starts with `q`: «isquios» but not «tibial» finds «isquiotibiales». */
-const startsWord = (term: string, q: string) => ` ${fold(term)}`.includes(` ${fold(q)}`);
-
 /**
  * The content working what free text names: a muscle or a zone, by its name or
  * any of its other names («abdomen» is Core, «isquios» is Femorales), ignoring
@@ -626,80 +612,6 @@ async function contentWorkingText(db: Database, q: string): Promise<Ranked> {
     }
   }
   return { workout: [...found.workout], program: [...found.program], skill: [...found.skill] };
-}
-
-/**
- * Rank rutinas, programs and skills by what they work. Each asked zone or
- * muscle is one criterion; content that meets more of them comes first («Brazos
- * + Espalda»: those working both, then those working one), then the one that
- * works them more (primary over secondary). A program or a skill works what its
- * rutinas work. `fullBody` keeps only content working four zones or more.
- * One indexed query on `workout_muscles` (plus one for «Cuerpo completo»).
- */
-async function rankByMuscles(
-  db: Database,
-  f: { zones: MuscleZone[]; muscles: string[]; fullBody: boolean },
-): Promise<Ranked> {
-  const all = await db.select({ id: muscles.id, slug: muscles.slug, zone: muscles.zone }).from(muscles);
-  // Each criterion → the muscle ids that meet it.
-  const criteria: Set<string>[] = [
-    ...f.zones.map((z) => new Set(all.filter((m) => m.zone === z).map((m) => m.id))),
-    ...f.muscles.map((slug) => new Set(all.filter((m) => m.slug === slug).map((m) => m.id))),
-  ].filter((c) => c.size);
-  const asked = [...new Set(criteria.flatMap((c) => [...c]))];
-
-  const score = new Map<string, { met: Set<number>; primary: number }>();
-  if (asked.length) {
-    const rows = await db
-      .select({
-        id: workouts.id,
-        ownerProgramId: workouts.ownerProgramId,
-        ownerSkillId: workouts.ownerSkillId,
-        listed: workouts.listed,
-        muscleId: workoutMuscles.muscleId,
-        role: workoutMuscles.role,
-      })
-      .from(workoutMuscles)
-      .innerJoin(workouts, eq(workouts.id, workoutMuscles.workoutId))
-      .where(and(inArray(workoutMuscles.muscleId, asked), liveWorkout));
-    for (const r of rows) {
-      const key = targetOf(r);
-      const s = score.get(key) ?? { met: new Set<number>(), primary: 0 };
-      criteria.forEach((c, i) => c.has(r.muscleId) && s.met.add(i));
-      if (r.role === 'primary') s.primary += 1;
-      score.set(key, s);
-    }
-  }
-
-  let keep: Set<string> | null = null;
-  if (f.fullBody) {
-    const zoneOf = new Map(all.map((m) => [m.id, m.zone]));
-    const rows = await db
-      .select({ id: workouts.id, ownerProgramId: workouts.ownerProgramId, ownerSkillId: workouts.ownerSkillId, listed: workouts.listed, muscleId: workoutMuscles.muscleId })
-      .from(workoutMuscles)
-      .innerJoin(workouts, eq(workouts.id, workoutMuscles.workoutId))
-      .where(and(eq(workoutMuscles.role, 'primary'), liveWorkout));
-    const zones = new Map<string, Set<MuscleZone>>();
-    for (const r of rows) {
-      const z = zoneOf.get(r.muscleId);
-      if (!z) continue;
-      const key = targetOf(r);
-      zones.set(key, (zones.get(key) ?? new Set()).add(z));
-    }
-    keep = new Set([...zones].filter(([, z]) => z.size >= FULL_BODY_ZONES).map(([k]) => k));
-    // «Cuerpo completo» alone: every full-body piece, ranked by how much it covers.
-    if (!asked.length) for (const k of keep) score.set(k, { met: new Set(), primary: zones.get(k)!.size });
-  }
-
-  const order = [...score]
-    .filter(([k]) => !keep || keep.has(k))
-    .sort(([, a], [, b]) => b.met.size - a.met.size || b.primary - a.primary);
-  const out: Ranked = { workout: [], program: [], skill: [] };
-  for (const [k] of order) {
-    const [type, id] = k.split(':') as ['workout' | 'program' | 'skill', string];
-    out[type].push(id);
-  }
-  return out;
 }
 
 /** Rows in the ranked order (the query returns them in any order). */
@@ -923,24 +835,27 @@ export const appRoute = createApp();
 // GET /api/app/welcome — the first screen, before signing in: no session.
 appRoute.get('/welcome', async (c) => {
   const db = c.get('db');
-  const { imageAssetId, ...screen } = await getWelcome(db);
-  const media = await resolveMediaUrls(db, c.env, [imageAssetId]);
-  const imageUrl = url(media, imageAssetId);
-  return c.json({ ...screen, image: imageUrl ? { url: imageUrl, aspect: aspect(media, imageAssetId) } : null });
+  const [welcome, trialDays] = await Promise.all([getWelcome(db), getTrialDays(db, c.env)]);
+  const media = await resolveMediaUrls(db, c.env, welcomePictures(welcome));
+  const picture = (id: string | null, crop?: CoverCrop | null) => {
+    const src = cover(media, id, crop);
+    return src ? { url: src, aspect: aspect(media, id) } : null;
+  };
+  return c.json(appWelcome(welcome, picture, trialDays));
 });
 
 // GET /api/app/brand — what the app is drawn with (colors, typefaces, buttons, logos): no session either.
 appRoute.get('/brand', async (c) => {
   const db = c.get('db');
-  const [{ logoAssetId, logoDarkAssetId, markAssetId, markDarkAssetId, ...brand }, welcome, fonts] = await Promise.all([getBrand(db), getWelcome(db), listBrandFonts(db)]);
-  const media = await resolveMediaUrls(db, c.env, [logoAssetId, logoDarkAssetId, markAssetId, markDarkAssetId]);
+  const [{ logoAssetId, logoDarkAssetId, ...brand }, welcome, uploaded] = await Promise.all([getBrand(db), getWelcome(db), listBrandFonts(db)]);
+  const media = await resolveMediaUrls(db, c.env, [logoAssetId, logoDarkAssetId]);
   const image = (id: string | null) => (id && media.has(id) ? { url: url(media, id)!, aspect: aspect(media, id) } : null);
   // Only what is drawn with: the phone downloads and keeps each file.
-  const used = familiesInUse({ ...brand, logoAssetId, logoDarkAssetId, markAssetId, markDarkAssetId }, welcome);
+  const used = [...familiesInUse({ ...brand, logoAssetId, logoDarkAssetId }, welcome).keys()];
   return c.json({
     brand,
-    fonts: fonts.filter((f) => used.has(f.family)).map(({ id, family, weight, italic, path }) => ({ id, family, weight, italic, path })),
-    images: { logo: image(logoAssetId), logoDark: image(logoDarkAssetId), mark: image(markAssetId), markDark: image(markDarkAssetId) },
+    fonts: [...uploaded.filter((f) => used.includes(f.family)), ...used.flatMap(catalogFaces)].map(({ id, family, weight, italic, path }) => ({ id, family, weight, italic, path })),
+    images: { logo: image(logoAssetId), logoDark: image(logoDarkAssetId) },
   });
 });
 
@@ -1017,7 +932,6 @@ appRoute.patch('/me/profile', async (c) => {
 // rutina then comes without its videos and exercises, and following a program
 // or saving a session needs an active entitlement.
 appRoute.use('/home', requireMember);
-type ContentType = 'workout' | 'program' | 'skill';
 type Catalog = Awaited<ReturnType<typeof loadCatalog>>;
 
 /**
@@ -1034,167 +948,6 @@ function rowsOf(cat: Catalog) {
   ].filter((r) => r.items.length > 0);
 }
 
-/** The piece an admin featured last, if any is published. */
-async function featuredPiece(db: Database): Promise<{ type: ContentType; id: string } | null> {
-  const [w, p, s] = await Promise.all([
-    db
-      .select({ id: workouts.id, at: workouts.featuredAt })
-      .from(workouts)
-      .where(and(liveWorkout, isNotNull(workouts.featuredAt), eq(workouts.listed, true)))
-      .orderBy(desc(workouts.featuredAt))
-      .limit(1),
-    db
-      .select({ id: programs.id, at: programs.featuredAt })
-      .from(programs)
-      .where(and(eq(programs.status, 'published'), isNull(programs.deletedAt), isNotNull(programs.featuredAt)))
-      .orderBy(desc(programs.featuredAt))
-      .limit(1),
-    db
-      .select({ id: skills.id, at: skills.featuredAt })
-      .from(skills)
-      .where(and(eq(skills.status, 'published'), isNull(skills.deletedAt), isNotNull(skills.featuredAt)))
-      .orderBy(desc(skills.featuredAt))
-      .limit(1),
-  ]);
-  const all = [
-    ...w.map((r) => ({ type: 'workout' as const, ...r })),
-    ...p.map((r) => ({ type: 'program' as const, ...r })),
-    ...s.map((r) => ({ type: 'skill' as const, ...r })),
-  ].sort((a, b) => b.at!.getTime() - a.at!.getTime());
-  return all[0] ? { type: all[0].type, id: all[0].id } : null;
-}
-
-const yearsSince = (isoDate: string | null) =>
-  isoDate ? (Date.now() - new Date(`${isoDate}T00:00:00Z`).getTime()) / (365.25 * 86_400_000) : null;
-const ACTIVITY_STEP: Record<ActivityLevel, number> = { sedentary: 0, light: 1, moderate: 2, active: 3, very_active: 4 };
-/** The difficulty that suits each activity level. */
-const DIFFICULTY_STEP: Record<Difficulty, number> = { beginner: 0, intermediate: 1, advanced: 2 };
-const fitFor = (a: ActivityLevel) => (ACTIVITY_STEP[a] <= 1 ? 0 : ACTIVITY_STEP[a] === 2 ? 1 : 2);
-
-/**
- * What to put on top of the home for a member when nothing is featured: what
- * people like them (same gender, a similar age and activity level) trained
- * most in the last weeks, leaning to what works the zones the member trains
- * and to the difficulty their activity level suits. Something they did in the
- * last two weeks is left for something new. A new member with no history gets
- * the most popular among people like them; with no one to learn from, the
- * difficulty and recency decide.
- */
-async function recommendedPiece(db: Database, userId: string): Promise<{ type: ContentType; id: string } | null> {
-  const since = (days: number) => new Date(Date.now() - days * 86_400_000);
-  const [[me], logs, mine, pieces, zones] = await Promise.all([
-    db
-      .select({ gender: profiles.gender, dateOfBirth: profiles.dateOfBirth, activityLevel: profiles.activityLevel })
-      .from(profiles)
-      .where(eq(profiles.userId, userId))
-      .limit(1),
-    // Everyone's finished sessions of live content, with who trained.
-    db
-      .select({
-        id: workouts.id,
-        ownerProgramId: workouts.ownerProgramId,
-        ownerSkillId: workouts.ownerSkillId,
-        listed: workouts.listed,
-        gender: profiles.gender,
-        dateOfBirth: profiles.dateOfBirth,
-        activityLevel: profiles.activityLevel,
-        n: count(),
-      })
-      .from(workoutLogs)
-      .innerJoin(workouts, eq(workouts.id, workoutLogs.workoutId))
-      .leftJoin(profiles, eq(profiles.userId, workoutLogs.userId))
-      .where(and(gte(workoutLogs.createdAt, since(60)), isNotNull(workoutLogs.completedAt), sql`${workoutLogs.userId} <> ${userId}`, liveWorkout))
-      .groupBy(workouts.id, workouts.ownerProgramId, workouts.ownerSkillId, workouts.listed, profiles.gender, profiles.dateOfBirth, profiles.activityLevel),
-    // The member's own sessions: what they like, and what they did lately.
-    db
-      .select({ id: workouts.id, ownerProgramId: workouts.ownerProgramId, ownerSkillId: workouts.ownerSkillId, listed: workouts.listed, at: workoutLogs.createdAt })
-      .from(workoutLogs)
-      .innerJoin(workouts, eq(workouts.id, workoutLogs.workoutId))
-      .where(and(eq(workoutLogs.userId, userId), gte(workoutLogs.createdAt, since(90)))),
-    // Every published piece someone could be shown, with its difficulty and age.
-    Promise.all([
-      db
-        .select({ id: workouts.id, difficulty: workouts.difficulty, createdAt: workouts.createdAt })
-        .from(workouts)
-        .where(and(liveWorkout, eq(workouts.listed, true))),
-      db
-        .select({ id: programs.id, difficulty: programs.difficulty, createdAt: programs.createdAt })
-        .from(programs)
-        .where(and(eq(programs.status, 'published'), isNull(programs.deletedAt))),
-      db
-        .select({ id: skills.id, difficulty: skills.difficulty, createdAt: skills.createdAt })
-        .from(skills)
-        .where(and(eq(skills.status, 'published'), isNull(skills.deletedAt))),
-    ]),
-    // The zones each piece works as primary.
-    db
-      .selectDistinct({ id: workouts.id, ownerProgramId: workouts.ownerProgramId, ownerSkillId: workouts.ownerSkillId, listed: workouts.listed, zone: muscles.zone })
-      .from(workoutMuscles)
-      .innerJoin(workouts, eq(workouts.id, workoutMuscles.workoutId))
-      .innerJoin(muscles, eq(muscles.id, workoutMuscles.muscleId))
-      .where(and(eq(workoutMuscles.role, 'primary'), liveWorkout)),
-  ]);
-
-  const zonesOf = new Map<string, Set<string>>();
-  for (const r of zones) if (r.zone) zonesOf.set(targetOf(r), (zonesOf.get(targetOf(r)) ?? new Set()).add(r.zone));
-
-  // How much each zone shows up in what the member trains.
-  const taste = new Map<string, number>();
-  const recent = new Set<string>();
-  for (const r of mine) {
-    const key = targetOf(r);
-    if (r.at >= since(14)) recent.add(key);
-    for (const z of zonesOf.get(key) ?? []) taste.set(z, (taste.get(z) ?? 0) + 1);
-  }
-  const tasteTotal = [...taste.values()].reduce((a, b) => a + b, 0);
-
-  // Each session counts more the more its member is like this one.
-  const myAge = yearsSince(me?.dateOfBirth ?? null);
-  const popularity = new Map<string, number>();
-  for (const r of logs) {
-    let weight = 1;
-    if (me?.gender && r.gender === me.gender) weight *= 3;
-    const age = yearsSince(r.dateOfBirth);
-    if (myAge !== null && age !== null && Math.abs(age - myAge) <= 7) weight *= 2;
-    if (me?.activityLevel && r.activityLevel && Math.abs(ACTIVITY_STEP[r.activityLevel] - ACTIVITY_STEP[me.activityLevel]) <= 1) weight *= 2;
-    const key = targetOf(r);
-    popularity.set(key, (popularity.get(key) ?? 0) + weight * Number(r.n));
-  }
-
-  const [wp, pp, sp] = pieces;
-  const candidates = [
-    ...wp.map((r) => ({ type: 'workout' as const, ...r })),
-    ...pp.map((r) => ({ type: 'program' as const, ...r })),
-    ...sp.map((r) => ({ type: 'skill' as const, ...r })),
-  ];
-  const suits = me?.activityLevel ? fitFor(me.activityLevel) : null;
-  const scored = candidates
-    .filter((c) => !recent.has(`${c.type}:${c.id}`))
-    .map((c) => {
-      const key = `${c.type}:${c.id}`;
-      let score = 1 + (popularity.get(key) ?? 0);
-      if (suits !== null && c.difficulty) score *= [1.5, 0.8, 0.4][Math.abs(DIFFICULTY_STEP[c.difficulty] - suits)]!;
-      if (tasteTotal) {
-        const share = [...(zonesOf.get(key) ?? [])].reduce((a, z) => a + (taste.get(z) ?? 0), 0) / tasteTotal;
-        score *= 1 + share;
-      }
-      return { ...c, score };
-    })
-    .sort((a, b) => b.score - a.score || b.createdAt.getTime() - a.createdAt.getTime());
-  return scored[0] ? { type: scored[0].type, id: scored[0].id } : null;
-}
-
-/** The home's top spot: the featured piece, or one picked for this member. */
-async function heroFor(db: Database, env: Env, userId: string, access: boolean) {
-  const featured = await featuredPiece(db);
-  const piece = featured ?? (await recommendedPiece(db, userId));
-  if (!piece) return null;
-  const ranked: Ranked = { workout: [], program: [], skill: [], [piece.type]: [piece.id] };
-  const cat = await loadCatalog(db, env, { userId, access, types: [piece.type], limit: 1, ranked });
-  const card = cat.workouts[0] ?? cat.programs[0] ?? cat.skills[0];
-  return card ? { ...card, label: featured ? 'Destacado' : 'Para ti', liked: await isLiked(db, userId, piece.type, piece.id) } : null;
-}
-
 appRoute.use('/browse', requireMember);
 appRoute.use('/filters', requireMember);
 appRoute.use('/workouts/*', requireMember);
@@ -1205,10 +958,6 @@ appRoute.use('/activity', requireAccess);
 appRoute.use('/my-programs', requireAccess);
 
 // --- Likes -------------------------------------------------------------------
-
-/** What a member liked, latest first. */
-const likesOf = (db: Database, userId: string) =>
-  db.select().from(contentLikes).where(eq(contentLikes.userId, userId)).orderBy(desc(contentLikes.createdAt)).limit(200);
 
 const isLiked = async (db: Database, userId: string, kind: ContentType, contentId: string) =>
   (
@@ -1226,42 +975,6 @@ async function cardsInOrder(db: Database, env: Env, userId: string, access: bool
   const cat = await loadCatalog(db, env, { userId, access, types: ['workout', 'program', 'skill'], limit, ranked, withOwned: true });
   const all = [...cat.workouts, ...cat.programs, ...cat.skills];
   return order.map((o) => all.find((card) => card.kind === o.kind && card.id === o.id)).filter((card) => !!card);
-}
-
-/**
- * «Te puede gustar»: what works the same muscles as what the member liked
- * (a program or a skill works what its rutinas work), the liked ones left
- * out; the types take turns. Null until they like something.
- */
-async function youMayLike(db: Database, env: Env, userId: string, access: boolean) {
-  const likes = await likesOf(db, userId);
-  if (!likes.length) return null;
-  const idsOf = (k: ContentType) => likes.filter((l) => l.kind === k).map((l) => l.contentId);
-  const owners = [
-    idsOf('workout').length ? inArray(workouts.id, idsOf('workout')) : undefined,
-    idsOf('program').length ? inArray(workouts.ownerProgramId, idsOf('program')) : undefined,
-    idsOf('skill').length ? inArray(workouts.ownerSkillId, idsOf('skill')) : undefined,
-  ].filter((x) => x !== undefined);
-  const worked = await db
-    .select({ slug: muscles.slug, role: workoutMuscles.role })
-    .from(workoutMuscles)
-    .innerJoin(workouts, eq(workouts.id, workoutMuscles.workoutId))
-    .innerJoin(muscles, eq(muscles.id, workoutMuscles.muscleId))
-    .where(and(isNull(workouts.deletedAt), or(...owners)));
-  // The muscles they lean to: primary counts double.
-  const weight = new Map<string, number>();
-  for (const w of worked) weight.set(w.slug, (weight.get(w.slug) ?? 0) + (w.role === 'primary' ? 2 : 1));
-  const top = [...weight].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([slug]) => slug);
-  if (!top.length) return null;
-
-  const ranked = await rankByMuscles(db, { zones: [], muscles: top, fullBody: false });
-  const liked = new Set(likes.map((l) => `${l.kind}:${l.contentId}`));
-  const queue = (k: ContentType) => ranked[k].filter((id) => !liked.has(`${k}:${id}`)).map((id) => ({ kind: k, id }));
-  const lanes = [queue('workout'), queue('program'), queue('skill')];
-  const order: { kind: ContentType; id: string }[] = [];
-  for (let i = 0; order.length < 12 && lanes.some((l) => l.length > i); i += 1) for (const l of lanes) if (l[i]) order.push(l[i]!);
-  const items = await cardsInOrder(db, env, userId, access, order.slice(0, 12), 12);
-  return items.length ? { title: 'Te puede gustar', layout: 'row', items } : null;
 }
 
 appRoute.use('/likes', requireMember);
@@ -1296,17 +1009,48 @@ appRoute.delete('/likes/:kind/:id', async (c) => {
   return c.json({ liked: false });
 });
 
-// GET /api/app/home — hero + curated rows (first «Te puede gustar», once they liked something).
+/** How many cards a row of the home has. */
+const HOME_ROW = 12;
+
+/**
+ * GET /api/app/home — the top spot and the rows, for this member: «Te puede
+ * gustar» (what they do, open, like and search for says so), then every
+ * rutina, program and skill, theirs first with something to discover in
+ * between, and, once the catalog is large enough for them, «Para variar» and
+ * «Nuevo». `recommendations.ts` picks, `@dmtx/core` scores.
+ */
 appRoute.get('/home', async (c) => {
   const db = c.get('db');
   const userId = c.get('user')!.id;
-  const access = !!c.get('access');
-  const [cat, hero, forYou] = await Promise.all([
-    loadCatalog(db, c.env, { userId, access, types: ['workout', 'program', 'skill'], limit: 12 }),
-    heroFor(db, c.env, userId, access),
-    youMayLike(db, c.env, userId, access),
+  const inProgress = z.uuid().safeParse(c.req.query('inProgress')).data ?? null;
+  const picks = await picksFor(db, userId, inProgress);
+  // Every card of the screen in one go: the head of each kind's row, and what the other rows show.
+  const wanted = new Set([
+    ...(picks.hero ? [picks.hero.key] : []),
+    ...(['workout', 'program', 'skill'] as const).flatMap((k) => picks.order[k].slice(0, HOME_ROW)),
+    ...picks.forYou.map((p) => p.key),
+    ...picks.different,
+    ...picks.fresh,
   ]);
-  return c.json({ hero, rows: [...(forYou ? [forYou] : []), ...rowsOf(cat)] });
+  const cat = await loadCatalog(db, c.env, { userId, access: !!c.get('access'), types: ['workout', 'program', 'skill'], limit: wanted.size, ranked: rankedOf([...wanted]) });
+  const cards = new Map([...cat.workouts, ...cat.programs, ...cat.skills].map((card) => [`${card.kind}:${card.id}`, card]));
+  const cardsOf = (keys: string[]) => keys.map((k) => cards.get(k)).filter((card) => !!card);
+  const row = (title: string, keys: string[]) => ({ title, layout: 'row', items: cardsOf(keys) });
+  const inOrder = <T extends { id: string }>(items: T[], kind: ContentType) => {
+    const by = new Map(items.map((x) => [`${kind}:${x.id}`, x]));
+    return picks.order[kind].slice(0, HOME_ROW).flatMap((k) => by.get(k) ?? []);
+  };
+
+  const card = picks.hero && cards.get(picks.hero.key);
+  return c.json({
+    hero: card ? { ...card, label: picks.hero!.why === 'featured' ? 'Destacado' : 'Para ti', liked: picks.liked.has(picks.hero!.key) } : null,
+    rows: [
+      row('Te puede gustar', picks.forYou.map((p) => p.key)),
+      ...rowsOf({ workouts: inOrder(cat.workouts, 'workout'), programs: inOrder(cat.programs, 'program'), skills: inOrder(cat.skills, 'skill') }),
+      row('Para variar', picks.different),
+      row('Nuevo', picks.fresh),
+    ].filter((x) => x.items.length > 0),
+  });
 });
 
 // GET /api/app/filters — what the app can browse by: the body zones with their
@@ -1375,7 +1119,14 @@ appRoute.get('/browse', async (c) => {
         : ['workout', 'program', 'skill'];
 
   const db = c.get('db');
-  const ranked = zones.length || muscleSlugs.length || fullBody ? await rankByMuscles(db, { zones, muscles: muscleSlugs, fullBody }) : undefined;
+  const byMuscles = zones.length > 0 || muscleSlugs.length > 0 || fullBody;
+  // Nothing asked for: everything, in this member's order (the home's).
+  const plain = !byMuscles && !q && !equipmentSlug && !video && !guided && !variant && !levels.length;
+  const ranked = byMuscles
+    ? await rankByMuscles(db, { zones, muscles: muscleSlugs, fullBody })
+    : plain
+      ? rankedOf(Object.values((await picksFor(db, c.get('user')!.id)).order).flat())
+      : undefined;
   const cat = await loadCatalog(db, c.env, { userId: c.get('user')!.id, access: !!c.get('access'), q, types, limit: 30, equipment: equipmentSlug, video, guided, levels, ranked, variant });
   // Kept after answering: the member never waits for it.
   if ((q && q.length >= 2) || zones.length || muscleSlugs.length || fullBody || equipmentSlug || video || guided || variant) {
@@ -1594,29 +1345,6 @@ appRoute.get('/workouts/:id', async (c) => {
 
 // --- Programs ------------------------------------------------------------------
 
-/** A day as the app reads it: its place, and its rutina (null on a rest day or an empty one). */
-type DayRow = { day: { id: string; position: number; week: number; isRestDay: boolean }; workout: WorkoutRow | null };
-
-/** Live rutinas by id, in the order asked. */
-async function workoutsById(db: Database, ids: string[]): Promise<Map<string, WorkoutRow>> {
-  const wanted = [...new Set(ids)];
-  const rows = wanted.length ? await db.select().from(workouts).where(and(inArray(workouts.id, wanted), isNull(workouts.deletedAt))) : [];
-  return new Map(rows.map((w) => [w.id, w]));
-}
-
-/** A program's days in order from the live tables, each with its rutina. */
-async function programDaysOf(db: Database, programId: string): Promise<DayRow[]> {
-  const days = await db.select().from(programDays).where(eq(programDays.programId, programId)).orderBy(programDays.position);
-  const by = await workoutsById(db, days.map((d) => d.workoutId).filter((x): x is string => !!x));
-  return days.map((d) => ({ day: { id: d.id, position: d.position, week: d.week, isRestDay: d.isRestDay }, workout: (d.workoutId && by.get(d.workoutId)) || null }));
-}
-
-/** The days of a program revision as the member follows them, each with its rutina as it is today (a deleted one left out). */
-async function revisionDaysOf(db: Database, snapshot: ProgramRevisionSnapshot): Promise<DayRow[]> {
-  const by = await workoutsById(db, snapshot.days.map((d) => d.workoutId).filter((x): x is string => !!x));
-  return snapshot.days.map((d) => ({ day: { id: d.dayId, position: d.position, week: d.week, isRestDay: d.isRestDay }, workout: (d.workoutId && by.get(d.workoutId)) || null }));
-}
-
 /** How many weeks a program has (its days carry them, 0-based). */
 const weekCount = (days: DayRow[]) => (days.length ? Math.max(...days.map((d) => d.day.week)) + 1 : 0);
 
@@ -1632,15 +1360,6 @@ async function runningEnrollments(db: Database, userId: string) {
 /** The smallest and largest of some numbers (null when there are none). */
 function range(values: number[]): { min: number; max: number } | null {
   return values.length ? { min: Math.min(...values), max: Math.max(...values) } : null;
-}
-
-/** A day's progress: done once every main block of one variant of its rutina was trained from it («2 de 3» meanwhile, of the variant the member is on). */
-export interface DayProgress {
-  done: boolean;
-  blocks: number;
-  blocksDone: number;
-  /** The variant the member is doing it with (the one furthest along), when any was started. */
-  variantId: string | null;
 }
 
 /**
@@ -1663,68 +1382,6 @@ async function programDaysJson(db: Database, days: DayRow[], media: Map<string, 
       ...(progress ? { done: p?.done ?? false, blocks: p?.blocks ?? 1, blocksDone: p?.blocksDone ?? 0, variantId: p?.variantId ?? null } : {}),
     };
   });
-}
-
-/** A block with something to do: exercises or a class, its own or its saved block's. Needs `savedBlocks` joined. */
-const blockHasContent = or(eq(workoutBlocks.isGuided, true), eq(workoutBlocks.hasVideo, true), eq(savedBlocks.isGuided, true), eq(savedBlocks.hasVideo, true));
-
-/**
- * The live main blocks of each variant of these rutinas, by variant (the warm-up and the stretch are optional: they
- * don't count toward a day; nor does an empty one, which the app does not show and could never be done).
- */
-async function mainBlockIds(db: Database, workoutIds: string[]): Promise<Map<string, Set<string>>> {
-  const out = new Map<string, Set<string>>();
-  if (!workoutIds.length) return out;
-  const rows = await db
-    .select({ id: workoutBlocks.id, variantId: workoutBlocks.variantId })
-    .from(workoutBlocks)
-    .leftJoin(savedBlocks, eq(savedBlocks.id, workoutBlocks.savedBlockId))
-    .where(and(inArray(workoutBlocks.workoutId, workoutIds), eq(workoutBlocks.section, 'main'), isNull(workoutBlocks.deletedAt), blockHasContent));
-  for (const r of rows) out.set(r.variantId, (out.get(r.variantId) ?? new Set()).add(r.id));
-  return out;
-}
-
-/**
- * Each day's progress for an enrollment: a day is done once every main block of
- * one variant of its rutina was logged from it since the start. A session left
- * half-way (saved without `completedAt`) keeps its marks but counts for nothing.
- */
-async function dayProgressOf(db: Database, userId: string, startDate: string, days: DayRow[]): Promise<Map<string, DayProgress>> {
-  const workoutIds = days.flatMap((d) => (d.workout ? [d.workout.id] : []));
-  const dayIds = days.map((d) => d.day.id);
-  const logged = dayIds.length
-    ? await db
-        .selectDistinct({ programDayId: workoutLogs.programDayId, workoutBlockId: workoutLogs.workoutBlockId })
-        .from(workoutLogs)
-        .where(
-          and(
-            eq(workoutLogs.userId, userId),
-            inArray(workoutLogs.programDayId, dayIds),
-            isNotNull(workoutLogs.completedAt),
-            sql`(coalesce(${workoutLogs.completedAt}, ${workoutLogs.createdAt}) at time zone ${REPORT_TIME_ZONE})::date >= ${startDate}::date`,
-            visibleLog,
-          ),
-        )
-    : [];
-  const [mains, variants] = await Promise.all([mainBlockIds(db, workoutIds), variantRowsOf(db, workoutIds)]);
-  const progress = new Map<string, DayProgress>();
-  for (const d of days) {
-    const mine = logged.filter((l) => l.programDayId === d.day.id);
-    // A warm-up or stretch logged counts for nothing.
-    // With several variants, the day stands by the one furthest along (the member may have started one and switched).
-    let best: DayProgress = { done: false, blocks: 1, blocksDone: 0, variantId: null };
-    const vs = d.workout ? (variants.get(d.workout.id) ?? []) : [];
-    const candidates: ({ id: string } | null)[] = vs.length ? vs : [null];
-    for (const v of candidates) {
-      const main = v ? (mains.get(v.id) ?? new Set<string>()) : new Set<string>();
-      const total = Math.max(1, main.size);
-      const blocksDone = new Set(mine.map((l) => l.workoutBlockId).filter((id): id is string => !!id && (main.has(id) || main.size === 0))).size;
-      const here: DayProgress = { done: blocksDone >= total, blocks: total, blocksDone: Math.min(total, blocksDone), variantId: blocksDone > 0 ? (v?.id ?? null) : null };
-      if (v === candidates[0] || here.blocksDone / here.blocks > best.blocksDone / best.blocks) best = here;
-    }
-    progress.set(d.day.id, best);
-  }
-  return progress;
 }
 
 /** What a member's enrollment looks like to the app, with whether a newer revision exists. */
@@ -2131,6 +1788,7 @@ appRoute.post('/activity', async (c) => {
   const parsed = trackActivitySchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'Datos inválidos' }, 400);
   const { kind, contentId } = parsed.data;
+  const start = kind === 'start_workout' ? { blockName: parsed.data.blockName ?? null, programDayId: parsed.data.programDayId ?? null } : null;
 
   const [recent] = await db
     .select({ id: activityEvents.id })
@@ -2140,6 +1798,8 @@ appRoute.post('/activity', async (c) => {
         eq(activityEvents.userId, userId),
         eq(activityEvents.kind, kind),
         eq(activityEvents.contentId, contentId),
+        // Another block of the rutina is another start.
+        start ? sql`${activityEvents.blockName} is not distinct from ${start.blockName}` : undefined,
         gte(activityEvents.createdAt, new Date(Date.now() - VISIT_GAP_MS)),
       ),
     )
@@ -2149,7 +1809,7 @@ appRoute.post('/activity', async (c) => {
   const table = kind === 'view_program' ? programs : kind === 'view_skill' ? skills : workouts;
   const [content] = await db.select({ name: table.name }).from(table).where(eq(table.id, contentId)).limit(1);
   if (!content) return c.json({ error: 'No encontrado' }, 404);
-  await db.insert(activityEvents).values({ userId, kind, contentId, contentName: content.name });
+  await db.insert(activityEvents).values({ userId, kind, contentId, contentName: content.name, ...start });
   return c.json({ ok: true }, 201);
 });
 

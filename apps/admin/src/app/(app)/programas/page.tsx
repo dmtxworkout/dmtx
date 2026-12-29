@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { es } from '@/i18n/es';
@@ -17,6 +17,7 @@ import { toast } from '@/components/ui/toast';
 import { PageHeader } from '@/components/ui/page-header';
 import { Loader } from '@/components/ui/gorilla-loader';
 import { SearchField } from '@/components/ui/search-field';
+import { NoCoverFilter, useNoCover } from '@/components/ui/no-cover-filter';
 import { ListBody, SelectionBar, TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
 
 const COLS = 'grid-cols-[34px_minmax(0,1fr)_120px_150px] items-center gap-3.5 px-4';
@@ -27,15 +28,25 @@ async function eachProgram(rows: ProgramListItem[], ids: string[], run: (id: str
   return results.flatMap((r, i) => (r.status === 'rejected' ? [`${rows.find((p) => p.id === ids[i])?.name ?? 'Programa'}: ${r.reason instanceof Error ? r.reason.message : es.app.error}`] : []));
 }
 
+// useSearchParams needs a Suspense boundary above it for the build's static pass.
 export default function ProgramasPage() {
+  return (
+    <Suspense fallback={null}>
+      <Programas />
+    </Suspense>
+  );
+}
+
+function Programas() {
+  const noCover = useNoCover();
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const router = useRouter();
   const qc = useQueryClient();
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['programs', search],
-    queryFn: () => api.programs.list({ search: search || undefined, pageSize: 60 }),
+    queryKey: ['programs', search, noCover],
+    queryFn: () => api.programs.list({ search: search || undefined, pageSize: 60, missing: noCover ? 'cover' : undefined }),
     placeholderData: keepPreviousData,
   });
   const rows = data?.data ?? [];
@@ -92,7 +103,10 @@ export default function ProgramasPage() {
           </Link>
         }
       >
-        <SearchField value={search} onChange={setSearch} placeholder="Buscar programa" />
+        <div className="flex items-center gap-2.5">
+          <SearchField value={search} onChange={setSearch} placeholder="Buscar programa" />
+          <NoCoverFilter />
+        </div>
       </PageHeader>
 
       <ListBody>

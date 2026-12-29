@@ -2,31 +2,29 @@
 
 // How the app looks with the brand: a page with a bit of everything it changes.
 import type { ReactNode } from 'react';
-import { brandButton, brandPalette, type Brand, type BrandFont, type Mode } from '@dmtx/schemas';
+import { brandButton, brandPalette, cornersStyle, isDark, type Brand, type BrandFont, type ButtonKind, type Mode } from '@dmtx/schemas';
 import { fontCss } from '@/components/brand/fonts';
 import { BrandLogo } from '@/components/brand/logo';
-import { px } from '@/components/welcome-phone';
+import { PhoneFrame, px } from '@/components/phone-frame';
 
 export function BrandPreview({ brand, fonts, mode }: { brand: Brand; fonts: BrandFont[]; mode: Mode }) {
   const c = brandPalette(brand, mode);
   const { heading, body, detail } = brand.fonts;
   const text = (size: number, weight: number, color: string, children: ReactNode) => <p style={{ ...fontCss(body.family, weight, fonts), fontSize: px(size), lineHeight: 1.45, color }}>{children}</p>;
   const label = (children: ReactNode, color = c.ink3) => <p style={{ ...fontCss(detail.family, 500, fonts), fontSize: px(11), letterSpacing: '0.06em', textTransform: 'uppercase', color }}>{children}</p>;
-  const button = (kind: 'primary' | 'secondary', children: ReactNode) => {
+  const button = (kind: ButtonKind, children: ReactNode) => {
     const s = brandButton(brand, c, kind);
     return (
-      <div className="flex items-center justify-center" style={{ ...fontCss(s.family, s.weight, fonts), height: px(s.height), fontSize: px(s.size), borderRadius: px(s.radius), background: s.bg, color: s.color, border: s.borderWidth ? `${px(s.borderWidth)}px solid ${s.border}` : undefined }}>
+      <div className="flex items-center justify-center" style={{ ...fontCss(s.family, s.weight, fonts), height: px(s.height), fontSize: px(s.size), ...cornersStyle(s.radius, px), background: s.bg, color: s.color, border: s.borderWidth ? `${px(s.borderWidth)}px solid ${s.border}` : undefined }}>
         {children}
       </div>
     );
   };
-  const dark = mode === 'dark';
   return (
-    <div className="shrink-0 rounded-[48px] bg-ink p-2.5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.45)]">
-      <div className="flex flex-col overflow-hidden rounded-[38px]" style={{ width: px(390), height: px(844), background: c.bg, padding: `${px(64)}px ${px(20)}px ${px(40)}px`, gap: px(20) }}>
-        <div className="flex items-center justify-between">
-          <BrandLogo brand={brand} which="mark" height={px(34)} color={c.ink} dark={dark} />
-          <BrandLogo brand={brand} which="logo" height={px(30)} color={c.ink} dark={dark} />
+    <PhoneFrame background={c.bg} status={isDark(c.bg) ? '#ffffff' : '#000000'} home={isDark(c.bg) ? '#ffffff' : '#000000'}>
+      <div className="flex h-full flex-col" style={{ padding: `${px(75)}px ${px(20)}px ${px(40)}px`, gap: px(20) }}>
+        <div className="flex items-center">
+          <BrandLogo brand={brand} height={px(34)} color={c.ink} dark={mode === 'dark'} />
         </div>
         <div className="flex flex-col" style={{ gap: px(6) }}>
           {label('Tu programa', c.accent)}
@@ -50,6 +48,6 @@ export function BrandPreview({ brand, fonts, mode }: { brand: Brand; fonts: Bran
           {button('secondary', 'Ver el programa')}
         </div>
       </div>
-    </div>
+    </PhoneFrame>
   );
 }

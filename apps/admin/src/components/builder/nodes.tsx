@@ -212,7 +212,7 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
             {block.savedBlock && (
               // A chain: a saved block, shared with other rutinas (the card says with how many).
               <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#1f3d66" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true" className="shrink-0">
-                <title>Bloque guardado</title>
+                <title>Bloque reutilizable</title>
                 <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" />
               </svg>
             )}
@@ -251,7 +251,6 @@ export function BlockNode({ block, catalog, on, onClick, tools }: { block: Block
   );
 }
 
-/** The «+» under a day's blocks: Calentamiento / Bloque / Estiramiento / Bloque guardado…. */
 /**
  * A rutina's blocks chained on the canvas, in three fixed slots so every button
  * sits where its block will appear: the warm-up at the top (the node, or a

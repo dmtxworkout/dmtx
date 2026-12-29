@@ -62,12 +62,14 @@ export function listQuery(query?: {
   pageSize?: number;
   search?: string;
   kind?: string;
+  missing?: string;
 }): string {
   const p = new URLSearchParams();
   if (query?.page) p.set('page', String(query.page));
   if (query?.pageSize) p.set('pageSize', String(query.pageSize));
   if (query?.search) p.set('search', query.search);
   if (query?.kind) p.set('kind', query.kind);
+  if (query?.missing) p.set('missing', query.missing);
   const s = p.toString();
   return s ? `?${s}` : '';
 }

@@ -61,7 +61,7 @@ export interface MediaUsageItem {
   type: 'exercise' | 'workout' | 'program' | 'skill' | 'skillLevel' | 'savedBlock' | 'welcome' | 'brand';
   id: string;
   name: string;
-  field: 'video' | 'thumbnail' | 'background' | 'logo';
+  field: 'video' | 'thumbnail' | 'background' | 'image' | 'logo';
 }
 
 /** A subtitle: from `start` to `end` (seconds), what is said. */

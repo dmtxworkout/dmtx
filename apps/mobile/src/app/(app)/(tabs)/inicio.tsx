@@ -2,12 +2,14 @@ import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-na
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Center, Loading, LogoMark, Fade, Thumb } from '../../../components/ui';
+import { Button, Center, Loading, Logo, Fade, Thumb } from '../../../components/ui';
 import { Row, hrefForCard } from '../../../components/content';
+import { SessionInProgress } from '../../../components/session-in-progress';
 import { NextSection } from '../../../components/calendar';
 import { RefreshSpinner, usePullRefresh } from '../../../components/pull-refresh';
 import { useMyPrograms } from '../../../lib/program';
-import { ApiError, api } from '../../../lib/api';
+import { ApiError } from '../../../lib/api';
+import { useHome } from '../../../lib/home';
 import { fetchMe } from '../../../lib/me';
 import { useDownloads } from '../../../lib/downloads';
 import { es } from '../../../i18n';
@@ -21,7 +23,7 @@ export default function Inicio() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe });
-  const home = useQuery({ queryKey: ['home'], queryFn: api.home });
+  const home = useHome();
   const myPrograms = useMyPrograms();
   const downloads = useDownloads();
   const pull = usePullRefresh(() =>
@@ -38,7 +40,7 @@ export default function Inicio() {
     return (
       <Center>
         <View className="items-center gap-5 pb-6">
-          <LogoMark height={96} />
+          <Logo height={96} />
           <View className="items-center gap-2">
             <Text className="text-center font-heading text-[26px] leading-tight tracking-tight text-ink">
               {offline ? 'Sin conexión' : es.common.error}
@@ -125,7 +127,7 @@ export default function Inicio() {
             className="absolute inset-x-0 flex-row items-center gap-3 px-5"
             style={{ top: insets.top + 6 }}
           >
-            <LogoMark height={34} />
+            <Logo height={34} />
             <View className="ml-auto flex-row items-center gap-2">
               <Pressable
                 onPress={() => router.push('/(app)/me-gusta')}
@@ -176,6 +178,8 @@ export default function Inicio() {
             <View className="gap-3 px-5 pb-5">{heroBody}</View>
           ) : null}
         </View>
+
+        <SessionInProgress />
 
         {/* The next day of each program the member follows */}
         {myPrograms.data?.length ? (

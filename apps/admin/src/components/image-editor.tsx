@@ -17,7 +17,7 @@ import type { MediaAsset } from '@dmtx/api-client';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { NumberInput } from '@/components/ui/number-input';
 import { IconButton } from '@/components/ui/icon-button';
 import { toast } from '@/components/ui/toast';
 import { isUploadDeclined, startUpload, uploadPct, useUploads, waitForUpload } from '@/lib/uploads';
@@ -644,12 +644,11 @@ export function useImageEditor({
               <div className="flex items-end gap-2">
                 <label className="flex flex-1 flex-col gap-1 font-mono text-[11px] text-muted">
                   Ancho
-                  <Input
-                    type="number"
+                  <NumberInput
+                    inputMode="numeric"
                     min={1}
                     value={size.w}
-                    onChange={(e) => {
-                      const w = e.target.value;
+                    onValue={(w) => {
                       setSize(
                         lock && Number(w) > 0
                           ? {
@@ -694,12 +693,11 @@ export function useImageEditor({
                 </IconButton>
                 <label className="flex flex-1 flex-col gap-1 font-mono text-[11px] text-muted">
                   Alto
-                  <Input
-                    type="number"
+                  <NumberInput
+                    inputMode="numeric"
                     min={1}
                     value={size.h}
-                    onChange={(e) => {
-                      const h = e.target.value;
+                    onValue={(h) => {
                       setSize(
                         lock && Number(h) > 0
                           ? {

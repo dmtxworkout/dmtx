@@ -39,6 +39,14 @@ export interface StepResult {
 
 const COUNTDOWN = 3;
 
+interface Asking {
+  step: ExerciseStep;
+  round: number;
+  background: boolean;
+  at: number;
+  queue: ExerciseStep[];
+}
+
 /** One pass of one exercise, as it went (the list shows them under each exercise). */
 export interface DoneEntry {
   itemId: string;
@@ -55,10 +63,12 @@ export interface StepsState {
   elapsed: number;
   done: DoneEntry[];
   entered: Record<string, Partial<MarkValues>>;
+  /** What is left of an EMOM's interval; null in any other session. */
+  left: number | null;
 }
 
 /** Whether anything was done yet (a step passed, a mark entered): then leaving may keep it. */
-export const hasProgress = (st: Pick<StepsState, 'index' | 'done' | 'round'>) => st.index > 0 || st.done.length > 0 || st.round > 1;
+export const hasProgress = (st: Pick<StepsState, 'done' | 'round'>) => st.done.length > 0 || st.round > 1;
 
 function setMuted(player: VideoPlayer, muted: boolean) {
   player.muted = muted;
@@ -97,6 +107,13 @@ function marksSummary(s: ExerciseStep, results: (StepResult | null)[], units: Un
   return loadText ? [`${reps.join('-')} reps`, loadText] : [`${reps.join('-')} reps`];
 }
 
+/** Something was marked (a Tabata's reps start at 0 until they are entered). */
+const hasMark = (r: StepResult | null) => !!(r?.reps || r?.seconds || r?.distanceMeters);
+
+/** An exercise done as written, when nothing says otherwise. */
+const prescribed = (s: ExerciseStep): StepResult =>
+  s.scoreMeasure === 'time' ? { seconds: s.targetSeconds ?? 0 } : s.scoreMeasure === 'distance' ? { distanceMeters: Math.round(s.targetDistance ?? 0) } : { reps: s.targetReps ?? 0 };
+
 function targetText(s: ExerciseStep): string {
   if (s.measure === 'time') {
     const t = s.targetSeconds ?? 0;
@@ -114,6 +131,11 @@ function targetText(s: ExerciseStep): string {
  * settings; at the bottom: back, the rutina's list and next. It opens with
  * 3-2-1. Opening the settings or an exercise's detail pauses the clock.
  *
+ * An EMOM plays the same way on its interval's clock: the exercises of the
+ * interval one after the other, then what is left of it as the rest, and the
+ * next interval starts by itself, whatever was being done. A Tabata has its own
+ * work and rest per interval, and moves on by itself too.
+ *
  * Marks: moving on from an exercise that counts opens a drawer asking what was
  * done (`MarksSheet`); what was entered for an exercise comes back prefilled
  * the next time it appears (reps: the higher of what was entered and the target).
@@ -128,7 +150,6 @@ export function StepPlayer({
   onStepDone,
   onFinish,
   onExit,
-  onSaveExit,
 }: {
   session: Session;
   /** Where in the rutina this is: «Calentamiento», «Rutina», «Circuito»… */
@@ -143,10 +164,8 @@ export function StepPlayer({
   onProgress?: (state: StepsState) => void;
   onStepDone?: (step: ExerciseStep, result: StepResult, round: number) => void;
   onFinish: (elapsedSeconds: number, rounds: number) => void;
-  /** Leaving without keeping anything. */
+  /** Leaving before the end. */
   onExit: () => void;
-  /** «Guardar lo que llevo»: leaving, what was done kept as a session without an end. */
-  onSaveExit?: (elapsedSeconds: number, rounds: number) => void;
 }) {
   const insets = useSafeAreaInsets();
   const colors = useColors();
@@ -162,12 +181,19 @@ export function StepPlayer({
   const [pauseMenu, setPauseMenu] = useState<null | 'paused' | 'quit'>(null);
   const [sheet, setSheet] = useState<null | 'settings' | 'detail' | 'quit'>(null);
   const [listOpen, setListOpen] = useState(false);
+  const [listY, setListY] = useState(0);
   const [elapsed, setElapsed] = useState(initial?.elapsed ?? 0);
+  const elapsedRef = useRef(elapsed);
+  // An EMOM's clock: what is left of the interval.
+  const interval = session.intervalSeconds ?? null;
+  const [left, setLeft] = useState<number | null>(interval ? (initial?.left ?? interval) : null);
+  const leftRef = useRef(left);
   const [cap, setCap] = useState(session.capSeconds == null ? null : Math.max(0, session.capSeconds - (initial?.elapsed ?? 0)));
   // The exercise being asked about (the drawer), and what was entered per exercise this session. When
   // its clock ended the exercise, the session goes on behind the drawer (`background`: the rest counts
-  // down, and the drawer closes on its own, as a skip, once the step after that one starts).
-  const [asking, setAsking] = useState<{ step: ExerciseStep; round: number; background: boolean; at: number } | null>(null);
+  // down, and the drawer closes on its own, as a skip, once the step after that one starts). An EMOM asks
+  // in its rest for each exercise of the interval (`queue`: the ones still to ask), until the next one starts.
+  const [asking, setAsking] = useState<Asking | null>(null);
   const askRef = useRef<BottomSheetHandle>(null);
   // What the stage's clock shows, for the drawer asking in the background.
   const [stageLeft, setStageLeft] = useState<number | null>(null);
@@ -181,17 +207,25 @@ export function StepPlayer({
   });
   useEffect(() => {
     if (count > 0) return;
-    progressRef.current?.({ index, round, elapsed, done, entered });
+    progressRef.current?.({ index, round, elapsed, done, entered, left });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, round, done, entered, count]);
   useEffect(() => {
     if (count > 0 || elapsed % 10 !== 0) return;
-    progressRef.current?.({ index, round, elapsed, done, entered });
+    progressRef.current?.({ index, round, elapsed, done, entered, left });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [elapsed]);
-  const canSave = !!onSaveExit && track && hasProgress({ index, done, round });
-  const saveExit = () => onSaveExit?.(elapsed, session.mode === 'amrap' ? Math.max(0, round - 1) : round);
+  // Something was done and someone keeps it: leaving says it stays in progress.
+  const kept = !!onProgress && track && hasProgress({ done, round });
+  const leave = () => {
+    onProgress?.({ index, round, elapsed, done, entered, left });
+    onExit();
+  };
   const step: Step | undefined = steps[index];
+  const stepRef = useRef(step);
+  useEffect(() => {
+    stepRef.current = step;
+  });
   const strength = session.format === 'strength';
   const asks = (s: ExerciseStep) => track && (settings.logMarks || mustLog || strength);
   const withWeight = (s: ExerciseStep) => strength || s.loadKg != null;
@@ -203,28 +237,12 @@ export function StepPlayer({
     return () => clearTimeout(t);
   }, [count]);
 
-  const finish = () => onFinish(elapsed, session.mode === 'amrap' ? Math.max(0, round - 1) : round);
+  // An EMOM or a Tabata ends with the interval it is on.
+  const finish = () => onFinish(elapsedRef.current, session.intervals ? (step?.round ?? 1) : session.mode === 'amrap' ? Math.max(0, round - 1) : round);
   const finishRef = useRef(finish);
   useEffect(() => {
     finishRef.current = finish;
   });
-
-  // The session's clock, and its cap when it has one (it ends the session).
-  useEffect(() => {
-    if (!running) return;
-    const t = setInterval(() => {
-      setElapsed((e) => e + 1);
-      setCap((c) => {
-        if (c == null) return c;
-        if (c <= 1) {
-          finishRef.current();
-          return 0;
-        }
-        return c - 1;
-      });
-    }, 1000);
-    return () => clearInterval(t);
-  }, [running]);
 
   // The pass a step is: the circuit's round (AMRAP), else the block's.
   const roundOf = (s: ExerciseStep) => (session.mode === 'amrap' ? round : (s.round ?? 1));
@@ -237,6 +255,53 @@ export function StepPlayer({
       { itemId: s.itemId, round: r, set, result },
     ]);
   };
+  /** To another step; into another interval of an EMOM, with its whole time. */
+  const go = (i: number) => {
+    if (interval && steps[i]?.round !== step?.round) {
+      leftRef.current = interval;
+      setLeft(interval);
+    }
+    setIndex(i);
+  };
+  // The interval ran out: what was not reached of it is passed as written, and the next one starts.
+  const intervalOver = () => {
+    if (!step) return;
+    for (const s of steps.slice(index)) {
+      if (s.round !== step.round) break;
+      if (s.type === 'exercise') record(s, roundOf(s), asks(s) ? null : prescribed(s));
+    }
+    const following = steps.findIndex((s) => s.round === (step.round ?? 1) + 1);
+    if (following < 0) finish();
+    else go(following);
+  };
+  const intervalOverRef = useRef(intervalOver);
+  useEffect(() => {
+    intervalOverRef.current = intervalOver;
+  });
+
+  // The session's clock, and its cap when it has one (it ends the session), or an EMOM's interval.
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => {
+      elapsedRef.current += 1;
+      setElapsed(elapsedRef.current);
+      if (leftRef.current != null) {
+        leftRef.current = Math.max(0, leftRef.current - 1);
+        setLeft(leftRef.current);
+        if (leftRef.current === 0) intervalOverRef.current();
+      }
+      setCap((c) => {
+        if (c == null) return c;
+        if (c <= 1) {
+          finishRef.current();
+          return 0;
+        }
+        return c - 1;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [running]);
+
   const advance = (result: StepResult | null) => {
     if (step?.type === 'exercise') record(step, roundOf(step), result);
     if (index + 1 < steps.length) setIndex(index + 1);
@@ -245,21 +310,46 @@ export function StepPlayer({
       setIndex(0);
     } else finish();
   };
+  // In an EMOM the clock never waits: the marks are asked in the rest, for every exercise of the interval
+  // (over the end of the last one, which has no rest).
+  const nextInInterval = (from: Step, result: StepResult | null) => {
+    if (from.type === 'exercise') record(from, roundOf(from), asks(from) && from.scoreMeasure !== 'time' ? null : result);
+    const following = steps[index + 1];
+    const toAsk =
+      from.type === 'exercise' && following?.type !== 'exercise' ? steps.filter((s): s is ExerciseStep => s.type === 'exercise' && s.round === from.round && asks(s)) : [];
+    if (toAsk.length) setAsking({ step: toAsk[0]!, round: roundOf(toAsk[0]!), background: !!following, at: index, queue: toAsk.slice(1) });
+    if (following) go(index + 1);
+    else if (!toAsk.length) finish();
+  };
+  // The drawer was answered or skipped: the next one it has to ask, if any; else on with the session.
+  const answered = (a: Asking, result: StepResult | null) => {
+    setAsking(null);
+    const [following, ...queue] = a.queue;
+    // Asked with the step already left: its mark is kept, when there is one.
+    if ((a.background || interval) && result) record(a.step, a.round, result);
+    // Once the drawer is gone: another one opens.
+    if (following) setTimeout(() => (!a.background || stepRef.current?.round === following.round) && setAsking({ ...a, step: following, round: roundOf(following), queue }), 60);
+    else if (interval) !a.background && finishRef.current();
+    else if (!a.background) advance(result);
+  };
   // Moving on: an exercise that counts asks first (the drawer), the rest go straight on. When its clock
-  // ended it (`auto`), the session does not wait: the drawer asks over the rest that follows. A hold the
+  // ended it (`auto`), or in a Tabata, the session does not wait: the drawer asks over the rest that follows. A hold the
   // clock ended counts as held the whole time meanwhile (the drawer's answer replaces it).
   const next = (result: StepResult | null, auto = false) => {
+    if (interval && step) return nextInInterval(step, result);
     if (step?.type === 'exercise' && asks(step)) {
-      setAsking({ step, round: roundOf(step), background: auto, at: index });
-      if (auto) advance(step.scoreMeasure === 'time' ? result : null);
+      // Nothing follows the last one: the drawer waits for its answer.
+      const background = (auto || !!session.intervals) && (index + 1 < steps.length || session.mode === 'amrap');
+      setAsking({ step, round: roundOf(step), background, at: index, queue: [] });
+      if (background) advance(step.scoreMeasure === 'time' ? result : null);
     } else advance(result);
   };
   // The drawer asking in the background closes, as a skip, once the step after the exercise's own is left.
   useEffect(() => {
     const a = asking;
-    if (!a?.background || (index >= a.at && index <= a.at + 1)) return;
+    if (!a?.background || (interval ? step?.round === a.step.round : index >= a.at && index <= a.at + 1)) return;
     askRef.current?.close(() => setAsking((cur) => (cur === a ? null : cur)));
-  }, [index, asking]);
+  }, [index, asking, interval, step]);
   // What the drawer opens with: the last thing entered for this exercise in the session (another
   // round, or coming back to it); the first time, the prescription (reps, weight, metres or time).
   const prefill = (s: ExerciseStep): MarkValues => {
@@ -273,8 +363,8 @@ export function StepPlayer({
   };
   const whereOf = (s: ExerciseStep) =>
     [
-      s.blockTitle ?? section,
-      session.mode === 'amrap' ? `Ronda ${round}` : s.round ? `Ronda ${s.round}/${s.rounds}` : null,
+      session.intervals ? null : (s.blockTitle ?? section),
+      session.intervals ? `Intervalo ${s.round} de ${s.rounds}` : session.mode === 'amrap' ? `Ronda ${round}` : s.round ? `Ronda ${s.round}/${s.rounds}` : null,
       // Sets read as rounds («Ronda 2/3»); only inside real rounds do they keep their own word.
       s.set ? `${s.round ? 'Serie' : 'Ronda'} ${s.set}/${s.totalSets}` : null,
     ]
@@ -293,9 +383,14 @@ export function StepPlayer({
   let prevIndex = index - 1;
   while (prevIndex >= 0 && steps[prevIndex]?.type === 'rest') prevIndex -= 1;
 
+  // Into an earlier interval of an EMOM: from its start.
+  if (interval && prevIndex >= 0 && steps[prevIndex]!.round !== step?.round) prevIndex = steps.findIndex((s) => s.round === steps[prevIndex]!.round);
+
   if (!step) return null;
   const current = step.type === 'exercise' ? step : null;
   const progress = steps.length ? index / steps.length : 0;
+  // What the drawer says is running meanwhile.
+  const clock = interval ? left : stageLeft;
 
   return (
     <View className="flex-1 bg-bg">
@@ -319,12 +414,7 @@ export function StepPlayer({
           </Pressable>
           <View className="flex-1 items-center">
             {cap != null ? (
-              <>
-                <Text className="font-mono-semibold text-[18px] text-accent">{mmss(cap)}</Text>
-                <Text className="font-mono text-[9px] uppercase tracking-widest text-ink-4">
-                  Restante
-                </Text>
-              </>
+              <Text className="font-mono-semibold text-[18px] text-accent">{mmss(cap)}</Text>
             ) : (
               <Text className="font-mono-semibold text-[18px] text-ink">{mmss(elapsed)}</Text>
             )}
@@ -338,12 +428,21 @@ export function StepPlayer({
             <GearIcon size={24} color={colors.accent} />
           </Pressable>
         </View>
-        <View className="mx-1 mt-1 h-1 overflow-hidden rounded-full bg-surface-2">
-          <View
-            className="h-full rounded-full bg-accent"
-            style={{ width: `${Math.round(progress * 100)}%` }}
-          />
-        </View>
+        {session.intervals && session.intervals <= 30 ? (
+          // One piece per interval.
+          <View className="mx-1 mt-1 flex-row gap-1">
+            {Array.from({ length: session.intervals }, (_, i) => (
+              <View key={i} className={`h-1 flex-1 rounded-full ${i < (step.round ?? 1) ? 'bg-accent' : 'bg-surface-2'}`} />
+            ))}
+          </View>
+        ) : (
+          <View className="mx-1 mt-1 h-1 overflow-hidden rounded-full bg-surface-2">
+            <View
+              className="h-full rounded-full bg-accent"
+              style={{ width: `${Math.round(progress * 100)}%` }}
+            />
+          </View>
+        )}
       </View>
 
       <Stage
@@ -353,19 +452,22 @@ export function StepPlayer({
         index={index}
         section={section}
         amrapRound={session.mode === 'amrap' ? round : null}
+        intervalLeft={left}
         done={done}
         settings={settings}
         running={running}
         // The «En pausa» veil only when nothing else says so (the pause drawer already does).
         paused={paused && count === 0 && pauseMenu === null}
         listOpen={listOpen}
+        listY={listY}
+        onListY={setListY}
         canGoBack={prevIndex >= 0}
         onResume={() => setPaused(false)}
-        onBack={() => prevIndex >= 0 && setIndex(prevIndex)}
+        onBack={() => prevIndex >= 0 && go(prevIndex)}
         onNext={next}
         onRemaining={setStageLeft}
         // Tapping an exercise in the list goes to it, back or forward; the list stays open.
-        onJump={setIndex}
+        onJump={go}
         onToggleList={() => setListOpen(!listOpen)}
         onDetail={() => current?.exercise && setSheet('detail')}
       />
@@ -414,21 +516,18 @@ export function StepPlayer({
           before={beforeOf(asking.step)}
           // In the background: what the session is doing meanwhile («Descanso 0:07 · luego Flexiones»).
           timer={
-            asking.background && stageLeft != null
+            asking.background && clock != null
               ? step.type === 'rest'
-                ? { seconds: stageLeft, label: 'Descanso', next: step.nextName }
-                : { seconds: stageLeft, label: 'En curso', next: step.type === 'exercise' ? step.name : null }
+                ? { seconds: clock, label: 'Descanso', next: step.nextName }
+                : { seconds: clock, label: 'En curso', next: step.type === 'exercise' ? step.name : null }
               : null
           }
           onSkip={() => {
-            const a = asking;
-            setAsking(null);
-            if (!a.background) advance(null);
+            answered(asking, null);
           }}
           onDone={(v) => {
             const a = asking;
             setEntered((e) => ({ ...e, [a.step.exerciseId]: v }));
-            setAsking(null);
             const result: StepResult =
               a.step.scoreMeasure === 'time'
                 ? { seconds: v.seconds }
@@ -437,9 +536,7 @@ export function StepPlayer({
                   : withWeight(a.step)
                     ? { reps: v.reps, loadKg: weightToKg(v.weight, units.weight) }
                     : { reps: v.reps };
-            // Asked in the background, the step was already left: just keep its mark.
-            if (a.background) record(a.step, a.round, result);
-            else advance(result);
+            answered(a, result);
           }}
         />
       ) : null}
@@ -452,7 +549,7 @@ export function StepPlayer({
           setPaused(false);
         }}
         backdropClassName="bg-black/40"
-        overlay={pauseMenu === 'quit' ? <QuitQuestion canSave={canSave} onStay={() => setPauseMenu('paused')} onSave={saveExit} onDiscard={onExit} /> : null}
+        overlay={pauseMenu === 'quit' ? <QuitQuestion kept={kept} onStay={() => setPauseMenu('paused')} onLeave={leave} /> : null}
       >
         <View className="gap-3">
           <Text className="pb-2 text-center font-subheading text-[18px] text-ink">Sesión en pausa</Text>
@@ -481,9 +578,9 @@ export function StepPlayer({
         settings={settings}
         track={track}
         mustLog={mustLog}
-        canSave={canSave}
+        kept={kept}
         onClose={() => setSheet(null)}
-        onQuit={(how) => (how === 'discard' ? onExit() : how === 'save' ? saveExit() : setSheet(how === 'ask' ? 'quit' : 'settings'))}
+        onQuit={(how) => (how === 'leave' ? leave() : setSheet(how === 'ask' ? 'quit' : 'settings'))}
       />
     </View>
   );
@@ -540,11 +637,14 @@ function Stage({
   index,
   section,
   amrapRound,
+  intervalLeft,
   done,
   settings,
   running,
   paused,
   listOpen,
+  listY,
+  onListY,
   canGoBack,
   onResume,
   onBack,
@@ -559,11 +659,16 @@ function Stage({
   index: number;
   section: string;
   amrapRound: number | null;
+  /** An EMOM: what is left of the interval, which is the clock of an exercise in reps and of the rest. */
+  intervalLeft: number | null;
   done: DoneEntry[];
   settings: PlayerSettings;
   running: boolean;
   paused: boolean;
   listOpen: boolean;
+  /** How far down the list is, kept from one step to the next. */
+  listY: number;
+  onListY: (y: number) => void;
   canGoBack: boolean;
   onResume: () => void;
   onBack: () => void;
@@ -584,18 +689,20 @@ function Stage({
   const upcoming =
     ex ??
     (session.steps.slice(index + 1).find((s): s is ExerciseStep => s.type === 'exercise') || null);
-  const timed = step.type === 'rest' || ex?.measure === 'time';
+  const emom = intervalLeft != null;
+  const listRef = useRef<ScrollView>(null);
+  const [listFrom] = useState(listY);
+  const timed = (step.type === 'rest' && !emom) || ex?.measure === 'time';
   const total = step.type === 'rest' ? step.seconds : (ex?.targetSeconds ?? 30);
-  const [prep, setPrep] = useState(ex?.measure === 'time' && settings.prepTime ? PREP_SECONDS : 0);
+  const [prep, setPrep] = useState(ex?.measure === 'time' && settings.prepTime && !session.intervals ? PREP_SECONDS : 0);
   const [remaining, setRemaining] = useState(total);
 
   // What moving on reports when nothing is asked: the prescription as done.
   // (When the marks are asked, the player opens the drawer instead.)
   const result = (): StepResult | null => {
     if (!ex) return null;
-    if (ex.scoreMeasure === 'time') return { seconds: Math.max(0, total - remaining) || total };
-    if (ex.scoreMeasure === 'distance') return { distanceMeters: Math.round(ex.targetDistance ?? 0) };
-    return { reps: ex.targetReps ?? 0 };
+    if (ex.scoreMeasure === 'time' && timed) return { seconds: Math.max(0, total - remaining) || total };
+    return prescribed(ex);
   };
   const nextRef = useRef(() => onNext(result(), true));
   useEffect(() => {
@@ -603,7 +710,7 @@ function Stage({
   });
 
   // The count: the few seconds to get ready, then the time; at zero it moves on (when set to).
-  const autoForward = settings.autoForward;
+  const autoForward = settings.autoForward || !!session.intervals;
   useEffect(() => {
     if (!running || !timed) return;
     const t = setInterval(() => {
@@ -622,8 +729,10 @@ function Stage({
 
   // «Calentamiento · Ronda 1/2 · Serie 2/4»
   const where = [
-    step.type === 'rest' ? 'Descanso' : (ex?.blockTitle ?? section),
-    amrapRound != null
+    step.type === 'rest' ? 'Descanso' : session.intervals ? section : (ex?.blockTitle ?? section),
+    session.intervals
+      ? `Intervalo ${step.round} de ${session.intervals}`
+      : amrapRound != null
       ? `Ronda ${amrapRound}`
       : ex?.round
         ? `Ronda ${ex.round}/${ex.rounds}`
@@ -664,7 +773,8 @@ function Stage({
       : null;
   const extra = shown
     ? [
-        shown.withinReps ? `${shown.withinReps} reps en el intervalo` : null,
+        // An exercise with its own time: what the interval has left beside it.
+        emom && ex && timed ? `Quedan ${mmss(intervalLeft)} del intervalo` : null,
         shown.tempo ? `Tempo ${tempoCompact(shown.tempo)}` : null,
         // A load on a timed or distance exercise has no reps line to sit on.
         shown.measure !== 'reps' ? loadText : null,
@@ -701,12 +811,18 @@ function Stage({
         </Text>
       ) : null}
       {/* A count with its unit and load («5 reps @60 kg») reads as one line, one size; a bare number or a clock goes big. */}
-      <Text
-        className={`font-heading leading-none tracking-tight ${bigUnit ? 'text-[26px]' : listOpen ? 'text-[34px]' : 'text-[52px]'} ${prep > 0 ? 'text-accent' : 'text-ink'}`}
-      >
-        {bigText}
-        {bigUnit ? ` ${bigUnit}` : ''}
-      </Text>
+      <View className="flex-row items-end justify-between gap-4">
+        <Text
+          className={`shrink font-heading leading-none tracking-tight ${bigUnit ? 'text-[26px]' : listOpen ? 'text-[34px]' : 'text-[52px]'} ${prep > 0 ? 'text-accent' : 'text-ink'}`}
+        >
+          {bigText}
+          {bigUnit ? ` ${bigUnit}` : ''}
+        </Text>
+        {/* An EMOM's exercise in reps: beside them, the interval's clock. */}
+        {emom && ex && !timed ? (
+          <Text className={`font-heading leading-none tracking-tight ${intervalLeft <= 5 ? 'text-accent' : 'text-ink'} ${listOpen ? 'text-[34px]' : 'text-[52px]'}`}>{mmss(intervalLeft)}</Text>
+        ) : null}
+      </View>
       {extra && !listOpen ? (
         <Text className="font-mono text-[12px] text-ink-3">{extra}</Text>
       ) : null}
@@ -763,7 +879,7 @@ function Stage({
           <View pointerEvents="none" className="absolute inset-0 items-center justify-center bg-black/40">
             <Text className="font-mono-semibold text-[12px] uppercase tracking-[0.2em] text-white/80">Descanso</Text>
             <Text className={`font-heading leading-none tracking-tight text-white ${listOpen ? 'text-[56px]' : 'text-[88px]'}`}>
-              {mmss(remaining)}
+              {mmss(emom ? intervalLeft : remaining)}
             </Text>
           </View>
         ) : null}
@@ -790,7 +906,12 @@ function Stage({
         <>
           <View className="mt-3 h-px bg-line" />
           <ScrollView
+            ref={listRef}
             className="flex-1"
+            // Each step mounts its own: it opens where the last one was left.
+            contentOffset={{ x: 0, y: listFrom }}
+            onScrollEndDrag={(e) => onListY(e.nativeEvent.contentOffset.y)}
+            onMomentumScrollEnd={(e) => onListY(e.nativeEvent.contentOffset.y)}
             contentContainerStyle={{ paddingBottom: insets.bottom + 90 }}
           >
             <ExerciseList
@@ -800,6 +921,10 @@ function Stage({
               number={number}
               done={done}
               onJump={onJump}
+              onCurrentAt={(y) => {
+                listRef.current?.scrollTo({ y, animated: listFrom > 0 });
+                onListY(y);
+              }}
             />
           </ScrollView>
           <View pointerEvents="box-none" className="absolute inset-x-0 bottom-0">
@@ -818,7 +943,8 @@ function Stage({
  * block's heading («3 rondas · Bloque 1»), then each exercise on the line with
  * its number, its target and, underneath, what each pass came to so far
  * («1. 10 reps», «2. –»). The one being done is marked; tapping one goes to it
- * (in the round being done).
+ * (in the round being done). An EMOM or a Tabata lists its intervals one by one, each with
+ * its work («Intervalo 1», Burpees; «Intervalo 2», Mountain climbers).
  */
 function ExerciseList({
   session,
@@ -827,6 +953,7 @@ function ExerciseList({
   number,
   done,
   onJump,
+  onCurrentAt,
 }: {
   session: Session;
   current: Step;
@@ -834,6 +961,8 @@ function ExerciseList({
   number: (s: ExerciseStep) => number;
   done: DoneEntry[];
   onJump: (index: number) => void;
+  /** Where the current interval (EMOM, Tabata) sits in the list, once known. */
+  onCurrentAt: (y: number) => void;
 }) {
   const { units } = useUnits();
   // Every step written in the rutina (exercises, and the rests on their own line); a rest between sets has no place of its own.
@@ -841,14 +970,15 @@ function ExerciseList({
     .map((s, i) => ({ s, i }))
     .filter((x): x is { s: ExerciseStep | (RestStep & { itemId: string; blockIndex: number }); i: number } => x.s.itemId != null && x.s.blockIndex != null);
   const round = current.round;
-  const currentItem =
-    current.itemId ??
-    (session.steps.slice(index).find((s) => s.type === 'exercise') as ExerciseStep | undefined)?.itemId;
+  // The one being done; during a rest, the one coming.
+  const coming = session.steps.slice(index).find((s) => s.type === 'exercise') as ExerciseStep | undefined;
+  const currentItem = current.itemId ?? coming?.itemId;
+  const isCurrent = (s: ExerciseStep | RestStep) => s.itemId === currentItem && (!session.intervals || s.round === coming?.round);
   // One row per item, in the order of the first pass. Every exercise block gets a heading («3 rondas · Bloque 1»,
   // or «3 series» for one exercise done in sets); a rest block (between groups) is a row with no heading.
   const blocks: { label: string | null; rounds: number; heading: boolean; items: typeof placed }[] = [];
   for (const x of placed) {
-    let b = blocks.find((bl) => bl.items[0]?.s.blockIndex === x.s.blockIndex);
+    let b = blocks.find((bl) => (session.intervals ? bl.items[0]?.s.round === x.s.round : bl.items[0]?.s.blockIndex === x.s.blockIndex));
     if (!b) {
       b =
         x.s.type === 'exercise'
@@ -859,6 +989,7 @@ function ExerciseList({
     if (!b.items.some((it) => it.s.itemId === x.s.itemId)) b.items.push(x);
   }
   const headingText = (b: (typeof blocks)[number]) => {
+    if (session.intervals) return `Intervalo ${b.items[0]!.s.round}`;
     if (b.rounds > 1) return `${b.rounds} rondas`;
     const exs = b.items.filter((it): it is { s: ExerciseStep; i: number } => it.s.type === 'exercise');
     const sets = exs.length === 1 ? (exs[0]!.s.totalSets ?? 1) : 1;
@@ -877,23 +1008,27 @@ function ExerciseList({
     (placed.find((x) => x.s.itemId === itemId && x.s.round === round) ??
       placed.find((x) => x.s.itemId === itemId))!.i;
   const passes = (s: ExerciseStep) =>
-    done.filter((d) => d.itemId === s.itemId).sort((a, b) => a.round - b.round || (a.set ?? 0) - (b.set ?? 0));
+    done.filter((d) => d.itemId === s.itemId && (!session.intervals || (d.round === s.round && hasMark(d.result)))).sort((a, b) => a.round - b.round || (a.set ?? 0) - (b.set ?? 0));
 
   return (
     <View className="px-5 pt-5">
       {blocks.map((b, bi) => (
-        <View key={bi} className="pb-4">
+        <View
+          key={bi}
+          className="pb-4"
+          onLayout={session.intervals && b.items.some((it) => isCurrent(it.s)) ? (e) => onCurrentAt(Math.max(0, e.nativeEvent.layout.y - 14)) : undefined}
+        >
           {b.heading ? (
             <View className="-mx-2 flex-row items-center gap-3 px-2">
               <Rail bottom>
                 <View className="h-3.5 w-3.5 rounded-full bg-ink-2" />
               </Rail>
               <Text className="py-1 font-subheading text-[17px] text-ink">{headingText(b)}</Text>
-              {b.label ? <Text className="font-mono-semibold text-[11px] uppercase tracking-widest text-accent">{b.label}</Text> : null}
+              {b.label && !session.intervals ? <Text className="font-mono-semibold text-[11px] uppercase tracking-widest text-accent">{b.label}</Text> : null}
             </View>
           ) : null}
-          {b.items.map(({ s }, ii) => {
-            const on = s.itemId === currentItem;
+          {b.items.map(({ s, i }, ii) => {
+            const on = isCurrent(s);
             const rowClass = `-mx-2 flex-row gap-3 rounded-2xl px-2 ${on ? 'bg-surface' : ''}`;
             const top = b.heading || ii > 0;
             const bottom = ii < b.items.length - 1;
@@ -914,7 +1049,7 @@ function ExerciseList({
             return (
               <Pressable
                 key={s.itemId}
-                onPress={() => onJump(target(s.itemId))}
+                onPress={() => onJump(session.intervals ? i : target(s.itemId))}
                 // The one being done sits on a soft grey; the rail runs through it.
                 className={rowClass}
               >
@@ -979,7 +1114,7 @@ function SettingsSheet({
   settings,
   track,
   mustLog,
-  canSave,
+  kept,
   onClose,
   onQuit,
 }: {
@@ -990,11 +1125,11 @@ function SettingsSheet({
   track: boolean;
   /** The marks are always asked here (a skill level): the switch is on and locked. */
   mustLog: boolean;
-  /** Something was done: leaving may keep it. */
-  canSave: boolean;
+  /** Something was done: it stays in progress. */
+  kept: boolean;
   onClose: () => void;
-  /** `ask`: the question; `stay`: back to the settings; `save` / `discard`: they leave. */
-  onQuit: (how: 'ask' | 'stay' | 'save' | 'discard') => void;
+  /** `ask`: the question; `stay`: back to the settings. */
+  onQuit: (how: 'ask' | 'stay' | 'leave') => void;
 }) {
   const colors = useColors();
   return (
@@ -1002,7 +1137,7 @@ function SettingsSheet({
       visible={visible}
       onClose={onClose}
       backdropClassName="bg-black/40"
-      overlay={quitting ? <QuitQuestion canSave={canSave} onStay={() => onQuit('stay')} onSave={() => onQuit('save')} onDiscard={() => onQuit('discard')} /> : null}
+      overlay={quitting ? <QuitQuestion kept={kept} onStay={() => onQuit('stay')} onLeave={() => onQuit('leave')} /> : null}
     >
       <View className="gap-2.5">
         <Text className="pb-1 text-center font-subheading text-[18px] text-ink">

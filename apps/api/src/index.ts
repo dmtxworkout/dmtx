@@ -62,7 +62,7 @@ app.route('/api/webhooks', webhooksRoute);
 
 // Public, permanent links to library files («Copiar enlace»): view only, no session.
 app.route('/archivos', filesRoute);
-// The brand's uploaded typefaces: the app draws with them before anyone signs in.
+// The brand's typefaces, uploaded or of the catalog: the app draws with them before anyone signs in.
 app.route('/fuentes', fontFilesRoute);
 
 // Resolve the session for the rest of the API surface.

@@ -280,15 +280,15 @@ programsRoute.openapi(
     method: 'get',
     path: '/',
     tags: ['programs'],
-    request: { query: paginationQuerySchema },
+    request: { query: paginationQuerySchema.extend({ /** Only the published ones without a cover. */ missing: z.enum(['cover']).optional() }) },
     responses: {
       200: { description: 'Lista de programas', content: { 'application/json': { schema: paginated(programListItemSchema) } } },
     },
   }),
   async (c) => {
     const db = c.get('db');
-    const { page, pageSize, search } = c.req.valid('query');
-    const where = and(isNull(programs.deletedAt), search ? ilike(programs.name, `%${search}%`) : undefined);
+    const { page, pageSize, search, missing } = c.req.valid('query');
+    const where = and(isNull(programs.deletedAt), missing ? and(eq(programs.status, 'published'), isNull(programs.thumbnailAssetId)) : undefined, search ? ilike(programs.name, `%${search}%`) : undefined);
     const [rows, [totals]] = await Promise.all([
       db.select().from(programs).where(where).orderBy(desc(programs.createdAt)).limit(pageSize).offset((page - 1) * pageSize),
       db.select({ value: count() }).from(programs).where(where),

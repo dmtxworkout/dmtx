@@ -30,7 +30,7 @@ export const VERSIONS_ICON = 'M12 8v4l2.5 2.5M3.5 12a8.5 8.5 0 1 0 2.5-6M3 3v4h4
 /** Put this in a card's `menu` where «Historial de versiones» should sit; a menu without it gets the history first. */
 export const HISTORY_ITEM: ActionItem = { label: 'Historial de versiones', onSelect: () => {} };
 
-const TITLE: Record<RevisionKind, string> = { program: 'Versiones del programa', workout: 'Versiones de la rutina', skill: 'Versiones del skill', block: 'Versiones del bloque', saved_block: 'Versiones del bloque guardado' };
+const TITLE: Record<RevisionKind, string> = { program: 'Versiones del programa', workout: 'Versiones de la rutina', skill: 'Versiones del skill', block: 'Versiones del bloque', saved_block: 'Versiones del bloque' };
 
 /** What the builders' card shows for «Versiones»: the history, the draft in progress on top. */
 export function versionsCard({ kind, ownerId, catalog, drafts, current, onShow, onCopy, onDeleteDraft, onRestored }: { kind: RevisionKind; ownerId: string; catalog: Catalog | null; drafts: DraftRef[]; current: VersionTarget | null; onShow: (which: VersionTarget) => void; onCopy: (source: VersionSource) => void; onDeleteDraft: (draftId: string) => void; onRestored: () => void }): CardSpec {

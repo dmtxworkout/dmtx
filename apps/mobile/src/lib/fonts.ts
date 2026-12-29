@@ -1,5 +1,5 @@
-// The typefaces the brand can use. The app ships with two; the ones uploaded in
-// the portal are downloaded once and kept on the phone. A face is registered
+// The typefaces the brand can use. The app ships with two; the ones of the
+// catalog and the uploaded in the portal are downloaded once and kept on the phone. A face is registered
 // under its own name, and `faceName` says which one draws a weight.
 import * as Font from 'expo-font';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -25,7 +25,7 @@ interface Face {
   italic: boolean;
   /** Shipped: the module. */
   module?: number;
-  /** Uploaded: its path on the API. */
+  /** Any other: its path on the API. */
   path?: string;
 }
 
@@ -59,8 +59,8 @@ export interface Wanted {
   italic?: boolean;
 }
 function faceOf({ family, weight, italic = false }: Wanted, fonts: AppFont[]): Face {
-  const uploaded = fonts.filter((f) => f.family === family).map((f): Face => ({ name: `brand-${f.id}`, weight: f.weight, italic: f.italic, path: f.path }));
-  const list = SHIPPED[family] ?? (uploaded.length ? uploaded : SHIPPED[DEFAULT_FONT]!);
+  const others = fonts.filter((f) => f.family === family).map((f): Face => ({ name: `brand-${f.id}`, weight: f.weight, italic: f.italic, path: f.path }));
+  const list = SHIPPED[family] ?? (others.length ? others : SHIPPED[DEFAULT_FONT]!);
   return pickFace(list, weight, italic)!;
 }
 /** The name to draw with. One that couldn't be loaded (no connection the first time) is the shipped typeface. */

@@ -25,3 +25,13 @@ export const money = (cents: number, currency = 'usd') =>
   new Intl.NumberFormat('es-US', { style: 'currency', currency: currency.toUpperCase() }).format(
     cents / 100,
   );
+
+/** For a chart's axis: no cents unless there are some, and short from $10,000 on. */
+export const wholeMoney = (cents: number) =>
+  new Intl.NumberFormat('es-US', {
+    style: 'currency',
+    currency: 'USD',
+    ...(cents >= 1_000_000 ? { notation: 'compact' } : {}),
+    minimumFractionDigits: 0,
+    maximumFractionDigits: cents % 100 ? 2 : 1,
+  }).format(cents / 100);

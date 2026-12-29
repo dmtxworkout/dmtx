@@ -300,15 +300,16 @@ export function ExerciseForm({
       {unsavedBar}
       {!embedded && (
         <div className="flex items-center justify-between gap-4 border-b border-line bg-surface px-8 py-4">
-          <div className="flex items-center gap-2 font-mono text-xs font-medium text-muted">
-            <button type="button" onClick={() => guardNav(() => router.push('/ejercicios'))} className="hover:text-ink-2">
+          <div className="flex min-w-0 items-center gap-2 text-[14px] text-ink-3">
+            <button type="button" onClick={() => guardNav(() => router.push('/ejercicios'))} className="hover:text-ink">
               {es.exercises.title}
             </button>
-            <span>/</span>
-            <span className="text-ink-2">{exercise ? 'Editar' : 'Nuevo'}</span>
+            <span aria-hidden>/</span>
+            {/* As it is being written, like the builders' own. */}
+            <span className="truncate font-semibold text-ink">{watched.name.trim() || exercise?.name || 'Nuevo ejercicio'}</span>
           </div>
           {exercise && (
-            <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center gap-3">
               {exercise.archivedAt && <span className="font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-muted">Archivado</span>}
               <ActionsMenu
                 items={[
@@ -333,7 +334,7 @@ export function ExerciseForm({
         )}
 
         <div className={cn('grid gap-5', embedded ? 'px-5 py-5' : 'px-8 py-6 lg:grid-cols-[minmax(0,1fr)_360px]')}>
-          {/* Left: details, cues, aliases */}
+          {/* Left: details, media, cues, alternatives, aliases */}
           <div className="flex min-w-0 flex-col gap-5">
             <CardSection>
               <div>
@@ -355,12 +356,16 @@ export function ExerciseForm({
               <GrowingList values={cues} onChange={setCues} placeholder="p. ej. Espalda recta, mirada al frente" addPlaceholder={es.exercises.fields.addCue} removeLabel="Quitar indicación" />
             </CardSection>
 
+            <CardSection title="Alternativas" hint="Ejercicios que el usuario puede hacer en su lugar (otro equipo, una versión más fácil). La app los ofrece en cada rutina que use este ejercicio.">
+              <AlternativesPicker selfId={exercise?.id ?? null} value={alternativeIds} onChange={setAlternativeIds} />
+            </CardSection>
+
             <CardSection title={es.exercises.fields.aliases} hint={es.exercises.fields.aliasesHelp}>
               <GrowingList values={aliases} onChange={setAliases} placeholder="p. ej. push up" addPlaceholder={es.exercises.fields.addAlias} removeLabel="Quitar alias" />
             </CardSection>
           </div>
 
-          {/* Right: difficulty, media */}
+          {/* Right: difficulty, measure, muscles, equipment */}
           <div className={cn('flex flex-col gap-5', !embedded && 'lg:sticky lg:top-6')}>
             <CardSection>
               <div>
@@ -391,9 +396,6 @@ export function ExerciseForm({
             </CardSection>
             <CardSection title="Equipo">
               <EquipmentPicker value={equipmentIds} onChange={setEquipmentIds} />
-            </CardSection>
-            <CardSection title="Alternativas" hint="Ejercicios que el usuario puede hacer en su lugar (otro equipo, una versión más fácil). La app los ofrece en cada rutina que use este ejercicio.">
-              <AlternativesPicker selfId={exercise?.id ?? null} value={alternativeIds} onChange={setAlternativeIds} />
             </CardSection>
           </div>
         </div>

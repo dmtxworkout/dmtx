@@ -6,7 +6,8 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { invoiceCounters, invoiceLines, invoices, payments, user } from '@dmtx/db';
 import type { subscriptions } from '@dmtx/db';
 import type { Database } from '@dmtx/db';
-import { addInterval, type Plan } from './billing';
+import { planCadence, type BillingIntervalUnit } from '@dmtx/schemas';
+import { addInterval } from './billing';
 
 export type Invoice = typeof invoices.$inferSelect;
 export type InvoiceLine = typeof invoiceLines.$inferSelect;
@@ -25,11 +26,7 @@ export async function nextInvoiceNumber(db: Database, at: Date): Promise<string>
 }
 
 /** The plan's period as a line reads: «Suscripción DMTX · Mensual», «… · Cada 3 meses». */
-export function periodDescription(unit: string, count: number): string {
-  const one = { day: 'Diario', week: 'Semanal', month: 'Mensual', year: 'Anual' }[unit] ?? 'Mensual';
-  const many = { day: 'días', week: 'semanas', month: 'meses', year: 'años' }[unit] ?? 'meses';
-  return `Suscripción DMTX · ${count > 1 ? `Cada ${count} ${many}` : one}`;
-}
+export const periodDescription = (unit: string, count: number) => `Suscripción DMTX · ${planCadence(unit, count)}`;
 
 /** What a discount takes off a price. */
 export function discountOf(unitAmount: number, type: string | null, value: number | null): number {
@@ -121,7 +118,7 @@ export async function invoiceForPeriod(db: Database, s: Sub, period: { start: Da
 }
 
 /** The period one interval long from `start`. */
-export const periodFrom = (start: Date, unit: string, count: number) => ({ start, end: addInterval(start, unit as Plan['intervalUnit'], count) });
+export const periodFrom = (start: Date, unit: string, count: number) => ({ start, end: addInterval(start, unit as BillingIntervalUnit, count) });
 
 /** A charge went through: the invoice is paid (once; a second caller changes nothing). */
 export async function markInvoicePaid(db: Database, invoiceId: string, intentId: string | null, amount: number, now: Date, subscriptionId?: string) {

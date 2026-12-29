@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
+import { cornersStyle } from '@dmtx/schemas';
 import { useButtonLook } from '../lib/brand';
 
 export interface ConfirmAction {
@@ -54,9 +55,9 @@ export function ConfirmDialog({
                   a.onPress?.();
                 }}
                 className={`items-center justify-center px-2 active:opacity-80 ${busy ? 'opacity-60' : ''} ${stacked ? '' : 'flex-1'} ${a.style === 'primary' ? '' : a.style === 'cancel' ? 'bg-surface-3' : 'bg-surface'}`}
-                style={{ height: look.height, borderRadius: look.radius, ...(a.style === 'primary' && { backgroundColor: look.bg, borderWidth: look.borderWidth, borderColor: look.border }) }}
+                style={{ height: look.height, ...cornersStyle(look.radius), ...(a.style === 'primary' && { backgroundColor: look.bg, borderWidth: look.borderWidth, borderColor: look.border }) }}
               >
-                <Text numberOfLines={1} adjustsFontSizeToFit className={`font-button ${a.style === 'destructive' ? 'text-accent' : 'text-ink'}`} style={{ fontSize: look.size, ...(a.style === 'primary' && { color: look.color }) }}>
+                <Text numberOfLines={1} adjustsFontSizeToFit className={a.style === 'destructive' ? 'text-accent' : 'text-ink'} style={{ fontFamily: look.face, fontSize: look.size, ...(a.style === 'primary' && { color: look.color }) }}>
                   {a.label}
                 </Text>
               </Pressable>

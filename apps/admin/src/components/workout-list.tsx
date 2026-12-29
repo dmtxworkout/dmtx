@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { ActionsMenu } from '@/components/ui/actions-menu';
 import { confirm as confirmDialog } from '@/components/ui/confirm';
 import { SearchField } from '@/components/ui/search-field';
+import { NoCoverFilter, useNoCover } from '@/components/ui/no-cover-filter';
 import { ListBody, SelectionBar, TableHead, TableLabels, rowClass } from '@/components/ui/data-table';
 import { Checkbox } from '@/components/ui/checkbox';
 import { MediaThumb } from '@/components/media-thumb';
@@ -47,6 +48,7 @@ export function WorkoutList({
   searchPlaceholder: string;
 }) {
   const [search, setSearch] = useState('');
+  const noCover = useNoCover();
   // Pages of 25; a new search starts over on the first one.
   const PAGE_SIZE = 25;
   const [page, setPage] = useState(1);
@@ -55,8 +57,8 @@ export function WorkoutList({
   const qc = useQueryClient();
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['workouts', 'list', search, page],
-    queryFn: () => api.workouts.list({ search: search || undefined, page, pageSize: PAGE_SIZE }),
+    queryKey: ['workouts', 'list', search, page, noCover],
+    queryFn: () => api.workouts.list({ search: search || undefined, page, pageSize: PAGE_SIZE, missing: noCover ? 'cover' : undefined }),
     placeholderData: keepPreviousData,
   });
   const remove = useMutation({
@@ -128,14 +130,17 @@ export function WorkoutList({
           </Link>
         }
       >
-        <SearchField
-          value={search}
-          onChange={(v) => {
-            setSearch(v);
-            setPage(1);
-          }}
-          placeholder={searchPlaceholder}
-        />
+        <div className="flex items-center gap-2.5">
+          <SearchField
+            value={search}
+            onChange={(v) => {
+              setSearch(v);
+              setPage(1);
+            }}
+            placeholder={searchPlaceholder}
+          />
+          <NoCoverFilter />
+        </div>
       </PageHeader>
 
       <ListBody>

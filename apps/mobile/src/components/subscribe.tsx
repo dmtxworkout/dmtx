@@ -1,6 +1,7 @@
 import { Pressable, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { ApiError, api } from '../lib/api';
+import { ApiError } from '../lib/api';
+import { useHome } from '../lib/home';
 import { fetchMe } from '../lib/me';
 import { useSubscribe } from '../lib/subscribe';
 
@@ -16,7 +17,7 @@ export function SubscribePill({ bottom }: { bottom: number }) {
   const { subscribe, opening, dialog } = useSubscribe();
   // Watches the home query Inicio fetches (never fetches itself): a failure that
   // is not an answer from the server means the API cannot be reached.
-  const home = useQuery({ queryKey: ['home'], queryFn: api.home, enabled: false });
+  const home = useHome(false);
   const offline = home.isError && !(home.error instanceof ApiError);
 
   const e = me.data?.entitlement;

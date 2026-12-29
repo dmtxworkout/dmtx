@@ -264,6 +264,31 @@ export function partHeading(part: PlayView, units: Units): Partial<Pick<ResultsP
   return {};
 }
 
+/**
+ * A session left half-way, with the rest of its block: every pass as written, the ones already marked with their
+ * mark. Null when nothing is missing (an AMRAP has one score, not passes).
+ */
+export function partsCompleted(workout: PlayView, results: SetResultInput[], units: Units): ResultsPart[] | null {
+  const marked = entriesOfResults(results, units);
+  let missing = 0;
+  const parts = partsOfWorkout(workout, units).map((p) => {
+    if (p.amrap) {
+      const ids = new Set(p.amrap.map((it) => it.exerciseId));
+      return { ...p, results: results.filter((r) => !!r.exerciseId && ids.has(r.exerciseId)) };
+    }
+    const entries = (p.entries ?? []).map((e) => {
+      const i = marked.findIndex((m) => m.exerciseId === e.exerciseId && (!m.itemId || m.itemId === e.itemId) && m.round === e.round && m.setNumber === e.setNumber);
+      const m = i < 0 ? null : marked.splice(i, 1)[0]!;
+      if (!m) missing += 1;
+      return m ? { ...e, spec: { ...e.spec, withWeight: e.spec.withWeight || m.spec.withWeight }, initial: m.initial } : e;
+    });
+    return { ...p, entries };
+  });
+  // A mark that is on no line of the block as it is now would be lost: left as it stands.
+  const kept = parts.some((p) => p.amrap) || marked.length === 0;
+  return missing && kept ? parts : null;
+}
+
 /** The exercise of each result a part of the rutina saves, in order. */
 function expectedIds(part: PlayView, units: Units): string[] {
   if (part.format === 'amrap') return amrapItems(part).map((it) => it.exerciseId);

@@ -71,7 +71,7 @@ Use the existing helpers (`primaryId`, `timestamps`, `softDelete`, `publishable`
 - CHECK: `saved_block_id is null` or (`source_text is null` and `video_asset_id is null`)
 - index `(workout_id, position)`
 
-**`saved_blocks`** (new — «Bloque guardado»; replaces `reusable_blocks`, drop that table)
+**`saved_blocks`** (new — «Bloque»; replaces `reusable_blocks`, drop that table)
 - `id, name, section (warmup | main | cooldown), source_text, video_asset_id, goals jsonb, current_revision_id, softDelete, timestamps`
 - derived caches: `format, duration_seconds, has_video, is_guided, muscle_ids jsonb, equipment_ids jsonb`
 - deleting is refused (409) while any `workout_blocks.saved_block_id` points to it (same pattern as rutinas used by programs)
@@ -168,9 +168,9 @@ Same model as YouSendIt's `moveEnrollmentsToLiveVersion` / `migrationPreview`: o
   - **Semana:** días / rutinas / duración, the day list (drag to reorder), «+ Agregar día» (or «Semana completa (7 días)»), «Duplicar semana», «Eliminar semana». A week has no fields of its own.
   - **Día con rutina:** shared-rutina notice with «Editar solo aquí», Detalles, Multimedia, En la app («Mostrar también como rutina suelta» → Estado, Dificultad), **Lugar**, Duración, Músculos, Zonas, «Usar otra rutina», «Marcar como descanso», «Eliminar día», **Historial de versiones** of the rutina.
   - **Descanso / Vacío:** as today («Usar una rutina existente», «Crear una rutina nueva», «Día de descanso»).
-  - **Bloque:** «Texto | Video» switch; the dark text editor (today's `rutina-text-editor.tsx`) or the block's class video; «Quitar este bloque»; for a linked block: «Editar en todas» (edits the saved block; shows «En 12 rutinas · 3 programas publicados» before publishing) and «Desvincular»; «Guardar como bloque guardado» for an own block; **Historial de versiones**.
+  - **Bloque:** «Texto | Video» switch; the dark text editor (today's `rutina-text-editor.tsx`) or the block's class video; «Quitar este bloque»; for a linked block: «Editar en todas» (edits the saved block; shows «En 12 rutinas · 3 programas publicados» before publishing) and «Desvincular»; «Guardar para reutilizar» for an own block; **Historial de versiones**.
 - **Historial de versiones** (same component everywhere): one row per revision — «v3 · 12 dic · Jorge», a change summary («AMRAP 12 → 15 min · se quitó Wall ball»), sessions done on it; «Ver» (renders it as it was), «Restaurar» (publishes a new revision copying it), «Pasar a esta versión a quienes siguen en…» (programs/skills), «Eliminar» (flow above); an «Eliminadas» section with «Recuperar».
-- The **rutina page** (`/rutinas/:id`) uses the same block nodes + floating card for one rutina (no weeks), and a **Bloques guardados** list page (`/bloques`) lists saved blocks with their usage.
+- The **rutina page** (`/rutinas/:id`) uses the same block nodes + floating card for one rutina (no weeks), and a **Bloques** list page (`/bloques`) lists saved blocks with their usage.
 - Skills: levels shown the same way (level node → its rutina's blocks); levels and goals pinned by skill revision.
 
 ## Mobile app
