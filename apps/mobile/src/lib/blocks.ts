@@ -64,7 +64,6 @@ export const blockOf = (w: WorkoutDetail, id: string | null | undefined): Workou
   id ? w.blocks.find((b) => b.id === id) : undefined;
 
 export const mainBlocks = (w: WorkoutDetail) => w.blocks.filter((b) => b.section === 'main');
-export const sectionBlocks = (w: WorkoutDetail, section: WorkoutBlock['section']) => w.blocks.filter((b) => b.section === section);
 
 const sameDay = (iso: string | null | undefined, now = new Date()) => {
   if (!iso) return false;

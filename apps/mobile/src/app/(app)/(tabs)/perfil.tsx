@@ -9,7 +9,7 @@ import { api } from '../../../lib/api';
 import { fetchMe } from '../../../lib/me';
 import { signOutQuietly } from '../../../lib/auth';
 import { setAside } from '../../../lib/in-progress';
-import { formatBytes, useDownloads } from '../../../lib/downloads';
+import { formatBytes, sizeOf, useDownloads } from '../../../lib/downloads';
 import { initials } from '../../../lib/profile';
 import { formatHeight, formatWeight } from '../../../lib/units';
 import { useUnits } from '../../../lib/units-context';
@@ -38,7 +38,7 @@ export default function Perfil() {
   const { units } = useUnits();
   const downloads = useDownloads();
   const saved = downloads.filter((d) => d.status === 'done');
-  const savedBytes = saved.reduce((n, d) => n + (d.bytes ?? 0), 0);
+  const savedBytes = sizeOf(saved);
   const inFlight = downloads.length - saved.length;
 
   if (me.isLoading) return <Loading />;
@@ -63,62 +63,65 @@ export default function Perfil() {
           .join(' · ');
 
   return (
-    <ScrollView className="flex-1 bg-bg" contentContainerClassName="px-5 pb-12" style={{ paddingTop: insets.top }}>
-      <View className="mt-8 items-center">
-        <View className="h-20 w-20 items-center justify-center rounded-full bg-accent">
-          <Text className="font-bold text-[30px] text-on-accent">{user?.name ? initials(user.name) : '·'}</Text>
+    // The room for the status bar is outside the scroll: nothing passes under the clock.
+    <View className="flex-1 bg-bg" style={{ paddingTop: insets.top }}>
+      <ScrollView className="flex-1" contentContainerClassName="px-5 pb-12">
+        <View className="mt-8 items-center">
+          <View className="h-20 w-20 items-center justify-center rounded-full bg-accent">
+            <Text className="font-bold text-[30px] text-on-accent">{user?.name ? initials(user.name) : '·'}</Text>
+          </View>
+          {/* Without network and no copy on the phone yet, say so instead of an empty head. */}
+          <Text className="mt-3 font-subheading text-[20px] text-ink">{user?.name ?? (me.isError ? 'Sin conexión' : '')}</Text>
+          <Text className="mt-0.5 font-sans text-[14px] text-ink-3">
+            {user?.email ?? (me.isError ? 'No pudimos cargar tus datos.' : '')}
+          </Text>
         </View>
-        {/* Without network and no copy on the phone yet, say so instead of an empty head. */}
-        <Text className="mt-3 font-subheading text-[20px] text-ink">{user?.name ?? (me.isError ? 'Sin conexión' : '')}</Text>
-        <Text className="mt-0.5 font-sans text-[14px] text-ink-3">
-          {user?.email ?? (me.isError ? 'No pudimos cargar tus datos.' : '')}
-        </Text>
-      </View>
 
-      {entitlement ? (
+        {entitlement ? (
+          <Group>
+            <Row
+              icon={<StarIcon size={18} color={colors.accent} />}
+              label="Suscripción"
+              detail={accessLine(entitlement)}
+              onPress={() => router.push('/(app)/mi-suscripcion')}
+            />
+          </Group>
+        ) : null}
+
         <Group>
           <Row
-            icon={<StarIcon size={18} color={colors.accent} />}
-            label="Suscripción"
-            detail={accessLine(entitlement)}
-            onPress={() => router.push('/(app)/mi-suscripcion')}
+            icon={<ProfileIcon size={18} color={colors.ink} />}
+            label="Tus datos"
+            detail={facts || undefined}
+            onPress={() => router.push('/(app)/tus-datos')}
+          />
+          <Row
+            icon={<GearIcon size={18} color={colors.ink} />}
+            label="Ajustes"
+            detail="Unidades y calidad de descarga"
+            onPress={() => router.push('/(app)/ajustes')}
           />
         </Group>
-      ) : null}
 
-      <Group>
-        <Row
-          icon={<ProfileIcon size={18} color={colors.ink} />}
-          label="Tus datos"
-          detail={facts || undefined}
-          onPress={() => router.push('/(app)/tus-datos')}
-        />
-        <Row
-          icon={<GearIcon size={18} color={colors.ink} />}
-          label="Ajustes"
-          detail="Unidades y calidad de descarga"
-          onPress={() => router.push('/(app)/ajustes')}
-        />
-      </Group>
+        <Group>
+          <Row
+            icon={<HeartIcon size={18} color={colors.accent} filled />}
+            label="Me gusta"
+            detail="Las rutinas, programas y skills que guardaste"
+            onPress={() => router.push('/(app)/me-gusta')}
+          />
+          <Row
+            icon={<DownloadIcon size={18} color={colors.ink} />}
+            label="Descargas"
+            detail={downloadsLine}
+            onPress={() => router.push('/(app)/descargas')}
+          />
+        </Group>
 
-      <Group>
-        <Row
-          icon={<HeartIcon size={18} color={colors.accent} filled />}
-          label="Me gusta"
-          detail="Las rutinas, programas y skills que guardaste"
-          onPress={() => router.push('/(app)/me-gusta')}
-        />
-        <Row
-          icon={<DownloadIcon size={18} color={colors.ink} />}
-          label="Descargas"
-          detail={downloadsLine}
-          onPress={() => router.push('/(app)/descargas')}
-        />
-      </Group>
-
-      <Group>
-        <Row label="Cerrar sesión" destructive onPress={() => void setAside().then(signOutQuietly)} />
-      </Group>
-    </ScrollView>
+        <Group>
+          <Row label="Cerrar sesión" destructive onPress={() => void setAside().then(signOutQuietly)} />
+        </Group>
+      </ScrollView>
+    </View>
   );
 }

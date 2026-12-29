@@ -1,6 +1,8 @@
 package com.dmtx.hlsdownloads
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,6 +26,8 @@ object HlsDownloadEngine {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val jobs = HashMap<String, Job>()
+  /** Cancelled ones still clearing their files: the same id waits for that before it starts again. */
+  private val ending = HashMap<String, Job>()
   private val titles = HashMap<String, String>()
   private val fractions = HashMap<String, Double>()
   private val pending = ArrayList<(Listener) -> Unit>()
@@ -41,24 +45,26 @@ object HlsDownloadEngine {
 
   fun activeIds(): List<String> = synchronized(this) { jobs.filterValues { it.isActive }.keys.toList() }
 
-  fun start(context: Context, id: String, url: String, maxHeight: Int, title: String) {
+  fun start(context: Context, id: String, url: String, maxHeight: Int, title: String, mobileData: Boolean) {
     val app = context.applicationContext
     synchronized(this) {
       if (jobs[id]?.isActive == true) return
       titles[id] = title
       fractions[id] = 0.0
       val dir = File(app.filesDir, "hls-downloads/$id")
+      val before = ending.remove(id)
       jobs[id] = scope.launch {
         try {
-          val result = HlsFetcher(url, dir, maxHeight) { fraction, bytes ->
+          before?.join()
+          val result = HlsFetcher(url, dir, maxHeight, { mobileData || !onMobileData(app) }) { fraction, bytes ->
             synchronized(this@HlsDownloadEngine) { fractions[id] = fraction }
             listener?.onProgress(id, fraction, bytes)
             notify(app, false)
           }.run()
           finish(app, id) { it.onComplete(id, "hls-downloads/$id/${result.first}", result.second) }
         } catch (e: CancellationException) {
+          // `cancel` took it off already.
           dir.deleteRecursively()
-          finish(app, id, null)
         } catch (e: Throwable) {
           val message = e.message ?: "No se pudo descargar el video"
           finish(app, id) { it.onError(id, message) }
@@ -69,20 +75,27 @@ object HlsDownloadEngine {
   }
 
   fun cancel(context: Context, id: String) {
-    val job = synchronized(this) { jobs.remove(id) }
+    val job = synchronized(this) {
+      titles.remove(id)
+      fractions.remove(id)
+      jobs.remove(id)?.also { ending[id] = it }
+    }
     if (job != null) job.cancel() else File(context.applicationContext.filesDir, "hls-downloads/$id").deleteRecursively()
     notify(context.applicationContext, true)
   }
 
-  private fun finish(app: Context, id: String, event: ((Listener) -> Unit)?) {
+  private fun onMobileData(app: Context): Boolean {
+    val connectivity = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    return connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+  }
+
+  private fun finish(app: Context, id: String, event: (Listener) -> Unit) {
     synchronized(this) {
       jobs.remove(id)
       titles.remove(id)
       fractions.remove(id)
-      if (event != null) {
-        val l = listener
-        if (l != null) event(l) else pending.add(event)
-      }
+      val l = listener
+      if (l != null) event(l) else pending.add(event)
     }
     notify(app, true)
   }

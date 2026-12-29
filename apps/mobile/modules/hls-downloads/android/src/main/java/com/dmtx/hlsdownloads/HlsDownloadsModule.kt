@@ -12,6 +12,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -61,9 +62,9 @@ class HlsDownloadsModule : Module() {
       HlsDownloadEngine.detach()
     }
 
-    AsyncFunction("start") { id: String, url: String, maxHeight: Int, title: String ->
+    AsyncFunction("start") { id: String, url: String, maxHeight: Int, title: String, mobileData: Boolean ->
       requestNotificationPermission()
-      HlsDownloadEngine.start(context, id, url, maxHeight, title)
+      HlsDownloadEngine.start(context, id, url, maxHeight, title, mobileData)
     }
 
     AsyncFunction("cancel") { id: String ->
@@ -95,6 +96,8 @@ internal class HlsFetcher(
   private val masterUrl: String,
   private val dir: File,
   private val maxHeight: Int,
+  /** The connection the phone has now may be used. */
+  private val mayFetch: () -> Boolean,
   private val onProgress: (Double, Long) -> Unit,
 ) {
   private val bytes = AtomicLong(0)
@@ -104,6 +107,7 @@ internal class HlsFetcher(
   /** Returns the local master playlist name and the bytes on disk. */
   suspend fun run(): Pair<String, Long> {
     dir.mkdirs()
+    waitForConnection()
     val master = fetchText(masterUrl)
     val plan = planMaster(master)
     // Every media playlist first, so progress knows how many segments there are.
@@ -115,6 +119,7 @@ internal class HlsFetcher(
         async {
           gate.withPermit {
             ensureActive()
+            waitForConnection()
             fetchFile(f.remote, File(dir, f.local))
             done.incrementAndGet()
             onProgress(if (total == 0) 1.0 else done.get().toDouble() / total, bytes.get())
@@ -125,6 +130,11 @@ internal class HlsFetcher(
     for ((p, m) in media) File(dir, p.local).writeText(m.text)
     File(dir, "master.m3u8").writeText(plan.text)
     return "master.m3u8" to dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+  }
+
+  /** On mobile data without leave to use it: wait for another connection. */
+  private suspend fun waitForConnection() {
+    while (!mayFetch()) delay(3000)
   }
 
   private suspend fun coroutineScopeOf(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) =

@@ -11,7 +11,7 @@ import { Card, CardRow } from '../../../components/card';
 import { longDay } from '../../../components/month-calendar';
 import { WheelPicker } from '../../../components/wheel-picker';
 import type { MarkValues } from '../../../components/marks-sheet';
-import { entriesOfParts, partsCompleted, partsOfSession, partsOfWorkout, resultsOfParts, sessionLines, useResultsEditor, type ResultsPart } from '../../../components/results-editor';
+import { entriesOfParts, partsCompleted, partsOfSession, partsOfWorkout, resultsOfParts, sessionLines, useResultsEditor } from '../../../components/results-editor';
 import { amrapTotal, splitTotal } from '../../../components/amrap-score';
 import { blockDone, blockFields, blockOf, blockTitle, headingOf, mainBlocks, nextBlock, playView } from '../../../lib/blocks';
 import { EditHeader, ScreenHeader } from '../../../components/settings';
@@ -19,7 +19,7 @@ import { Button, Loading } from '../../../components/ui';
 import { BackIcon, ChevronRightIcon, TrashIcon } from '../../../components/icons';
 import { api } from '../../../lib/api';
 import { saveLog } from '../../../lib/pending-logs';
-import { useDownload } from '../../../lib/downloads';
+import { savedCopy, useDownload } from '../../../lib/downloads';
 import { addDays, relativeDay, today } from '../../../lib/program';
 import { mmss } from '../../../lib/format';
 import type { Units } from '../../../lib/units';
@@ -119,9 +119,10 @@ function useScrollTitle(screen: string, name: string) {
 /**
  * «Nueva sesión» (marking a rutina as done), from the check on it: the member did it on
  * their own (or away from the app) and logs it — the day, when it started, how
- * long, the results and a note — without playing it. On a rutina with sessions
- * already, the screen opens on the list of them: any one can be looked at,
- * corrected (its marks too) or removed, and «Registrar sesión» adds one.
+ * long, the results and a note — without playing it. Opened from a block's
+ * «Ver historial» it is the list of them (empty until there is one): any one
+ * can be looked at, corrected (its marks too) or removed, and «Registrar
+ * sesión» adds one.
  * Sessions count like any other: the program's day, the history, the skills
  * (a skill level's goals are read from the results, which is why they are
  * always on the form). `day`: the program day it was opened from; `skill`: the
@@ -133,7 +134,7 @@ export default function Sesiones() {
   const q = useQuery({ queryKey: ['workout', workoutId, variant ?? null, day ?? skill ?? null], queryFn: () => api.workout(workoutId, variant, day, skill) });
   // Saved for offline use: from the copy kept with the download when the API cannot be reached.
   const download = useDownload(workoutId);
-  const workout = q.data ?? (download?.status === 'done' ? download.workout : undefined);
+  const workout = q.data ?? savedCopy(download, variant);
   if (!workout) {
     return q.isError ? (
       <View className="flex-1 bg-bg">
@@ -195,7 +196,7 @@ function SessionsScreen({
     queryKey: ['workout-logs', workout.id],
     queryFn: () => api.workoutLogs(workout.id),
     // The rutina may not know yet of the one it was opened on (just left half-way).
-    enabled: hasSessions || !!openSession,
+    enabled: hasSessions || !startNew,
   });
   // Opened from a block (its «Ver historial» or «Registrar sesión»): everything here is that block's.
   const onlyBlock = openBlock ? (blockOf(workout, openBlock) ?? null) : null;
@@ -204,7 +205,7 @@ function SessionsScreen({
     return onlyBlock ? all.filter((x) => x.workoutBlockId === onlyBlock.id) : all;
   }, [sessions.data, onlyBlock]);
   // The list of sessions, or the form (for one of them, or a new one).
-  const [view, setView] = useState<'list' | { session: SessionLog | null }>((hasSessions || openSession) && !startNew ? 'list' : { session: null });
+  const [view, setView] = useState<'list' | { session: SessionLog | null }>(startNew ? { session: null } : 'list');
   // Opened on one session (`?session=`): its form once the list has it.
   const opened = useRef(false);
   useEffect(() => {
@@ -304,20 +305,23 @@ function SessionsScreen({
             </View>
           )}
         </Animated.ScrollView>
-        <View className="px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
-          {/* With several blocks, «Registrar sesión» asks which one first. */}
-          <Button
-            label="Registrar sesión"
-            variant="primary"
-            onPress={() => {
-              if (onlyBlock) {
-                setNewBlock(onlyBlock.id);
-                setView({ session: null });
-              } else if (several) setPickBlock(true);
-              else setView({ session: null });
-            }}
-          />
-        </View>
+        {/* The warm-up and the stretch carry no marks: nothing to log by hand. */}
+        {onlyBlock && onlyBlock.section !== 'main' ? null : (
+          <View className="px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
+            {/* With several blocks, «Registrar sesión» asks which one first. */}
+            <Button
+              label="Registrar sesión"
+              variant="primary"
+              onPress={() => {
+                if (onlyBlock) {
+                  setNewBlock(onlyBlock.id);
+                  setView({ session: null });
+                } else if (several) setPickBlock(true);
+                else setView({ session: null });
+              }}
+            />
+          </View>
+        )}
         {pickBlock ? (
           <Sheet title="¿Qué bloque?" onClose={() => setPickBlock(false)}>
             <View className="pb-2">
@@ -350,7 +354,7 @@ function SessionsScreen({
       programDayId={programDayId}
       session={view.session}
       // Back goes where the form was opened from: the rutina when it opened straight on the form, else the list.
-      onBack={startNew && view.session === null ? leave : hasSessions ? () => setView('list') : leave}
+      onBack={startNew && view.session === null ? leave : () => setView('list')}
       onSaved={() => {
         markDone(true);
         refresh();
@@ -423,28 +427,22 @@ function SessionForm({
   // The results, part by part (one section each when the block has several; an AMRAP's is its total of reps
   // and the weights used): the session's marks when it has them, else the block's exercises as prescribed.
   const stored = !!session?.results.length;
-  // `filled`: with the passes that were missing («Agregar lo que falta»).
-  const [filled, setFilled] = useState<ResultsPart[] | null>(null);
-  const parts = filled ?? (stored ? partsOfSession(workout, session!.results, units) : partsOfWorkout(workout, units));
   // The block as it was when the session was done, when it changed since: the member sees what they did.
   const changed = session?.blockRevision?.changed ? session.blockRevision : null;
+  // Left half-way, or with fewer marks than the block has: all of it is listed, and what has no mark reads «–» until entered.
+  const whole = session && !changed && (stored || !session.completedAt) ? partsCompleted(workout, session.results, units) : null;
+  const parts = whole ?? (stored ? partsOfSession(workout, session!.results, units) : partsOfWorkout(workout, units));
   const changedLines = (changed?.sourceText ?? '').split('\n').filter((l) => l.trim() && !l.trim().startsWith('#'));
   const entries = entriesOfParts(parts, units);
   const [values, setValues] = useState<Record<string, MarkValues>>({});
   const editor = useResultsEditor({ entries, values, onChange: setValues, stored });
   // What the form holds, to know whether anything changed since it opened (or was last saved).
-  const form = { date, minutes, startMin, notes, values, filled };
+  const form = { date, minutes, startMin, notes, values };
   const [baseline, setBaseline] = useState(form);
   const dirty = JSON.stringify(form) !== JSON.stringify(baseline);
   // On record without an end: left half-way, and so it stays until marked as completed.
   const [incomplete, setIncomplete] = useState(!!session && !session.completedAt);
   const toComplete = !session || incomplete;
-  // What it would look like with the rest of the block, from the marks as they stand.
-  const rest = incomplete && stored && !filled && !changed ? partsCompleted(workout, resultsOfParts(parts, entries, values, units).flat(), units) : null;
-  const fill = () => {
-    setFilled(rest);
-    setValues({});
-  };
   const [confirmLeave, setConfirmLeave] = useState(false);
   // Leaving the screen with changes (the back gesture, a link) asks first: the navigation is
   // held and dispatched only on «Descartar y salir».
@@ -491,8 +489,8 @@ function SessionForm({
       const rounds = parts.map((p, i) => (p.amrap ? splitTotal(p.amrap, amrapTotal(p.amrap, lists[i]!)).rounds : null)).find((r) => r != null) ?? null;
       if (session) {
         const { completedAt, ...rest } = when;
-        // Left half-way without marks, and none entered now: the prescription on the list is not what was done.
-        const unmarked = !complete && !stored && !Object.keys(values).length;
+        // Without marks, and none entered now: nothing to say about them.
+        const unmarked = !stored && (!complete || !!whole) && !Object.keys(values).length;
         return api.updateLog(session.id, { ...rest, ...(complete ? { completedAt } : {}), ...(unmarked ? {} : { results: marks }) });
       }
       const payload: CreateWorkoutLogInput = {
@@ -522,7 +520,6 @@ function SessionForm({
     setStartMin(baseline.startMin);
     setNotes(baseline.notes);
     setValues(baseline.values);
-    setFilled(baseline.filled);
     save.reset();
   };
   const remove = useMutation({
@@ -621,7 +618,6 @@ function SessionForm({
           </Card>
         </View>
         {editor.list ? <View className="pt-7">{editor.list}</View> : null}
-        {rest ? <Button label="Agregar lo que falta" variant="surface" className="mt-4" onPress={fill} /> : null}
       </Animated.ScrollView>
 
       {/* Not completed yet (a new session, or one left half-way): always at hand, under the page. The selection bar takes its place. */}

@@ -198,6 +198,16 @@ export function DownloadedIcon({ size = 24, color }: IconProps) {
   );
 }
 
+/** An arrow going back around: over again. */
+export function RestartIcon({ size = 20, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5L4.5 8.8" {...line(color)} />
+      <Path d="M4.5 4.5v4.3h4.3" {...line(color)} />
+    </Svg>
+  );
+}
+
 /** Filled, nudged right so it looks centered in a round button. */
 export function PlayIcon({ size = 20, color }: IconProps) {
   return (

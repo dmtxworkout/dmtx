@@ -13,6 +13,7 @@ import { Image } from 'expo-image';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { cornersStyle, isDark } from '@dmtx/schemas';
 import { useAppBrand, useButtonLook } from '../lib/brand';
+import { localImage } from '../lib/offline-images';
 import { useColors } from '../theme';
 import { GorillaWalk } from './gorilla-walk';
 
@@ -254,7 +255,8 @@ export function sizedImageUrl(uri: string, layoutWidth: number): string {
 /**
  * Thumbnail with graceful fallback to a placeholder. The size comes from the
  * wrapper (expo-image doesn't read className); the image fills it once its
- * width is known, so it asks Cloudflare for that width.
+ * width is known, so it asks Cloudflare for that width; what is downloaded
+ * shows its copy on the phone.
  */
 export function Thumb({
   uri,
@@ -274,7 +276,7 @@ export function Thumb({
       style={{ borderRadius: radius }}
     >
       {width ? (
-        <Image source={{ uri: sizedImageUrl(uri, width) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+        <Image source={{ uri: localImage(uri) ?? sizedImageUrl(uri, width) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
       ) : null}
     </View>
   );

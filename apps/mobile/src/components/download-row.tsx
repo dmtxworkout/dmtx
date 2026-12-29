@@ -3,12 +3,13 @@ import { Pressable, Text, View } from 'react-native';
 import { Thumb } from './ui';
 import { Bold, ConfirmDialog } from './confirm';
 import { CloseIcon, TrashIcon } from './icons';
-import { formatBytes, removeDownloadEntry, retryDownload, type Download } from '../lib/downloads';
+import { allowMobile, formatBytes, freedBytes, removeDownloadEntry, retryDownload, waitsForWifi, type Download } from '../lib/downloads';
 import { durationLabel } from '../lib/format';
 import { useColors } from '../theme';
 
 /** «Descargando 40 % · 12 MB», «180 MB · 720p», «Guiada», «En cola», or why it failed. */
 export function statusLine(d: Download): string {
+  if (waitsForWifi(d)) return 'Esperando Wi‑Fi';
   switch (d.status) {
     case 'queued':
       return 'En cola';
@@ -111,26 +112,35 @@ export function DownloadActionDialog({
   onClose: () => void;
 }) {
   const inFlight = d.status !== 'done';
+  const waiting = waitsForWifi(d);
+  const freed = inFlight ? 0 : freedBytes([d]);
   return (
     <ConfirmDialog
       visible
-      title={d.status === 'error' ? 'No se pudo descargar' : inFlight ? 'Cancelar descarga' : 'Eliminar descarga'}
+      title={d.status === 'error' ? 'No se pudo descargar' : waiting ? 'Esperando Wi‑Fi' : inFlight ? 'Cancelar descarga' : 'Eliminar descarga'}
       message={
         d.status === 'error' ? (
           (d.error ?? 'Inténtalo de nuevo.')
         ) : (
           <>
             <Bold>{d.name}</Bold>
-            {d.bytes && !inFlight ? ` · ${formatBytes(d.bytes)}` : ''}
+            {freed ? ` · ${formatBytes(freed)}` : ''}
             {note}
           </>
         )
       }
+      stacked={waiting}
       actions={
         d.status === 'error'
           ? [
               { label: 'Quitar', style: 'destructive', onPress: () => onRemove(d.id) },
               { label: 'Reintentar', onPress: () => retryDownload(d.id) },
+            ]
+          : waiting
+          ? [
+              { label: 'Descargar ahora', style: 'primary', onPress: () => allowMobile([d.id]) },
+              { label: 'Seguir esperando', style: 'cancel' },
+              { label: 'Cancelar descarga', style: 'link', onPress: () => onRemove(d.id) },
             ]
           : [
               { label: inFlight ? 'Seguir' : 'Cancelar', style: 'cancel' },

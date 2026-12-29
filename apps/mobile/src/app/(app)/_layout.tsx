@@ -8,6 +8,8 @@ import { useMyPrograms } from '../../lib/program';
 import { Loading } from '../../components/ui';
 import { EmailCode } from '../../components/email-code';
 import { Onboarding } from '../../components/onboarding';
+import { UpdatesOnMobile } from '../../components/mobile-data';
+import { ToastHost } from '../../components/toast';
 import { useColors } from '../../theme';
 
 export default function AppLayout() {
@@ -49,6 +51,8 @@ export default function AppLayout() {
       >
         <Stack.Screen name="suscripcion" options={{ presentation: 'modal' }} />
       </Stack>
+      <ToastHost />
+      <UpdatesOnMobile />
     </>
   );
 }

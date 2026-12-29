@@ -15,25 +15,25 @@ import { LikeButton } from '../../../components/like-button';
 import { GoalMark, goalMark, goalTarget, type LevelGoal } from '../../../components/level-goal';
 import { useStickyHeader } from '../../../components/sticky-header';
 import { api } from '../../../lib/api';
-import { canDownload, useDownload } from '../../../lib/downloads';
+import { canDownload, refreshDownload, savedCopy, useDownload } from '../../../lib/downloads';
 import { useAccess } from '../../../lib/access';
 import { difficultyLabel, es, formatLabel } from '../../../i18n';
 import { durationLabel, loadLabel, mmss, tempoDash } from '../../../lib/format';
 import { useUnits } from '../../../lib/units-context';
 import { formatDistance, formatWeight, weightToKg, type Units } from '../../../lib/units';
 import type { BlockGroup, PlayerExercise, WorkoutBlock, WorkoutDetail, WorkoutItem } from '../../../lib/types';
-import { swapExercise, useSwaps } from '../../../lib/swaps';
-import { blockTitle, flattenGroups, headingOf, lastLogOf, nextBlock } from '../../../lib/blocks';
-import { AlternativesSheet, ExerciseSheet } from '../../../components/exercise-sheet';
 import { Sheet, SheetOption } from '../../../components/sheet';
-import { CheckCircleIcon, ListIcon, PlayIcon, SwapIcon } from '../../../components/icons';
+import { swapExercise, useSwaps } from '../../../lib/swaps';
+import { blockTitle, flattenGroups, headingOf, lastLogOf } from '../../../lib/blocks';
+import { AlternativesSheet, ExerciseSheet } from '../../../components/exercise-sheet';
+import { CheckCircleIcon, ListIcon, PlayIcon, RestartIcon, SwapIcon } from '../../../components/icons';
 import { useSubscribe } from '../../../lib/subscribe';
 import { isoDay, today, weekStartPosition } from '../../../lib/program';
 import { isSoloProgram, rememberSoloProgram } from '../../../lib/solo-programs';
 import { useColors } from '../../../theme';
 
 /**
- * What an exercise asks for, as the player words it: «5 reps @60 kg», «0:45»,
+ * What an exercise asks for, as the player words it: «5 reps @60 kg», «0:30 cada lado»,
  * «800 m»; «3 × 5 reps» only inside real rounds (otherwise its sets are the
  * rounds, said in the heading above it).
  */
@@ -45,10 +45,10 @@ function itemTarget(item: WorkoutItem, inRounds: boolean, units: Units): string 
       : mt === 'distance' && item.distanceMeters != null
         ? formatDistance(item.distanceMeters, units.distance)
         : item.reps != null
-          ? `${item.reps} reps${item.perSide ? '/lado' : ''}`
+          ? `${item.reps} reps`
           : '';
   const sets = item.sets && item.sets > 1 ? item.sets : null;
-  const withSets = sets && inRounds ? `${sets} × ${base}` : base;
+  const withSets = `${sets && inRounds ? `${sets} × ` : ''}${base}${base && item.perSide ? ' cada lado' : ''}`;
   const l = item.loadPrescription;
   const load = l?.type === 'absolute' ? `@${formatWeight(weightToKg(l.value, l.unit), units.weight)}` : loadLabel(l, units.weight);
   return [withSets, load].filter(Boolean).join(' ');
@@ -58,7 +58,6 @@ function itemSub(item: WorkoutItem): string {
   const tempo = item.tempoOverride ?? item.exercise?.defaultTempo ?? null;
   const parts: string[] = [];
   if (tempo) parts.push(`Tempo ${tempoDash(tempo)}`);
-  if (item.perSide) parts.push('bilateral');
   return parts.join(' · ');
 }
 
@@ -193,9 +192,8 @@ export default function RutinaDetalle() {
   // `variant`: the variant to show («Gym», «Casa»); the first without it. Picked on the screen, it goes on to the session too.
   // `program`: the program whose screen it was opened from (a rutina that is also in the catalog does not say it itself).
   const { id, day, skill, variant, program: fromProgram } = useLocalSearchParams<{ id: string; day?: string; skill?: string; variant?: string; program?: string }>();
-  // The session in progress: on its own block, «Reanudar» asks whether to pick it up or start over; starting another one asks first.
+  // The session in progress: «Continuar» on its block goes back into it or starts over; starting another one (or the same one over) asks first.
   const kept = useKeptSession();
-  const [askResume, setAskResume] = useState(false);
   const [askNew, setAskNew] = useState<{ block: WorkoutBlock; mode?: 'class' | 'guided' } | null>(null);
   const [askNewOpen, setAskNewOpen] = useState(false);
   const router = useRouter();
@@ -214,8 +212,8 @@ export default function RutinaDetalle() {
   // The other variants, fetched ahead so that picking one shows it at once.
   const arrived = q.isPlaceholderData ? undefined : q.data;
   useEffect(() => {
-    if (!arrived?.variantId || (arrived.variants?.length ?? 0) < 2) return;
-    // Opened without saying which: kept under its own variant too, to come back to it.
+    if (!arrived?.variantId) return;
+    // Opened without saying which: kept under its own variant too, to come back to it and to start it at once.
     if (!variant) qc.setQueryData(['workout', id, arrived.variantId, day ?? skill ?? null], arrived);
     for (const v of arrived.variants ?? []) {
       if (v.id === arrived.variantId) continue;
@@ -225,15 +223,19 @@ export default function RutinaDetalle() {
   useTrackActivity('view_workout', id);
   // Saved for offline use: the page opens from the copy kept with the download when the API cannot be reached.
   const download = useDownload(id);
-  const offlineCopy = download?.status === 'done' ? download.workout : undefined;
+  // Online, the copy keeps up with the rutina.
+  const canKeepUp = !!arrived && download?.status === 'done';
+  useEffect(() => {
+    if (canKeepUp) void refreshDownload(id);
+  }, [canKeepUp, id]);
   // The variant asked for (from the API, or the copy when it is that one); else, while it loads or when it cannot be
   // reached, one we do have.
   const loaded =
     arrived ??
-    (!variant || offlineCopy?.variantId === variant ? offlineCopy : undefined) ??
+    savedCopy(download, variant) ??
     q.data ??
     qc.getQueriesData<WorkoutDetail>({ queryKey: ['workout', id] }).find(([, d]) => d)?.[1] ??
-    offlineCopy;
+    savedCopy(download);
   const swaps = useSwaps(id);
   // The program it belongs to: starting it without having joined asks first whether to join.
   const programId = fromProgram ?? (loaded?.partOf?.kind === 'program' ? loaded.partOf.id : null);
@@ -257,8 +259,10 @@ export default function RutinaDetalle() {
   const [sheet, setSheet] = useState<
     | { kind: 'exercise'; exercise: PlayerExercise; lines: string[]; notes: string | null; goals: LevelGoal[] }
     | { kind: 'alternatives'; item: WorkoutItem; target: string; goals: LevelGoal[] }
-    // A main block, tapped: play it, or log its results.
+    // A block's «···»: its history, or logging a session.
     | { kind: 'block'; block: WorkoutBlock }
+    // «Continuar» on the block in progress: go on, or start over.
+    | { kind: 'resume'; block: WorkoutBlock }
     | null
   >(null);
 
@@ -292,11 +296,10 @@ export default function RutinaDetalle() {
       ? w.variants!.map((v, i) => ({ value: v.id, label: v.tags.map((t) => t.name).join(' · ') || `Opción ${i + 1}` }))
       : null;
 
-  // The blocks of the rutina: each is done, and logged, on its own; `next` is the first main one not done yet.
-  const next = nextBlock(w, day ?? null);
-  // Several blocks: each carries its own button, and the bottom bar goes (it stays for one block, or without access).
-  const several = w.blocks.length > 1;
   const keptHere = kept && kept.workoutId === w.id ? kept : null;
+  const resume = () => {
+    if (keptHere) router.push(hrefToResume(keptHere));
+  };
   // What the question calls each one: the rutina, or, both of this rutina, the block. The same block is done over.
   const sameBlock = !!keptHere && keptHere.blockId === askNew?.block.id;
   const newName = keptHere && askNew ? blockTitle(askNew.block) : headingOf(w).title;
@@ -346,6 +349,13 @@ export default function RutinaDetalle() {
       params: { id: w.id, ...(w.variantId ? { variant: w.variantId } : {}), ...(blockMode ? { mode: blockMode } : {}), ...(as ? { day: as } : {}), ...(skill ? { skill } : {}), ...(b ? { block: b.id } : {}) },
     });
   }
+  /** A block's sessions: the list, or the form for a new one. */
+  function toSessions(b: WorkoutBlock, add = false) {
+    router.push({
+      pathname: '/(app)/sesiones/[workoutId]',
+      params: { workoutId: w.id, block: b.id, ...(add ? { new: '1' } : {}), ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}), ...(skill ? { skill } : {}) },
+    });
+  }
   // Its goals (a skill level's, or its blocks' own): listed under «Lo que necesitas», and each mark beside its exercise.
   const goals = w.partOf?.kind === 'skill' ? (w.partOf.goals ?? []) : w.blocks.flatMap((b) => b.goals);
   const goalsOf = (b: WorkoutBlock, it: WorkoutItem) => goals.filter((g) => g.exerciseId === it.exerciseId && (!g.workoutBlockId || g.workoutBlockId === b.id));
@@ -363,10 +373,11 @@ export default function RutinaDetalle() {
     const title = blockTitle(b);
     // Done at least once (from this program day, when opened from one): the check turns green.
     const everDone = !!lastLogOf(w, b)?.completedAt;
+    const halfWay = keptHere?.blockId === b.id;
     return (
       <View key={b.id} className={`gap-2.5 pt-5 ${i ? 'border-t border-line-2' : ''}`}>
-        {/* The heading is the block's action bar: its name (a green check before the duration once done), then
-            «···» for its choices (the class, its history, logging a session) and «Empezar» (or «Reanudar»). */}
+        {/* The heading: its name (a green check once done) and how long it takes, «···» for its sessions, and «Empezar»;
+            in progress, «Continuar», which offers going on or starting over. */}
         <View className="flex-row items-center gap-2.5">
           <View className="min-w-0 flex-1">
             <View className="flex-row items-center gap-2">
@@ -379,26 +390,27 @@ export default function RutinaDetalle() {
             {b.durationSeconds ? <Text className="font-mono text-[11px] text-ink-3">{durationLabel(b.durationSeconds)}</Text> : null}
           </View>
           {!locked ? (
-            <Pressable
-              onPress={() => setSheet({ kind: 'block', block: b })}
-              accessibilityRole="button"
-              accessibilityLabel={`${title}: más opciones`}
-              hitSlop={6}
-              className="h-9 w-9 flex-row items-center justify-center gap-[3px] rounded-full bg-surface-2 active:opacity-70"
-            >
-              {[0, 1, 2].map((k) => (
-                <View key={k} className="h-[4px] w-[4px] rounded-full bg-ink" />
-              ))}
-            </Pressable>
-          ) : null}
-          {several && !locked ? (
-            <Pressable
-              onPress={() => (keptHere?.blockId === b.id ? setAskResume(true) : start(b))}
-              accessibilityRole="button"
-              className="h-9 items-center justify-center rounded-full bg-accent px-4 active:opacity-85"
-            >
-              <Text className="font-bold text-[14px] text-on-accent">{keptHere?.blockId === b.id ? 'Reanudar' : es.common.start}</Text>
-            </Pressable>
+            <>
+              <Pressable
+                onPress={() => setSheet({ kind: 'block', block: b })}
+                accessibilityRole="button"
+                accessibilityLabel={`${title}: más opciones`}
+                hitSlop={6}
+                className="h-9 w-9 flex-row items-center justify-center gap-[3px] rounded-full bg-surface-2 active:opacity-70"
+              >
+                {[0, 1, 2].map((k) => (
+                  <View key={k} className="h-[4px] w-[4px] rounded-full bg-ink" />
+                ))}
+              </Pressable>
+              <Pressable
+                onPress={() => (halfWay ? setSheet({ kind: 'resume', block: b }) : start(b))}
+                accessibilityRole="button"
+                accessibilityLabel={`${halfWay ? 'Continuar' : es.common.start}: ${title}`}
+                className="h-9 items-center justify-center rounded-full bg-accent px-4 active:opacity-85"
+              >
+                <Text className="font-bold text-[14px] text-on-accent">{halfWay ? 'Continuar' : es.common.start}</Text>
+              </Pressable>
+            </>
           ) : null}
         </View>
         {/* The block's class video, above its exercises: with both, the member picks one when starting. */}
@@ -421,7 +433,8 @@ export default function RutinaDetalle() {
         ) : null}
         {secs.map((sec) => (
           <View key={sec.key} className="gap-2.5">
-            {sec.label ? <Text className="font-subheading text-[16px] text-accent">{sec.label}</Text> : null}
+            {/* The format, unless the block is called just that («Fuerza») */}
+            {sec.label && sec.label !== title ? <Text className="font-subheading text-[16px] text-accent">{sec.label}</Text> : null}
             {sec.units.map((u, ui) => {
               const multi = u.rounds != null && u.rounds > 1;
               const last = u.items.length - 1;
@@ -533,7 +546,7 @@ export default function RutinaDetalle() {
   return (
     <View className="flex-1 bg-bg">
       {stickyHeader}
-      <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false} contentContainerClassName={several && !locked ? 'pb-12' : 'pb-32'}>
+      <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false} contentContainerClassName={locked ? 'pb-32' : 'pb-12'}>
         {/* The cover: the vertical one cut square when the rutina has it; else the horizontal one, taller than its 16:9 (cut a little at the sides). */}
         <View className={`relative w-full ${w.posterUrl ? 'aspect-square' : 'aspect-[4/3]'}`}>
           <Thumb uri={w.posterUrl ?? w.thumbnailUrl} className="absolute inset-0 h-full w-full" radius={0} />
@@ -626,40 +639,14 @@ export default function RutinaDetalle() {
         </View>
       </Animated.ScrollView>
 
-      {/* Bottom bar, only without access or with a single block: with several, each block has its button. */}
-      {locked || !several ? (
-        <View className="absolute inset-x-0 bottom-0 flex-row gap-2.5 bg-bg px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
-          {locked ? (
-            <Button label={opening ? 'Cargando…' : 'Suscríbete para empezar'} className="flex-1" onPress={() => void subscribe()} disabled={opening} />
-          ) : (
-            <Button
-              // The one block: «Empezar» (done or not); «Reanudar» when it was left half-way, which asks first (resume, or start over).
-              label={keptHere ? 'Reanudar' : es.common.start}
-              className="flex-1"
-              onPress={() => (keptHere ? setAskResume(true) : start(next))}
-              disabled={switching || !w.blocks.length}
-            />
-          )}
+      {/* Bottom bar, only without access: to subscribe. */}
+      {locked ? (
+        <View className="absolute inset-x-0 bottom-0 bg-bg px-5 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
+          <Button label={opening ? 'Cargando…' : 'Suscríbete para empezar'} onPress={() => void subscribe()} disabled={opening} />
         </View>
       ) : null}
 
       {dialog}
-      {keptHere ? (
-        <ConfirmDialog
-          visible={askResume}
-          title="Dejaste este bloque a medias"
-          message={blockTitle(w.blocks.find((b) => b.id === keptHere.blockId) ?? next ?? w.blocks[0]!)}
-          onClose={() => setAskResume(false)}
-          actions={[
-            {
-              label: 'Empezar de nuevo',
-              // What was done goes to the history as incomplete.
-              onPress: () => play(w.blocks.find((b) => b.id === keptHere.blockId) ?? next),
-            },
-            { label: 'Reanudar', style: 'primary', onPress: () => router.push(hrefToResume(keptHere)) },
-          ]}
-        />
-      ) : null}
       {kept ? (
         <ConfirmDialog
           visible={askNewOpen}
@@ -714,31 +701,9 @@ export default function RutinaDetalle() {
         <Sheet title={blockTitle(sheet.block)} onClose={() => setSheet(null)}>
           <View className="pb-2">
             {[
-              ...(sheet.block.video && sheet.block.groups.length ? [{ key: 'class', label: 'Ver la clase en video', icon: <PlayIcon size={18} color={colors.ink} />, go: () => start(sheet.block, 'class') }] : []),
-              {
-                key: 'history',
-                label: 'Ver historial',
-                icon: <ListIcon size={20} color={colors.ink} />,
-                go: () => router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: w.id, block: sheet.block.id, ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}), ...(skill ? { skill } : {}) } }),
-              },
+              { key: 'history', label: 'Ver historial', icon: <ListIcon size={20} color={colors.ink} />, add: false },
               // The warm-up and the stretch carry no marks: nothing to log by hand.
-              ...(sheet.block.section === 'main'
-                ? [
-                    {
-                      key: 'log',
-                      label: 'Registrar sesión',
-                      icon: <CheckCircleIcon size={20} color={colors.ink} />,
-                      go: () => router.push({ pathname: '/(app)/sesiones/[workoutId]', params: { workoutId: w.id, block: sheet.block.id, new: '1', ...(w.variantId ? { variant: w.variantId } : {}), ...(day ? { day } : {}), ...(skill ? { skill } : {}) } }),
-                    },
-                  ]
-                : []),
-              // Starting (or picking a half-way session back up) is always there, last.
-              {
-                key: 'play',
-                label: keptHere?.blockId === sheet.block.id ? 'Reanudar' : sheet.block.video && sheet.block.groups.length ? 'Empezar guiado' : 'Empezar',
-                icon: <PlayIcon size={18} color={colors.ink} />,
-                go: () => (keptHere?.blockId === sheet.block.id ? setAskResume(true) : start(sheet.block)),
-              },
+              ...(sheet.block.section === 'main' ? [{ key: 'log', label: 'Registrar sesión', icon: <CheckCircleIcon size={20} color={colors.ink} />, add: true }] : []),
             ].map((o, i) => (
               <SheetOption
                 key={o.key}
@@ -747,10 +712,37 @@ export default function RutinaDetalle() {
                 first={!i}
                 onPress={() => {
                   setSheet(null);
-                  o.go();
+                  toSessions(sheet.block, o.add);
                 }}
               />
             ))}
+          </View>
+        </Sheet>
+      ) : null}
+      {sheet?.kind === 'resume' ? (
+        <Sheet title={blockTitle(sheet.block)} onClose={() => setSheet(null)}>
+          <View className="pb-2">
+            <SheetOption
+              first
+              icon={<PlayIcon size={18} color={colors.ink} />}
+              label="Continuar"
+              onPress={() => {
+                setSheet(null);
+                resume();
+              }}
+            />
+            {/* What was done goes to the history as incomplete. */}
+            <SheetOption
+              icon={<RestartIcon size={20} color={colors.ink} />}
+              label="Empezar de nuevo"
+              onPress={() => {
+                const b = sheet.block;
+                setSheet(null);
+                // Joining its program asks in a dialog of its own, which iOS only shows once this sheet is gone.
+                if (toJoin) setTimeout(() => begin(b), 350);
+                else begin(b);
+              }}
+            />
           </View>
         </Sheet>
       ) : null}

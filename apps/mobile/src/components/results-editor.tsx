@@ -49,6 +49,8 @@ export interface Entry {
   sub?: ((v: MarkValues) => string) | null;
   /** The editor opens for this part of the mark only (an AMRAP's weights). */
   only?: 'reps' | 'weight';
+  /** Nothing was marked for it: it reads «–», opens on the prescription, and is not saved until it is entered. */
+  pending?: boolean;
 }
 
 /**
@@ -69,6 +71,8 @@ export interface ResultsPart {
   foot?: string;
   /** An EMOM: its interval, in seconds. Its rows are one per interval, labelled «Min n» (`round` is the interval). */
   interval?: number;
+  /** An AMRAP without a score yet. */
+  pending?: boolean;
 }
 
 /** «Min 3» on a minute EMOM, «Intervalo 3» on any other interval. */
@@ -167,7 +171,7 @@ export function entriesOfParts(parts: ResultsPart[], units: Units): Entry[] {
   return parts.flatMap((p, i) => {
     const titled = parts.length > 1 || !!p.amrap || !!p.note;
     let rows = p.amrap
-      ? amrapEntries(p.amrap, amrapTotal(p.amrap, p.results), amrapWeights(p.amrap, p.results), units)
+      ? amrapEntries(p.amrap, amrapTotal(p.amrap, p.results), amrapWeights(p.amrap, p.results), units).map((e) => (p.pending ? { ...e, pending: true } : e))
       : (p.entries ?? entriesOfResults(p.results, units));
     // An EMOM's rows say their interval.
     if (p.interval) rows = rows.map((e) => ({ ...e, pass: e.round ? intervalLabel(p.interval!, e.round) : null }));
@@ -187,10 +191,11 @@ export function entriesOfParts(parts: ResultsPart[], units: Units): Entry[] {
   });
 }
 
-/** Each part's marks as the API stores them, from the rows as they stand (`values` over their initial). */
+/** Each part's marks as the API stores them, from the rows as they stand (`values` over their initial); a row still without its mark has none. */
 export function resultsOfParts(parts: ResultsPart[], entries: Entry[], values: Record<string, MarkValues>, units: Units): SetResultInput[][] {
   return parts.map((p, i) => {
-    const rows = entries.filter((e) => e.part === i);
+    const rows = entries.filter((e) => e.part === i && (!e.pending || values[e.key]));
+    if (!rows.length) return [];
     const valueOf = (e: Entry) => values[e.key] ?? e.initial;
     if (p.amrap) {
       const total = rows.find((e) => e.key === `${i}:total`);
@@ -265,28 +270,38 @@ export function partHeading(part: PlayView, units: Units): Partial<Pick<ResultsP
 }
 
 /**
- * A session left half-way, with the rest of its block: every pass as written, the ones already marked with their
- * mark. Null when nothing is missing (an AMRAP has one score, not passes).
+ * A session with every pass of its block: the marked ones with their mark, the rest without one (`pending`).
+ * Null when nothing is missing.
  */
-export function partsCompleted(workout: PlayView, results: SetResultInput[], units: Units): ResultsPart[] | null {
-  const marked = entriesOfResults(results, units);
+export function partsCompleted(workout: PlayView, results: (SessionResult | SetResultInput)[], units: Units): ResultsPart[] | null {
+  // The marks not placed yet; each goes to the line of the block it was made on.
+  const pool = results.filter((r) => !!r.exerciseId);
+  const take = (exerciseId: string, itemId: string | null | undefined, pass?: { round: number | null; setNumber: number | null }) => {
+    const i = pool.findIndex(
+      (r) => r.exerciseId === exerciseId && (!r.blockItemId || r.blockItemId === itemId) && (!pass || ((r.round ?? null) === pass.round && (r.setNumber ?? null) === pass.setNumber)),
+    );
+    return i < 0 ? null : pool.splice(i, 1)[0]!;
+  };
   let missing = 0;
   const parts = partsOfWorkout(workout, units).map((p) => {
     if (p.amrap) {
-      const ids = new Set(p.amrap.map((it) => it.exerciseId));
-      return { ...p, results: results.filter((r) => !!r.exerciseId && ids.has(r.exerciseId)) };
+      const own = p.amrap.map((it) => take(it.exerciseId, it.key)).filter((r) => r != null);
+      if (!own.length) missing += 1;
+      return { ...p, results: own, pending: !own.length };
     }
     const entries = (p.entries ?? []).map((e) => {
-      const i = marked.findIndex((m) => m.exerciseId === e.exerciseId && (!m.itemId || m.itemId === e.itemId) && m.round === e.round && m.setNumber === e.setNumber);
-      const m = i < 0 ? null : marked.splice(i, 1)[0]!;
-      if (!m) missing += 1;
-      return m ? { ...e, spec: { ...e.spec, withWeight: e.spec.withWeight || m.spec.withWeight }, initial: m.initial } : e;
+      const r = take(e.exerciseId, e.itemId, e);
+      if (!r) {
+        missing += 1;
+        return { ...e, pending: true };
+      }
+      const m = entriesOfResults([r], units)[0]!;
+      return { ...e, spec: { ...e.spec, withWeight: e.spec.withWeight || m.spec.withWeight }, initial: m.initial };
     });
     return { ...p, entries };
   });
   // A mark that is on no line of the block as it is now would be lost: left as it stands.
-  const kept = parts.some((p) => p.amrap) || marked.length === 0;
-  return missing && kept ? parts : null;
+  return missing && !pool.length ? parts : null;
 }
 
 /** The exercise of each result a part of the rutina saves, in order. */
@@ -482,7 +497,7 @@ const takes = (e: Entry, what: What) => {
  * them: `list` goes in the page, `bar` where the screen's buttons sit when some
  * rows are ticked (null otherwise), `overlays` at the end of the screen.
  * `values` holds what was set (by key); the rest reads as the prescription,
- * muted — unless `stored`, when every row reads as a mark of its own.
+ * muted — unless `stored`, when every row reads as a mark of its own. A row without a mark (`pending`) reads «–».
  */
 export function useResultsEditor({
   entries,
@@ -608,11 +623,11 @@ export function useResultsEditor({
                     {e.name}
                     {passOf(e) ? <Text className="font-sans text-ink-3"> · {passOf(e)}</Text> : null}
                   </Text>
-                  {e.sub ? <Text className="pt-0.5 font-sans text-[12px] leading-4 text-ink-3">{e.sub(valueOf(e))}</Text> : null}
+                  {e.sub && (!e.pending || values[e.key]) ? <Text className="pt-0.5 font-sans text-[12px] leading-4 text-ink-3">{e.sub(valueOf(e))}</Text> : null}
                 </View>
                 {/* Entered (or stored): in ink; the prescription: muted. */}
-                <Text className={`font-mono-semibold text-[14px] ${values[e.key] || stored ? 'text-ink' : 'text-ink-3'}`}>
-                  {markText(e.spec, valueOf(e), units, e.only)}
+                <Text className={`font-mono-semibold text-[14px] ${values[e.key] || (stored && !e.pending) ? 'text-ink' : 'text-ink-3'}`}>
+                  {e.pending && !values[e.key] ? '–' : markText(e.spec, valueOf(e), units, e.only)}
                 </Text>
                 <ChevronRightIcon size={16} color={colors.ink4} />
               </Pressable>

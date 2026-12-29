@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -49,7 +49,6 @@ export function AmrapPlayer({
   programDayId,
   keep,
   onFinish,
-  renderCooldown,
   onPartDone,
   partIndex,
   partCount,
@@ -60,7 +59,6 @@ export function AmrapPlayer({
   /** What is kept on the phone about the session, and where to pick it up. */
   keep: Keep;
   onFinish?: () => void;
-  renderCooldown?: (onDone: () => void) => ReactNode;
   /** Multi-part session: report the result instead of showing the summary. */
   onPartDone?: (r: PartResult) => void;
   partIndex?: number;
@@ -103,7 +101,7 @@ export function AmrapPlayer({
   // «¿Salir de la sesión?» open.
   const [quit, setQuit] = useState(false);
   // `score`: a part of a longer session sets its total before the next part; alone, the summary holds it.
-  const [phase, setPhase] = useState<'running' | 'score' | 'cooldown' | 'summary'>('running');
+  const [phase, setPhase] = useState<'running' | 'score' | 'summary'>('running');
   // The score: the reps in all (the rounds counted, until typed) and the weights used, by exercise.
   const [total, setTotal] = useState<number | null>(null);
   const [weights, setWeights] = useState<Record<string, number>>({});
@@ -125,7 +123,7 @@ export function AmrapPlayer({
     setElapsed(elapsedNow());
     // Done alone: nothing left to pick up (a part hands over to the next one).
     if (!onPartDone) clearInProgress();
-    setPhase(onPartDone ? 'score' : renderCooldown ? 'cooldown' : 'summary');
+    setPhase(onPartDone ? 'score' : 'summary');
   };
 
   // --- Kept on the phone as it goes, in case they leave or the app closes.
@@ -297,6 +295,7 @@ export function AmrapPlayer({
                     </Text>
                     <Text numberOfLines={1} className="min-w-0 flex-1 font-semibold text-[15px] text-ink">
                       {it.exercise?.name}
+                      {it.perSide ? <Text className="font-sans text-ink-3"> cada lado</Text> : null}
                     </Text>
                     {loadKgOf(it) != null ? (
                       <Text className="font-mono text-[12px] text-ink-3">
@@ -361,11 +360,6 @@ export function AmrapPlayer({
         {scoreEditor.overlays}
       </View>
     );
-  }
-
-  // ---- Cooldown (before results) -------------------------------------------
-  if (phase === 'cooldown' && renderCooldown) {
-    return <>{renderCooldown(() => setPhase('summary'))}</>;
   }
 
   // ---- Summary -------------------------------------------------------------

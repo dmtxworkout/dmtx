@@ -12,12 +12,13 @@ export type { CompleteEvent, ErrorEvent, ProgressEvent } from './HlsDownloads.ty
 // iOS names the package after the title with percent-escapes written out literally,
 // so only plain characters go in it there; Android shows the title in the
 // progress notification, so it keeps the real name.
-export const startDownload = (id: string, url: string, maxHeight: number, title: string) =>
+export const startDownload = (id: string, url: string, maxHeight: number, title: string, mobileData: boolean) =>
   HlsDownloads.start(
     id,
     url,
     maxHeight,
     Platform.OS === 'ios' ? title.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-|-$/g, '') || id : title,
+    mobileData,
   );
 export const cancelDownload = (id: string) => HlsDownloads.cancel(id);
 export const removeDownload = (location: string) => HlsDownloads.remove(location);

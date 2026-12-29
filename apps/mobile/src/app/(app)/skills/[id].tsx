@@ -45,7 +45,7 @@ export default function SkillDetalle() {
   const active = useAccess();
   const owned = hasDownloadsFor(key);
   useEffect(() => {
-    if (q.data && owned) rememberCollection(key, q.data);
+    if (q.data && owned) void rememberCollection(key, q.data);
   }, [q.data, key, owned]);
   // The last fetch failed: what shows is what we had (the query's own stale data, else the copy kept with the downloads).
   const fresh = q.data ?? (q.isError ? cached : undefined);
@@ -61,6 +61,7 @@ export default function SkillDetalle() {
         <CollectionDownloadButton
           name={data.name}
           owner={{ key, name: data.name, thumbnailUrl: data.thumbnailUrl }}
+          detail={data}
           workouts={data.levels.map((l) => l.workout)}
           variant="round"
         />

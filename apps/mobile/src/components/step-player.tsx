@@ -38,6 +38,8 @@ export interface StepResult {
 }
 
 const COUNTDOWN = 3;
+/** To turn round between the two sides of an exercise on the clock. */
+const SIDE_CHANGE_SECONDS = 3;
 
 interface Asking {
   step: ExerciseStep;
@@ -74,7 +76,6 @@ function setMuted(player: VideoPlayer, muted: boolean) {
   player.muted = muted;
 }
 
-/** «45 s», «1:30», «12 reps/lado», «400 m». */
 /** One pass as done: «5 reps @60 kg», «5 reps», «0:45», «400 m»; «–» when moved on without a mark. */
 function passText(s: ExerciseStep, r: StepResult | null, units: Units): string {
   if (!r) return '–';
@@ -114,13 +115,13 @@ const hasMark = (r: StepResult | null) => !!(r?.reps || r?.seconds || r?.distanc
 const prescribed = (s: ExerciseStep): StepResult =>
   s.scoreMeasure === 'time' ? { seconds: s.targetSeconds ?? 0 } : s.scoreMeasure === 'distance' ? { distanceMeters: Math.round(s.targetDistance ?? 0) } : { reps: s.targetReps ?? 0 };
 
+const distanceText = (s: ExerciseStep) => (s.targetDistance != null ? `${Math.round(s.targetDistance)} m` : '—');
+
+/** «0:45», «0:30 cada lado», «12 reps/lado», «400 m». */
 function targetText(s: ExerciseStep): string {
-  if (s.measure === 'time') {
-    const t = s.targetSeconds ?? 0;
-    return mmss(t);
-  }
-  if (s.measure === 'distance')
-    return s.targetDistance != null ? `${Math.round(s.targetDistance)} m` : '—';
+  const side = s.perSide ? ' cada lado' : '';
+  if (s.measure === 'time') return `${mmss(s.targetSeconds ?? 0)}${side}`;
+  if (s.measure === 'distance') return `${distanceText(s)}${side}`;
   return s.targetReps != null ? `${s.targetReps} reps${s.perSide ? '/lado' : ''}` : 'Reps libres';
 }
 
@@ -135,6 +136,9 @@ function targetText(s: ExerciseStep): string {
  * interval one after the other, then what is left of it as the rest, and the
  * next interval starts by itself, whatever was being done. A Tabata has its own
  * work and rest per interval, and moves on by itself too.
+ *
+ * An exercise on the clock «cada lado» runs its time twice, with a few seconds
+ * in between to change sides (not in an EMOM or a Tabata: the interval rules).
  *
  * Marks: moving on from an exercise that counts opens a drawer asking what was
  * done (`MarksSheet`); what was entered for an exercise comes back prefilled
@@ -696,12 +700,33 @@ function Stage({
   const total = step.type === 'rest' ? step.seconds : (ex?.targetSeconds ?? 30);
   const [prep, setPrep] = useState(ex?.measure === 'time' && settings.prepTime && !session.intervals ? PREP_SECONDS : 0);
   const [remaining, setRemaining] = useState(total);
+  // Each side has the whole time: the first, a few seconds to turn round (`change`), then the second. `held`: how long the first was.
+  const twoSides = !!ex?.perSide && ex.measure === 'time' && !session.intervals;
+  const [side, setSide] = useState<1 | 2>(1);
+  const [change, setChange] = useState(0);
+  const [held, setHeld] = useState(total);
+  const toSecondSide = (seconds: number) => {
+    setPrep(0);
+    setHeld(seconds || total);
+    setSide(2);
+    setRemaining(total);
+    setChange(SIDE_CHANGE_SECONDS);
+  };
+  const toFirstSide = () => {
+    setSide(1);
+    setRemaining(total);
+    setChange(0);
+  };
 
   // What moving on reports when nothing is asked: the prescription as done.
   // (When the marks are asked, the player opens the drawer instead.)
   const result = (): StepResult | null => {
     if (!ex) return null;
-    if (ex.scoreMeasure === 'time' && timed) return { seconds: Math.max(0, total - remaining) || total };
+    if (ex.scoreMeasure === 'time' && timed) {
+      const seconds = Math.max(0, total - remaining) || total;
+      // Prescribed per side: what both sides held.
+      return { seconds: twoSides ? Math.min(held, seconds) : seconds };
+    }
     return prescribed(ex);
   };
   const nextRef = useRef(() => onNext(result(), true));
@@ -709,20 +734,35 @@ function Stage({
     nextRef.current = () => onNext(result(), true);
   });
 
-  // The count: the few seconds to get ready, then the time; at zero it moves on (when set to).
+  // The count: the few seconds to get ready, then the time (twice when it is per side); at zero it moves on (when set to).
   const autoForward = settings.autoForward || !!session.intervals;
+  const tick = () => {
+    if (prep > 0) setPrep(prep - 1);
+    else if (change > 0) setChange(change - 1);
+    else if (twoSides && side === 1 && remaining <= 1) toSecondSide(total);
+    else setRemaining(Math.max(0, remaining - 1));
+  };
+  const tickRef = useRef(tick);
+  useEffect(() => {
+    tickRef.current = tick;
+  });
   useEffect(() => {
     if (!running || !timed) return;
-    const t = setInterval(() => {
-      if (prep > 0) return setPrep((p) => p - 1);
-      setRemaining((r) => Math.max(0, r - 1));
-    }, 1000);
+    const t = setInterval(() => tickRef.current(), 1000);
     return () => clearInterval(t);
-  }, [running, timed, prep]);
+  }, [running, timed]);
+  // The buttons go side by side too: on to the second one (or straight into it while changing), and back to the first.
+  const onForward = () => {
+    if (twoSides && side === 1) toSecondSide(total - remaining);
+    else if (change > 0) setChange(0);
+    else onNext(result());
+  };
+  const onBackward = () => (side === 2 ? toFirstSide() : onBack());
+  const canGoBackward = canGoBack || side === 2;
   useEffect(() => {
     onRemaining(timed && prep === 0 ? remaining : null);
   }, [onRemaining, timed, prep, remaining]);
-  const timeUp = timed && prep === 0 && remaining === 0;
+  const timeUp = timed && prep === 0 && change === 0 && remaining === 0;
   useEffect(() => {
     if (timeUp && running && autoForward) nextRef.current();
   }, [timeUp, running, autoForward]);
@@ -761,7 +801,7 @@ function Stage({
           : shown.measure === 'time'
             ? mmss(shown.targetSeconds ?? 0)
             : shown.measure === 'distance'
-              ? targetText(shown)
+              ? distanceText(shown)
               : shown.targetReps != null
                 ? String(shown.targetReps)
                 : '—';
@@ -775,6 +815,8 @@ function Stage({
     ? [
         // An exercise with its own time: what the interval has left beside it.
         emom && ex && timed ? `Quedan ${mmss(intervalLeft)} del intervalo` : null,
+        // Reps say it on their own line («10 reps/lado»), and a clock that runs once per side, which one it is on.
+        shown.perSide && shown.measure !== 'reps' && !twoSides ? 'Cada lado' : null,
         shown.tempo ? `Tempo ${tempoCompact(shown.tempo)}` : null,
         // A load on a timed or distance exercise has no reps line to sit on.
         shown.measure !== 'reps' ? loadText : null,
@@ -818,6 +860,7 @@ function Stage({
           {bigText}
           {bigUnit ? ` ${bigUnit}` : ''}
         </Text>
+        {twoSides ? <Text className="pb-1 font-subheading text-[16px] text-ink-2">Lado {side} de 2</Text> : null}
         {/* An EMOM's exercise in reps: beside them, the interval's clock. */}
         {emom && ex && !timed ? (
           <Text className={`font-heading leading-none tracking-tight ${intervalLeft <= 5 ? 'text-accent' : 'text-ink'} ${listOpen ? 'text-[34px]' : 'text-[52px]'}`}>{mmss(intervalLeft)}</Text>
@@ -837,10 +880,10 @@ function Stage({
     >
       {listOpen ? null : (
         <Pressable
-          onPress={onBack}
-          disabled={!canGoBack}
+          onPress={onBackward}
+          disabled={!canGoBackward}
           accessibilityLabel="Anterior"
-          className={`${roundBtn} border border-line bg-surface ${canGoBack ? '' : 'opacity-40'}`}
+          className={`${roundBtn} border border-line bg-surface ${canGoBackward ? '' : 'opacity-40'}`}
         >
           <ArrowLeftIcon size={24} color={colors.ink2} />
         </Pressable>
@@ -858,7 +901,7 @@ function Stage({
         )}
       </Pressable>
       <Pressable
-        onPress={() => onNext(result())}
+        onPress={onForward}
         accessibilityLabel="Siguiente"
         className={`${roundBtn} bg-accent active:opacity-85`}
       >
@@ -874,12 +917,12 @@ function Stage({
         style={listOpen ? { height: Math.round(height * 0.3) } : { flex: 1 }}
       >
         <Demo step={upcoming} settings={settings} running={running} />
-        {resting ? (
-          // The rest counts down over the video (which already shows what comes next), so it reads as a rest.
+        {resting || change > 0 ? (
+          // The rest counts down over the video (which already shows what comes next), so it reads as a rest; so does changing sides.
           <View pointerEvents="none" className="absolute inset-0 items-center justify-center bg-black/40">
-            <Text className="font-mono-semibold text-[12px] uppercase tracking-[0.2em] text-white/80">Descanso</Text>
+            <Text className="font-mono-semibold text-[12px] uppercase tracking-[0.2em] text-white/80">{resting ? 'Descanso' : 'Cambia de lado'}</Text>
             <Text className={`font-heading leading-none tracking-tight text-white ${listOpen ? 'text-[56px]' : 'text-[88px]'}`}>
-              {mmss(emom ? intervalLeft : remaining)}
+              {resting ? mmss(emom ? intervalLeft : remaining) : change}
             </Text>
           </View>
         ) : null}

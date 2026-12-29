@@ -1,10 +1,12 @@
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Center, Loading, Logo, Fade, Thumb } from '../../../components/ui';
 import { Row, hrefForCard } from '../../../components/content';
 import { SessionInProgress } from '../../../components/session-in-progress';
+import { useHomeBar } from '../../../components/home-bar';
 import { NextSection } from '../../../components/calendar';
 import { RefreshSpinner, usePullRefresh } from '../../../components/pull-refresh';
 import { useMyPrograms } from '../../../lib/program';
@@ -28,6 +30,56 @@ export default function Inicio() {
   const downloads = useDownloads();
   const pull = usePullRefresh(() =>
     Promise.all([home.refetch(), me.refetch(), myPrograms.refetch()]),
+  );
+
+  // With a vertical cover the hero is a card like Netflix's: the poster cut to
+  // 4:5 (so the rows still start on the first screen), the text over it.
+  // Without one, the horizontal cover at its 16:9 under the top bar, the text below.
+  const hero = home.data?.hero ?? null;
+  const poster = hero?.posterUrl ?? null;
+  const pictureHeight = Math.round((width * 9) / 16);
+  const contentTop = hero && !poster ? pictureHeight - 24 : insets.top + 60;
+  const { bar, onScroll } = useHomeBar(
+    contentTop,
+    <>
+      <Logo height={34} />
+      <View className="ml-auto flex-row items-center gap-2">
+        <Pressable
+          onPress={() => router.push('/(app)/me-gusta')}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Me gusta"
+          className="h-10 w-10 items-center justify-center"
+        >
+          <HeartIcon size={26} color={colors.ink} />
+        </Pressable>
+        <Pressable
+          onPress={() =>
+            router.push({
+              pathname: '/(app)/(tabs)/explorar',
+              params: { focus: String(Date.now()) },
+            })
+          }
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Buscar"
+          className="h-10 w-10 items-center justify-center"
+        >
+          <SearchIcon size={22} color={colors.ink} />
+        </Pressable>
+        <Pressable
+          onPress={() => router.push('/(app)/(tabs)/perfil')}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Perfil"
+          className="h-10 w-10 items-center justify-center rounded-full bg-accent active:opacity-80"
+        >
+          <Text className="font-bold text-[13px] text-on-accent">
+            {me.data ? initials(me.data.user.name) : ''}
+          </Text>
+        </Pressable>
+      </View>
+    </>,
   );
 
   // The whole screen at once: the rows and the next day of the program together.
@@ -68,12 +120,7 @@ export default function Inicio() {
     );
   }
 
-  const { hero, rows } = home.data;
-  // With a vertical cover the hero is a card like Netflix's: the poster cut to
-  // 4:5 (so the rows still start on the first screen), the text over it.
-  // Without one, the horizontal cover at its 16:9 under the top bar, the text below.
-  const poster = hero?.posterUrl ?? null;
-  const pictureHeight = Math.round((width * 9) / 16);
+  const { rows } = home.data;
   // Square, like a vertical poster on the rutina and program screens.
   const cardHeight = width;
 
@@ -98,7 +145,9 @@ export default function Inicio() {
 
   return (
     <View className="flex-1 bg-bg">
-      <ScrollView
+      <Animated.ScrollView
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
         contentContainerClassName="pb-6"
         refreshControl={pull.control}
@@ -106,13 +155,7 @@ export default function Inicio() {
         {/* Hero */}
         <View
           className="relative"
-          style={
-            hero && !poster
-              ? { paddingTop: pictureHeight - 24 }
-              : hero
-                ? { paddingTop: insets.top + 60 }
-                : { height: insets.top + 60 }
-          }
+          style={hero ? { paddingTop: contentTop } : { height: contentTop }}
         >
           {hero && !poster ? (
             <View className="absolute inset-x-0 top-0" style={{ height: pictureHeight }}>
@@ -121,50 +164,6 @@ export default function Inicio() {
               <Fade className="absolute inset-x-0 bottom-0 h-16" />
             </View>
           ) : null}
-
-          {/* Top bar */}
-          <View
-            className="absolute inset-x-0 flex-row items-center gap-3 px-5"
-            style={{ top: insets.top + 6 }}
-          >
-            <Logo height={34} />
-            <View className="ml-auto flex-row items-center gap-2">
-              <Pressable
-                onPress={() => router.push('/(app)/me-gusta')}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Me gusta"
-                className="h-10 w-10 items-center justify-center"
-              >
-                <HeartIcon size={26} color={colors.ink} />
-              </Pressable>
-              <Pressable
-                onPress={() =>
-                  router.push({
-                    pathname: '/(app)/(tabs)/explorar',
-                    params: { focus: String(Date.now()) },
-                  })
-                }
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Buscar"
-                className="h-10 w-10 items-center justify-center"
-              >
-                <SearchIcon size={22} color={colors.ink} />
-              </Pressable>
-              <Pressable
-                onPress={() => router.push('/(app)/(tabs)/perfil')}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Perfil"
-                className="h-10 w-10 items-center justify-center rounded-full bg-accent active:opacity-80"
-              >
-                <Text className="font-bold text-[13px] text-on-accent">
-                  {me.data ? initials(me.data.user.name) : ''}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
 
           {/* Hero content */}
           {hero && poster ? (
@@ -202,7 +201,8 @@ export default function Inicio() {
             rows.map((row) => <Row key={row.title} row={row} />)
           )}
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
+      {bar}
       {/* Between the status bar and the top bar, which the pull pushes down. */}
       <RefreshSpinner visible={pull.refreshing} top={insets.top} height={68} />
     </View>

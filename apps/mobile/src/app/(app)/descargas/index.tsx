@@ -3,7 +3,9 @@ import { ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   formatBytes,
+  sizeOf,
   useDownloads,
+  waitsForWifi,
   type Download,
   type DownloadOwner,
 } from '../../../lib/downloads';
@@ -22,8 +24,9 @@ function groupLine(items: Download[]): string {
   const going = items.filter((d) => d.status === 'queued' || d.status === 'downloading');
   const done = items.filter((d) => d.status === 'done');
   const count = items.length === 1 ? '1 rutina' : `${items.length} rutinas`;
+  if (going.length && going.every(waitsForWifi)) return 'Esperando Wi‑Fi';
   if (going.length) return `Descargando ${done.length + 1} de ${items.length}`;
-  const bytes = done.reduce((n, d) => n + (d.bytes ?? 0), 0);
+  const bytes = sizeOf(done);
   return bytes ? `${count} · ${formatBytes(bytes)}` : count;
 }
 
@@ -106,7 +109,7 @@ export default function Descargas() {
                   title={d.name}
                   subtitle={statusLine(d)}
                   alert={d.status === 'error'}
-                  progress={d.status === 'downloading' ? d.fraction : undefined}
+                  progress={d.status === 'downloading' && !waitsForWifi(d) ? d.fraction : undefined}
                   onPress={() => router.push(`/(app)/rutinas/${d.id}`)}
                   end={<DownloadControl d={d} onPress={() => setAsking(d)} />}
                 />

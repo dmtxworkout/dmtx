@@ -44,8 +44,8 @@ function targetText(it: WorkoutItem, du: DistanceUnit): string {
 
 /**
  * Reference of the work to do: blocks (with their round count) and the
- * exercises/rests inside; tapping an exercise opens its detail. Shared by the
- * section intros and the AMRAP player.
+ * exercises/rests inside; tapping an exercise opens its detail. Shown
+ * while a warm-up's or a stretch's AMRAP runs.
  */
 export function CircuitView({ workout }: { workout: PlayView }) {
   const colors = useColors();
@@ -102,6 +102,7 @@ export function CircuitView({ workout }: { workout: PlayView }) {
               <View className="min-w-0 flex-1">
                 <Text numberOfLines={1} className="font-semibold text-[15px] text-ink">
                   {pluralName(it.exercise?.name ?? '', it.measure === 'reps' ? it.reps : null)}
+                  {it.perSide ? <Text className="font-sans text-ink-3"> cada lado</Text> : null}
                 </Text>
                 {it.notes ? (
                   <Text className="font-sans text-[12px] italic leading-4 text-ink-3">{it.notes}</Text>

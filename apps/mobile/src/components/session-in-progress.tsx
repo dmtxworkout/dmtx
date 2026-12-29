@@ -8,7 +8,7 @@ import { agoLabel, durationLabel } from '../lib/format';
 import { clearInProgress, hrefToResume, useKeptSession, type InProgress } from '../lib/in-progress';
 import { useColors } from '../theme';
 import { BottomSheet } from './bottom-sheet';
-import { CheckCircleIcon, ChevronRightIcon, PlayIcon, TrashIcon } from './icons';
+import { CalendarIcon, ChevronRightIcon, ListIcon, PlayIcon, TrashIcon } from './icons';
 import { SheetOption } from './sheet';
 import { Button, Thumb } from './ui';
 
@@ -47,13 +47,13 @@ export function SessionInProgress() {
   );
 }
 
-/** What to do with it: go on, finish it here with what was marked, or drop it (which asks). */
+/** What to do with it: go on, see its rutina, keep what was marked in the history as incomplete, or delete it (which asks). */
 function Options({ kept, name, onClose }: { kept: InProgress; name: string; onClose: () => void }) {
   const colors = useColors();
   const router = useRouter();
   const qc = useQueryClient();
   const [dropping, setDropping] = useState(false);
-  // «Terminar aquí»: saved as it stands, then opened to complete it. It stays in progress when it cannot be saved.
+  // «Guardar como incompleta»: saved as it stands, then opened to enter what is missing. It stays in progress when it cannot be saved.
   const finish = useMutation({
     mutationFn: () => api.saveLog(kept.partial),
     onSuccess: ({ id }) => {
@@ -75,12 +75,12 @@ function Options({ kept, name, onClose }: { kept: InProgress; name: string; onCl
         dropping ? (
           <View className="absolute inset-0 items-center justify-center bg-black/60 px-8">
             <View className="w-full max-w-[360px] gap-4 rounded-3xl bg-surface-2 p-6">
-              <Text className="text-center font-subheading text-[18px] text-ink">¿Descartar la sesión?</Text>
-              <Text className="text-center font-sans text-[14px] leading-6 text-ink-2">Se borra lo que marcaste.</Text>
+              <Text className="text-center font-subheading text-[18px] text-ink">¿Eliminar la sesión?</Text>
+              <Text className="text-center font-sans text-[14px] leading-6 text-ink-2">Se borra lo que marcaste y no queda en tu historial.</Text>
               <View className="flex-row gap-3">
                 <Button label="No" variant="surface" className="flex-1" onPress={() => setDropping(false)} />
                 <Button
-                  label="Descartar"
+                  label="Eliminar"
                   className="flex-1"
                   onPress={() => {
                     onClose();
@@ -104,11 +104,23 @@ function Options({ kept, name, onClose }: { kept: InProgress; name: string; onCl
           router.push(hrefToResume(kept));
         }}
       />
-      <SheetOption icon={<CheckCircleIcon size={20} color={colors.ink} />} label={finish.isPending ? 'Guardando…' : 'Terminar aquí'} disabled={finish.isPending} onPress={() => finish.mutate()} />
-      <SheetOption icon={<TrashIcon size={18} color={colors.ink} />} label="Descartar" disabled={finish.isPending} onPress={() => setDropping(true)} />
+      <SheetOption
+        icon={<ListIcon size={18} color={colors.ink} />}
+        label="Ver rutina"
+        disabled={finish.isPending}
+        onPress={() => {
+          onClose();
+          router.push({
+            pathname: '/(app)/rutinas/[id]',
+            params: { id: kept.workoutId, ...(kept.variantId ? { variant: kept.variantId } : {}), ...(kept.programDayId ? { day: kept.programDayId } : {}), ...(kept.skillId ? { skill: kept.skillId } : {}) },
+          });
+        }}
+      />
+      <SheetOption icon={<CalendarIcon size={18} color={colors.ink} />} label={finish.isPending ? 'Guardando…' : 'Guardar como incompleta'} disabled={finish.isPending} onPress={() => finish.mutate()} />
+      <SheetOption icon={<TrashIcon size={18} color={colors.ink} />} label="Eliminar" disabled={finish.isPending} onPress={() => setDropping(true)} />
       {finish.isError ? (
         <Text className="pb-2 pt-1 font-sans text-[13px] leading-5 text-accent">
-          {finish.error instanceof ApiError ? 'No se pudo guardar. Inténtalo de nuevo en un momento.' : 'Necesitas conexión para terminarla. Sigue en progreso.'}
+          {finish.error instanceof ApiError ? 'No se pudo guardar. Inténtalo de nuevo en un momento.' : 'Necesitas conexión para guardarla. Sigue en progreso.'}
         </Text>
       ) : null}
     </BottomSheet>

@@ -17,8 +17,8 @@ public class HlsDownloadsModule: Module {
       }
     }
 
-    AsyncFunction("start") { (id: String, url: String, maxHeight: Int, title: String) in
-      try HlsDownloadEngine.shared.start(id: id, url: url, maxHeight: maxHeight, title: title)
+    AsyncFunction("start") { (id: String, url: String, maxHeight: Int, title: String, mobileData: Bool) in
+      try HlsDownloadEngine.shared.start(id: id, url: url, maxHeight: maxHeight, title: title, mobileData: mobileData)
     }.runOnQueue(.main)
 
     AsyncFunction("cancel") { (id: String) in
@@ -43,33 +43,43 @@ public class HlsDownloadsAppDelegateSubscriber: ExpoAppDelegateSubscriber {
     handleEventsForBackgroundURLSession identifier: String,
     completionHandler: @escaping () -> Void
   ) {
-    guard identifier == HlsDownloadEngine.sessionIdentifier else {
+    guard HlsDownloadEngine.sessionIdentifiers.contains(identifier) else {
       completionHandler()
       return
     }
-    HlsDownloadEngine.shared.backgroundCompletion = completionHandler
+    HlsDownloadEngine.shared.backgroundCompletions[identifier] = completionHandler
   }
 }
 
-/// One background `AVAssetDownloadURLSession` for the app. Tasks carry the
+/// Two background `AVAssetDownloadURLSession`s: one may use the mobile data,
+/// the other waits for Wi-Fi (iOS holds its tasks meanwhile, also with the app
+/// closed), since that is decided per session. Tasks carry the
 /// download id in `taskDescription`, so they can be matched again after a
 /// relaunch; the package location iOS picks is kept in UserDefaults until the
 /// download completes (the delegate only tells us once).
 final class HlsDownloadEngine: NSObject, AVAssetDownloadDelegate {
   static let shared = HlsDownloadEngine()
-  static let sessionIdentifier = "com.dmtx.app.hls-downloads"
+  private static let anyIdentifier = "com.dmtx.app.hls-downloads"
+  private static let wifiIdentifier = "com.dmtx.app.hls-downloads.wifi"
+  static let sessionIdentifiers = [anyIdentifier, wifiIdentifier]
   private static let locationsKey = "hls-downloads.locations"
 
   var emit: ((String, [String: Any]) -> Void)?
-  var backgroundCompletion: (() -> Void)?
+  var backgroundCompletions: [String: () -> Void] = [:]
 
   private var tasks: [String: AVAssetDownloadTask] = [:]
-  private lazy var session: AVAssetDownloadURLSession = {
-    let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
+  /// The packages of cancelled tasks, deleted once the task is over: by then its id may be downloading again.
+  private var cancelled: [URLSessionTask: String?] = [:]
+  private lazy var anySession = makeSession(Self.anyIdentifier, mobileData: true)
+  private lazy var wifiSession = makeSession(Self.wifiIdentifier, mobileData: false)
+
+  private func makeSession(_ identifier: String, mobileData: Bool) -> AVAssetDownloadURLSession {
+    let config = URLSessionConfiguration.background(withIdentifier: identifier)
     config.isDiscretionary = false
     config.sessionSendsLaunchEvents = true
+    config.allowsCellularAccess = mobileData
     return AVAssetDownloadURLSession(configuration: config, assetDownloadDelegate: self, delegateQueue: .main)
-  }()
+  }
 
   private var home: String { NSHomeDirectory() }
 
@@ -99,7 +109,7 @@ final class HlsDownloadEngine: NSObject, AVAssetDownloadDelegate {
 
   // MARK: API
 
-  func start(id: String, url: String, maxHeight: Int, title: String) throws {
+  func start(id: String, url: String, maxHeight: Int, title: String, mobileData: Bool) throws {
     guard let remote = URL(string: url) else {
       throw HlsDownloadException("URL inválida")
     }
@@ -115,7 +125,7 @@ final class HlsDownloadEngine: NSObject, AVAssetDownloadDelegate {
     let byWidth = AVAssetVariantQualifier.predicate(forPresentationWidth: CGFloat(maxHeight), operatorType: .lessThanOrEqualTo)
     let fits = NSCompoundPredicate(orPredicateWithSubpredicates: [byHeight, byWidth])
     configuration.primaryContentConfiguration.variantQualifiers = [AVAssetVariantQualifier(predicate: fits)]
-    let task = session.makeAssetDownloadTask(downloadConfiguration: configuration)
+    let task = (mobileData ? anySession : wifiSession).makeAssetDownloadTask(downloadConfiguration: configuration)
     task.taskDescription = id
     tasks[id] = task
     task.resume()
@@ -130,6 +140,9 @@ final class HlsDownloadEngine: NSObject, AVAssetDownloadDelegate {
       }
       return
     }
+    tasks.removeValue(forKey: id)
+    cancelled[task] = .some(locations[id])
+    forgetLocation(id)
     task.cancel()
   }
 
@@ -142,18 +155,29 @@ final class HlsDownloadEngine: NSObject, AVAssetDownloadDelegate {
 
   /// Re-attach to the tasks the background session kept alive while the app was gone.
   func restore(_ done: @escaping ([String]) -> Void) {
-    session.getAllTasks { all in
-      DispatchQueue.main.async {
-        var ids: [String] = []
-        for task in all {
-          guard let download = task as? AVAssetDownloadTask, let id = download.taskDescription else { continue }
-          if download.state == .running || download.state == .suspended {
-            self.tasks[id] = download
-            ids.append(id)
+    anySession.getAllTasks { any in
+      self.wifiSession.getAllTasks { wifi in
+        DispatchQueue.main.async {
+          var ids: [String] = []
+          for task in any + wifi {
+            guard let download = task as? AVAssetDownloadTask, let id = download.taskDescription else { continue }
+            if download.state == .running || download.state == .suspended {
+              self.tasks[id] = download
+              ids.append(id)
+            }
           }
+          done(ids)
         }
-        done(ids)
       }
+    }
+  }
+
+  /// Delete a package cut short. iOS may still be writing its last piece, which brings it back: it goes again a moment later.
+  private func discard(_ location: String) {
+    let url = absolute(location)
+    try? FileManager.default.removeItem(at: url)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+      try? FileManager.default.removeItem(at: url)
     }
   }
 
@@ -179,6 +203,11 @@ final class HlsDownloadEngine: NSObject, AVAssetDownloadDelegate {
 
   func urlSession(_ session: URLSession, assetDownloadTask: AVAssetDownloadTask, willDownloadTo location: URL) {
     guard let id = assetDownloadTask.taskDescription else { return }
+    // Cancelled before iOS had picked a place.
+    if cancelled[assetDownloadTask] != nil {
+      cancelled[assetDownloadTask] = .some(relative(location))
+      return
+    }
     var all = locations
     all[id] = relative(location)
     locations = all
@@ -200,14 +229,20 @@ final class HlsDownloadEngine: NSObject, AVAssetDownloadDelegate {
   }
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    if let location = cancelled.removeValue(forKey: task) {
+      if let location {
+        discard(location)
+      }
+      return
+    }
     guard let id = task.taskDescription else { return }
     tasks.removeValue(forKey: id)
     let location = locations[id]
     forgetLocation(id)
     if let error = error as NSError? {
-      // A cancel (ours) or a failure: either way the partial package goes.
+      // The partial package goes.
       if let location {
-        try? FileManager.default.removeItem(at: absolute(location))
+        discard(location)
       }
       if !(error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled) {
         emit?("onError", ["id": id, "message": error.localizedDescription])
@@ -222,8 +257,8 @@ final class HlsDownloadEngine: NSObject, AVAssetDownloadDelegate {
   }
 
   func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-    backgroundCompletion?()
-    backgroundCompletion = nil
+    guard let identifier = session.configuration.identifier else { return }
+    backgroundCompletions.removeValue(forKey: identifier)?()
   }
 }
 

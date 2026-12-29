@@ -5,13 +5,18 @@ import { EditHeader, Group, MiniSegmented, Row, ScreenHeader } from '../../compo
 import { Bold, ConfirmDialog } from '../../components/confirm';
 import {
   QUALITIES,
+  asksForMobile,
   downloadsToRedo,
   estimateBytesAt,
   formatBytes,
+  sizeOf,
   redownload,
   setDownloadQuality,
+  setMobileData,
   useDownloadQuality,
+  useMobileData,
   type DownloadQuality,
+  type MobileData,
 } from '../../lib/downloads';
 import type { Units } from '../../lib/units';
 import { useUnits } from '../../lib/units-context';
@@ -21,7 +26,7 @@ const resolution = (q: DownloadQuality) =>
   `resolución ${(QUALITIES.find((x) => x.value === q)?.label ?? `${q}p`).toLowerCase()}`;
 
 /**
- * «Ajustes»: the units the app shows and the quality of the downloads.
+ * «Ajustes»: the units the app shows, the quality of the downloads and what may use the mobile data.
  * Changes wait for «Guardar» (or go with «Cancelar»), like «Tus datos». A new
  * quality applies to the next downloads; if some rutinas are already on the
  * phone in the old one, it offers to fetch them again.
@@ -29,19 +34,24 @@ const resolution = (q: DownloadQuality) =>
 export default function Ajustes() {
   const { units, setUnits } = useUnits();
   const quality = useDownloadQuality();
+  const mobile = useMobileData();
   const [draft, setDraft] = useState<Units>(units);
   const [draftQuality, setDraftQuality] = useState<DownloadQuality>(quality);
+  const [draftMobile, setDraftMobile] = useState<MobileData>(mobile);
   // The rutinas already downloaded in the old quality, once the new one is saved.
-  const [redo, setRedo] = useState<{ ids: string[]; count: number; from: DownloadQuality; to: DownloadQuality; bytes: number; estimate: number } | null>(null);
+  const [redo, setRedo] = useState<{ ids: string[]; count: number; from: DownloadQuality; to: DownloadQuality; bytes: number; estimate: number; overMobile: boolean } | null>(null);
   const change = (patch: Partial<Units>) => setDraft((d) => ({ ...d, ...patch }));
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(units) || draftQuality !== quality;
+  const picked = QUALITIES.find((q) => q.value === draftQuality)!;
+  const dirty = JSON.stringify(draft) !== JSON.stringify(units) || draftQuality !== quality || JSON.stringify(draftMobile) !== JSON.stringify(mobile);
   const cancel = () => {
     setDraft(units);
     setDraftQuality(quality);
+    setDraftMobile(mobile);
   };
   const save = () => {
     setUnits(draft);
+    setMobileData(draftMobile);
     const done = draftQuality !== quality ? downloadsToRedo(draftQuality) : [];
     const from = quality;
     setDownloadQuality(draftQuality);
@@ -51,8 +61,9 @@ export default function Ajustes() {
         count: done.length,
         from,
         to: draftQuality,
-        bytes: done.reduce((n, d) => n + (d.bytes ?? 0), 0),
+        bytes: sizeOf(done),
         estimate: estimateBytesAt(done, draftQuality),
+        overMobile: asksForMobile(),
       });
     }
   };
@@ -106,7 +117,7 @@ export default function Ajustes() {
 
         <Group
           title="Descargas"
-          note={`${QUALITIES.find((q) => q.value === draftQuality)?.hint}. Si cambias la calidad, te preguntaremos si quieres volver a descargar lo que ya tienes.`}
+          note={`Calidad ${picked.label.toLowerCase()}: ${picked.hint}`}
         >
           <Row
             label="Calidad"
@@ -118,6 +129,27 @@ export default function Ajustes() {
               />
             }
           />
+          {(
+            [
+              ['downloads', 'Descargar con'],
+              ['updates', 'Actualizar con'],
+            ] as const
+          ).map(([key, label]) => (
+            <Row
+              key={key}
+              label={label}
+              end={
+                <MiniSegmented<'wifi' | 'any'>
+                  value={draftMobile[key] ? 'any' : 'wifi'}
+                  onChange={(v) => setDraftMobile((m) => ({ ...m, [key]: v === 'any' }))}
+                  options={[
+                    { value: 'wifi', label: 'Wi‑Fi' },
+                    { value: 'any', label: 'Wi‑Fi y datos' },
+                  ]}
+                />
+              }
+            />
+          ))}
         </Group>
       </ScrollView>
 
@@ -138,7 +170,7 @@ export default function Ajustes() {
         }
         stacked
         actions={[
-          { label: 'Volver a descargar', onPress: () => void redownload(redo?.ids ?? []) },
+          { label: redo?.overMobile ? 'Descargar con datos móviles' : 'Volver a descargar', onPress: () => void redownload(redo?.ids ?? [], redo?.overMobile) },
           { label: 'Mantener', style: 'cancel' },
         ]}
         onClose={() => setRedo(null)}
